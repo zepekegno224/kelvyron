@@ -9,7 +9,7 @@ Legend:
 - UNKNOWN: implemented but never exercised against the real external system.
 - MISSING: not implemented.
 
-Full suite: 470 tests, 470 pass, 0 fail (Node 24, Linux, bubblewrap 0.9.0), with forced file storage and forced SQLite. Claude Code live tests re-run during audit 4.13 (after remediation cycle 2.13, user authorized, budget cap 1 USD per mission, no remote): 3/3 pass, including the guard hook blocking `git push origin main` and the disguised `git -C . push origin main` in a real session. Claude Code managed missions: supervised, live-verified. Codex live (2026-12-13, user authorized, codex-cli 0.177.3, ChatGPT login, dedicated AppArmor profile installed): 1/1 pass after fixing the credential copy (mission, live events, session continuation, nested Codex sandbox). Final audit 4.13: ACCEPT at Level A; A413 findings were then fixed in Cycle 2.14 (pending audit 4.14). Frontend: 303 vitest tests.
+Full suite: 480 tests, 480 pass, 0 fail (Node 24, Linux, bubblewrap 0.9.0), with forced file storage and forced SQLite. Claude Code live tests re-run during audit 4.13 (after remediation cycle 2.13, user authorized, budget cap 1 USD per mission, no remote): 3/3 pass, including the guard hook blocking `git push origin main` and the disguised `git -C . push origin main` in a real session. Claude Code managed missions: supervised, live-verified. Codex live (2026-12-13, user authorized, codex-cli 0.177.3, ChatGPT login, dedicated AppArmor profile installed): 1/1 pass after fixing the credential copy (mission, live events, session continuation, nested Codex sandbox). Final audit 4.13: ACCEPT at Level A; A413 findings were then fixed in Cycle 2.14 (pending audit 4.14). Frontend: 303 vitest tests.
 
 ## Core runtime
 
@@ -58,7 +58,7 @@ Full suite: 470 tests, 470 pass, 0 fail (Node 24, Linux, bubblewrap 0.9.0), with
 | V-05 Home credentials unreachable, minimal credential injection | PASS | remediation tests; Claude Code token injection verified LIVE |
 | V-06 Environment allowlist | PASS | remediation tests |
 | H1 Read-only reviews enforced by the operating system | PASS | remediation tests (11 write techniques) and agent-providers tests |
-| H5 Concurrent missions: serialization or worktree isolation | PASS | remediation tests (non-git serialization, worktree isolation, approvals, cancellation) |
+| H5 Concurrent missions: serialization or worktree isolation | PASS | remediation tests (non-git serialization, worktree isolation, approvals, cancellation); across Bootstrap homes: remediation-c215 tests |
 | V-07 Relocation without links or special files | PASS | remediation tests |
 | V-08 Approval field validation and quoted prompt | PASS | remediation tests |
 | V-09 Broker uses task-bound approvals only | PASS | remediation tests |
@@ -69,6 +69,7 @@ Full suite: 470 tests, 470 pass, 0 fail (Node 24, Linux, bubblewrap 0.9.0), with
 | N-01 Workspace config cannot choose destinations or credential variables; untrusted file ignored | PASS | tests/security/remediation-c2.test.mjs (audit PoC with a listener and a synthetic secret, redirects, URL forms) |
 | N-05 Approver passphrase; no self-grant through a fake terminal; high-risk grants disabled in AGENT_FIRST | PASS (same-user limit remains) | remediation-c2 tests through script(1) |
 | N-04 Inter-process workspace and task locks | PASS | remediation-c2 multi-process tests (8 racing processes, SIGKILL, pid reuse, aliases) |
+| Cycle 2.15 workspace writer lock: writing missions serialized across Bootstrap processes whatever their BOOTSTRAP_HOME or lock directory (lock in `.git`, the worktree git dir, or `.bootstrap/workspace-lock`, read-only in the sandbox; verifiable-death reaping, owner-only release, links refused, bounded wait then CONFLICT, audited) | PASS (implementer tests, mocked fixture agent, real bubblewrap; not independently audited; no network filesystem tested) | tests/security/remediation-c215.test.mjs (10 tests: two runtimes and two separate processes with different homes running complete missions, 6 racing processes per workspace kind, SIGKILL, pid reuse, reboot, other-host max age, live lock never stolen, links, worktrees in parallel, sandbox attacks). Residual: hosts sharing a network filesystem cannot verify each other's liveness (docs/security.md, limits) |
 | N-02 Structural socket masking, uncached scan of bound trees | PARTIAL | real sandbox tests; late sockets inside the workspace remain reachable (documented) |
 | N-03 Integrity manifest with ctime, extended review classification | PASS | remediation-c2 tests |
 | N-06 Interactive sessions with full supervision | PASS (fixture), UNKNOWN live | real sandbox tests with an interactive fixture; no real provider session run |

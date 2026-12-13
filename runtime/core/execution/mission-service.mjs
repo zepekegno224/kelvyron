@@ -21,7 +21,12 @@ import { BootstrapError } from '../util/errors.mjs';
 import { parseResultBlock } from '../../adapters/agent-providers/base.mjs';
 import { CLAUDE_BYPASS_MODES } from '../../adapters/agent-providers/claude-code.mjs';
 import { CODEX_BYPASS_SANDBOXES } from '../../adapters/agent-providers/codex.mjs';
-import { tryLockWorkspace, tryLockName } from '../../security/workspace-lock.mjs';
+import { tryLockName } from '../../security/workspace-lock.mjs';
+import { acquireWorkspaceLease, DEFAULT_MAX_AGE_MS as DEFAULT_LOCK_MAX_AGE_MS, NON_GIT_LOCK_DIR, NON_GIT_LOCK_NAME } from '../../security/workspace-writer-lock.mjs';
+// Only the exact lock file, and only when the mission's lease uses it (non-git workspace), is left
+// out of the integrity manifest: never the directory, and never in a git workspace, where it is not
+// bound read-only and an agent must not be able to hide a file there.
+const WRITER_LOCK_FILE = [...NON_GIT_LOCK_DIR, NON_GIT_LOCK_NAME].join('/');
 import { openAgentBoundary } from '../../security/execution-boundary.mjs';
 import { takeManifest, diffManifests } from '../../security/workspace-manifest.mjs';
 import { realpathSync } from 'node:fs';
@@ -144,23 +149,20 @@ export class MissionService {
     });
   }
 
-  // Exclusive use of a writable workspace (H5). Waits while another writing mission of this
-  // process, or a RUNNING writing mission recorded in the state (other processes), uses the same
-  // directory. Isolated worktrees have their own directory and never wait for each other.
-  // A writable workspace is used by one mission at a time across every Bootstrap process of this
-  // user (audit N-04): atomic O_EXCL lock with verified owner identity (security/workspace-lock.mjs).
+  // Exclusive use of a writable workspace (H5). A writable workspace path is used by one mission at
+  // a time; isolated worktrees have their own path and never wait for each other. Two locks
+  // (security/workspace-writer-lock.mjs, acquireWorkspaceLease):
+  //   - the per-user lock of audit N-04 (security/workspace-lock.mjs): in process and across the
+  //     user's Bootstrap processes sharing a lock directory;
+  //   - the workspace writer lock of Cycle 2.15, stored with the workspace (.git, the worktree git
+  //     dir, or .bootstrap/workspace-lock): across every Bootstrap process whatever its
+  //     BOOTSTRAP_HOME or lock directory. Read-only inside mission sandboxes.
+  // Bounded wait (resources.workspaceWaitMs), then CONFLICT. Wait, acquire, reap, refusal and
+  // conflict are audited (mission.workspace.*).
   async acquireWorkspace(mission, { signal, timeoutMs = 900000 } = {}) {
-    const deadline = Date.now() + timeoutMs;
-    for (;;) {
-      const r = tryLockWorkspace(mission.cwd, { missionId: mission.id, env: this.env ?? process.env });
-      if (r.release) {
-        this.audit?.record('mission.workspace.acquired', { id: mission.id, workspace: r.owner.workspace }, 'orchestrator');
-        return { release: r.release };
-      }
-      if (signal?.aborted) throw new BootstrapError('CONFLICT', 'cancelled while waiting for the workspace');
-      if (Date.now() > deadline) throw new BootstrapError('CONFLICT', `workspace ${mission.cwd} is in use by ${r.held?.missionId ? `mission ${r.held.missionId}` : 'another Bootstrap process'}; not shared between writing missions`);
-      await new Promise((res) => setTimeout(res, 200));
-    }
+    return acquireWorkspaceLease({ workspace: mission.cwd, missionId: mission.id, home: this.paths.home, env: this.env ?? process.env, timeoutMs, signal,
+      maxAgeMs: this.config.resources?.workspaceLockMaxAgeMs ?? DEFAULT_LOCK_MAX_AGE_MS,
+      audit: (event, data) => this.audit?.record(event, { id: mission.id, ...data }, 'orchestrator') });
   }
 
   async execute(mission, { actor = 'orchestrator', preferredProvider, timeoutMs, signal, task, onEvent } = {}) {
@@ -202,7 +204,8 @@ export class MissionService {
     let lease = null;
     try { lease = mission.readOnly ? null : await this.acquireWorkspace(mission, { signal, timeoutMs: this.config.resources?.workspaceWaitMs ?? 900000 }); } catch (e) {
       await boundary.close();
-      this.setStatus(mission.id, 'FAILED', { reason: e.message.slice(0, 300), errorClass: 'CONFLICT' });
+      // A refused lock (link, special file, not creatable) is a boundary refusal, not a conflict.
+      this.setStatus(mission.id, 'FAILED', { reason: e.message.slice(0, 300), errorClass: e.code === 'CONFLICT' ? 'CONFLICT' : 'PERMISSION_DENIED' });
       throw e;
     }
     this.setStatus(mission.id, 'AUTHORIZED', { sandboxed: boundary.sandboxed, egress: boundary.info?.egress ?? [] });
@@ -211,7 +214,9 @@ export class MissionService {
     try { chmodSync(dir, 0o700); } catch { /* best effort */ }
     atomicWriteJson(join(dir, 'mission.json'), { ...mission, context: mission.context ? `[${mission.context.length} chars]` : null }, 0o600);
     // Integrity manifest (content hashes, ignored and hidden files included) before the run.
-    const manifestExclude = realOf(mission.cwd) === realOf(this.paths.root) ? ['.bootstrap/worktrees'] : [];
+    // The writer lock file of a non-git workspace is Bootstrap's own and read-only in the sandbox; it
+    // is released before the second manifest, so its removal is not a change made by the agent.
+    const manifestExclude = [...(realOf(mission.cwd) === realOf(this.paths.root) ? ['.bootstrap/worktrees'] : []), ...(lease?.kind === 'workspace' ? [WRITER_LOCK_FILE] : [])];
     const manifestBefore = takeManifest(mission.cwd, { exclude: manifestExclude });
     this.setStatus(mission.id, 'RUNNING', { startedAt: now() });
     this.audit?.record('mission.started', { id: mission.id, taskId: mission.taskId, provider: provider.id, selection, resume: Boolean(mission.resumeSessionId), readOnly: mission.readOnly }, actor);
@@ -339,6 +344,7 @@ export class MissionService {
     const manifestExclude = realOf(mission.cwd) === realOf(this.paths.root) ? ['.bootstrap/worktrees'] : [];
     try {
       lease = mission.readOnly ? null : await this.acquireWorkspace(mission, { signal, timeoutMs: this.config.resources?.workspaceWaitMs ?? 900000 });
+      if (lease?.kind === 'workspace') manifestExclude.push(WRITER_LOCK_FILE);
       this.setStatus(mission.id, 'AUTHORIZED', { sandboxed: true, egress: boundary.info?.egress ?? [] });
       if (signal?.aborted) throw new BootstrapError('CONFLICT', 'cancelled before the session started');
       const before = takeManifest(mission.cwd, { exclude: manifestExclude });

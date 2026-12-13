@@ -60,7 +60,11 @@ export class Orchestrator {
     mkdirSync(rt.paths.base, { recursive: true });
     if (rt.paths.layout === 'protected') markProtectedBase(rt.paths);
     // Created now, so it is mounted read-only in every main-workspace mission (audit N-10).
-    if (!existsSync(join(rt.paths.base, 'worktrees'))) mkdirSync(join(rt.paths.base, 'worktrees'), { mode: 0o700 });
+    // Two processes may initialize the same workspace at once: an existing real directory is fine,
+    // anything else (a link, a file) is refused.
+    { const wt = join(rt.paths.base, 'worktrees');
+      try { mkdirSync(wt, { mode: 0o700 }); } catch (e) { if (e.code !== 'EEXIST') throw e; }
+      if (!lstatSync(wt).isDirectory()) throw new BootstrapError('INTEGRITY', `${wt} is not a directory`); }
     if (!existsSync(join(rt.paths.base, '.gitignore'))) writeFileSync(join(rt.paths.base, '.gitignore'), 'locks/\nlogs/\nmissions/\nbackups/\ncheckpoints/\nworktrees/\n');
     // The storage backend chosen now is pinned in the project config so it never changes silently.
     const storage = { backend: rt.config.storage?.resolved ?? 'file' };

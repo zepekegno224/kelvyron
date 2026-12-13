@@ -62,7 +62,7 @@ This adds a skill, a PreToolUse guard hook (merged into `.claude/settings.json`)
 ## Tests
 
 ```bash
-npm test              # 470 tests, no network; security tests need bubblewrap (SKIP otherwise)
+npm test              # 480 tests, no network; security tests need bubblewrap (SKIP otherwise)
 npm run test:live     # opt-in live runs: BOOTSTRAP_LIVE_CLAUDE=1, BOOTSTRAP_LIVE_CODEX=1
 ```
 

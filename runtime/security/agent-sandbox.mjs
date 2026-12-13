@@ -18,7 +18,8 @@
 //   - a private per-mission home directory (HOME, provider config dirs) created by
 //     runtime/security/provider-home.mjs; the user's real provider directories are never mounted;
 //   - the mission workspace writable (read-only for read-only missions and for validation); .git
-//     always read-only; other missions' worktrees read-only;
+//     always read-only; other missions' worktrees read-only; the workspace writer lock directory
+//     (.bootstrap/workspace-lock, Cycle 2.15) read-only;
 //   - BOOTSTRAP_HOME (keys, protected state, audit) hidden last, so no bind can re-expose it;
 //   - --die-with-parent: nothing outlives the orchestrator.
 // A self-test runs the real sandbox with a probe of every vector listed in docs/security.md; the
@@ -131,15 +132,27 @@ export function buildSandbox({ command, args = [], cwd, projectRoot, home, readO
   // .bootstrap itself is bound onto itself so it becomes a mount point: it can no longer be renamed
   // away and recreated with a different config.json.
   const cfgDir = join(root, '.bootstrap'); const cfgFile = join(cfgDir, 'config.json');
+  let cfgBound = false;
   try {
     if (!readOnly && under(cfgDir, ws) && lstatSync(cfgDir).isDirectory()) {
-      a.push('--bind', cfgDir, cfgDir);
+      a.push('--bind', cfgDir, cfgDir); cfgBound = true;
       if (lstatSync(cfgFile).isFile()) a.push('--ro-bind', cfgFile, cfgFile);
     }
   } catch { /* absent */ }
   // Worktrees of other missions live under the project root: never writable from the main workspace.
   const wtDir = join(root, '.bootstrap', 'worktrees');
   if (existsSync(wtDir) && under(wtDir, ws) && !under(ws, wtDir)) bind('--ro-bind', wtDir);
+  // Workspace writer lock of a non-git workspace (Cycle 2.15, security/workspace-writer-lock.mjs):
+  // read-only, so the agent can neither forge, replace nor delete it, and its parent .bootstrap is
+  // a mount point, so neither can be renamed away and recreated. (The lock of a git workspace or
+  // worktree lives under a .git directory, read-only below.) Only real directories are bound.
+  const wsMeta = join(ws, '.bootstrap'); const wlDir = join(wsMeta, 'workspace-lock');
+  try {
+    if (!readOnly && lstatSync(wsMeta).isDirectory() && lstatSync(wlDir).isDirectory()) {
+      if (!(cfgBound && wsMeta === cfgDir)) a.push('--bind', wsMeta, wsMeta);
+      a.push('--ro-bind', wlDir, wlDir);
+    }
+  } catch { /* absent */ }
   // .git read-only. In a writable workspace without .git, an empty read-only placeholder stops the
   // agent from creating a repository whose configuration host-side git would later obey.
   for (const r of new Set([root, ws])) {
