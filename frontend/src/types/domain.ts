@@ -201,7 +201,11 @@ export interface Approval {
   context: string | null;
   auditRef: string | null;
   decidedBy: string | null;
+  /** Signature check of the stored record by the runtime. TAMPERED: never act on it. */
+  integrity: ApprovalIntegrity;
 }
+
+export type ApprovalIntegrity = 'VALID' | 'TAMPERED' | 'UNKNOWN';
 
 export interface SecurityCapability {
   id: string;

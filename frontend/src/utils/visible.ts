@@ -6,10 +6,13 @@
 // Tab and newline are kept (they are visible as layout). Ids used for API calls are not changed;
 // only display copies go through this function.
 
-// \p{Cc} controls, \p{Cf} format (bidi controls, zero width, soft hyphen, U+FEFF, U+FFF9-FFFB,
-// musical format), \p{Zl}\p{Zp} separators, plus blank-looking letters and marks: U+034F,
-// U+115F, U+1160, U+17B4, U+17B5, U+180B-180F, U+3164, U+FFA0.
-const UNSAFE = /(?![\t\n])[\p{Cc}\p{Cf}\p{Zl}\p{Zp}͏ᅟᅠ឴឵᠋-᠏ㅤﾠ]/gu;
+// Cycle 2.14 (audit A413-03): the set is the backend one (runtime/core/util/terminal.mjs), built
+// from Unicode properties: every control (Cc) except tab and newline, format (Cf), lone surrogate
+// half (Cs), private use (Co), line and paragraph separator (Zl, Zp), default-ignorable code point
+// (variation selectors, Mongolian FVS, Hangul fillers, U+034F, U+00AD, tags), noncharacters, and the
+// blank-looking U+2800 braille pattern and U+1D159. The u flag makes a lone surrogate one match and
+// a supplementary character (tag, U+E0100) one match. The negative lookahead keeps tab and newline.
+const UNSAFE = /(?![\t\n])[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\p{Noncharacter_Code_Point}\u2800\u115F\u1160\u3164\uFFA0\u{1D159}]/gu;
 
 /** Replaces invisible or reordering characters with a visible `\u{XXXX}` marker. */
 export function visibleText(s: string): string {

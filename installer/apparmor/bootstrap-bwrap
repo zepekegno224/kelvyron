@@ -1,0 +1,84 @@
+# AppArmor profile: bootstrap_bwrap
+# Installed by scripts/install-codex-nested-sandbox.sh to /etc/apparmor.d/bootstrap-bwrap.
+#
+# Purpose
+#   Bootstrap Orchestrator runs agent CLIs inside a bubblewrap sandbox. Codex starts its OWN
+#   bubblewrap sandbox for every command it runs, so it needs a bubblewrap inside a bubblewrap.
+#   On Ubuntu with kernel.apparmor_restrict_unprivileged_userns=1, the stock profile
+#   /etc/apparmor.d/bwrap-userns-restrict lets /usr/bin/bwrap create a user namespace but moves
+#   every child to bwrap//&unpriv_bwrap, which has "audit deny capability". A nested bwrap then
+#   lacks CAP_SYS_ADMIN inside its namespace and fails with "No permissions to create new
+#   namespace". A local "allow capability," cannot fix that: an explicit deny always wins.
+#
+# What this profile does
+#   It attaches ONLY to a dedicated, root-owned copy of bubblewrap at
+#   /usr/local/lib/bootstrap/bwrap (never to /usr/bin/bwrap, whose stock confinement is left
+#   untouched). Processes started through that path, and their descendants, may create user
+#   namespaces and keep the capabilities the kernel gives them INSIDE those namespaces. That is
+#   exactly what every process may do on a host where the user namespace restriction is off
+#   (kernel.apparmor_restrict_unprivileged_userns=0); nothing more is granted:
+#     - AppArmor rules only ever restrict. "allow capability" removes an AppArmor veto, it does not
+#       hand out capabilities. A process has a capability only where the kernel already gives it
+#       one: as the owner of a user namespace it created, never in the initial namespace.
+#     - bubblewrap (non-setuid) always sets no_new_privs, so a setuid or file-capability binary
+#       started under this profile cannot gain privilege, and AppArmor forbids any transition to a
+#       less restrictive profile under no_new_privs.
+#
+# Security trade-off (residual, documented in docs/security.md)
+#   The restriction is lifted for processes launched through /usr/local/lib/bootstrap/bwrap,
+#   not system-wide. But any process that can execute that file can use it, including any code
+#   running as the same user outside Bootstrap. That code then gets the kernel attack surface of
+#   unprivileged user namespaces, which the Ubuntu restriction exists to reduce. The installer can
+#   restrict execution to one group (file mode 0750, root:<group>), which keeps OTHER local users
+#   out, but cannot separate Bootstrap from other code running as the same user.
+#
+# Why "ix" for children (and not a separate child profile)
+#   bubblewrap sets no_new_privs before it executes the sandboxed command. Under no_new_privs
+#   AppArmor only allows staying in the same profile or stacking (an intersection). A child
+#   profile reached by "px" would be refused, and a stack with a capability-denying profile is
+#   what breaks nesting today. "ix" keeps every descendant (the agent CLI, Codex's own
+#   /usr/bin/bwrap, the commands it runs) in this same profile, so the nested bwrap may set up its
+#   namespaces. The filesystem, network and process isolation itself is enforced by Bootstrap's
+#   bubblewrap arguments and by Codex's own sandbox, not by this profile.
+
+abi <abi/4.0>,
+
+include <tunables/global>
+
+profile bootstrap_bwrap /usr/local/lib/bootstrap/bwrap flags=(attach_disconnected) {
+  # Create user namespaces. This is the rule the restriction withholds from unconfined processes.
+  allow userns,
+
+  # Do not veto capabilities. Effective only inside user namespaces the process owns (see above).
+  # Needed by bwrap (and by a nested bwrap) to mount, pivot_root and write uid/gid maps.
+  allow capability,
+
+  # Mount operations bwrap performs inside its own mount namespace.
+  allow mount,
+  allow umount,
+  allow pivot_root,
+
+  # Files: no AppArmor-level file restriction (the same as unconfined). "m" is required for
+  # executable mappings of children. Access is still limited by Unix permissions and by the
+  # mounts bwrap sets up.
+  allow file rwlkm /{**,},
+
+  # Every program executed by a descendant stays in this profile (see "Why ix" above). This also
+  # covers Codex executing /usr/bin/bwrap: an exec rule of the current profile decides the
+  # transition, so the stock "bwrap" profile does not attach there.
+  allow ix /**,
+
+  # IPC and other mediation classes: unrestricted, as for an unconfined process. Network and IPC
+  # isolation come from bwrap's namespaces (Bootstrap uses --unshare-net, --unshare-ipc,
+  # --unshare-pid).
+  allow network,
+  allow unix,
+  allow ptrace,
+  allow signal,
+  allow mqueue,
+  allow io_uring,
+  allow dbus,
+
+  # Site-specific additions. Do not widen this profile without reading the trade-off above.
+  include if exists <local/bootstrap-bwrap>
+}

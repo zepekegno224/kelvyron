@@ -229,6 +229,29 @@ Tests: `tests/security/remediation-c24.test.mjs` (7 tests). `tests/security/agen
 - Mutation check on 28 mutants (one per Cycle 2.13 protection, plus equivalents of the audit 4.12 survivors X05, X10, X15, X16, X21 and X26): 27 killed. The survivor skips the git options that take an argument; it is equivalent, because an unknown git option is then read both ways and the push is still found.
 - Tests: `tests/security/remediation-c213.test.mjs` adds 14 tests. No existing test was changed.
 
+### Cycle 2.14 (known limitations A413-01 to A413-07, and a live campaign finding)
+
+- A413-01: git configuration that comes from outside the command line fails closed. Any `GIT_*` variable set for a command (`GIT_CONFIG_PARAMETERS`, `GIT_CONFIG_COUNT` with `GIT_CONFIG_KEY_n`/`GIT_CONFIG_VALUE_n`, `GIT_CONFIG`, `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM`, `GIT_EXEC_PATH`, `GIT_SSH_COMMAND`, `GIT_SSH`, `GIT_DIR`, `GIT_PAGER`, `GIT_EDITOR`, `GIT_EXTERNAL_DIFF`, `GIT_ASKPASS` and every other one), whether as a prefix, through `env`, `sudo` or another wrapper, or through `export`/`declare`/`typeset`/`readonly`/`local` or a bare assignment earlier on the line, is classified `git.config.override` (EXTERNAL, the most protected class). Only identity, tracing and pathspec variables (`GIT_AUTHOR_*`, `GIT_COMMITTER_*`, `GIT_TRACE*`, `GIT_TERMINAL_PROMPT` and similar) are exempt. `git --config-env`, `git --exec-path=DIR`, `git -c` with a value from an expansion and `git -c` with a key that names a program, hook directory, other config file or transport (`core.sshCommand`, `core.pager`, `core.editor`, `core.hooksPath`, `core.fsmonitor`, `include.*`, `credential.*`, `diff.*.textconv` and others, attached `-ckey=value` included) are overrides too. An inline `-c alias.*` is still expanded as before. A git subcommand that is not one of git's built-ins is now read as a push: it can only be an alias from a config file (the repository's own `.git/config` or the global one) or an external `git-<name>` program, and git never lets an alias replace a built-in.
+- Defense in depth, considered: setting `GIT_CONFIG_NOSYSTEM` in the mission sandbox was not added. The system config is a host file bound read-only, so the agent cannot change it, and the sandbox already passes only allowlisted variables (no inherited `GIT_*`). Refusing `alias.*` inside the sandbox is covered by the rule above: an alias can only be reached through a non built-in subcommand, which needs an approval.
+- A413-02: a direct call to a git program (`/usr/lib/git-core/git-push`, `git-send-pack`, `git-receive-pack`, `git-upload-pack`, `git-commit`, `git-reset`, any basename `git-<sub>`) is classified as `git <sub>`, with the same canonical segment and approval target.
+- A413-03: the frontend `visibleText` (`frontend/src/utils/visible.ts`) uses the backend set: Cc except tab and newline, Cf, Cs (lone surrogates), Co, Zl, Zp, Default_Ignorable_Code_Point, noncharacters, U+2800, U+1D159 and the Hangul fillers. A vitest test compares it with the backend `TERMINAL_UNSAFE` on every code point from U+0000 to U+10FFFF.
+- A413-04: the raw-text rules no longer run on a line the parser could read (they still run on an unparsable line, which is also `shell.unresolved`). The operands of data-only commands (`echo`, `printf`, `grep`, `rg` without `--pre`, `--pre-glob` or `--hostname-bin`, `cat`, `head`, `tail`, `wc`, `ls` and similar) are text, so `grep -rn "git push" docs` and `echo "rm -rf"` are allowed. `git <built-in> --help` and `-h`, alone, are allowed. Fail closed is kept: a shell that reads its commands from standard input (`echo "git push" | sh`, `bash -s`) is `shell.unresolved`, the word of a here-string (`bash <<< "git push"`) is classified as a command line, `xargs` gives its command an unknown last operand (`xargs git` is a git call with an unknown subcommand), and `git commit -m x --help` is still a commit.
+- A413-05: new rules: `git reset --keep`/`--merge`, `git update-ref` (with `-d` or `--stdin`: `git.ref.delete`), `git branch -f`/`--force`/`-M`/`-C`, `git tag -d`/`--delete` and `-f`/`--force`, `git filter-branch`, `git replace`, `git prune`, `git gc --prune`, `git reflog expire`/`delete`, `git notes remove`/`prune`, `git checkout -B`, `git switch -C`, `git worktree prune`. New operations `git.history.rewrite` and `git.ref.delete` are DESTRUCTIVE. Push variants (`--force`, `--mirror`, `--delete`, `:branch`) were and stay `git.push`; `git receive-pack`, `upload-pack`, `upload-archive`, `http-push`, `http-backend`, `shell`, `daemon`, `instaweb`, `imap-send`, `request-pull`, `remote-*`, `credential*`, `difftool`, `mergetool` are read as a push. `git stash drop`/`clear` and `git worktree remove` (with or without `--force`) were already covered and are tested.
+- A413-06: `env -S` is tested in every spelling, and the attached (`-S'git push'`) and clustered (`-iS 'git push'`) forms, which were skipped, are now split. The words after the string are its operands; a string with `$` or a backslash (env expands `${VAR}` and `\_`) is `shell.unresolved`.
+- A413-07: the frontend tests get a 20 s per-test budget (`testTimeout` in `frontend/vite.config.ts`) and `findBy*`/`waitFor` wait up to 5 s (`asyncUtilTimeout` in `frontend/tests/setup.ts`). Under 24 busy processes on 16 cores, rendering tests took up to 4.3 s against the former 5 s default. No assertion changed.
+- Live campaign finding: the Claude Code guard hook did not confine `Write`, `Edit`, `MultiEdit` and `NotebookEdit` (only the sandbox did). The hook now resolves the path the way the write would follow it (`~` is the home directory, a relative path is taken from the tool's cwd, `..` is resolved, and the deepest existing ancestor goes through realpath, so a symlinked directory or file is followed) and refuses a path outside the project workspace, under any `.git/` directory, or under `.bootstrap/`. A dangling symlink on the way, an unresolvable path or a call without a path is refused. Each refusal with a path is audited as `guard.denied` (action `fs.write.outside`); inside a mission sandbox the audit goes through the approval broker, whose answer does not change the refusal.
+- Mutation check on 36 mutants (one per Cycle 2.14 protection, each in a separate copy, deleted afterwards): 36 killed. The here-string mutant first survived, because the stdin-shell rule already makes `bash <<< "git push"` unresolved; the test now checks the precise reading.
+- Tests: `tests/security/remediation-c214.test.mjs` adds 9 tests (two run the real guard hook in a fresh governed workspace, executing nothing); `frontend/tests/a413-visible.test.ts` adds 4 vitest tests. No existing test was changed.
+
+### Cycle 2.14 mission reliability (live campaign findings R-1, R-2, S-2, S-3)
+
+- R-2 (scope false positive): task scope matching is one function, `runtime/core/validation/scope.mjs`, used by managed missions and AGENT_FIRST submissions. Entries are normalized (`src`, `src/`, `./src/` are the same directory), a directory the agent created inside or on the way to its scope is in scope as a directory only (the manifest diff now reports `dirs`), and prefix tricks stay out: `src2/`, any `..` segment, absolute paths, and, with the workspace root, any path that resolves through a symbolic link outside the resolved scope directory (or a scope directory replaced by a link) are out of scope.
+- R-1 (verification blocked in `acceptEdits`): inside the Bootstrap sandbox only, and never for read-only missions, Claude Code missions receive `--allowedTools` with a small set of test runners (default `Bash(node --test:*)`, `Bash(node:*)`, `Bash(npm test:*)`, `Bash(npm run test:*)`, `Bash(npx vitest:*)`, `Bash(npx jest:*)`, `Bash(pnpm test:*)`, `Bash(yarn test:*)`). Configure with `providers.agents["claude-code"].verificationTools` (`[]` disables it); entries outside a fixed test-runner pattern (for example `Bash(*)`, `Bash(curl:*)`, `Write`) are ignored. Trade-off: `Bash(node:*)` lets the agent run arbitrary JavaScript without a Claude Code prompt. That code runs with the agent's own rights inside the sandbox (private home and `/tmp`, read-only `.git` and `.bootstrap`, egress proxy only), and the PreToolUse guard hook still classifies every Bash command first, so the enforcement layers are unchanged; only Claude Code's own confirmation is skipped for these commands. Interpreters were already a known limit of the guard hook (Cycle 2.13).
+- R-1 (deterministic validation): a task may declare `testCommand`. Bootstrap runs it itself in the validation sandbox, on a disposable copy of the workspace, before the agent-reported criteria are evaluated (gate `task:test-command`, INDEPENDENTLY_VERIFIED). A failing command fails the task whatever the agent reported. A criterion the agent reported unmet while that command passed is UNKNOWN (human review), never PASS. Without the sandbox the command does not run and nothing passes (fail closed).
+- S-3 (budget): `maxBudgetUsd` is passed to the provider (`claude --max-budget-usd`) and is a provider-enforced SOFT cap: the CLI checks it after a model turn, so the reported cost can exceed it by about one turn (campaign: 0.031 USD spent on a 0.01 cap). Bootstrap now marks a mission whose reported cost exceeds the cap, or that the provider stopped for its budget, as `BUDGET_EXCEEDED` (error class BUDGET, not retryable, audited as `mission.budget_exceeded`); its result is never accepted, `missions.continue` is refused after it and once a session chain's cumulative reported cost reaches the cap, and `runWorkflow` starts no further step. Project and campaign budgets must keep a margin of at least one turn per mission. Reported cost on a subscription is an estimate.
+- S-2 (`CLAUDE_CODE_MESSAGING_TOKEN` seen in the sandbox): statically confirmed that Bootstrap does not pass it. The agent environment is built only from `BASE_ENV`, the provider profile, `security.agentEnvPassthrough` and Bootstrap markers, and the name is on `NEVER_PASS`; the variable is most likely set by the Claude Code CLI itself for its own child processes inside the sandbox (value never inspected). One gap was closed: a wildcard passthrough entry (`CLAUDE_*`, `TEST_AGENT_*`, `*`) could match other host secret-like or Claude Code session variables. Wildcards now never match names containing TOKEN, SECRET, PASSW, CREDENTIAL, COOKIE, SESSION or KEY, nor `CLAUDE_CODE_*`/`CLAUDECODE*`; such names pass only by exact name, and host Claude Code credentials (`CLAUDE_CODE_*TOKEN*` and similar) only when the provider profile declares them (`CLAUDE_CODE_OAUTH_TOKEN`).
+- Tests: `tests/security/remediation-c214-mission.test.mjs` adds 14 tests (mocked provider, no live run). No existing test was changed.
+
 ### Verified by tests
 
 All tests below run the real bubblewrap sandbox; they are skipped (reported as SKIP, never PASS) where bubblewrap is unavailable.
@@ -247,11 +270,70 @@ All tests below run the real bubblewrap sandbox; they are skipped (reported as S
 
 ### Codex inside the agent sandbox
 
-Codex sandboxes its own commands with bubblewrap. On hosts that forbid nested unprivileged user namespaces (for example Ubuntu with the AppArmor `bwrap-userns-restrict` profile), Codex cannot start that inner sandbox inside Bootstrap's sandbox: its commands do not run and the mission fails with `PERMISSION_DENIED`. This was verified live. Bootstrap does not disable the Codex sandbox. An outer-sandbox-only mode was evaluated and not enabled: Bootstrap's sandbox gives equivalent filesystem isolation, but Codex `workspace-write` denies network to commands entirely, while under Bootstrap the commands would share the provider's proxy and reach the allowlisted OpenAI hosts. That is not proven equivalent, so Codex missions fail closed. Codex is not supported for managed missions on such hosts. Options, each a decision for the machine owner: allow nested user namespaces for bubblewrap in the AppArmor policy (root), or accept the documented difference explicitly once Bootstrap offers such an opt-in.
+Codex sandboxes its own commands with bubblewrap. On hosts that forbid nested unprivileged user namespaces (for example Ubuntu with the AppArmor `bwrap-userns-restrict` profile), Codex cannot start that inner sandbox inside Bootstrap's sandbox: its commands do not run and the mission fails with `PERMISSION_DENIED`. This was verified live. Bootstrap does not disable the Codex sandbox. An outer-sandbox-only mode was evaluated and not enabled: Bootstrap's sandbox gives equivalent filesystem isolation, but Codex `workspace-write` denies network to commands entirely, while under Bootstrap the commands would share the provider's proxy and reach the allowlisted OpenAI hosts. That is not proven equivalent, so Codex missions fail closed. Codex is not supported for managed missions on such hosts. Options, each a decision for the machine owner: install the dedicated AppArmor profile described in the next section (root, narrowly scoped), or accept the documented difference explicitly once Bootstrap offers such an opt-in.
+
+### Codex nested sandbox (dedicated AppArmor profile)
+
+Status: ready pending install and live verification. The profile compiles with `apparmor_parser` (compile-only check, no root), the Bootstrap side is covered by mocked tests (`tests/security/codex-nested-sandbox.test.mjs`), and the scripts pass `bash -n` and `--dry-run`. Whether the loaded profile really lets Codex nest on a given kernel has NOT been verified: that needs root to load it and then the self-test below.
+
+Why it is needed. With `kernel.apparmor_restrict_unprivileged_userns=1`, the stock profile `/etc/apparmor.d/bwrap-userns-restrict` lets `/usr/bin/bwrap` create a user namespace but moves every child to `bwrap//&unpriv_bwrap`, which has `audit deny capability`. Codex's own bubblewrap, started inside Bootstrap's sandbox, then gets `apparmor="DENIED" operation="capable" profile="unpriv_bwrap" capname="sys_admin"` and fails with "No permissions to create new namespace". A local `allow capability,` override cannot help: an explicit deny wins.
+
+What is installed (`scripts/install-codex-nested-sandbox.sh`):
+
+- `/usr/local/lib/bootstrap/bwrap`: a copy of `/usr/bin/bwrap`, `root:root 0755` (or `root:<group> 0750` with `--group`), never setuid.
+- `/etc/apparmor.d/bootstrap-bwrap` (source: `installer/apparmor/bootstrap-bwrap`): profile `bootstrap_bwrap`, attached to exactly that path. It allows `userns`, does not veto capabilities, allows mount, umount and pivot_root, and keeps every descendant in the same profile (`allow ix /**`). There is no deny rule and no transition to an unconfined or capability-denying profile, so Codex's inner `/usr/bin/bwrap` can set up its namespaces. `ix` is used rather than a child profile because bubblewrap sets no_new_privs, under which AppArmor refuses a `px` transition to a different profile.
+- `/usr/bin/bwrap` and its stock profile are not changed; the system-wide restriction stays on.
+
+Bootstrap configuration. `security.sandbox.bwrapPath` in the GLOBAL configuration (`~/.bootstrap/config.json`, or `$BOOTSTRAP_HOME/config.json`); the project configuration cannot set it (its security keys are ignored, and writing the key into the project config is refused). Default: unset, meaning `/usr/bin/bwrap` (or `BOOTSTRAP_BWRAP`). When set:
+
+- the file must be absolute and normalized, a regular file (not a symbolic link), owned by root, not writable by group or other, not setuid or setgid, executable by the user, and every ancestor directory must be owned by root and not writable by group or other. Otherwise every sandboxed execution is refused (fail closed), Claude Code and validation included;
+- only providers that run their own sandbox (Codex, `nestedSandbox: true`) use the dedicated path; Claude Code missions and sandboxed quality gates keep `/usr/bin/bwrap` and its stricter confinement;
+- before each Codex mission (cached after the first success per process) the usual boundary self-test runs with the dedicated path, then a nesting probe: the real Bootstrap sandbox, built with the dedicated path, runs `/usr/bin/bwrap --unshare-user --unshare-pid --unshare-net ... /bin/sh -c 'echo BOOTSTRAP_NESTED_SANDBOX_OK'`. If it does not print the marker and exit 0, the mission is refused (`PERMISSION_DENIED`, message naming this section). The probe result is audited as `mission.sandbox.nested`.
+
+Without `bwrapPath`, nothing changes: Codex runs through `/usr/bin/bwrap` and, on a restricted host, fails closed with `PERMISSION_DENIED` after its first command (message pointing here). On a host without the restriction Codex already nests through the default path.
+
+Install (as root; run `--dry-run` first, it changes nothing and checks the profile syntax):
+
+```
+cd /path/to/bootstrap
+scripts/install-codex-nested-sandbox.sh --dry-run
+sudo scripts/install-codex-nested-sandbox.sh
+# optional, to keep other local users out (group must exist; log in again after usermod):
+#   sudo groupadd bootstrap-sandbox && sudo usermod -aG bootstrap-sandbox "$USER"
+#   sudo scripts/install-codex-nested-sandbox.sh --group bootstrap-sandbox
+```
+
+Verify (as your normal user, not root):
+
+```
+scripts/install-codex-nested-sandbox.sh --self-test       # must print PASS, and OK for /usr/bin/bwrap
+sudo aa-status | grep bootstrap_bwrap                       # profile loaded in enforce mode
+stat -c '%U:%G %a %n' /usr/local/lib/bootstrap /usr/local/lib/bootstrap/bwrap
+```
+
+Then add to the `security` section of the global config: `"sandbox": { "bwrapPath": "/usr/local/lib/bootstrap/bwrap" }`, and run one Codex mission (`npm run test:live` or a real mission) to verify live. On failure: `journalctl -k | grep 'apparmor="DENIED"' | tail`.
+
+Rollback:
+
+```
+sudo scripts/uninstall-codex-nested-sandbox.sh --dry-run
+sudo scripts/uninstall-codex-nested-sandbox.sh
+# then remove "sandbox": { "bwrapPath": ... } from the global config
+# (while it points to a missing file, Bootstrap refuses to start sandboxes: fail closed)
+```
+
+What it protects. Codex keeps its own command sandbox (`workspace-write`: no network for commands, writes limited to the workspace) inside Bootstrap's sandbox (filesystem view, private home, network namespace with egress proxy, hidden Bootstrap home). Neither is disabled. Other users of `/usr/bin/bwrap` on the host keep the stock restriction.
+
+Residual risk (honest):
+
+- Any process that can execute `/usr/local/lib/bootstrap/bwrap` gets what an unrestricted user namespace host allows: user namespaces with capabilities inside them, and the kernel attack surface that comes with them (the reason Ubuntu restricts them). That includes code running as the same user outside Bootstrap, and code running inside Bootstrap's sandbox (the agent itself), not only Codex's inner sandbox. With `--group`, other local users who are not in the group are kept out; same-user code cannot be separated by file permissions.
+- AppArmor does not confine files, network or IPC for processes under `bootstrap_bwrap` (as for an unconfined process); isolation comes from the bubblewrap arguments, not from the profile.
+- If `/usr/bin/bwrap` is updated, the copy is not: re-run the installer after a bubblewrap security update (it is idempotent and replaces a differing copy).
+- The profile has not been loaded and exercised on this host (no root during development). The self-test and one live Codex mission are required before relying on it.
 
 ### Limits and residual risks
 
-- No distinct system identity: the approval service runs in the orchestrator, as the user, outside the sandbox. Anything running as the user outside the sandbox can read the keys.
+- No distinct system identity by default: the approval service runs in the orchestrator, as the user, outside the sandbox. Anything running as the user outside the sandbox can read the keys. The opt-in separate approver identity (next section) moves the grant signing key and the passphrase hash to a dedicated system user; see its own limits.
 - A socket that a host process creates inside a bound tree (typically the workspace) after the sandbox started is reachable from the sandbox (verified, documented residual of N-02).
 - The approver passphrase stops the cheap self-grant, but an unconfined agent (AGENT_FIRST) still runs as the same user: it can read the passphrase hash and try to guess it offline, and it can read the signing keys directly. Only a separate system identity closes this; high-risk grants are therefore disabled in AGENT_FIRST.
 - Only agents launched by Bootstrap missions are confined. An agent session the user starts directly (AGENT_FIRST mode, `mission interactive` with the sandbox disabled, or a plain Claude Code or Codex session) runs unconfined; the guard hook and git hooks there are safety nets, not a boundary.
@@ -260,17 +342,94 @@ Codex sandboxes its own commands with bubblewrap. On hosts that forbid nested un
 - Session state saved for continuations is agent-written; it is restored only into the same task's sandbox and never read by Bootstrap.
 - Serialization across separate Bootstrap processes relies on RUNNING mission records of the same project store; two different Bootstrap homes on one workspace are not coordinated.
 - Toolchain directories under the home that appear on `PATH` are bound read-only; their content is readable by the agent.
-- Known limitations accepted at the close of audit 4.13 (all LOW or INFO, none blocking at Level A):
-  - A413-01: a git alias defined through the environment (`GIT_CONFIG_PARAMETERS`, `GIT_CONFIG_COUNT` with `GIT_CONFIG_KEY_n`/`GIT_CONFIG_VALUE_n`, or `--config-env`) is not seen by the guard hook.
-  - A413-02: calling git's internal binaries directly (for example `/usr/lib/git-core/git-push`, `git-send-pack`, `git-commit`, `git-reset`) is not classified as protected.
-  - A413-03: the frontend `visibleText` marks fewer invisible characters than the backend filter (variation selectors, U+2800, lone surrogates, private use and noncharacters are not marked).
-  - A413-04: two benign commands are blocked by the guard (`grep -rn "git push" docs`, `git commit --help`).
-  - A413-05: some history-changing git commands have no rule (`git reset --keep`, `git update-ref -d`, `git branch -f`).
-  - A413-06: the recursion into `env -S` is not covered by a test.
-  - A413-07: two frontend tests can time out on a heavily loaded machine; they pass when run alone.
-  These confirm that outside a Bootstrap mission sandbox the guard hook is a safety net, not a boundary.
+- The known limitations accepted at the close of audit 4.13 (A413-01 to A413-07) are fixed in Cycle 2.14. Still true: outside a Bootstrap mission sandbox the guard hook is a safety net, not a boundary. A script file, an interpreter (`node -e`, `python -c`) or a shell given a script file can still run anything, and the hook cannot see variables the agent's own process already exported before the Bash call.
 - Requires Linux with bubblewrap and unprivileged user namespaces. Elsewhere missions are refused unless the human disables the sandbox globally (`security.agentSandbox = "disabled-unsafe"`), which removes the whole boundary and is audited.
 - Projects in the legacy layout must be relocated before missions run.
+
+## Separate approver identity
+
+Opt-in. The default stays the in-process single-user mode described above. In daemon mode the grant signing key and the approver passphrase hash belong to a dedicated system user, `bootstrap-approver`, and the Bootstrap runtime (running as you) holds only a public key.
+
+### Design
+
+- `bootstrap-approverd` (`runtime/cli/approverd.mjs`, logic in `runtime/security/approverd.mjs`) runs as `bootstrap-approver` under systemd. Its home `/var/lib/bootstrap-approver` is 0700 and holds `keys/approver-ed25519.pem` (Ed25519 private key, 0600), `keys/passphrase.json` (scrypt hash, 0600) and `state/ledger.json` (every grant issued, its uses and revocations, 0600). The daemon refuses to start when its home or key directories are not 0700 and owned by it, or a key file is not a private regular file.
+- The daemon runs a root-owned copy of the runtime and of the node binary under `/opt/bootstrap-approver`, so it never executes code that your account can modify.
+- Transport: a Unix stream socket `/run/bootstrap-approver/approverd.sock`, one JSON line per request and per response (`runtime/security/approver-protocol.mjs`, protocol `bootstrap-approver/1`). Operations: `hello`, `pubkey`, `authenticate`, `grant`, `consume`, `revoke`. Anything else, malformed JSON, a line over 16 KiB, or a missing protocol tag is refused.
+- Who may connect. Node does not expose `SO_PEERCRED`, so the daemon cannot read the uid of the connecting process, and it does not pretend to. Access is enforced by the kernel through file permissions: the socket directory is owned by `bootstrap-approver:bootstrap-approval` with mode 0750 and the socket is 0660, so only members of the group `bootstrap-approval` (your account, added by the install script) can connect. Inside that group the daemon trusts nothing a client says: a grant, a revocation or an authentication needs the approver passphrase, which the daemon verifies itself and throttles (5 wrong attempts lock it for 15 minutes); a uid a client might send is not used.
+- Grants. `bootstrap approve APPROVAL_ID` (or `bootstrap approval grant APPROVAL_ID`, same flow in daemon mode) shows the request, reads the passphrase from your terminal without echo and sends the request with the passphrase to the daemon. The daemon validates the fields, checks the passphrase and signs a grant bound to the approval id, action, target, environment, scope, task and mission context, expiry, number of uses and a random nonce. It issues at most one grant per approval id.
+- Verification. The runtime pins the public key from `/etc/bootstrap-approver/approver.pub`. It refuses the key file, its directory, the socket and the socket directory when they are owned by your own account, are symbolic links or are writable by others: otherwise a process running as you could swap the key and mint grants, or put up an impostor socket and collect the passphrase. An APPROVED record is usable only if its grant verifies against the pinned key and matches the record exactly (a changed target, more uses or a later expiry make it unusable).
+- Uses. Each use of a grant is counted by the daemon: the runtime sends the grant and a fresh random challenge, the daemon checks its ledger (known nonce, not revoked, not expired, uses left), increments it and returns a signed receipt bound to the challenge and the grant. Rolling the local approval store back to an earlier copy therefore does not give a second use (replay refused), and a revocation is recorded by the daemon as well.
+- Fail closed. With `security.approver.mode = "daemon"`, a missing or invalid public key, a missing socket, a wrong owner, a timeout, a bad signature or any refusal is a denial: nothing is granted and no protected operation runs. Records approved in the in-process mode carry no daemon grant and are not usable in daemon mode.
+
+### Configuration (global config only)
+
+| Key | Default | Effect |
+|---|---|---|
+| `security.approver.mode` | `"in-process"` (key absent) | `"daemon"` uses the separate approver identity; any other value is refused at start. |
+| `security.approver.socket` | `/run/bootstrap-approver/approverd.sock` | Daemon socket. |
+| `security.approver.publicKeyFile` | `/etc/bootstrap-approver/approver.pub` | Pinned public key. |
+| `security.approver.insecureAllowSameUid` | `false` | Lifts the owner checks. Tests only: with it, a process running as you can replace the key. |
+
+### Install (run by you, as root)
+
+Review the scripts first; both print every action, are idempotent and accept `--dry-run`, which changes nothing and does not need root.
+
+```
+cd /path/to/bootstrap-orchestrator
+scripts/install-approver-identity.sh --dry-run --client-user "$USER"
+sudo scripts/install-approver-identity.sh --client-user "$USER"
+sudo -u bootstrap-approver /opt/bootstrap-approver/bin/node /opt/bootstrap-approver/runtime/cli/approverd.mjs set-passphrase --home /var/lib/bootstrap-approver
+```
+
+Choose a passphrase different from the in-process one. Log out and back in so that your account picks up the `bootstrap-approval` group, then add to `~/.bootstrap/config.json`:
+
+```
+"security": { "approver": { "mode": "daemon", "socket": "/run/bootstrap-approver/approverd.sock", "publicKeyFile": "/etc/bootstrap-approver/approver.pub" } }
+```
+
+After an update of the repository, run the install command again: it refreshes the root-owned copy of the runtime and restarts the daemon, and never replaces the key.
+
+### Verify
+
+```
+systemctl status bootstrap-approverd.service
+sudo ls -ld /var/lib/bootstrap-approver /var/lib/bootstrap-approver/keys      # drwx------ bootstrap-approver
+sudo ls -l /var/lib/bootstrap-approver/keys                                   # -rw------- approver-ed25519.pem, passphrase.json
+ls -ld /run/bootstrap-approver && ls -l /run/bootstrap-approver/approverd.sock # drwxr-x--- and srw-rw---- bootstrap-approver bootstrap-approval
+cat /var/lib/bootstrap-approver/keys/passphrase.json                          # as you: Permission denied
+id -nG | tr ' ' '\n' | grep -x bootstrap-approval
+bootstrap approver status                                                     # reachable, key matches
+```
+
+Then request a test approval and grant it with `bootstrap approve APPROVAL_ID`.
+
+### Rollback
+
+1. Set `security.approver.mode` back to `"in-process"` (or delete the `approver` key) in `~/.bootstrap/config.json`. Do this first: in daemon mode Bootstrap fails closed without the daemon.
+2. Remove the service, the pinned key, the runtime copy and your group membership, keeping the daemon home and its key:
+   ```
+   scripts/uninstall-approver-identity.sh --dry-run --client-user "$USER"
+   sudo scripts/uninstall-approver-identity.sh --client-user "$USER"
+   ```
+3. To also delete the daemon home (private key, passphrase hash, ledger), the user and the group: `sudo scripts/uninstall-approver-identity.sh --client-user "$USER" --purge`. Grants signed with the deleted key can never be verified again.
+
+### What it protects
+
+- A process running as you (an unconfined agent included) cannot read the grant signing key or the passphrase hash, so it cannot mint a grant or guess the passphrase offline; online guesses go through the daemon and are throttled.
+- Editing the approval store, re-signing it with the store HMAC key (which is still readable by your account), copying a grant to another record, extending a grant, replaying a used grant from a backup or reusing a revoked one are all refused.
+- An impostor daemon or a swapped public key placed by your account is refused by the owner checks.
+
+### What it does not protect
+
+- Your terminal. The passphrase is typed into a Bootstrap process running as you. A process running as you can read your terminal (for example by attaching to it or replacing the `bootstrap` command in your PATH), capture the passphrase and then ask the daemon for grants. A daemon-owned TTY prompt is not implemented; the residual risk is documented, not closed. A same-user attacker can also display a different request than the one sent for signature.
+- Group membership is the only connection control (no `SO_PEERCRED` in Node). Any process running as a member of `bootstrap-approval` can talk to the daemon; without the passphrase it can only call `hello`, `pubkey` and, with a grant it already holds, `consume`.
+- `consume` is reachable by group members: a process holding a valid grant can spend its remaining uses without running the operation. This can only deny, never extend authority.
+- The local store HMAC key and the audit key stay readable by your account: they still detect tampering by processes that cannot read them, nothing more. The daemon ledger is the authority for grants and uses.
+- Root, and anyone who can run commands as `bootstrap-approver`, can read the key. The daemon does not protect against a compromised root.
+- The in-process passphrase and keys under `~/.bootstrap/keys` are not removed or migrated; they stay as they are.
+- The AGENT_FIRST restriction on high-risk grants stays in force in daemon mode, because the terminal capture risk above remains.
+
+Tests run the daemon as the same user with a temporary home (`tests/security/approver-identity.test.mjs`). The install and uninstall scripts are covered by `bash -n` and a `--dry-run` run only; they have not been executed as root by the test suite.
 
 ## Security configuration reference
 
@@ -283,6 +442,7 @@ All keys are read from the global configuration (`~/.bootstrap/config.json`) onl
 | `security.agentEnvPassthrough` | none | Extra variable names (or `PREFIX*`) passed to agents. The never-pass list always wins. |
 | `security.validationEnvPassthrough` | none | Extra variable names passed to sandboxed quality gates and tests. |
 | `security.sensitiveWorkspacePaths` | none | Extra workspace paths whose change forces REVIEW. |
+| `security.sandbox.bwrapPath` | unset (`/usr/bin/bwrap`) | Dedicated bubblewrap for providers that nest their own sandbox (Codex). Global only; must be root-owned, not group/other-writable, not a link, else fail closed. See "Codex nested sandbox (dedicated AppArmor profile)". |
 | `security.sandboxExtraWritable` | none | Extra writable paths inside the sandbox. Intended for tests; every entry widens the boundary. |
 | `security.allowAgentPermissionBypass` | `false` | Allows provider native modes that disable the CLI's own protections. |
 | `providers.ai.<id>.baseUrl`, `apiKeyEnv`, `research.*` destinations | defaults | Global config only; ignored in project files (N-01). |

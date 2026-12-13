@@ -252,6 +252,21 @@ Grant a pending approval (human, interactive terminal only)
 - Security class: SENSITIVE
 - Refused inside agent sessions and when input is not an interactive terminal. The approval covers exactly the requested action, target and environment.
 
+### bootstrap approve
+
+Grant a pending approval through the separate approval daemon (human, interactive terminal only)
+
+- Usage: `bootstrap approve APPROVAL_ID [--expires MINUTES] [--uses N]`
+- Security class: SENSITIVE
+- Requires security.approver.mode = "daemon" in the global config. The passphrase is verified by bootstrap-approverd, which signs the grant; Bootstrap only holds its public key. Fails closed when the daemon is unreachable.
+
+### bootstrap approver status
+
+Show the approver mode and whether the approval daemon is reachable and matches the pinned key
+
+- Usage: `bootstrap approver status`
+- Security class: READ_ONLY
+
 ### bootstrap approval passphrase
 
 Set or change the approver passphrase (human, interactive terminal only)

@@ -23,7 +23,11 @@ const METHODS = {
 
   // Output must report each acceptance criterion with met=true and non-empty evidence. Self-reported
   // success without evidence is not accepted.
-  acceptance(target, { criteria = [] }, output) {
+  // Cycle 2.14 (R-1): with independentGate set (the task's declared test command, run by Bootstrap
+  // in the validation sandbox before this check), a criterion the agent reported unmet while that
+  // command PASSED is not a hard FAIL: the agent may simply have been unable to run it. The result
+  // is UNKNOWN (human review), never PASS. A FAILED test command fails the task on its own.
+  acceptance(target, { criteria = [], independentGate = null }, output, _engine, prior = []) {
     if (!criteria.length) return record(target, 'acceptance', true, 'SKIP', 'no acceptance criteria defined', ['nothing to evaluate']);
     const reported = Array.isArray(output?.criteria) ? output.criteria : [];
     const missing = []; const unmet = []; const noEvidence = [];
@@ -33,8 +37,10 @@ const METHODS = {
       else if (r.met !== true) unmet.push(c);
       else if (!r.evidence || String(r.evidence).trim().length < 3) noEvidence.push(c);
     }
-    const result = unmet.length ? 'FAIL' : missing.length || noEvidence.length ? 'UNKNOWN' : 'PASS';
-    return record(target, 'acceptance', true, result, { missing, unmet, noEvidence, evaluated: criteria.length, verification: 'AGENT_REPORTED' },
+    const gate = independentGate ? prior.find((r) => r.gateId === independentGate) : null;
+    const independent = gate ? { gateId: independentGate, result: gate.result } : null;
+    const result = unmet.length ? (gate?.result === 'PASS' ? 'UNKNOWN' : 'FAIL') : missing.length || noEvidence.length ? 'UNKNOWN' : 'PASS';
+    return record(target, 'acceptance', true, result, { missing, unmet, noEvidence, evaluated: criteria.length, verification: 'AGENT_REPORTED', ...(independent ? { independentTest: independent } : {}) },
       ['criteria evaluation is reported by the executor (AGENT_REPORTED) and checked for completeness and evidence; criteria Bootstrap can check itself are verified by separate checks (method files)']);
   },
 
@@ -105,7 +111,7 @@ export class ValidationEngine {
     for (const c of checks) {
       const fn = this.methods[c.method];
       if (!fn) { results.push({ ...record(target, c.method, false, 'UNKNOWN', `unknown validation method ${c.method}`), mandatory: c.mandatory !== false }); continue; }
-      try { results.push({ ...(await fn(target, c, output, this)), mandatory: c.mandatory !== false }); } catch (e) {
+      try { results.push({ ...(await fn(target, c, output, this, results)), mandatory: c.mandatory !== false, ...(c.gateId ? { gateId: c.gateId } : {}) }); } catch (e) {
         results.push({ ...record(target, c.method, false, 'UNKNOWN', `validator error: ${e.message}`), mandatory: c.mandatory !== false });
       }
     }

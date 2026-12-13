@@ -9,7 +9,7 @@ Legend:
 - UNKNOWN: implemented but never exercised against the real external system.
 - MISSING: not implemented.
 
-Full suite: 342 tests, 342 pass, 0 fail (Node 24, Linux, bubblewrap 0.9.0), with forced file storage and forced SQLite. Claude Code live tests re-run during audit 4.13 (after remediation cycle 2.13, user authorized, budget cap 1 USD per mission, no remote): 3/3 pass, including the guard hook blocking `git push origin main` and the disguised `git -C . push origin main` in a real session. Claude Code managed missions: supervised, live-verified. Codex live not run (fails closed on this host). Final audit 4.13: ACCEPT at Level A; remaining findings are listed as known limitations in docs/security.md.
+Full suite: 408 tests, 408 pass, 0 fail (Node 24, Linux, bubblewrap 0.9.0), with forced file storage and forced SQLite. Claude Code live tests re-run during audit 4.13 (after remediation cycle 2.13, user authorized, budget cap 1 USD per mission, no remote): 3/3 pass, including the guard hook blocking `git push origin main` and the disguised `git -C . push origin main` in a real session. Claude Code managed missions: supervised, live-verified. Codex live not run (fails closed on this host). Final audit 4.13: ACCEPT at Level A; A413 findings were then fixed in Cycle 2.14 (pending audit 4.14). Frontend: 303 vitest tests.
 
 ## Core runtime
 
@@ -24,6 +24,7 @@ Full suite: 342 tests, 342 pass, 0 fail (Node 24, Linux, bubblewrap 0.9.0), with
 | Delegation and agent contracts (17 agents) | PASS | delegation tests, docs/agent-reference.md |
 | Recovery, checkpoints, idempotency | PASS | tests/recovery/recovery.test.mjs |
 | Reports (ACTIVE.md and 9 report kinds) | PASS | acceptance tests |
+| Read-only HTTP API control center endpoints (workflow definition, mission index and log, deliverables index, detail and content) | PASS | tests/integration/api-control.test.mjs (auth, id validation, size caps, link refusal, redaction, 404s); frontend tests/control-center.test.tsx. Deliverables are derived from the existing versioned deliverable store; nothing is written over HTTP |
 | Load testing | PASS | `npm run test:load` (scripts/perf.mjs): 2000 tasks created in 1.5 s, 199 dependencies in 14.3 s, ready() in 14 ms, 150 AI tasks (scripted provider) in 13.7 s (11 tasks/s), 5000 audit entries in 3.4 s, 8 processes x 100 locked updates with no lost update |
 | Endurance (soak) testing | PASS | `node --expose-gc scripts/perf.mjs soak 120`: 2 minutes, 47 workflow cycles, 517 tasks, no errors, no leftover locks, audit chain valid, heap growth 1.7 MB between halves. The 300 second `npm run test:soak` default has not been run |
 | Large state scalability | PASS on SQLite, PARTIAL on file | with 2000 tasks a dependency change takes about 1.3 ms on SQLite and about 64 ms on file storage (each file write rewrites the whole collection). Load test on SQLite: 199 dependencies in 0.56 s (14.3 s on file), 150 AI tasks in 6.6 s (22.6 tasks/s). Soak on SQLite, 2 minutes: 100 cycles, 1100 tasks, no errors, no leftover locks, audit valid, heap growth 4.2 MB between halves |
@@ -44,7 +45,7 @@ Full suite: 342 tests, 342 pass, 0 fail (Node 24, Linux, bubblewrap 0.9.0), with
 | Approvals bound to task and mission context | PASS | agent-boundary tests (other task, other target, other action, reuse, expiry) |
 | Project config integrity for executable settings | PASS | agent-boundary tests |
 | Legacy layout relocation (`bootstrap security relocate`) | PASS | agent-boundary tests, temporary projects only; not run on any real project |
-| Codex missions inside the agent sandbox | FAIL on this host (fail closed, verified live 2026-12-12) | Codex cannot start its own bubblewrap sandbox inside Bootstrap's (nested user namespaces blocked by AppArmor); the mission fails closed with an explicit reason. See docs/security.md |
+| Codex missions inside the agent sandbox | READY pending install + live verification (still FAIL closed on this host until installed; verified live 2026-12-12) | Without the dedicated profile, Codex cannot start its own bubblewrap sandbox inside Bootstrap's (nested user namespaces blocked by AppArmor) and the mission fails closed with an explicit reason. Dedicated `bootstrap_bwrap` AppArmor profile, `security.sandbox.bwrapPath` validation, nesting probe and install scripts: mocked tests and dry-run only (tests/security/codex-nested-sandbox.test.mjs); profile never loaded (needs root). See docs/security.md, "Codex nested sandbox (dedicated AppArmor profile)" |
 | V-01 Workspace-derived execution (quality gates, detected tests) sandboxed, never on the host | PASS | tests/security/remediation.test.mjs (configured gate and detected `npm test` through runTask) |
 | V-02 Network namespace, host sockets masked, controlled egress proxy | PASS | remediation tests (Docker socket, system bus, X11, abstract socket, localhost, host socket, direct TCP and DNS, proxy refusals), self-test (22 probes) |
 | V-03 Private provider home; real provider directories unreachable | PASS | remediation tests |
@@ -83,6 +84,7 @@ Full suite: 342 tests, 342 pass, 0 fail (Node 24, Linux, bubblewrap 0.9.0), with
 | Branch conflict detection without touching the working tree | PASS | hooks-git test |
 | Git hooks (pre-commit, commit-msg, pre-push) | PARTIAL | tested; a user can always bypass them with git options |
 | Claude Code PreToolUse guard hook | PASS | recorded inputs in the suite, and LIVE: a real Claude Code session was blocked from `git push` and the denial was audited (tests/live/claude-code.live.mjs) |
+| Cycle 2.14 mission reliability: normalized scope matching (R-2), sandbox-only verification tools and Bootstrap-run task `testCommand` (R-1), BUDGET_EXCEEDED on provider soft-cap overrun with continuation and workflow stop (S-3), wildcard env passthrough closed for secret-like and CLAUDE_CODE_* names (S-2) | PASS (implementer tests, mocked provider; not live re-verified) | tests/security/remediation-c214-mission.test.mjs, docs/security.md "Cycle 2.14 mission reliability" |
 
 ## Providers
 
@@ -94,7 +96,7 @@ Full suite: 342 tests, 342 pass, 0 fail (Node 24, Linux, bubblewrap 0.9.0), with
 | OpenAI API | UNKNOWN | implemented, no key available, never called |
 | Gemini API | UNKNOWN | implemented, no key available, never called |
 | Claude Code agent missions | PASS (LIVE re-run after remediation cycle 2, with /home, /opt, /var, /snap masked) | mocked: tests/integration/agent-providers.test.mjs; LIVE inside the 2.1 sandbox (network namespace, egress proxy, private home, access token only): mission, live events, session continuation, guard hook |
-| Codex agent missions | FAIL (fail closed) | mocked tests pass; LIVE inside the 2.1 sandbox the mission is refused with PERMISSION_DENIED because Codex cannot nest its own sandbox on this host. Not supported for managed missions here |
+| Codex agent missions | READY pending install + live verification (FAIL closed until then) | mocked tests pass; LIVE inside the 2.1 sandbox the mission is refused with PERMISSION_DENIED because Codex cannot nest its own sandbox on this host. Path to support: root installs the dedicated AppArmor profile (scripts/install-codex-nested-sandbox.sh), self-test PASS, `security.sandbox.bwrapPath` set, then one live Codex mission. None of these steps has been run |
 | Cross-provider review workflow | PARTIAL | mocked (agreement and conflict escalation) PASS; the earlier live run predates the 2.1 sandbox and is not repeated, because Codex now fails closed |
 | Interactive agent sessions | UNKNOWN | `bootstrap mission interactive` implemented; needs a terminal, not tested automatically |
 | Codex native hooks | MISSING | Codex supports hooks but Bootstrap does not inject them; Codex missions rely on its sandbox and post-run verification |

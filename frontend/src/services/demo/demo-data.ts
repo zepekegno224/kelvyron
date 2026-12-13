@@ -153,7 +153,7 @@ export const demoApprovals: Approval[] = [
   { id: 'apr-55aa10', status: 'APPROVED', action: 'plan.approve', class: 'LOCAL_WRITE', target: 'implementation-plan-approval', environment: 'billing-api', scope: 'workflow gate run-sd-0142', requestedBy: 'orchestrator', requestedAt: at(150), expiresAt: null, taskId: 'task-sd-plan', context: null, auditRef: 'audit#1790', decidedBy: 'human (cli)' },
   { id: 'apr-0e7731', status: 'REJECTED', action: 'net.fetch', class: 'EXTERNAL', target: 'https://example.com/pricing', environment: 'launch-lab', scope: 'one GET request', requestedBy: 'growth-manager', requestedAt: at(400), expiresAt: null, taskId: null, context: 'Fetch competitor pricing page.', auditRef: 'audit#1702', decidedBy: 'human (cli)' },
   { id: 'apr-9d2f66', status: 'EXPIRED', action: 'git.push', class: 'EXTERNAL', target: 'origin/docs/runbook', environment: 'ops-handbook', scope: 'single push', requestedBy: 'content-writer', requestedAt: at(60 * 27), expiresAt: at(60 * 26), taskId: 'task-ops-index', context: null, auditRef: 'audit#1650', decidedBy: null },
-].map((a) => ({ decidedBy: null, ...a }) as Approval);
+].map((a) => ({ decidedBy: null, integrity: 'VALID', ...a }) as Approval);
 
 export const demoSecurityReport: SecurityReport = {
   selfTestAt: at(30),
@@ -220,7 +220,7 @@ export const demoArchiveApprovals: Approval[] = Array.from({ length: 71 }, (_, i
     id: `apr-arc-${pad(i)}`, status, action: i % 2 ? 'git.push' : 'fs.write', class: i % 2 ? 'EXTERNAL' : 'LOCAL_WRITE',
     target: i % 2 ? `origin/docs/refresh-${i}` : `ops-handbook/pages/page-${i}.md`, environment: 'ops-handbook', scope: 'single change',
     requestedBy: 'content-writer', requestedAt: at(DAY_MIN * 3 + i * 120), expiresAt: null, taskId: null, context: null,
-    auditRef: `audit#${1500 - i}`, decidedBy: status === 'EXPIRED' ? null : 'human (cli)',
+    auditRef: `audit#${1500 - i}`, decidedBy: status === 'EXPIRED' ? null : 'human (cli)', integrity: 'VALID',
   };
 });
 

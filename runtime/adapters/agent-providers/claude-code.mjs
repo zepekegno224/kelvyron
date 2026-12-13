@@ -16,6 +16,26 @@ const HOOK = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'in
 // sets security.allowAgentPermissionBypass (never from project config).
 export const CLAUDE_BYPASS_MODES = new Set(['bypassPermissions']);
 
+// Verification commands (cycle 2.14, campaign finding R-1). In the default acceptEdits mode Claude
+// Code asks before any Bash command, and a non-interactive mission cannot answer, so an agent could
+// not run the tests that prove its own work. Inside the Bootstrap sandbox only, a small explicit set
+// of test runners is pre-approved through --allowedTools. Trade-off: "Bash(node:*)" lets the agent
+// run arbitrary JavaScript with node. That code runs with the agent's own rights inside the sandbox
+// (private home and /tmp, read-only .git and .bootstrap, no network except the egress proxy), and
+// the Bootstrap PreToolUse guard hook still classifies every Bash command before Claude Code's
+// permission check, so the enforcement layers are unchanged; only Claude Code's own prompt is skipped
+// for these commands. Without the sandbox (or for read-only missions) nothing is pre-approved.
+// Configurable with providers.agents["claude-code"].verificationTools ([] disables it). Entries
+// outside VERIFICATION_TOOL_PATTERN are ignored and reported, never passed.
+export const DEFAULT_VERIFICATION_TOOLS = Object.freeze(['Bash(node --test:*)', 'Bash(node:*)', 'Bash(npm test:*)', 'Bash(npm run test:*)', 'Bash(npx vitest:*)', 'Bash(npx jest:*)', 'Bash(pnpm test:*)', 'Bash(yarn test:*)']);
+export const VERIFICATION_TOOL_PATTERN = /^Bash\((node|node --test|npm test|npm run test(:[\w-]+)?|npx (vitest|jest|mocha|tsc)|pnpm test|yarn test|pytest|python3? -m pytest|go test|cargo test)(:\*)?\)$/;
+export function verificationTools(config = {}) {
+  const list = Array.isArray(config.verificationTools) ? config.verificationTools : DEFAULT_VERIFICATION_TOOLS;
+  const allowed = []; const rejected = [];
+  for (const t of list) (typeof t === 'string' && VERIFICATION_TOOL_PATTERN.test(t) ? allowed : rejected).push(String(t).slice(0, 80));
+  return { allowed: [...new Set(allowed)], rejected };
+}
+
 // Normalizes one stream-json line into a Bootstrap event (or null for noise).
 export function normalizeClaudeEvent(e) {
   if (!e || typeof e !== 'object') return null;
@@ -107,8 +127,10 @@ export class ClaudeCodeProvider extends AgentProvider {
     return this.config.permissionMode ?? 'acceptEdits';
   }
 
-  args(mission, { projectRoot, cwd, resumeSessionId, readOnly }) {
+  args(mission, { projectRoot, cwd, resumeSessionId, readOnly, sandboxed = false }) {
     const args = [...this.prefixArgs(), '-p', '--output-format', 'stream-json', '--verbose', '--permission-mode', this.permissionMode(readOnly), '--settings', this.settings(projectRoot ?? cwd)];
+    // Pre-approved verification commands: only inside the Bootstrap sandbox, never read-only.
+    if (sandboxed && !readOnly) { const { allowed } = verificationTools(this.config); if (allowed.length) args.push('--allowedTools', allowed.join(',')); }
     if (this.config.sessionPersistence === false) args.push('--no-session-persistence');
     if (resumeSessionId) args.push('--resume', resumeSessionId);
     if (this.config.model) args.push('--model', this.config.model);
@@ -136,7 +158,7 @@ export class ClaudeCodeProvider extends AgentProvider {
         onEvent?.(safe);
       }
     };
-    const run = await runProcess({ command: this.command(), args: this.args(mission, { projectRoot, cwd, resumeSessionId, readOnly }), cwd, env: agentEnv(this.env, { missionId: mission.id, projectRoot: projectRoot ?? cwd }), outFile: f.out, errFile: f.err, timeoutMs, onSpawn, stdin: missionPrompt(mission), onLine, signal, sandbox });
+    const run = await runProcess({ command: this.command(), args: this.args(mission, { projectRoot, cwd, resumeSessionId, readOnly, sandboxed: Boolean(sandbox) }), cwd, env: agentEnv(this.env, { missionId: mission.id, projectRoot: projectRoot ?? cwd }), outFile: f.out, errFile: f.err, timeoutMs, onSpawn, stdin: missionPrompt(mission), onLine, signal, sandbox });
     const stderr = readText(f.err);
     const text = redactString(resultEvent?.result ?? lastText ?? '');
     const u = resultEvent?.usage;

@@ -40,9 +40,20 @@ export function createMissionHome() {
 // declared credential cannot be provided safely.
 // The one environment passthrough policy (audit N-11), used for agents and for workspace-derived
 // commands alike: a listed name (or PREFIX*) is passed only if it is not on the never-pass list.
-export function passthroughEnv(hostEnv, names = []) {
+// Cycle 2.14 (campaign S-2): a wildcard (PREFIX*) never matches a secret-like name or a host Claude
+// Code session variable; such a variable passes only when listed by its exact name. Host Claude Code
+// variables carrying a credential (CLAUDE_CODE_*TOKEN*, *KEY*, *SECRET*) pass only when the provider
+// profile itself declares them (explicit allowlist: CLAUDE_CODE_OAUTH_TOKEN for claude-code).
+export const SECRETISH = /TOKEN|SECRET|PASSW|CREDENTIAL|COOKIE|SESSION|(^|_)(API_?)?KEY($|_)|^CLAUDE_CODE_|^CLAUDECODE/i;
+export const CLAUDE_CODE_CREDENTIAL = /^CLAUDE_CODE_.*(TOKEN|SECRET|KEY|PASSW|CREDENTIAL|SESSION)/i;
+export function passthroughEnv(hostEnv, names = [], { allowCredentialNames = [] } = {}) {
   const out = {};
-  for (const [k, v] of Object.entries(hostEnv)) if (v != null && names.some((p) => nameMatches(k, p)) && !NEVER_PASS.test(k)) out[k] = v;
+  const matches = (k, p) => (p.endsWith('*') ? !SECRETISH.test(k) && nameMatches(k, p) : k === p);
+  for (const [k, v] of Object.entries(hostEnv)) {
+    if (v == null || NEVER_PASS.test(k) || !names.some((p) => matches(k, p))) continue;
+    if (CLAUDE_CODE_CREDENTIAL.test(k) && !allowCredentialNames.includes(k)) continue;
+    out[k] = v;
+  }
   return out;
 }
 
@@ -52,7 +63,7 @@ export function buildIsolatedEnv({ hostEnv, profile = {}, missionHome, config, m
   for (const k of BASE_ENV) if (hostEnv[k] != null) env[k] = hostEnv[k];
   env.HOME = missionHome; env.TMPDIR = '/tmp';
   const passthrough = [...(profile.env ?? []), ...(config?.security?.agentEnvPassthrough ?? [])];
-  Object.assign(env, passthroughEnv(hostEnv, passthrough));
+  Object.assign(env, passthroughEnv(hostEnv, passthrough, { allowCredentialNames: (profile.env ?? []).filter((n) => !n.endsWith('*')) }));
   for (const [k, rel] of Object.entries(profile.homeEnv ?? {})) { const d = join(missionHome, rel); mkdirSync(d, { recursive: true, mode: 0o700 }); env[k] = d; }
   for (const c of profile.credentials ?? []) {
     if (c.kind === 'env') { for (const n of c.names) if (hostEnv[n] && !NEVER_PASS.test(n)) env[n] = hostEnv[n]; continue; }

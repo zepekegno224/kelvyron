@@ -27,7 +27,10 @@ import { redactString } from './secret-redaction.mjs';
 export const EXECUTION_CLASS = Object.freeze({ WORKSPACE_DERIVED: 'WORKSPACE_DERIVED_EXECUTION', TRUSTED_BOOTSTRAP: 'TRUSTED_BOOTSTRAP_EXECUTION' });
 
 export async function openAgentBoundary({ config, paths, audit, guard, mission, provider, hostEnv = process.env, readOnly = false }) {
-  const sb = await prepareSandbox({ config, paths, audit, missionId: mission.id, env: hostEnv });
+  // A provider that starts its own bubblewrap sandbox (Codex) declares nestedSandbox: it then runs
+  // through the dedicated bubblewrap path when one is configured (see agent-sandbox.mjs).
+  const nested = Boolean(provider.isolationProfile?.(hostEnv)?.nestedSandbox);
+  const sb = await prepareSandbox({ config, paths, audit, missionId: mission.id, env: hostEnv, nested });
   if (!sb.sandboxed) return { sandboxed: false, sandbox: null, close: async () => {}, info: sb };
   const opened = [];
   try {
@@ -55,12 +58,12 @@ export async function openAgentBoundary({ config, paths, audit, guard, mission, 
       wrap: ({ command, args, cwd }) => {
         const exe = resolveExecutable(command, hostEnv) ?? command;
         const extraReadOnly = exe.startsWith('/') ? [join(exe, '..')] : [];
-        const w = buildSandbox({ command: exe, args, cwd, projectRoot: paths.root, home: paths.home, readOnly, network: proxy ? { socket: proxy.socket, port: RELAY_PORT } : null, missionHome, exchangeDir, brokerDir: broker.dir, extraWritable: config?.security?.sandboxExtraWritable ?? [], extraReadOnly, hostEnv });
+        const w = buildSandbox({ command: exe, args, cwd, projectRoot: paths.root, home: paths.home, readOnly, network: proxy ? { socket: proxy.socket, port: RELAY_PORT } : null, missionHome, exchangeDir, brokerDir: broker.dir, extraWritable: config?.security?.sandboxExtraWritable ?? [], extraReadOnly, hostEnv, bwrap: sb.bwrap });
         cleanups.push(w.cleanup);
         return { command: w.command, args: w.args, env };
       },
     };
-    audit?.record('mission.sandbox.started', { id: mission.id, provider: provider.id, check: sb.selfTest, readOnly, egress: allow, envNames: Object.keys(env).filter((k) => !/TOKEN|KEY|SECRET/i.test(k)), credentialNotes: notes }, 'orchestrator');
+    audit?.record('mission.sandbox.started', { id: mission.id, provider: provider.id, check: sb.selfTest, bwrap: sb.bwrap, nested: sb.nested ?? null, readOnly, egress: allow, envNames: Object.keys(env).filter((k) => !/TOKEN|KEY|SECRET/i.test(k)), credentialNotes: notes }, 'orchestrator');
     return {
       sandboxed: true, sandbox, info: { ...sb, egress: allow, notes, brokerSocket: broker.socket, egressSocket: proxy?.socket ?? null },
       close: async () => { for (const c of cleanups) c(); for (const f of opened.reverse()) { try { await f(); } catch { /* best effort */ } } },

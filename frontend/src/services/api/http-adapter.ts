@@ -1,7 +1,7 @@
 import type { ApprovalDecisionRequest, ConnectionState, EventSubscription, RuntimeAdapter } from './adapter';
 import { ApiAuthError, ApiResponseError, ApiUnavailableError, BackendGapError, OperationUnavailableError } from './errors';
 import {
-  MAX_PAGE_LIMIT, TASK_ID_RE, mapActivity, mapTaskDetail, mapTaskGraph, mapTaskHistoryItem, mapAgent, mapApproval, mapAttention, mapList, mapPage, mapProject, mapProvider, mapRuntimeStatus,
+  DELIVERABLE_ID_RE, MAX_PAGE_LIMIT, MISSION_ID_RE, TASK_ID_RE, WORKFLOW_ID_RE, mapActivity, mapDeliverableContent, mapDeliverableRecord, mapExecutionLog, mapWorkflowDefinition, mapTaskDetail, mapTaskGraph, mapTaskHistoryItem, mapAgent, mapApproval, mapAttention, mapList, mapPage, mapProject, mapProvider, mapRuntimeStatus,
   mapSecurityReport, mapSession, mapTask, mapWorkflowRun,
 } from './mappers';
 import type { Approval, AttentionSummary, Page, PageQuery, RuntimeStatus, Session } from '../../types/domain';
@@ -34,7 +34,11 @@ export class HttpRuntimeAdapter implements RuntimeAdapter {
     return `${this.options.baseUrl.replace(/\/$/, '')}${path}`;
   }
 
-  private async request(path: string, init: RequestInit = {}): Promise<unknown> {
+  /**
+   * `gap` marks an endpoint added by a later runtime: a 404 "Unknown endpoint." (or a non-JSON 404)
+   * means this runtime predates it and becomes a BackendGapError; any other 404 is a missing record.
+   */
+  private async request(path: string, init: RequestInit = {}, gap?: [feature: string, proposed: string]): Promise<unknown> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
     let response: Response;
@@ -55,6 +59,14 @@ export class HttpRuntimeAdapter implements RuntimeAdapter {
     }
     if (response.status === 401) throw new ApiAuthError('Your session is missing or expired. Sign in again through the runtime.', 401);
     if (response.status === 403) throw new ApiAuthError('The runtime refused this request for your session.', 403);
+    if (gap && response.status === 404) {
+      let body: unknown = null;
+      try { body = await response.json(); } catch { /* not JSON: no runtime route */ }
+      const err = body && typeof body === 'object' ? (body as { error?: { code?: unknown; message?: unknown } }).error : undefined;
+      if (err?.code === 'NOT_FOUND' && err.message !== 'Unknown endpoint.') throw new ApiResponseError('The runtime has no such record.', 404);
+      throw new BackendGapError(gap[0], gap[1]);
+    }
+    if (gap && response.status === 415) throw new ApiResponseError('The runtime refused to serve this content because it is not text.', 415);
     if (response.status === 404 || response.status === 501) {
       throw new ApiUnavailableError(`The runtime does not provide ${path} yet.`, path);
     }
@@ -147,13 +159,38 @@ export class HttpRuntimeAdapter implements RuntimeAdapter {
     return mapApproval(raw);
   }
 
-  // Control center read models: the runtime API does not serve them yet (docs/frontend.md,
-  // "Control center backend gaps"). No request is sent and no placeholder data is returned.
-  getWorkflowDefinition = async (_workflowId: string): Promise<never> => { throw new BackendGapError('The workflow definition', 'GET /workflows/{workflowId}/definition'); };
-  getExecutionLog = async (_missionId: string): Promise<never> => { throw new BackendGapError('Mission logs', 'GET /missions/{id}/log'); };
-  pageDeliverables = async (_q?: PageQuery): Promise<never> => { throw new BackendGapError('The deliverables index', 'GET /deliverables'); };
-  getDeliverable = async (_id: string): Promise<never> => { throw new BackendGapError('Deliverable history', 'GET /deliverables/{id}'); };
-  getDeliverableContent = async (_id: string, _version: number): Promise<never> => { throw new BackendGapError('Deliverable content', 'GET /deliverables/{id}/versions/{n}/content'); };
+  // Control center read models. Ids are checked before any request; a runtime that predates these
+  // endpoints answers 404 "Unknown endpoint.", reported as a BackendGapError (docs/frontend.md).
+  private control<T>(path: string, gap: [string, string], fn: (x: unknown) => T): Promise<T> {
+    return this.request(path, {}, gap).then((raw) => {
+      try { return fn(raw); } catch { throw new ApiResponseError(`Unexpected payload shape from ${gap[1].replace(/^GET /, '')}.`); }
+    });
+  }
+
+  getWorkflowDefinition = async (workflowId: string) => {
+    if (!WORKFLOW_ID_RE.test(workflowId)) throw new OperationUnavailableError('Invalid workflow id.');
+    return this.control(`/workflows/${encodeURIComponent(workflowId)}/definition`, ['The workflow definition', 'GET /workflows/{workflowId}/definition'], mapWorkflowDefinition);
+  };
+  getExecutionLog = async (missionId: string, q: { cursor?: string | null; limit?: number } = {}) => {
+    if (!MISSION_ID_RE.test(missionId)) throw new OperationUnavailableError('Invalid mission id.');
+    const p = new URLSearchParams();
+    if (q.limit !== undefined) p.set('limit', String(Math.min(2000, Math.max(1, Math.trunc(q.limit)))));
+    if (q.cursor) p.set('cursor', q.cursor);
+    return this.control(`/missions/${encodeURIComponent(missionId)}/log${p.size ? `?${p}` : ''}`, ['Mission logs', 'GET /missions/{id}/log'], mapExecutionLog);
+  };
+  pageDeliverables = async (q?: PageQuery) => {
+    const raw = await this.request(`/deliverables${pageSearch({ ...q, status: undefined })}`, {}, ['The deliverables index', 'GET /deliverables']);
+    try { return mapPage(raw, mapDeliverableRecord); } catch { throw new ApiResponseError('Unexpected payload shape from /deliverables.'); }
+  };
+  getDeliverable = async (id: string) => {
+    if (!DELIVERABLE_ID_RE.test(id)) throw new OperationUnavailableError('Invalid deliverable id.');
+    return this.control(`/deliverables/${encodeURIComponent(id)}`, ['Deliverable history', 'GET /deliverables/{id}'], mapDeliverableRecord);
+  };
+  getDeliverableContent = async (id: string, version: number) => {
+    if (!DELIVERABLE_ID_RE.test(id)) throw new OperationUnavailableError('Invalid deliverable id.');
+    if (!Number.isInteger(version) || version < 1 || version > 999999) throw new OperationUnavailableError('Invalid version number.');
+    return this.control(`/deliverables/${encodeURIComponent(id)}/versions/${version}/content`, ['Deliverable content', 'GET /deliverables/{id}/versions/{n}/content'], mapDeliverableContent);
+  };
 
   subscribe(onEvent: (event: RuntimeEvent) => void, onState: (state: ConnectionState) => void): EventSubscription {
     let inner: EventSubscription | null = null;

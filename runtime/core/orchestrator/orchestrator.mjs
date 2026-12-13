@@ -14,6 +14,7 @@ import { checkFindingSources, researchCapability } from '../../adapters/research
 import { missionPrompt } from '../../adapters/agent-providers/base.mjs';
 import { CONFIG_VERSION, readProjectConfigOnce, writeTrustedProjectConfig, fileDigest } from '../config/config.mjs';
 import { renderActive } from '../reporting/reports.mjs';
+import { outOfScope as outOfScopeOf } from '../validation/scope.mjs';
 
 const AI_TYPES = new Set(['analysis', 'planning', 'document', 'deliverable', 'research', 'review']);
 const AGENT_TYPES = new Set(['implementation', 'code-change', 'test-fix', 'refactor', 'operation', 'code-review']);
@@ -202,7 +203,7 @@ export class Orchestrator {
       } else if (out.failed) {
         rt.tasks.setResult(taskId, { executor, output: out.output ?? null, error: out.failed, finishedAt: now() });
         rt.tasks.transition(taskId, 'FAILED', { by: actor, reason: out.failed });
-        outcome = { taskId, status: 'FAILED', reason: out.failed };
+        outcome = { taskId, status: 'FAILED', reason: out.failed, ...(out.budgetExceeded ? { budgetExceeded: true } : {}) };
       } else {
         outcome = await this.finalize(task, executor, out, actor);
       }
@@ -284,6 +285,8 @@ export class Orchestrator {
         outcomes.push(o); onProgress?.(o);
       }
       executed += selected.length;
+      // Cycle 2.14 (S-3): a budget overrun stops the workflow; no further step is started.
+      if (results.some((r) => r.status === 'fulfilled' && r.value.budgetExceeded)) { rt.audit.record('workflow.stopped', { runId, reason: 'mission budget exceeded' }, actor); break; }
       if (!results.some((r) => r.status === 'fulfilled' && r.value.status === 'COMPLETED')) break;
     }
     const run = rt.workflows.refresh(runId);
@@ -490,6 +493,7 @@ export class Orchestrator {
     const mission = rt.missions.create(task, { context: ctx, cwd, isolation, kind: review ? 'review' : 'implementation', readOnly: review || task.executionPolicy?.readOnly === true });
     const res = await rt.missions.execute(mission, { actor, signal, timeoutMs: task.timeoutMs, task });
     if (res.status === 'CANCELLED') return { failed: 'mission cancelled' };
+    if (res.status === 'BUDGET_EXCEEDED') return { failed: `mission ${mission.id} BUDGET_EXCEEDED: ${res.mission.history.at(-1)?.reason ?? ''}`, output: res.result ?? null, budgetExceeded: true };
     if (res.status !== 'COLLECTED') return { failed: `mission ${mission.id} ${res.status}: ${res.mission.history.at(-1)?.reason ?? ''}`, output: res.result ?? null };
     const v = res.verification;
     const checks = [{ method: 'scope', mandatory: true, observedChanges: v.observedChanges, outOfScope: v.outOfScope }];
@@ -525,7 +529,7 @@ export class Orchestrator {
     if (!result || typeof result !== 'object') throw new BootstrapError('VALIDATION', 'Result must be a JSON object with summary and criteria');
     const baseline = new Set(task.lease?.baseline ?? []);
     const observed = task.lease?.baseline ? rt.git.changedFiles().filter((f) => !baseline.has(f) && !f.startsWith('.bootstrap/')) : null;
-    const outOfScope = observed && task.files?.length ? observed.filter((f) => !task.files.some((s) => f === s || f.startsWith(s.endsWith('/') ? s : `${s}/`))) : [];
+    const outOfScope = outOfScopeOf(observed, task.files, { root: rt.root });
     const out = { output: { content: result.summary ?? '', ...result }, verification: { observedChanges: observed, claimedChanges: result.filesChanged ?? null, outOfScope }, provider: { provider: by }, checks: [{ method: 'scope', observedChanges: observed, outOfScope }, { method: 'nonEmpty' }] };
     const outcome = await this.finalize(task, 'agent-session', out, by);
     if (task.assignedAgent) rt.agents.release(task.assignedAgent, taskId, outcome.status);

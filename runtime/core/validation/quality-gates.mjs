@@ -6,7 +6,12 @@ export function gatesForTask(task, config = {}, profile = null) {
   const kinds = new Set(profile?.classification?.types ?? []);
   const gates = configured.filter((g) => !g.appliesTo || g.appliesTo.some((a) => kinds.has(a) || a === task.type || a === task.mode));
   const checks = gates.map((g) => ({ method: g.method ?? 'command', mandatory: g.mandatory !== false, gateId: g.id, ...g }));
-  checks.push({ method: 'acceptance', criteria: task.acceptanceCriteria, mandatory: true, gateId: 'acceptance-criteria' });
+  // Cycle 2.14 (R-1): the task's declared test command is run by Bootstrap itself, inside the
+  // validation sandbox on a disposable copy of the workspace, before the agent-reported criteria
+  // are evaluated (INDEPENDENTLY_VERIFIED). It never runs on the host (fail closed without sandbox).
+  const testCommand = typeof task.validation?.testCommand === 'string' && task.validation.testCommand.trim() ? task.validation.testCommand.trim() : null;
+  if (testCommand) checks.push({ method: 'command', command: testCommand, writable: 'copy', mandatory: true, gateId: 'task:test-command', verification: 'INDEPENDENTLY_VERIFIED' });
+  checks.push({ method: 'acceptance', criteria: task.acceptanceCriteria, mandatory: true, gateId: 'acceptance-criteria', ...(testCommand ? { independentGate: 'task:test-command' } : {}) });
   checks.push({ method: 'secrets', mandatory: true, gateId: 'no-secrets' });
   // M2: criteria of the form "<path> exists" are verified by Bootstrap itself, not taken from the
   // agent's report (INDEPENDENTLY_VERIFIED).

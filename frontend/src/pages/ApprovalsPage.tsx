@@ -95,6 +95,7 @@ export function ApprovalsPage() {
             <Field label="Task">{current.taskId ? <Link to={`/tasks?id=${encodeURIComponent(current.taskId)}`} className="font-mono text-[12.5px] text-primary hover:underline">{current.taskId}</Link> : 'none'}</Field>
             <Field label="Audit reference">{current.auditRef ? <Mono>{current.auditRef}</Mono> : 'none'}</Field>
             <Field label="Decided by">{current.decidedBy ?? (current.status === 'PENDING' ? 'pending' : 'unknown')}</Field>
+            <Field label="Record integrity"><span data-integrity={current.integrity} className={current.integrity === 'TAMPERED' ? 'font-semibold text-danger' : undefined}>{current.integrity === 'VALID' ? 'Signature verified' : current.integrity === 'TAMPERED' ? 'Tampered: do not grant' : 'Not verified'}</span></Field>
           </dl>
           <Field label="Context">{current.context ?? 'No context provided by the requester.'}</Field>
           {current.status === 'PENDING' && <ApprovalDecision approval={current} onDecided={() => { approvals.reload(); paged.reload(); }} />}

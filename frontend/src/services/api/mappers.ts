@@ -8,6 +8,7 @@ import {
   type AttentionSummary, type CriterionStatus, type TaskComment, type TaskIntervention, CRITERION_STATUSES, type Deliverable, type Mission, type Page, type TaskDetail, type TaskGraph, type TaskHistoryItem, type TaskRef, type SecurityReport, type Session, type Severity, type Task, type TaskStatus, type VerificationStatus, type WorkflowRun,
   type WorkflowRunStatus, type WorkflowStage,
 } from '../../types/domain';
+import type { DeliverableContent, DeliverableRecord, DeliverableVersion, ExecutionLog, WorkflowDefinition } from '../../types/control';
 import { visibleText } from '../../utils/visible';
 
 type Json = Record<string, unknown>;
@@ -180,6 +181,7 @@ export function mapApproval(raw: unknown): Approval {
     class: toApprovalClass(r.class), target: shown(r.target), environment: shown(r.environment), scope: shown(r.scope),
     requestedBy: shown(r.requestedBy, 'unknown'), requestedAt: str(r.requestedAt), expiresAt: strOrNull(r.expiresAt),
     taskId: strOrNull(r.taskId), context: shownOrNull(r.context), auditRef: strOrNull(r.auditRef), decidedBy: strOrNull(r.decidedBy),
+    integrity: oneOf(['VALID', 'TAMPERED', 'UNKNOWN'] as const, r.integrity, 'UNKNOWN'),
   };
 }
 
@@ -313,4 +315,65 @@ export function mapTaskGraph(raw: unknown): TaskGraph {
     edges: list(r.edges).map(edge), missing: list(r.missing).map(edge), hiddenEdges: num(r.hiddenEdges),
     focus: strOrNull(r.focus), depth: numOrNull(r.depth), total: num(r.total), truncated: r.truncated === true, limit: num(r.limit),
   };
+}
+
+// Control center read models (GET /workflows/{id}/definition, /missions/{id}/log, /deliverables).
+// Ids sent to these endpoints are checked first; payloads are untrusted and mapped field by field.
+export const WORKFLOW_ID_RE = /^[a-z][a-z0-9-]{0,79}$/;
+export const MISSION_ID_RE = /^msn-[A-Za-z0-9-]{1,80}$/;
+export const DELIVERABLE_ID_RE = /^dlv-[A-Za-z0-9-]{1,80}$/;
+
+export function mapWorkflowDefinition(raw: unknown): WorkflowDefinition {
+  const r = obj(raw);
+  if (typeof r.id !== 'string' || !Array.isArray(r.stages)) throw new TypeError('expected a workflow definition');
+  return {
+    id: r.id, name: shown(r.name, r.id), version: strOrNull(r.version), description: shown(r.description), source: shownOrNull(r.source),
+    stages: list(r.stages).slice(0, 500).map((s) => ({
+      key: str(s.key), title: shown(s.title, str(s.key)), kind: s.kind === 'PARALLEL' ? 'PARALLEL' : 'SEQUENTIAL',
+      dependsOn: strList(s.dependsOn), gate: shownOrNull(s.gate), roles: strList(s.roles),
+      expectedOutputs: strList(s.expectedOutputs).map((x) => visibleText(x)), purpose: shownOrNull(s.purpose),
+    })),
+  };
+}
+
+export function mapExecutionLog(raw: unknown): ExecutionLog {
+  const r = obj(raw);
+  if (typeof r.missionId !== 'string' || !Array.isArray(r.lines)) throw new TypeError('expected a mission log');
+  const cursor = typeof r.nextCursor === 'string' && r.nextCursor.length <= 700 && CURSOR_RE.test(r.nextCursor) ? r.nextCursor : null;
+  return {
+    missionId: r.missionId,
+    lines: list(r.lines).slice(-5000).map((l, i) => ({
+      seq: typeof l.seq === 'number' && Number.isFinite(l.seq) ? l.seq : i, at: str(l.at),
+      stream: oneOf(['stdout', 'stderr', 'system'] as const, l.stream, 'system'), level: oneOf(SEVERITY, l.level, 'info'), text: shown(l.text),
+    })),
+    nextCursor: cursor, truncated: r.truncated === true,
+  };
+}
+
+function mapDeliverableVersion(v: Json): DeliverableVersion {
+  return {
+    version: num(v.version), status: str(v.status, 'UNKNOWN'), createdAt: strOrNull(v.createdAt), producedBy: strOrNull(v.producedBy),
+    missionId: strOrNull(v.missionId), summary: shownOrNull(v.summary), contentType: str(v.contentType, 'text/plain'),
+    sizeBytes: numOrNull(v.sizeBytes), sha256: typeof v.sha256 === 'string' && /^[0-9a-f]{64}$/.test(v.sha256) ? v.sha256 : null,
+  };
+}
+
+export function mapDeliverableRecord(raw: unknown): DeliverableRecord {
+  const r = obj(raw);
+  if (typeof r.id !== 'string' || !r.id) throw new TypeError('expected a deliverable');
+  return {
+    id: r.id, name: shown(r.name), kind: strOrNull(r.kind), status: str(r.status, 'UNKNOWN'), latestVersion: numOrNull(r.latestVersion),
+    taskId: str(r.taskId), taskTitle: shownOrNull(r.taskTitle), workflowRunId: strOrNull(r.workflowRunId), stageKey: strOrNull(r.stageKey),
+    projectId: strOrNull(r.projectId), producedBy: strOrNull(r.producedBy), missionId: strOrNull(r.missionId),
+    createdAt: strOrNull(r.createdAt), updatedAt: strOrNull(r.updatedAt),
+    versions: list(r.versions).slice(0, 100).map(mapDeliverableVersion),
+  };
+}
+
+/** Only plain text and Markdown (shown as text) are accepted; anything else is refused instead of being shown. */
+export function mapDeliverableContent(raw: unknown): DeliverableContent {
+  const r = obj(raw);
+  const contentType = str(r.contentType);
+  if (typeof r.deliverableId !== 'string' || typeof r.text !== 'string' || !['text/plain', 'text/markdown'].includes(contentType)) throw new TypeError('expected text content');
+  return { deliverableId: r.deliverableId, version: num(r.version), contentType, text: visibleText(r.text), truncated: r.truncated === true };
 }

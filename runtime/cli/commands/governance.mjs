@@ -62,10 +62,28 @@ export const governanceCommands = {
       if (a && ['SENSITIVE', 'DESTRUCTIVE', 'EXTERNAL'].includes(a.class) && (rt.config.interaction === 'AGENT_FIRST' || !isProjectConfigTrusted(rt.root, ctx.env))) {
         throw new BootstrapError('UNAUTHORIZED', `${a.class} approvals are disabled ${rt.config.interaction === 'AGENT_FIRST' ? 'in AGENT_FIRST mode (the agent is not confined)' : 'while the project config is untrusted (run "bootstrap config trust" after reviewing it)'}. Use CLI_FIRST with managed missions.`);
       }
-      const approver = await humanApprover(ctx, id.slice(-6), () => approvalPrompt(a));
+      const approver = await humanApprover(ctx, id.slice(-6), () => approvalPrompt(a), { remote: rt.approvals.remote });
       const r = rt.approvals.grant(id, { approver, expiresInMinutes: intFlag(ctx.flags.expires, 'expires') ?? 60, maxUses: intFlag(ctx.flags.uses, 'uses', { max: 100 }) ?? 1 });
       rt.orchestrator.refreshActive();
       return { data: r, text: `${id} APPROVED until ${r.expiresAt} (${r.maxUses} use(s))` };
+    },
+  },
+  // Separate approver identity: "bootstrap approve" is the human client of the approval daemon.
+  approve: {
+    group: 'Governance', class: 'SENSITIVE', summary: 'Grant a pending approval through the separate approval daemon (human, interactive terminal only)', usage: 'bootstrap approve APPROVAL_ID [--expires MINUTES] [--uses N]',
+    details: 'Requires security.approver.mode = "daemon" in the global config. The passphrase is verified by bootstrap-approverd, which signs the grant; Bootstrap only holds its public key. Fails closed when the daemon is unreachable.',
+    async run(ctx) {
+      if (!runtime(ctx).approvals.remote) throw new BootstrapError('USAGE', 'bootstrap approve needs security.approver.mode = "daemon"; in the default mode use: bootstrap approval grant');
+      return governanceCommands['approval grant'].run.call(governanceCommands['approval grant'], ctx);
+    },
+  },
+  'approver status': {
+    group: 'Governance', class: 'READ_ONLY', summary: 'Show the approver mode and whether the approval daemon is reachable and matches the pinned key', usage: 'bootstrap approver status',
+    async run(ctx) {
+      const remote = runtime(ctx).approvals.remote;
+      if (!remote) return { data: { mode: 'in-process' }, text: 'approver mode: in-process (single user, default)' };
+      const s = remote.status();
+      return { data: { mode: 'daemon', ...s }, text: s.ok ? `approver mode: daemon\nsocket: ${s.socket}\npublic key: ${s.publicKeyFile} (key ${s.keyId})\ndaemon uid: ${s.daemonUid}\nstatus: reachable, key matches` : `approver mode: daemon\nstatus: UNAVAILABLE (${s.error}); protected approvals fail closed`, exitCode: s.ok ? 0 : 4 };
     },
   },
   'approval passphrase': {
@@ -74,6 +92,7 @@ export const governanceCommands = {
     async run(ctx) {
       const inAgent = ['BOOTSTRAP_SANDBOX', 'BOOTSTRAP_BROKER_SOCKET', 'CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'BOOTSTRAP_MISSION_ID', 'BOOTSTRAP_AGENT_SESSION', 'CODEX_SANDBOX', 'CODEX_THREAD_ID'].find((k) => ctx.env[k]);
       if (inAgent || !process.stdin.isTTY || !process.stdout.isTTY) throw new BootstrapError('UNAUTHORIZED', 'The approver passphrase can only be set by you, in an interactive terminal outside any agent session');
+      if (runtime(ctx).approvals.remote) throw new BootstrapError('USAGE', 'In daemon mode the approver passphrase belongs to the approval daemon: run "sudo -u bootstrap-approver bootstrap-approverd set-passphrase" instead');
       if (isApproverConfigured(ctx.env)) verifyApproverPassphrase(ctx.env, readSecretFromTty('Current approver passphrase: '));
       const p1 = readSecretFromTty(`New approver passphrase (at least ${MIN_LENGTH} characters): `);
       const p2 = readSecretFromTty('Repeat: ');

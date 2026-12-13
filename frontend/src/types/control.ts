@@ -1,9 +1,9 @@
-// Read models for the operations control center. These shapes are NOT served by the current
-// runtime API: the demo adapter provides them, the HTTP adapter reports them as not available
-// (BackendGapError) until the backend implements the endpoints listed in docs/frontend.md.
+// Read models for the operations control center, served by the runtime API (docs/frontend-api-contract.md,
+// "Control center read models") and by the demo adapter. A runtime that predates these endpoints is
+// reported as not available (BackendGapError).
 import type { Severity, StageKind } from './domain';
 
-/** Proposed GET /workflows/{workflowId}/definition: the process template a run is built from. */
+/** GET /workflows/{workflowId}/definition: the process template a run is built from. */
 export interface WorkflowDefinition {
   id: string;
   name: string;
@@ -27,7 +27,7 @@ export interface WorkflowDefinitionStage {
   purpose: string | null;
 }
 
-/** Proposed GET /missions/{id}/log: bounded, paged mission output. Text is always plain text. */
+/** GET /missions/{id}/log: bounded, paged mission output. Text is always plain text. */
 export interface ExecutionLogLine {
   seq: number;
   at: string;
@@ -57,7 +57,7 @@ export interface DeliverableVersion {
   sha256: string | null;
 }
 
-/** Proposed GET /deliverables and GET /deliverables/{id}: a deliverable with its origin and history. */
+/** GET /deliverables and GET /deliverables/{id}: a deliverable with its origin and history. */
 export interface DeliverableRecord {
   id: string;
   name: string;
@@ -76,7 +76,7 @@ export interface DeliverableRecord {
   versions: DeliverableVersion[];
 }
 
-/** Proposed GET /deliverables/{id}/versions/{n}/content. Displayed as text only, never as HTML. */
+/** GET /deliverables/{id}/versions/{n}/content. Displayed as text only, never as HTML. */
 export interface DeliverableContent {
   deliverableId: string;
   version: number;

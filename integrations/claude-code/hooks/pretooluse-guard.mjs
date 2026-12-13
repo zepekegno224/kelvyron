@@ -7,8 +7,9 @@
 // Inside a Bootstrap agent sandbox (BOOTSTRAP_SANDBOX=1), protected data and keys are not even
 // visible; this hook then asks the mission's approval broker, which cannot grant anything, and
 // denies on any broker failure (fail closed).
-import { readFileSync, existsSync } from 'node:fs';
-import { resolve, join, relative, isAbsolute } from 'node:path';
+import { readFileSync, existsSync, realpathSync, lstatSync } from 'node:fs';
+import { resolve, join, relative, isAbsolute, dirname, basename, sep } from 'node:path';
+import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 
@@ -39,6 +40,15 @@ const isProtectedPath = (p) => { const abs = isAbsolute(p) ? p : resolve(cwd, p)
 if (['Write', 'Edit', 'MultiEdit', 'NotebookEdit'].includes(tool)) {
   const p = ti.file_path ?? ti.notebook_path ?? '';
   if (p && isProtectedPath(p)) deny(`direct edits to Bootstrap state, audit or governance files are not allowed (${p}). Use the bootstrap CLI.`);
+  // Cycle 2.14 (live campaign): a file-writing tool may only write inside the project workspace, and
+  // never under its .git/ or .bootstrap/ directories. The path is resolved the way the write would
+  // follow it: ~ is the home directory, a relative path is taken from the tool's cwd, and the deepest
+  // existing ancestor goes through realpath (so .. and symlinked directories or files are followed).
+  // A dangling symlink on the way, or a path that cannot be resolved, is refused (fail closed).
+  // Each refusal is audited as guard.denied (through the broker inside a mission sandbox).
+  if (!p) deny('file-writing tool call without a path; refusing by default');
+  const why = writeRefusal(p);
+  if (why) { await auditDenied(why.target, why.reason); deny(`${tool} to ${p} is refused: ${why.reason}.`); }
   process.exit(0);
 }
 
@@ -72,6 +82,49 @@ if (tool === 'Bash') {
   process.exit(0);
 }
 process.exit(0);
+
+function realOrNull(x) { try { return realpathSync(x); } catch { return null; } }
+function resolveWritePath(p) {
+  let s = String(p);
+  if (s === '~' || s.startsWith('~/')) s = join(homedir(), s.slice(1));
+  const abs = resolve(cwd, s);
+  const tail = []; let cur = abs;
+  for (;;) {
+    const r = realOrNull(cur);
+    if (r) return join(r, ...tail);
+    let link = false; try { link = lstatSync(cur).isSymbolicLink(); } catch { /* does not exist */ }
+    if (link) return null; // dangling symlink: the write would land wherever it points
+    const parent = dirname(cur);
+    if (parent === cur) return null;
+    tail.unshift(basename(cur)); cur = parent;
+  }
+}
+function writeRefusal(p) {
+  const root = realOrNull(projectRoot) ?? resolve(projectRoot);
+  const real = resolveWritePath(p);
+  if (!real) return { target: `path:${p}`, reason: 'the path cannot be resolved safely (dangling symlink or unresolvable)' };
+  const rel = relative(root, real);
+  if (rel === '' ) return { target: `path:${real}`, reason: 'the workspace root itself is not a file' };
+  if (rel.startsWith('..') || isAbsolute(rel)) return { target: `path:${real}`, reason: `it resolves outside the project workspace ${root}` };
+  const parts = rel.split(sep);
+  if (parts.includes('.git')) return { target: `path:${real}`, reason: 'git metadata (.git/) is not writable by file tools' };
+  if (parts[0] === '.bootstrap') return { target: `path:${real}`, reason: 'Bootstrap data (.bootstrap/) is not writable by file tools' };
+  return null;
+}
+async function auditDenied(target, reason) {
+  try {
+    if (process.env.BOOTSTRAP_SANDBOX === '1' || process.env.BOOTSTRAP_BROKER_SOCKET) {
+      // The broker's guard records guard.denied: fs.write.outside is not a catalogued operation (SENSITIVE)
+      // and a mission never holds a bound approval for it. The hook denies whatever the broker answers.
+      const { brokerCall } = await import(join(runtimeRoot, 'runtime/security/approval-broker.mjs'));
+      await brokerCall({ op: 'authorize', action: 'fs.write.outside', target: target.slice(0, 500) });
+      return;
+    }
+    if (!existsSync(join(projectRoot, '.bootstrap'))) return;
+    const { createRuntime } = await import(join(runtimeRoot, 'runtime/core/runtime.mjs'));
+    createRuntime(projectRoot).audit?.record('guard.denied', { action: 'fs.write.outside', target, class: 'SENSITIVE', reason, tool }, 'claude-code-hook');
+  } catch { /* the refusal stands even if it cannot be audited */ }
+}
 
 function currentBranch() {
   const r = spawnSync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: projectRoot, encoding: 'utf8' });

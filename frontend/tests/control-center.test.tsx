@@ -3,7 +3,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { DemoRuntimeAdapter } from '../src/services/demo/demo-adapter';
 import { HttpRuntimeAdapter } from '../src/services/api/http-adapter';
-import { BackendGapError, isBackendGap } from '../src/services/api/errors';
+import { ApiAuthError, ApiResponseError, BackendGapError, OperationUnavailableError, isBackendGap } from '../src/services/api/errors';
 import { computeWaves, rankBlockers } from '../src/components/control/flow';
 import { layoutProcess } from '../src/components/control/ProcessCanvas';
 import { facetFrom, runHref, traceHref, validTraceId } from '../src/components/control/trace';
@@ -11,8 +11,8 @@ import { scopeGraph } from '../src/components/control/facets/DependenciesFacet';
 import { escapeSelection } from '../src/pages/ControlCenterPage';
 import { buildTaskGraph } from '../src/utils/taskGraph';
 import { demoTasks, demoWorkflowRuns } from '../src/services/demo/demo-data';
-import type { Task } from '../src/types/domain';
-import { fakeHttp, renderApp } from './helpers';
+import type { PageQuery, Task } from '../src/types/domain';
+import { fakeHttp, jsonResponse, renderApp } from './helpers';
 
 const mk = (id: string, status: Task['status'], dependencies: string[] = [], extra: Partial<Task> = {}): Task => ({
   id, title: id, objective: '', projectId: 'p', type: 'generic', mode: 'GENERIC_MODE', status, priority: 50, assignedAgent: null, provider: null,
@@ -21,7 +21,8 @@ const mk = (id: string, status: Task['status'], dependencies: string[] = [], ext
 
 /** Demo data for everything the runtime serves, HTTP behavior for what it does not: the live situation. */
 class LiveLikeAdapter extends DemoRuntimeAdapter {
-  private readonly http = new HttpRuntimeAdapter({ baseUrl: '/api/v1', fetchImpl: (async () => { throw new Error('no request expected'); }) as typeof fetch });
+  // A runtime that predates the control center endpoints: every request answers 404 "Unknown endpoint.".
+  private readonly http = new HttpRuntimeAdapter({ baseUrl: '/api/v1', fetchImpl: (async () => new Response(JSON.stringify({ error: { code: 'NOT_FOUND', message: 'Unknown endpoint.' } }), { status: 404, headers: { 'content-type': 'application/json' } })) as typeof fetch });
   getWorkflowDefinition = (id: string) => this.http.getWorkflowDefinition(id);
   getExecutionLog = (id: string) => this.http.getExecutionLog(id);
   pageDeliverables = () => this.http.pageDeliverables();
@@ -74,16 +75,145 @@ describe('control center analysis (pure)', () => {
 });
 
 describe('HTTP adapter control center gaps', () => {
-  it('reports every missing read model as a backend gap without sending a request', async () => {
+  it('reports every read model as a backend gap when the runtime predates the endpoints (404 Unknown endpoint)', async () => {
     const { adapter, fetchImpl } = fakeHttp({});
-    const calls = [adapter.getWorkflowDefinition('software-delivery'), adapter.getExecutionLog('msn-1'), adapter.pageDeliverables(), adapter.getDeliverable('dlv-1'), adapter.getDeliverableContent('dlv-1', 1)];
-    const results = await Promise.allSettled(calls);
-    for (const r of results) {
-      expect(r.status).toBe('rejected');
-      expect(isBackendGap((r as PromiseRejectedResult).reason)).toBe(true);
+    const old = (_i?: RequestInit, _p?: string) => jsonResponse({ error: { code: 'NOT_FOUND', message: 'Unknown endpoint.' } }, 404);
+    const legacy = fakeHttp({ '/workflows/software-delivery/definition': old, '/missions/msn-1/log': old, '/deliverables': old, '/deliverables/dlv-1': old, '/deliverables/dlv-1/versions/1/content': old }).adapter;
+    for (const a of [adapter, legacy]) {
+      const calls = [a.getWorkflowDefinition('software-delivery'), a.getExecutionLog('msn-1'), a.pageDeliverables(), a.getDeliverable('dlv-1'), a.getDeliverableContent('dlv-1', 1)];
+      const results = await Promise.allSettled(calls);
+      for (const r of results) {
+        expect(r.status).toBe('rejected');
+        expect(isBackendGap((r as PromiseRejectedResult).reason)).toBe(true);
+      }
+      expect(((results[2] as PromiseRejectedResult).reason as BackendGapError).proposed).toBe('GET /deliverables');
     }
-    expect(((results[2] as PromiseRejectedResult).reason as BackendGapError).proposed).toBe('GET /deliverables');
+    expect(fetchImpl).toHaveBeenCalledTimes(5);
+  });
+
+  it('sends no request for an invalid id or version', async () => {
+    const { adapter, fetchImpl } = fakeHttp({});
+    const results = await Promise.allSettled([
+      adapter.getWorkflowDefinition('../x'), adapter.getWorkflowDefinition('__proto__'), adapter.getExecutionLog('msn-%2e%2e'), adapter.getExecutionLog('../msn-1'),
+      adapter.getDeliverable('dlv-../..'), adapter.getDeliverable('constructor'), adapter.getDeliverableContent('dlv-1', 0), adapter.getDeliverableContent('dlv-1', 1.5),
+    ]);
+    for (const r of results) expect((r as PromiseRejectedResult).reason).toBeInstanceOf(OperationUnavailableError);
     expect(fetchImpl).not.toHaveBeenCalled();
+  });
+});
+
+const LIVE_DLV = {
+  id: 'dlv-live-1', name: 'Live plan', kind: null, status: 'DRAFT', latestVersion: 2, taskId: 'task-sd-plan', taskTitle: 'Plan invoice export implementation',
+  workflowRunId: 'run-sd-0142', stageKey: 'plan', projectId: 'p', producedBy: 'tech-lead', missionId: null, createdAt: '2026-12-01T10:00:00Z', updatedAt: '2026-12-02T10:00:00Z',
+  versions: [2, 1].map((version) => ({ version, status: 'DRAFT', createdAt: '2026-12-02T10:00:00Z', producedBy: 'tech-lead', missionId: null, summary: null, contentType: 'text/markdown', sizeBytes: null, sha256: null })),
+};
+const liveRoutes = {
+  '/workflows/software-delivery/definition': { id: 'software-delivery', name: 'Software delivery', version: '1.0.0', description: 'Live template from the runtime.', source: 'builtin/software-delivery.json',
+    stages: [{ key: 'plan', title: 'Plan the change', kind: 'SEQUENTIAL', dependsOn: [], gate: null, roles: ['tech-lead'], expectedOutputs: ['Live plan'], purpose: null }] },
+  '/missions/msn-sd-impl-1/log': { missionId: 'msn-sd-impl-1', lines: [{ seq: 0, at: '2026-12-01T10:00:00Z', stream: 'stdout', level: 'info', text: 'live line <b>not bold</b>' }, { seq: 90, at: '2026-12-01T10:00:01Z', stream: 'system', level: 'error', text: 'tool completed with an error' }], nextCursor: null, truncated: false },
+  '/deliverables': { items: [LIVE_DLV], page: { limit: 50, nextCursor: null, total: 1, truncated: false } },
+  '/deliverables/dlv-live-1': LIVE_DLV,
+  '/deliverables/dlv-live-1/versions/2/content': { deliverableId: 'dlv-live-1', version: 2, contentType: 'text/markdown', text: '# Live plan v2\n<script>alert(1)</script>', truncated: false },
+};
+
+/** Demo data for the rest of the app, the real HTTP adapter (over a fake fetch) for the control center endpoints. */
+function liveControl(routes: Record<string, unknown> = liveRoutes) {
+  const { adapter: http, fetchImpl } = fakeHttp(routes);
+  class LiveControl extends DemoRuntimeAdapter {
+    getWorkflowDefinition = (id: string) => http.getWorkflowDefinition(id);
+    getExecutionLog = (id: string) => http.getExecutionLog(id);
+    pageDeliverables = (q?: PageQuery) => http.pageDeliverables(q);
+    getDeliverable = (id: string) => http.getDeliverable(id);
+    getDeliverableContent = (id: string, v: number) => http.getDeliverableContent(id, v);
+  }
+  return { adapter: new LiveControl(), fetchImpl };
+}
+
+describe('HTTP adapter control center endpoints', () => {
+  it('fetches and maps the definition, log, index, detail and content', async () => {
+    const { adapter, fetchImpl } = fakeHttp(liveRoutes);
+    expect((await adapter.getWorkflowDefinition('software-delivery')).stages[0].roles).toEqual(['tech-lead']);
+    const log = await adapter.getExecutionLog('msn-sd-impl-1', { limit: 5000, cursor: 'abc.def' });
+    expect(log.lines.map((l) => l.seq)).toEqual([0, 90]);
+    expect(String(fetchImpl.mock.calls.at(-1)![0])).toBe('/api/v1/missions/msn-sd-impl-1/log?limit=2000&cursor=abc.def');
+    const page = await adapter.pageDeliverables({ limit: 50, status: ['DRAFT'] });
+    expect(page.total).toBe(1);
+    expect(String(fetchImpl.mock.calls.at(-1)![0])).toBe('/api/v1/deliverables?limit=50');
+    expect((await adapter.getDeliverable('dlv-live-1')).versions).toHaveLength(2);
+    expect((await adapter.getDeliverableContent('dlv-live-1', 2)).text).toContain('<script>');
+  });
+
+  it('reports a missing record, a refused content type, bad payloads and auth errors as errors, not gaps', async () => {
+    const notFound = () => jsonResponse({ error: { code: 'NOT_FOUND', message: 'Deliverable not found.' } }, 404);
+    const { adapter } = fakeHttp({
+      '/deliverables/dlv-gone-1': notFound,
+      '/deliverables/dlv-bin-1/versions/1/content': () => jsonResponse({ error: { code: 'UNSUPPORTED_MEDIA_TYPE', message: 'The content is not text.' } }, 415),
+      '/deliverables/dlv-html-1/versions/1/content': { deliverableId: 'dlv-html-1', version: 1, contentType: 'text/html', text: '<b>x</b>', truncated: false },
+      '/missions/msn-bad-1/log': { lines: 'nope' },
+      '/workflows/locked/definition': () => jsonResponse({ error: { code: 'UNAUTHORIZED', message: 'x' } }, 401),
+    });
+    const gone = await adapter.getDeliverable('dlv-gone-1').catch((e) => e);
+    expect(gone).toBeInstanceOf(ApiResponseError); expect(isBackendGap(gone)).toBe(false); expect(gone.status).toBe(404);
+    expect(await adapter.getDeliverableContent('dlv-bin-1', 1).catch((e) => e.status)).toBe(415);
+    expect(await adapter.getDeliverableContent('dlv-html-1', 1).catch((e) => e)).toBeInstanceOf(ApiResponseError);
+    expect(await adapter.getExecutionLog('msn-bad-1').catch((e) => e)).toBeInstanceOf(ApiResponseError);
+    expect(await adapter.getWorkflowDefinition('locked').catch((e) => e)).toBeInstanceOf(ApiAuthError);
+  });
+});
+
+describe('Control center facets over the live endpoints', () => {
+  it('Process asks the runtime for the template and shows no gap notice', async () => {
+    const { adapter, fetchImpl } = liveControl();
+    renderApp(adapter, '/control?facet=process&run=run-sd-0142');
+    expect(await screen.findByTestId('process-canvas')).toBeInTheDocument();
+    await waitFor(() => expect(fetchImpl.mock.calls.map((c) => String(c[0]))).toContain('/api/v1/workflows/software-delivery/definition'));
+    expect(screen.queryByTestId('backend-gap')).toBeNull();
+  });
+
+  it('the workflow run page renders the template served by the runtime', async () => {
+    const { adapter } = liveControl();
+    renderApp(adapter, '/workflows/run-sd-0142');
+    expect(await screen.findByText('Live template from the runtime.')).toBeInTheDocument();
+    expect(screen.getByText('Source: builtin/software-delivery.json')).toBeInTheDocument();
+    expect(screen.queryByTestId('backend-gap')).toBeNull();
+  });
+
+  it('Execution renders the mission log lines as plain text', async () => {
+    const { adapter, fetchImpl } = liveControl();
+    renderApp(adapter, '/control?facet=execution&task=task-sd-implement');
+    const log = await screen.findByRole('list', { name: 'Log of mission msn-sd-impl-1' });
+    expect(log).toHaveTextContent('live line <b>not bold</b>');
+    expect(log.querySelector('b')).toBeNull();
+    expect(fetchImpl.mock.calls.map((c) => String(c[0]))).toContain('/api/v1/missions/msn-sd-impl-1/log');
+    expect(screen.queryByTestId('backend-gap')).toBeNull();
+  });
+
+  it('Execution shows an error, not lines, when the log request fails', async () => {
+    const { adapter } = liveControl({ '/missions/msn-sd-impl-1/log': () => new Response('boom', { status: 500 }) });
+    renderApp(adapter, '/control?facet=execution&task=task-sd-implement');
+    const detail = await within(screen.getByRole('complementary', { name: 'Inspector' })).findByTestId('execution-detail');
+    expect(await within(detail).findByRole('alert')).toBeInTheDocument();
+    expect(screen.queryByRole('list', { name: /Log of mission/ })).toBeNull();
+  });
+
+  it('Deliverables lists the index, opens one and shows its content as text', async () => {
+    const { adapter } = liveControl();
+    renderApp(adapter, '/control?facet=deliverables&deliverable=dlv-live-1');
+    const summary = screen.getByRole('region', { name: 'Deliverables summary' });
+    expect(await within(summary).findByText('1 deliverable produced.')).toBeInTheDocument();
+    const content = await screen.findByTestId('deliverable-content');
+    expect(content).toHaveTextContent('# Live plan v2');
+    expect(content.querySelector('script')).toBeNull();
+    expect(screen.getByRole('list', { name: 'Versions, newest first' }).children).toHaveLength(2);
+    expect(screen.queryByTestId('backend-gap')).toBeNull();
+  });
+
+  it('Deliverables shows an error state when the index request fails', async () => {
+    const { adapter } = liveControl({ '/deliverables': () => new Response('boom', { status: 500 }) });
+    renderApp(adapter, '/control?facet=deliverables');
+    const summary = screen.getByRole('region', { name: 'Deliverables summary' });
+    expect(await within(summary).findByRole('alert')).toBeInTheDocument();
+    expect(screen.queryByTestId('backend-gap')).toBeNull();
   });
 });
 
@@ -318,10 +448,10 @@ describe('Control center degraded states (live runtime without the new endpoints
     expect(screen.queryByRole('list', { name: 'Latest events, newest first' })).toBeNull();
   });
 
-  it('the HTTP adapter sends no request for the deliverables index on the Deliverables facet', async () => {
+  it('the HTTP adapter asks for the deliverables index once and reports a runtime without it as a gap', async () => {
     const { adapter, fetchImpl } = fakeHttp({});
     renderApp(adapter, '/control?facet=deliverables');
     expect(await screen.findByTestId('backend-gap')).toHaveTextContent('GET /deliverables');
-    expect(fetchImpl.mock.calls.map((c) => String(c[0]))).not.toContainEqual(expect.stringMatching(/\/deliverables(\?|$)/));
+    expect(fetchImpl.mock.calls.map((c) => String(c[0])).filter((u) => /\/deliverables(\?|$)/.test(u))).toHaveLength(1);
   });
 });

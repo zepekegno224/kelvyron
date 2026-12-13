@@ -18,8 +18,11 @@ function required(obj, fields) {
 }
 
 export class ApprovalEngine {
-  constructor({ store, audit, trustedChannels = TRUSTED_CHANNELS, clock = () => Date.now() }) {
-    this.store = store; this.audit = audit; this.trustedChannels = trustedChannels; this.clock = clock;
+  // remote (optional): a RemoteApprover (security.approver.mode = "daemon"). Grants are then signed
+  // by the separate approval daemon, verified here with its public key only, and every use is
+  // counted by the daemon. Without it (the default) the engine works in-process as before.
+  constructor({ store, audit, trustedChannels = TRUSTED_CHANNELS, clock = () => Date.now(), remote = null }) {
+    this.store = store; this.audit = audit; this.trustedChannels = trustedChannels; this.clock = clock; this.remote = remote;
   }
 
   // context (optional) binds the approval to a task and/or mission: { taskId, missionId }. It is part
@@ -55,6 +58,13 @@ export class ApprovalEngine {
     this.assertTrusted(approver);
     if (!(expiresInMinutes > 0 && expiresInMinutes <= MAX_EXPIRY_MIN)) throw new BootstrapError('VALIDATION', `Expiration must be between 1 and ${MAX_EXPIRY_MIN} minutes`);
     if (!(Number.isInteger(maxUses) && maxUses >= 1 && maxUses <= 100)) throw new BootstrapError('VALIDATION', 'maxUses must be an integer between 1 and 100');
+    let remoteGrant = null;
+    if (this.remote) {
+      const pending = this.store.get(id);
+      if (pending.status !== 'PENDING') throw new BootstrapError('CONFLICT', `Approval ${id} is ${pending.status}, not PENDING`);
+      if (pending.integrity !== 'VALID') throw new BootstrapError('INTEGRITY', `Approval ${id} failed signature verification`);
+      remoteGrant = this.remote.grant(pending, { expiresInMinutes, maxUses, approverName: approver.name, passphrase: approver.passphrase });
+    }
     const rec = this.store.mutate((records) => {
       const r = records.find((x) => x.id === id);
       if (!r) throw new BootstrapError('NOT_FOUND', `Approval ${id} not found`);
@@ -64,6 +74,10 @@ export class ApprovalEngine {
         decidedAt: now(), expiresAt: new Date(this.clock() + expiresInMinutes * 60000).toISOString(), maxUses, uses: 0,
         constraints: constraints ?? r.constraints,
       });
+      if (remoteGrant) {
+        if (!this.remote.verifyGrant({ ...r, daemonGrant: remoteGrant.token })) throw new BootstrapError('CONFLICT', `Approval ${id} changed while the daemon signed it`);
+        Object.assign(r, { daemonGrant: remoteGrant.token, expiresAt: remoteGrant.payload.expiresAt, maxUses: remoteGrant.payload.maxUses, approver: { ...r.approver, daemonKeyId: remoteGrant.payload.keyId } });
+      }
       r.history.push({ at: now(), event: 'APPROVED', by: approver.name, channel: approver.channel });
       return r;
     });
@@ -73,6 +87,9 @@ export class ApprovalEngine {
 
   decide(id, status, { approver, reason = '' }) {
     this.assertTrusted(approver);
+    // Daemon mode: a revocation is also recorded by the daemon, so the grant cannot be used again
+    // even if the local record were restored from a copy.
+    if (this.remote && status === 'REVOKED' && this.store.get(id).daemonGrant) this.remote.revoke(id, approver.passphrase);
     const rec = this.store.mutate((records) => {
       const r = records.find((x) => x.id === id);
       if (!r) throw new BootstrapError('NOT_FOUND', `Approval ${id} not found`);
@@ -90,6 +107,11 @@ export class ApprovalEngine {
 
   isUsable(r, { action, target, environment, context, requireBound = false }) {
     if (requireBound && !(r.context?.taskId && r.context.taskId === context?.taskId)) return false;
+    // Daemon mode: a record without a grant that verifies against the pinned daemon key is unusable.
+    if (this.remote && r.status === 'APPROVED') {
+      const g = this.remote.verifyGrant(r);
+      if (!g || Date.parse(g.expiresAt) <= this.clock() || r.expiresAt !== g.expiresAt || r.maxUses !== g.maxUses) return false;
+    }
     return r.integrity !== 'TAMPERED' && r.status === 'APPROVED' && r.action === action && r.target === target
       && r.environment === environment && Date.parse(r.expiresAt) > this.clock() && r.uses < r.maxUses && contextAllows(r.context, context);
   }
@@ -101,10 +123,18 @@ export class ApprovalEngine {
   }
 
   consume(id, usedBy) {
+    // Daemon mode: the daemon counts the use first (fails closed when unreachable or exhausted).
+    let receipt = null;
+    if (this.remote) {
+      const cur = this.store.get(id);
+      if (cur.status !== 'APPROVED' || cur.integrity !== 'VALID') throw new BootstrapError('UNAUTHORIZED', `Approval ${id} is not usable`);
+      receipt = this.remote.consume(cur);
+    }
     return this.store.mutate((records) => {
       const r = records.find((x) => x.id === id);
       if (!r || r.status !== 'APPROVED') throw new BootstrapError('UNAUTHORIZED', `Approval ${id} is not usable`);
       if (Date.parse(r.expiresAt) <= this.clock()) throw new BootstrapError('UNAUTHORIZED', `Approval ${id} has expired`);
+      if (receipt) { r.uses = Math.max(r.uses, receipt.use - 1); }
       r.uses += 1;
       r.history.push({ at: now(), event: 'USED', by: usedBy });
       if (r.uses >= r.maxUses) r.status = 'CONSUMED';

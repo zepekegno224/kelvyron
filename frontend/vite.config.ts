@@ -31,5 +31,8 @@ export default defineConfig({
     environment: 'jsdom',
     setupFiles: ['./tests/setup.ts'],
     include: ['tests/**/*.test.{ts,tsx}'],
+    // Cycle 2.14 (audit A413-07): the rendering tests take 1 to 4 s each on a loaded machine, close to
+    // the 5 s default. A wider per-test budget removes the timeouts; no assertion changes.
+    testTimeout: 20_000,
   },
 });

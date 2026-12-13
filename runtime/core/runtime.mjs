@@ -13,6 +13,7 @@ import { SqliteStorage, sqliteAvailable } from './state-manager/sqlite-storage.m
 import { AuditLog } from '../security/audit-log.mjs';
 import { AuthorizationStore, loadSigningKey } from '../security/authorization-store.mjs';
 import { ApprovalEngine } from '../security/approval-engine.mjs';
+import { RemoteApprover } from '../security/approver-client.mjs';
 import { ExecutionGuard } from '../security/execution-guard.mjs';
 import { TaskEngine } from './task-engine/task-engine.mjs';
 import { WorkflowEngine } from './workflow-engine/workflow-engine.mjs';
@@ -61,7 +62,12 @@ export function createRuntime(root, { env = process.env, overrides = {} } = {}) 
     schemas: { tasks: loadSchema('task'), workflowRuns: undefined, agents: loadSchema('agent-state'), project: loadSchema('project') },
   });
   const store = new AuthorizationStore(paths.approvals, loadSigningKey(home, 'approval', { signedData: () => hasSigned(paths.approvals, '"signature"') }));
-  const approvals = new ApprovalEngine({ store, audit, trustedChannels: config.security.trustedApprovalChannels });
+  // security.approver.mode = "daemon" (global config only): grants come from the separate approver
+  // identity (bootstrap-approverd); otherwise the default in-process single-user mode.
+  const approverCfg = config.security.approver ?? {};
+  if (approverCfg.mode !== undefined && !['in-process', 'daemon'].includes(approverCfg.mode)) throw new BootstrapError('VALIDATION', `security.approver.mode must be "in-process" or "daemon", not ${JSON.stringify(approverCfg.mode)}`);
+  const remote = approverCfg.mode === 'daemon' ? new RemoteApprover(approverCfg) : null;
+  const approvals = new ApprovalEngine({ store, audit, trustedChannels: config.security.trustedApprovalChannels, remote });
   const guard = new ExecutionGuard({ approvals, audit, preAuthorized: config.security.preAuthorized });
   const tasks = new TaskEngine({ state, audit, config });
   const workflows = new WorkflowEngine({ state, tasks, audit, extraDirs: [join(paths.base, 'workflows')], companyOs: config.companyOs });

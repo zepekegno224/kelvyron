@@ -15,7 +15,8 @@ const zoom = () => Number(canvas().getAttribute('data-zoom'));
 const panX = () => Number(canvas().getAttribute('data-pan')!.split(',')[0]);
 
 class LiveLikeAdapter extends DemoRuntimeAdapter {
-  private readonly http = new HttpRuntimeAdapter({ baseUrl: '/api/v1', fetchImpl: (async () => { throw new Error('no request expected'); }) as typeof fetch });
+  // A runtime that predates the control center endpoints: every request answers 404 "Unknown endpoint.".
+  private readonly http = new HttpRuntimeAdapter({ baseUrl: '/api/v1', fetchImpl: (async () => new Response(JSON.stringify({ error: { code: 'NOT_FOUND', message: 'Unknown endpoint.' } }), { status: 404, headers: { 'content-type': 'application/json' } })) as typeof fetch });
   getWorkflowDefinition = (id: string) => this.http.getWorkflowDefinition(id);
   getExecutionLog = (id: string) => this.http.getExecutionLog(id);
   pageDeliverables = () => this.http.pageDeliverables();

@@ -9,7 +9,7 @@ import type { AttentionSummary, PageQuery } from '../../types/domain';
 import type { RuntimeEvent } from '../../types/events';
 import * as data from './demo-data';
 import { demoContent, demoDeliverableIndex, demoExecutionLogs, demoWorkflowDefinitions } from './demo-control';
-import type { DeliverableRecord } from '../../types/control';
+import type { DeliverableRecord, ExecutionLog } from '../../types/control';
 
 const DELIVERABLE_SORT = { tag: 'd', dirs: [-1, -1] as (1 | -1)[], key: (d: DeliverableRecord) => [d.updatedAt ?? '', d.id], status: (d: DeliverableRecord) => d.status };
 
@@ -76,7 +76,7 @@ export class DemoRuntimeAdapter implements RuntimeAdapter {
     if (!d) throw new ApiUnavailableError('This workflow definition is not in the demonstration data.', '/workflows/{id}/definition');
     return clone(d);
   };
-  getExecutionLog = async (missionId: string) => {
+  getExecutionLog = async (missionId: string): Promise<ExecutionLog> => {
     const lines = demoExecutionLogs[missionId];
     if (!lines) throw new ApiUnavailableError('No log for this mission in the demonstration data.', '/missions/{id}/log');
     return clone({ missionId, lines, nextCursor: null, truncated: false });

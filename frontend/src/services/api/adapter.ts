@@ -57,16 +57,16 @@ export interface RuntimeAdapter {
   decideApproval(request: ApprovalDecisionRequest): Promise<Approval>;
   subscribe(onEvent: (event: RuntimeEvent) => void, onState: (state: ConnectionState) => void): EventSubscription;
 
-  // Control center read models. Not served by the current runtime API: the HTTP adapter throws
-  // BackendGapError without sending a request, the demo adapter serves demonstration data.
-  /** Process template of a workflow (proposed GET /workflows/{id}/definition). */
+  // Control center read models. The HTTP adapter reads them from the runtime and throws
+  // BackendGapError when the runtime predates the endpoint; the demo adapter serves demonstration data.
+  /** Process template of a workflow (GET /workflows/{id}/definition). */
   getWorkflowDefinition(workflowId: string): Promise<WorkflowDefinition>;
-  /** Bounded mission output (proposed GET /missions/{id}/log). */
+  /** Bounded mission output (GET /missions/{id}/log). */
   getExecutionLog(missionId: string, query?: { cursor?: string | null; limit?: number }): Promise<ExecutionLog>;
-  /** Index of every deliverable, newest first (proposed GET /deliverables). */
+  /** Index of every deliverable, newest first (GET /deliverables). */
   pageDeliverables(query?: PageQuery): Promise<Page<DeliverableRecord>>;
-  /** One deliverable with origin and version history (proposed GET /deliverables/{id}). */
+  /** One deliverable with origin and version history (GET /deliverables/{id}). */
   getDeliverable(id: string): Promise<DeliverableRecord>;
-  /** Text content of one version (proposed GET /deliverables/{id}/versions/{n}/content). */
+  /** Text content of one version (GET /deliverables/{id}/versions/{n}/content). */
   getDeliverableContent(id: string, version: number): Promise<DeliverableContent>;
 }

@@ -1,0 +1,59 @@
+#!/usr/bin/env node
+// bootstrap-approverd: entry point of the approval daemon (separate approver identity, opt-in).
+// Meant to run as the dedicated system user created by scripts/install-approver-identity.sh.
+//   bootstrap-approverd init            create the private home and the Ed25519 key pair (idempotent)
+//   bootstrap-approverd set-passphrase  set the human approver passphrase (read from /dev/tty)
+//   bootstrap-approverd pubkey          print the public key (PEM)
+//   bootstrap-approverd serve           listen on the Unix socket
+// Options: --home DIR (default /var/lib/bootstrap-approver), --socket PATH
+// (default /run/bootstrap-approver/approverd.sock), --socket-mode OCTAL (default 660).
+import { initApproverHome, setDaemonPassphrase, startApproverDaemon, MIN_PASSPHRASE } from '../security/approverd.mjs';
+import { readSync, writeSync } from 'node:fs';
+import { isatty } from 'node:tty';
+import { spawnSync } from 'node:child_process';
+
+// Reads a secret from standard input, which must be a terminal, with echo off. /dev/tty is not
+// used: under "sudo -u bootstrap-approver" the daemon user cannot open the human's terminal device,
+// but it inherits it as an already open standard input. Piped input is refused.
+function readSecret(prompt) {
+  if (!isatty(0)) throw new Error('set-passphrase needs an interactive terminal on standard input');
+  writeSync(2, prompt);
+  const off = spawnSync('stty', ['-echo'], { stdio: [0, 'ignore', 'ignore'] });
+  const bytes = [];
+  try {
+    const b = Buffer.alloc(1);
+    for (;;) { const n = readSync(0, b, 0, 1, null); if (n <= 0 || b[0] === 10 || b[0] === 13) break; bytes.push(b[0]); if (bytes.length > 4096) break; }
+  } finally { if (off.status === 0) spawnSync('stty', ['echo'], { stdio: [0, 'ignore', 'ignore'] }); writeSync(2, '\n'); }
+  return Buffer.from(bytes).toString('utf8');
+}
+
+const argv = process.argv.slice(2);
+const cmd = argv[0];
+const opt = (name, def) => { const i = argv.indexOf(`--${name}`); return i > 0 && argv[i + 1] ? argv[i + 1] : def; };
+const home = opt('home', process.env.BOOTSTRAP_APPROVER_HOME || '/var/lib/bootstrap-approver');
+const socket = opt('socket', process.env.BOOTSTRAP_APPROVER_SOCKET || '/run/bootstrap-approver/approverd.sock');
+const log = (m) => process.stderr.write(`bootstrap-approverd: ${m}\n`);
+
+try {
+  if (cmd === 'init') {
+    const r = initApproverHome(home);
+    process.stdout.write(`home ready: ${home}\npublic key: ${r.publicKeyFile}\n`);
+  } else if (cmd === 'pubkey') {
+    process.stdout.write(initApproverHome(home).publicKeyPem);
+  } else if (cmd === 'set-passphrase') {
+    const p1 = readSecret(`New approver passphrase (at least ${MIN_PASSPHRASE} characters): `);
+    const p2 = readSecret('Repeat: ');
+    if (p1 !== p2) throw new Error('the two entries differ; nothing was changed');
+    setDaemonPassphrase(home, p1);
+    process.stdout.write('approver passphrase set\n');
+  } else if (cmd === 'serve') {
+    process.umask(0o077);
+    const d = await startApproverDaemon({ home, socket, socketMode: parseInt(opt('socket-mode', '660'), 8), log });
+    log(`listening on ${d.socket} (key ${d.keyId})`);
+    const stop = () => { d.close().then(() => process.exit(0)); };
+    process.on('SIGTERM', stop); process.on('SIGINT', stop);
+  } else {
+    process.stderr.write('usage: bootstrap-approverd init|set-passphrase|pubkey|serve [--home DIR] [--socket PATH] [--socket-mode OCTAL]\n');
+    process.exit(2);
+  }
+} catch (e) { log(e.message); process.exit(1); }

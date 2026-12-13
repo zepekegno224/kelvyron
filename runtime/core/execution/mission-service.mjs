@@ -25,9 +25,23 @@ import { tryLockWorkspace, tryLockName } from '../../security/workspace-lock.mjs
 import { openAgentBoundary } from '../../security/execution-boundary.mjs';
 import { takeManifest, diffManifests } from '../../security/workspace-manifest.mjs';
 import { realpathSync } from 'node:fs';
+import { outOfScope as outOfScopeOf } from '../validation/scope.mjs';
 
 const realOf = (p) => { try { return realpathSync(p); } catch { return p; } };
 // Writable workspaces held by missions of this process (H5): two writing missions never share one.
+
+// Per-mission budget cap configured for the provider (USD), or null.
+export function budgetCap(provider) { const c = Number(provider?.config?.maxBudgetUsd); return Number.isFinite(c) && c > 0 ? c : null; }
+// Exceeded when the provider reported a cost over the cap, or stopped the run for its budget.
+export function budgetCheck(provider, raw) {
+  const capUsd = budgetCap(provider);
+  const cost = Number(raw?.usage?.costUsdReportedByProvider);
+  const reportedCostUsd = Number.isFinite(cost) ? cost : null;
+  const stoppedByProvider = raw?.errorInfo?.class === 'BUDGET';
+  const exceeded = Boolean((capUsd && reportedCostUsd !== null && reportedCostUsd > capUsd) || stoppedByProvider);
+  return { exceeded, capUsd, reportedCostUsd, stoppedByProvider, enforcement: 'provider-soft-cap',
+    reason: exceeded ? `budget exceeded: reported cost ${reportedCostUsd ?? 'unknown'} USD, cap ${capUsd ?? 'unknown'} USD (provider-enforced soft cap)` : null };
+}
 
 const ACTIVE = ['CREATED', 'VALIDATED', 'AUTHORIZED', 'RUNNING'];
 
@@ -254,16 +268,24 @@ export class MissionService {
       providerExitCode: raw.exitCode, providerError: raw.error ?? null, errorClass: errorInfo?.class ?? null, resultBlock: result ? 'PRESENT' : 'MISSING',
       observedChanges, claimedChanges: result?.filesChanged ?? null,
       unclaimedChanges: observedChanges && result?.filesChanged ? observedChanges.filter((f) => !result.filesChanged.includes(f)) : null,
-      outOfScope: observedChanges && mission.files?.length ? observedChanges.filter((f) => !mission.files.some((s) => f === s || f.startsWith(s.endsWith('/') ? s : `${s}/`))) : [],
+      // Cycle 2.14 (R-2): normalized directory matching, no prefix or link tricks (core/validation/scope.mjs).
+      outOfScope: outOfScopeOf(observedChanges, mission.files, { root: mission.cwd, dirs: workspaceDiff.dirs ?? [] }),
       // A read-only mission (review) must not change anything.
       readOnlyViolation: mission.readOnly && workspaceDiff.changed ? workspaceDiff.files : null,
       costUsdReportedByProvider: raw.usage?.costUsdReportedByProvider ?? null,
     };
     atomicWriteJson(join(dir, 'result.json'), { raw: { exitCode: raw.exitCode, error: raw.error, errorInfo, sessionId: raw.sessionId, usage: raw.usage, events: raw.events }, result, verification, selection }, 0o600);
-    const ok = raw.exitCode === 0 && !raw.error && result && !verification.readOnlyViolation;
-    const status = ok ? 'COLLECTED' : 'FAILED';
-    const reason = ok ? undefined : (verification.readOnlyViolation ? `read-only mission changed files: ${verification.readOnlyViolation.join(', ')}` : raw.error ?? (result ? `exit ${raw.exitCode}` : 'no result block'));
-    this.setStatus(mission.id, status, { sessionId: raw.sessionId, finishedAt: now(), verification, usage: raw.usage, errorClass: ok ? null : (errorInfo?.class ?? (result ? 'AGENT_ERROR' : 'INVALID_OUTPUT')), retryable: ok ? false : Boolean(errorInfo?.retryable) && !observedChanges?.length, resumable: Boolean(raw.sessionId && provider.supports('sessionContinuation')), reason });
+    // Cycle 2.14 (S-3): the provider's per-mission cap (claude --max-budget-usd) is a SOFT cap, checked
+    // by the CLI after a model turn, so the reported cost can exceed it by about one turn. Bootstrap
+    // marks such a mission BUDGET_EXCEEDED (never COLLECTED, whatever the agent reported) and refuses
+    // continuations and further workflow steps after it.
+    const budget = budgetCheck(provider, raw);
+    if (budget.exceeded) verification.budget = budget;
+    const ok = raw.exitCode === 0 && !raw.error && result && !verification.readOnlyViolation && !budget.exceeded;
+    const status = ok ? 'COLLECTED' : budget.exceeded ? 'BUDGET_EXCEEDED' : 'FAILED';
+    const reason = ok ? undefined : budget.exceeded ? budget.reason : (verification.readOnlyViolation ? `read-only mission changed files: ${verification.readOnlyViolation.join(', ')}` : raw.error ?? (result ? `exit ${raw.exitCode}` : 'no result block'));
+    this.setStatus(mission.id, status, { sessionId: raw.sessionId, finishedAt: now(), verification, usage: raw.usage, errorClass: ok ? null : budget.exceeded ? 'BUDGET' : (errorInfo?.class ?? (result ? 'AGENT_ERROR' : 'INVALID_OUTPUT')), retryable: ok || budget.exceeded ? false : Boolean(errorInfo?.retryable) && !observedChanges?.length, resumable: Boolean(raw.sessionId && provider.supports('sessionContinuation')), reason });
+    if (budget.exceeded) this.audit?.record('mission.budget_exceeded', { id: mission.id, taskId: mission.taskId, provider: provider.id, capUsd: budget.capUsd, reportedCostUsd: budget.reportedCostUsd, enforcement: 'provider-soft-cap' }, actor);
     this.audit?.record('mission.finished', { id: mission.id, status, exitCode: raw.exitCode, sessionId: raw.sessionId, errorClass: errorInfo?.class ?? null, provider: provider.id }, actor);
     return { mission: this.state.get('missions', mission.id), status, result, verification, text: raw.text, raw };
     } finally { taskLock.release(); }
@@ -281,10 +303,25 @@ export class MissionService {
     // M3: only a task that is still open can be continued; its earlier validation no longer holds.
     if (!task) throw new BootstrapError('NOT_FOUND', `Task ${prev.taskId} of mission ${missionId} no longer exists; continuation refused`);
     if (['COMPLETED', 'CANCELLED', 'ARCHIVED'].includes(task.status)) throw new BootstrapError('CONFLICT', `Task ${task.id} is ${task.status}; a closed task cannot be continued. Create a new task instead.`);
+    // Cycle 2.14 (S-3): no continuation after a budget overrun anywhere in the session chain, nor
+    // once the chain's cumulative reported cost has reached the per-mission cap.
+    const chain = this.sessionChain(prev);
+    const over = chain.find((m) => m.status === 'BUDGET_EXCEEDED');
+    if (over) throw new BootstrapError('CONFLICT', `Mission ${over.id} exceeded its budget (BUDGET_EXCEEDED); continuation refused. Create a new task, or raise the budget and start a new mission.`);
+    const cap = budgetCap(this.providers.get(prev.provider));
+    const spent = chain.reduce((a, m) => a + (Number(m.usage?.costUsdReportedByProvider) || 0), 0);
+    if (cap && spent >= cap) throw new BootstrapError('CONFLICT', `Session chain of mission ${missionId} already reported ${spent.toFixed(4)} USD, at or over the ${cap} USD per-mission cap; continuation refused`);
     if (!existsSync(prev.cwd)) throw new BootstrapError('CONFLICT', `The working directory of mission ${missionId} no longer exists; continuation refused`);
     if (task.validation) this.state.update('tasks', task.id, (t) => { t.validation = { ...t.validation, stale: true, staleReason: `continued by mission after ${missionId}` }; return t; });
     const m = this.create(task, { provider: prev.provider, cwd: prev.cwd, isolation: prev.isolation, kind: prev.kind, readOnly: prev.readOnly, parentMissionId: prev.id, resumeSessionId: prev.sessionId, message });
     return this.execute(m, { actor, preferredProvider: prev.provider, timeoutMs, signal, task: { ...task, executionPolicy: { ...(task.executionPolicy ?? {}), provider: prev.provider } }, onEvent });
+  }
+
+  // The mission and its ancestors through parentMissionId (cycle-safe).
+  sessionChain(m) {
+    const out = []; const seen = new Set();
+    for (let cur = m; cur && !seen.has(cur.id) && out.length < 1000; cur = cur.parentMissionId ? this.state.get('missions', cur.parentMissionId) : null) { seen.add(cur.id); out.push(cur); }
+    return out;
   }
 
   // Human-driven interactive session (audit N-06). Same lifecycle as a managed mission, minus the

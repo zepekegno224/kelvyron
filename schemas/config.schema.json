@@ -29,7 +29,8 @@
       "properties": {
         "preAuthorized": { "type": "array", "items": { "type": "string" } },
         "protectedBranches": { "type": "array", "items": { "type": "string" } },
-        "trustedApprovalChannels": { "type": "array", "items": { "type": "string" } }
+        "trustedApprovalChannels": { "type": "array", "items": { "type": "string" } },
+        "sandbox": { "type": "object", "properties": { "bwrapPath": { "type": ["string", "null"] } } }
       }
     },
     "storage": { "type": "object", "properties": { "backend": { "enum": ["auto", "file", "sqlite"] } } },

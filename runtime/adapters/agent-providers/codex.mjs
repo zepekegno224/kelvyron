@@ -98,6 +98,9 @@ export class CodexProvider extends AgentProvider {
       egress: DEFAULT_EGRESS.codex,
       env: ['OPENAI_API_KEY', 'CODEX_API_KEY'],
       sessionState: ['.codex/sessions'],
+      // Codex starts its own bubblewrap sandbox inside Bootstrap's: run it through the dedicated
+      // bubblewrap path (security.sandbox.bwrapPath) when configured. See docs/security.md.
+      nestedSandbox: true,
       homeEnv: { CODEX_HOME: '.codex' },
       credentials: [{ kind: 'json-minimal-copy', label: 'Codex access token', file: join(home, 'auth.json'), to: '.codex/auth.json', optional: true, drop: [['tokens', 'refresh_token']], requireField: ['tokens', 'access_token'], alternativeField: ['OPENAI_API_KEY'], set: { last_refresh: '$now' } }],
     };
@@ -142,7 +145,7 @@ export class CodexProvider extends AgentProvider {
       stderrTail: stderr.slice(-2000),
     };
     if (nestedSandboxBlocked) {
-      raw.error = 'Codex could not start its own command sandbox inside the Bootstrap agent sandbox (nested user namespaces are not permitted on this host). Its commands did not run. Bootstrap does not disable the Codex sandbox automatically; see docs/security.md, "Codex inside the agent sandbox".';
+      raw.error = 'Codex could not start its own command sandbox inside the Bootstrap agent sandbox (nested user namespaces are not permitted on this host). Its commands did not run. Bootstrap does not disable the Codex sandbox automatically. To enable nesting for Bootstrap only, install the dedicated AppArmor profile and set security.sandbox.bwrapPath; see docs/security.md, "Codex nested sandbox (dedicated AppArmor profile)".';
       raw.errorInfo = errorInfo('PERMISSION_DENIED', raw.error);
       return raw;
     }

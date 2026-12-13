@@ -83,7 +83,7 @@ export class TaskEngine {
       status: 'DRAFT', owner: spec.owner ?? null, assignedAgent: spec.assignedAgent ?? null, provider: spec.provider ?? null,
       inputs: spec.inputs ?? {}, contextRefs: spec.contextRefs ?? [], dependencies: spec.dependencies ?? [],
       expectedOutputs: spec.expectedOutputs ?? [], acceptanceCriteria: spec.acceptanceCriteria ?? [],
-      validation: { requirements: spec.validationRequirements ?? [], status: 'UNKNOWN', results: [] },
+      validation: { requirements: spec.validationRequirements ?? [], ...(typeof spec.testCommand === 'string' && spec.testCommand.trim() ? { testCommand: spec.testCommand.trim().slice(0, 500) } : {}), status: 'UNKNOWN', results: [] },
       executionPolicy: { class: spec.executionClass ?? 'LOCAL_WRITE', isolation: spec.isolation ?? 'none', ...(spec.executionPolicy ?? {}) },
       retryPolicy: { maxRetries: spec.retryPolicy?.maxRetries ?? this.config?.resources?.maxRetries ?? 2 },
       attempts: 0, timeoutMs: spec.timeoutMs ?? this.config?.resources?.taskTimeoutMs ?? 600000,

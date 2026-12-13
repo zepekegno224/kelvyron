@@ -35,6 +35,15 @@ function RiskRail({ cls }: { cls: ApprovalClass }) {
   return <span aria-hidden className={`absolute inset-y-0 left-0 w-[3px] ${RISK[cls].rail}`} />;
 }
 
+/** Shown when the runtime reports that the stored approval record fails its signature check. */
+export function IntegrityWarning() {
+  return (
+    <p role="alert" data-integrity="TAMPERED" className="mx-4 mb-2 ml-5 rounded-md bg-danger/12 px-2 py-1 text-xs font-semibold text-danger">
+      Integrity check failed: this record was modified outside the approval broker. Do not grant it; inspect it with bootstrap approval list in a terminal.
+    </p>
+  );
+}
+
 /** Pending request card: risk class, exact action, target and scope are the most legible things. */
 export function ApprovalCard({ approval: a, selected, onOpen }: { approval: Approval; selected: boolean; onOpen: () => void }) {
   const high = isHighRisk(a.class);
@@ -49,6 +58,7 @@ export function ApprovalCard({ approval: a, selected, onOpen }: { approval: Appr
         </div>
         <span className="shrink-0 text-xs tabular-nums text-faint">{a.expiresAt ? `expires ${relativeTime(a.expiresAt)}` : 'no expiry'}</span>
       </div>
+      {a.integrity === 'TAMPERED' && <IntegrityWarning />}
       <dl className="grid grid-cols-[4.5rem_1fr] gap-x-3 gap-y-1.5 px-4 pb-3.5 pl-5 text-[13px]">
         <dt className="text-faint">Action</dt><dd className="min-w-0 font-mono text-[12.5px] font-semibold">{a.action}</dd>
         <dt className="text-faint">Target</dt><dd className="min-w-0 break-all font-mono text-[12.5px]">{a.target}</dd>

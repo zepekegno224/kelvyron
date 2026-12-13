@@ -39,10 +39,22 @@ export const agentContext = (env) => AGENT_ENV.find((k) => env[k]) ?? null;
 // Protected decisions (audit N-05). Environment markers and terminal checks only reject obvious
 // agent contexts; they prove nothing. Authority comes from the approver passphrase, which only the
 // human knows, read from the controlling terminal without echo (runtime/security/approver-secret.mjs).
-export async function humanApprover(ctx, _confirmToken, prompt) {
+export async function humanApprover(ctx, _confirmToken, prompt, { remote } = {}) {
   const inAgent = AGENT_ENV.find((k) => ctx.env[k]);
   if (inAgent) throw new BootstrapError('UNAUTHORIZED', `Protected decisions cannot be made from inside an agent session (${inAgent} is set). Run this command yourself in a separate terminal.`);
   if (!process.stdin.isTTY || !process.stdout.isTTY) throw new BootstrapError('UNAUTHORIZED', 'Protected decisions require an interactive terminal (trusted channel). Piped or scripted input is refused.');
+  // Separate approver identity (security.approver.mode = "daemon"): the passphrase is verified by
+  // the approval daemon, never against a local hash; it is kept on the approver object (not
+  // enumerable, never stored) so that a grant or revocation can be sent to the daemon.
+  const daemon = remote === undefined ? runtime(ctx).approvals.remote : remote;
+  if (daemon) {
+    process.stdout.write(`${terminalText(typeof prompt === 'function' ? prompt() : prompt)}\n`);
+    const passphrase = readSecretFromTty('Approver passphrase (verified by the approval daemon, not echoed): ');
+    daemon.authenticate(passphrase);
+    const approver = { name: userInfo().username, channel: 'cli-tty', kind: 'human' };
+    Object.defineProperty(approver, 'passphrase', { value: passphrase, enumerable: false });
+    return approver;
+  }
   if (!isApproverConfigured(ctx.env)) throw new BootstrapError('UNAUTHORIZED', 'No approver passphrase is configured. Run "bootstrap approval passphrase" yourself in a terminal first.');
   const text = typeof prompt === 'function' ? prompt() : prompt;
   // The prompt shows requester- or agent-written text (task titles, config content, approval

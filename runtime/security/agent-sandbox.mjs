@@ -26,7 +26,7 @@
 // probe result counts as a failure.
 import { readUntrustedText } from '../core/util/fs.mjs';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, writeFileSync, readFileSync, rmSync, chmodSync, realpathSync, mkdirSync, readdirSync, statSync, lstatSync } from 'node:fs';
+import { existsSync, mkdtempSync, writeFileSync, readFileSync, rmSync, chmodSync, realpathSync, mkdirSync, readdirSync, statSync, lstatSync, accessSync, constants as fsConstants } from 'node:fs';
 import { createServer } from 'node:net';
 import { join, resolve, dirname, delimiter, isAbsolute, sep } from 'node:path';
 import { tmpdir, homedir } from 'node:os';
@@ -35,6 +35,8 @@ import { BootstrapError } from '../core/util/errors.mjs';
 import { startEgressProxy } from './egress-proxy.mjs';
 
 const BWRAP = process.env.BOOTSTRAP_BWRAP || '/usr/bin/bwrap';
+export const DEFAULT_BWRAP = BWRAP;
+export const NESTED_SANDBOX_DOC = 'docs/security.md, "Codex nested sandbox (dedicated AppArmor profile)"';
 export const RUNTIME_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const ENTRY = join(RUNTIME_ROOT, 'runtime', 'security', 'sandbox-entry.mjs');
 export const RELAY_PORT = 18080;
@@ -110,7 +112,7 @@ export function hostSocketPaths() { return socketsUnder(VISIBLE_SYSTEM_ROOTS); }
 
 // Builds the bwrap invocation. Returns { command, args, cleanup }; cleanup removes mount points the
 // call created on the host (an empty .git placeholder in a workspace that has no repository).
-export function buildSandbox({ command, args = [], cwd, projectRoot, home, readOnly = false, network = null, missionHome = null, exchangeDir = null, brokerDir = null, extraWritable = [], extraReadOnly = [], hostEnv = process.env }) {
+export function buildSandbox({ command, args = [], cwd, projectRoot, home, readOnly = false, network = null, missionHome = null, exchangeDir = null, brokerDir = null, extraWritable = [], extraReadOnly = [], hostEnv = process.env, bwrap = BWRAP }) {
   const userHome = real(hostEnv.HOME || homedir());
   const ws = real(cwd); const root = real(projectRoot ?? cwd);
   const a = ['--die-with-parent', '--new-session', '--unshare-pid', '--unshare-ipc', '--unshare-uts', '--unshare-net', '--unshare-cgroup-try',
@@ -161,7 +163,7 @@ export function buildSandbox({ command, args = [], cwd, projectRoot, home, readO
   if (network?.socket) a.push(process.execPath, ENTRY, '--proxy-socket', network.socket, '--port', String(network.port ?? RELAY_PORT), '--', command, ...args);
   else a.push(command, ...args);
   const cleanup = () => { for (const g of created) { try { if (!readdirSync(g).length) rmSync(g, { recursive: true, force: true }); } catch { /* keep */ } } };
-  return { command: BWRAP, args: a, cleanup };
+  return { command: bwrap, args: a, cleanup };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -204,16 +206,16 @@ process.stdout.write(JSON.stringify(out));
 const cache = new Map();
 export function clearSelfTestCache() { cache.clear(); }
 
-export async function selfTest({ home, projectRoot, keyFile, protectedFile, env = process.env }) {
-  const k = `${home}|${projectRoot}`;
+export async function selfTest({ home, projectRoot, keyFile, protectedFile, env = process.env, bwrap = BWRAP }) {
+  const k = `${home}|${projectRoot}|${bwrap}`;
   if (cache.has(k)) return cache.get(k);
-  const result = await runSelfTest({ home, keyFile, protectedFile, env });
+  const result = await runSelfTest({ home, keyFile, protectedFile, env, bwrap });
   if (result.ok) cache.set(k, result);
   return result;
 }
 
-async function runSelfTest({ home, keyFile, protectedFile, env }) {
-  if (!existsSync(BWRAP)) return { ok: false, detail: `bubblewrap not found at ${BWRAP}` };
+async function runSelfTest({ home, keyFile, protectedFile, env, bwrap }) {
+  if (!existsSync(bwrap)) return { ok: false, detail: `bubblewrap not found at ${bwrap}` };
   const dir = mkdtempSync(join(tmpdir(), 'bsbt-'));
   chmodSync(dir, 0o700);
   const ws = join(dir, 'ws'); mkdirSync(join(ws, '.git'), { recursive: true });
@@ -231,7 +233,7 @@ async function runSelfTest({ home, keyFile, protectedFile, env }) {
     const userHome = real(env.HOME || homedir());
     const spec = { approvalKey: keyFile, auditKey: join(dirname(keyFile), 'audit.key'), protectedFile, bootstrapHome: home, userHome, abstractName, tcpPort: tcp.address().port, relayPort: RELAY_PORT, allowedSocketDir: real(sockDir) };
     const childEnv = { PATH: env.PATH ?? '/usr/bin:/bin', HOME: mhome, LANG: env.LANG ?? 'C.UTF-8', PROBE_SPEC: JSON.stringify(spec) };
-    const sb = buildSandbox({ command: process.execPath, args: [join(ws, 'probe.mjs')], cwd: ws, projectRoot: ws, home, network: { socket: proxy.socket, port: RELAY_PORT }, missionHome: mhome, brokerDir: sockDir, hostEnv: env });
+    const sb = buildSandbox({ command: process.execPath, args: [join(ws, 'probe.mjs')], cwd: ws, projectRoot: ws, home, network: { socket: proxy.socket, port: RELAY_PORT }, missionHome: mhome, brokerDir: sockDir, hostEnv: env, bwrap });
     const r = await new Promise((done) => {
       const c = spawn(sb.command, sb.args, { env: childEnv, stdio: ['ignore', 'pipe', 'pipe'] });
       let o = ''; let e = '';
@@ -254,9 +256,94 @@ async function runSelfTest({ home, keyFile, protectedFile, env }) {
   }
 }
 
+// ---------------------------------------------------------------------------------------------
+// Dedicated bubblewrap path for nested sandboxes (Codex runs its own bubblewrap inside ours).
+// security.sandbox.bwrapPath is read from the global configuration only: the config loader drops
+// every project security key except protectedBranches. When it is set, the file must be a regular
+// file (not a symbolic link), owned by root, not writable by group or other, executable by this
+// user, and every ancestor directory must be owned by root and not writable by group or other (so
+// nobody but root can swap the binary). Anything else fails closed: no sandboxed execution starts.
+export function validateBwrapPath(p, { lstat = lstatSync, access = (f) => accessSync(f, fsConstants.X_OK) } = {}) {
+  if (typeof p !== 'string' || !isAbsolute(p) || p !== resolve(p)) return { ok: false, detail: `security.sandbox.bwrapPath must be an absolute, normalized path (got ${JSON.stringify(p)})` };
+  let st;
+  try { st = lstat(p); } catch { return { ok: false, detail: `security.sandbox.bwrapPath ${p} does not exist` }; }
+  if (st.isSymbolicLink()) return { ok: false, detail: `security.sandbox.bwrapPath ${p} is a symbolic link; refusing` };
+  if (!st.isFile()) return { ok: false, detail: `security.sandbox.bwrapPath ${p} is not a regular file` };
+  if (st.uid !== 0) return { ok: false, detail: `security.sandbox.bwrapPath ${p} is not owned by root` };
+  if (st.mode & 0o022) return { ok: false, detail: `security.sandbox.bwrapPath ${p} is writable by group or other` };
+  if (st.mode & 0o6000) return { ok: false, detail: `security.sandbox.bwrapPath ${p} is setuid or setgid; the dedicated copy must not be` };
+  for (let d = dirname(p); ; d = dirname(d)) {
+    let ds;
+    try { ds = lstat(d); } catch { return { ok: false, detail: `cannot inspect ${d}` }; }
+    if (ds.isSymbolicLink() || !ds.isDirectory()) return { ok: false, detail: `${d} (ancestor of security.sandbox.bwrapPath) is not a plain directory` };
+    if (ds.uid !== 0 || (ds.mode & 0o022)) return { ok: false, detail: `${d} (ancestor of security.sandbox.bwrapPath) must be owned by root and not writable by group or other` };
+    if (d === dirname(d)) break;
+  }
+  try { access(p); } catch { return { ok: false, detail: `security.sandbox.bwrapPath ${p} is not executable by this user (group membership?)` }; }
+  return { ok: true, detail: `dedicated bubblewrap ${p}` };
+}
+
+// Which bubblewrap a sandbox uses. Only executions that need a nested sandbox (providers whose
+// isolationProfile declares nestedSandbox: true) use the dedicated path; everything else keeps the
+// default bubblewrap and its stricter AppArmor confinement. A configured but invalid path throws.
+export function resolveBwrap(config, { nested = false, validate = validateBwrapPath } = {}) {
+  const configured = config?.security?.sandbox?.bwrapPath ?? null;
+  if (configured === null || configured === undefined || configured === '') return { path: BWRAP, dedicated: false };
+  const v = validate(configured);
+  if (!v.ok) throw new BootstrapError('UNAUTHORIZED', `Sandbox unavailable, execution refused (fail closed): ${v.detail}. See ${NESTED_SANDBOX_DOC}.`);
+  return nested ? { path: configured, dedicated: true } : { path: BWRAP, dedicated: false, dedicatedPath: configured };
+}
+
+// Startup probe: does a bubblewrap sandbox start INSIDE the real Bootstrap sandbox built with the
+// given outer bubblewrap? The inner invocation creates its own user, PID and network namespaces,
+// like Codex's Linux sandbox. PASS only when the inner command printed the marker and exited 0.
+export const NESTED_MARKER = 'BOOTSTRAP_NESTED_SANDBOX_OK';
+export function nestedProbeArgs(innerBwrap) {
+  return { command: innerBwrap, args: ['--unshare-user', '--unshare-pid', '--unshare-net', '--die-with-parent', '--ro-bind', '/', '/', '--dev', '/dev', '--proc', '/proc', '--', '/bin/sh', '-c', `echo ${NESTED_MARKER}`] };
+}
+export function interpretNestedProbe({ code, stdout = '', stderr = '' }) {
+  if (code === 0 && String(stdout).split('\n').some((l) => l.trim() === NESTED_MARKER)) return { ok: true, detail: 'a bubblewrap sandbox starts inside the Bootstrap sandbox' };
+  const why = String(stderr).trim().split('\n').at(-1)?.slice(0, 300) || `exit ${code}`;
+  return { ok: false, detail: `nested sandbox probe failed: ${why}` };
+}
+const nestedCache = new Map();
+export function clearNestedProbeCache() { nestedCache.clear(); }
+export async function nestedSandboxProbe({ bwrap, home, innerBwrap = null, env = process.env, run = runCapture }) {
+  const inner = innerBwrap ?? resolveExecutable('bwrap', env) ?? '/usr/bin/bwrap';
+  const k = `${bwrap}|${inner}|${home}`;
+  if (nestedCache.has(k)) return nestedCache.get(k);
+  if (!existsSync(bwrap)) return { ok: false, detail: `bubblewrap not found at ${bwrap}` };
+  const dir = mkdtempSync(join(tmpdir(), 'bsnp-'));
+  chmodSync(dir, 0o700);
+  try {
+    const ws = join(dir, 'ws'); mkdirSync(join(ws, '.git'), { recursive: true });
+    const p = nestedProbeArgs(inner);
+    const sb = buildSandbox({ command: p.command, args: p.args, cwd: ws, projectRoot: ws, home, hostEnv: env, bwrap, extraReadOnly: [dirname(inner)] });
+    const r = await run(sb.command, sb.args, { env: { PATH: env.PATH ?? '/usr/bin:/bin', HOME: ws, LANG: 'C.UTF-8' } });
+    const result = interpretNestedProbe(r);
+    if (result.ok) nestedCache.set(k, result);
+    return result;
+  } catch (e) {
+    return { ok: false, detail: `nested sandbox probe error: ${e.message}` };
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+}
+function runCapture(command, args, { env }) {
+  return new Promise((done) => {
+    const c = spawn(command, args, { env, stdio: ['ignore', 'pipe', 'pipe'] });
+    let stdout = ''; let stderr = '';
+    c.stdout.on('data', (d) => { stdout += d; }); c.stderr.on('data', (d) => { stderr += d; });
+    const t = setTimeout(() => c.kill('SIGKILL'), 30000);
+    c.on('close', (code) => { clearTimeout(t); done({ code, stdout, stderr }); });
+    c.on('error', (err) => { clearTimeout(t); done({ code: null, stdout, stderr: err.message }); });
+  });
+}
+
 // Decides whether a sandboxed execution may start. Throws (fail closed) when the sandbox is
 // required but unusable, or when the protected data still lives in the workspace (legacy layout).
-export async function prepareSandbox({ config, paths, audit, missionId, env = process.env }) {
+// nested: the execution runs a provider that starts its own bubblewrap sandbox (Codex). With a
+// dedicated bwrapPath configured, the nested probe must pass or the execution is refused; without
+// one, the default bubblewrap is used and the provider reports a blocked inner sandbox itself.
+export async function prepareSandbox({ config, paths, audit, missionId, env = process.env, nested = false, probe = nestedSandboxProbe }) {
   const mode = sandboxMode(config);
   if (mode === 'disabled-unsafe') {
     audit?.record('mission.sandbox.disabled', { missionId, reason: 'global security.agentSandbox = disabled-unsafe' }, 'orchestrator');
@@ -265,9 +352,17 @@ export async function prepareSandbox({ config, paths, audit, missionId, env = pr
   if (paths.layout === 'legacy-workspace') {
     throw new BootstrapError('UNAUTHORIZED', 'Protected Bootstrap data (state, approvals, audit) is still inside the workspace, where an agent could modify it. Run "bootstrap security relocate" (human, outside agent sessions) before running agent missions.');
   }
-  const t = await selfTest({ home: paths.home, projectRoot: paths.root, keyFile: join(paths.home, 'keys', 'approval.key'), protectedFile: paths.approvals, env });
+  const bw = resolveBwrap(config, { nested });
+  const t = await selfTest({ home: paths.home, projectRoot: paths.root, keyFile: join(paths.home, 'keys', 'approval.key'), protectedFile: paths.approvals, env, bwrap: bw.path });
   if (!t.ok) throw new BootstrapError('UNAUTHORIZED', `Sandbox unavailable, execution refused (fail closed): ${t.detail}`);
-  return { sandboxed: true, mode, selfTest: t.detail };
+  let nestedInfo = null;
+  if (nested && bw.dedicated) {
+    const n = await probe({ bwrap: bw.path, home: paths.home, env });
+    if (!n.ok) throw new BootstrapError('UNAUTHORIZED', `Nested sandbox unavailable through ${bw.path}, execution refused (fail closed): ${n.detail}. Check the AppArmor profile install and run the self-test; see ${NESTED_SANDBOX_DOC}.`);
+    nestedInfo = n.detail;
+    audit?.record('mission.sandbox.nested', { missionId, bwrap: bw.path, check: n.detail }, 'orchestrator');
+  }
+  return { sandboxed: true, mode, selfTest: t.detail, bwrap: bw.path, dedicatedBwrap: bw.dedicated, nested: nestedInfo };
 }
 
 // Private exchange directory (0700) for files the agent CLI must write, such as Codex's

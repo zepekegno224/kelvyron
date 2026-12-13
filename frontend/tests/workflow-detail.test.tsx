@@ -6,7 +6,8 @@ import { HttpRuntimeAdapter } from '../src/services/api/http-adapter';
 import { renderApp } from './helpers';
 
 class NoTemplateAdapter extends DemoRuntimeAdapter {
-  private readonly http = new HttpRuntimeAdapter({ baseUrl: '/api/v1', fetchImpl: (async () => { throw new Error('no request expected'); }) as typeof fetch });
+  // A runtime that predates GET /workflows/{id}/definition: 404 "Unknown endpoint.".
+  private readonly http = new HttpRuntimeAdapter({ baseUrl: '/api/v1', fetchImpl: (async () => new Response(JSON.stringify({ error: { code: 'NOT_FOUND', message: 'Unknown endpoint.' } }), { status: 404, headers: { 'content-type': 'application/json' } })) as typeof fetch });
   getWorkflowDefinition = (id: string) => this.http.getWorkflowDefinition(id);
 }
 
@@ -52,7 +53,7 @@ describe('Workflow run page (restored)', () => {
     expect(screen.getByRole('link', { name: 'Back to workflows' })).toHaveAttribute('href', '/workflows');
   });
 
-  it('says plainly that the template is not available from a live runtime, without a request', async () => {
+  it('says plainly that the template is not available from a runtime that predates the endpoint', async () => {
     renderApp(new NoTemplateAdapter(), '/workflows/run-sd-0142');
     const gap = await screen.findByTestId('backend-gap');
     expect(gap).toHaveTextContent('Not available from this runtime yet');

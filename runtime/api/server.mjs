@@ -4,11 +4,12 @@
 // state. Approval decisions over HTTP are disabled (they stay on the trusted CLI channel).
 import { createServer } from 'node:http';
 import { randomBytes, timingSafeEqual, createHash, createHmac } from 'node:crypto';
-import { lstatSync, mkdirSync, chmodSync, unlinkSync } from 'node:fs';
-import { join } from 'node:path';
+import { lstatSync, mkdirSync, chmodSync, unlinkSync, openSync, fstatSync, readSync, closeSync, realpathSync, constants as fsConstants } from 'node:fs';
+import { join, basename, sep } from 'node:path';
 import { createRuntime, VERSION } from '../core/runtime.mjs';
 import { globalHome } from '../core/paths.mjs';
-import { atomicWrite } from '../core/util/fs.mjs';
+import { atomicWrite, confinedPath } from '../core/util/fs.mjs';
+import { terminalText } from '../core/util/terminal.mjs';
 import { redact, redactString } from '../security/secret-redaction.mjs';
 import { isApproverConfigured } from '../security/approver-secret.mjs';
 import { criteriaStatus, storedComments, interventionApprovalId } from '../core/task-engine/task-annotations.mjs';
@@ -289,6 +290,16 @@ export const LISTS = {
     key: (a) => [a.status === 'PENDING' ? 0 : 1, str0(a.requestedAt), str0(a.id)],
     load: (rt) => { const refs = approvalAuditRefs(rt); return { rows: rt.approvals.list(), view: (a) => approvalView(refs, a) }; },
   },
+  '/missions': {
+    // Newest created first, then id descending.
+    tag: 'm', dirs: [-1, -1], key: (m) => [str0(m.createdAt), str0(m.id)],
+    load: (rt) => { let rows = []; try { rows = rt.missions.list(); } catch { rows = []; } return { rows: rows.filter((m) => m && typeof m.id === 'string'), view: missionView }; },
+  },
+  '/deliverables': {
+    // Most recently updated (newest version) first, then id descending. One row per deliverable.
+    tag: 'd', dirs: [-1, -1], key: (g) => [str0(g[g.length - 1].createdAt), str0(g[0].id)],
+    load: (rt) => { const ctx = deliverableContext(rt); return { rows: deliverableGroups(rt), view: (g) => deliverableView(ctx, g) }; },
+  },
   '/activity': {
     // Newest first, then id descending. Pages over the newest PAGING.maxActivityScan audit entries.
     tag: 'e', dirs: [-1, -1], key: (e) => [str0(e.at), str0(e.id)],
@@ -552,6 +563,240 @@ export function taskGraph(all, { focus, depth }) {
   };
 }
 
+// ---------------------------------------------------------------- control center read models
+//
+// Workflow definitions, the mission index and mission logs, and deliverables. Same rules as the task
+// read models: ids are validated against the runtime's id formats before anything is read and are
+// never echoed, unknown ids answer 404, only allowlisted fields are returned, every list and text is
+// bounded, and every body is redacted. Text that comes from agents or the workspace is made
+// terminal-safe (control, format and invisible characters become "?").
+//
+// Deliverables model: the runtime stores one record per version (DeliverableStore, collection
+// "deliverables": id, slug, name, version, taskId, workflowRunId, producedBy, status, contentHash,
+// files). A deliverable is the group of versions that share a slug; its id is the id of its first
+// stored version, and any version id of the group is accepted on the read endpoints (task detail
+// links name a version id). Version content is the rendered Markdown view the store wrote under
+// <root>/.bootstrap/deliverables/<slug>/v<n>.md. The path is rebuilt from the validated slug and
+// version number (never taken from a request or a stored path), confined to the workspace store,
+// opened without following links, and read up to CONTROL.maxContentBytes.
+
+export const WORKFLOW_ID = /^[a-z][a-z0-9-]{0,79}$/;
+export const MISSION_ID = /^msn-[A-Za-z0-9-]{1,80}$/;
+export const DELIVERABLE_ID = /^dlv-[A-Za-z0-9-]{1,80}$/;
+const SLUG = /^[a-z0-9](?:[a-z0-9-]{0,58}[a-z0-9])?$/;
+export const CONTROL = Object.freeze({
+  maxStages: 500, maxText: 2000, maxVersions: 100,
+  logDefaultLines: 500, logMaxLines: 2000, logWindowBytes: 256 * 1024, maxLogLineChars: 2000,
+  maxContentBytes: 512 * 1024,
+});
+const safeText = (v, max = CONTROL.maxText) => (typeof v === 'string' ? terminalText(v).slice(0, max) : null);
+
+function workflowSource(def) {
+  const file = basename(String(def.source ?? ''));
+  if (!file) return null;
+  if (def.company) return `company/workflows/${file}`;
+  return String(def.source).includes(`${sep}.bootstrap${sep}`) ? `.bootstrap/workflows/${file}` : `builtin/${file}`;
+}
+
+function workflowDefinition(rt, id) {
+  let def;
+  try { def = rt.workflows.get(id); } catch (e) { if (e?.code === 'NOT_FOUND') throw new NotFoundError('Workflow not found.'); throw e; }
+  const steps = Array.isArray(def.tasks) ? def.tasks : [];
+  return {
+    id: def.id, name: safeText(def.name, 200) ?? def.id, version: safeText(def.version, 40), description: safeText(def.description) ?? '',
+    source: workflowSource(def),
+    stages: steps.slice(0, CONTROL.maxStages).map((s) => ({
+      key: String(s.key), title: safeText(s.title, 200) ?? String(s.key), kind: s.parallel ? 'PARALLEL' : 'SEQUENTIAL',
+      dependsOn: strs(s.dependsOn), gate: safeText(s.gate, 200), roles: typeof s.agent === 'string' ? [s.agent] : [],
+      expectedOutputs: [...strs(s.outputs), ...(typeof s.deliverable === 'string' ? [s.deliverable] : [])].map((x) => safeText(x, 300)),
+      purpose: safeText(s.description) ?? safeText(s.subWorkflow ? `Runs the sub-workflow ${s.subWorkflow}.` : null),
+    })),
+    stagesTotal: steps.length, truncated: steps.length > CONTROL.maxStages,
+  };
+}
+
+const missionView = (m) => ({
+  id: m.id, taskId: typeof m.taskId === 'string' ? m.taskId : null, title: safeText(m.title, 200), status: String(m.status ?? 'UNKNOWN'),
+  kind: typeof m.kind === 'string' ? m.kind : null, provider: typeof m.provider === 'string' ? m.provider : null,
+  agentRole: typeof m.agentRole === 'string' ? m.agentRole : null, readOnly: m.readOnly === true, isolation: typeof m.isolation === 'string' ? m.isolation : null,
+  reason: safeText(m.reason, 300), errorClass: typeof m.errorClass === 'string' ? m.errorClass : null,
+  events: Number.isInteger(m.progress?.events) ? m.progress.events : null,
+  createdAt: iso(m.createdAt), startedAt: iso(m.startedAt), updatedAt: iso(m.updatedAt),
+});
+
+// Reads [start, end) of a file opened without following links; regular files only, bounded. With
+// `tail`, start is end - tail (end defaults to the file size).
+function readRange(file, start, end, tail = null) {
+  let fd;
+  try { fd = openSync(file, fsConstants.O_RDONLY | fsConstants.O_NONBLOCK | fsConstants.O_NOFOLLOW); } catch (e) { return e.code === 'ENOENT' ? { missing: true } : { unreadable: true }; }
+  try {
+    const st = fstatSync(fd);
+    if (!st.isFile()) return { unreadable: true };
+    const size = st.size;
+    if (end === null || end > size) end = size;
+    if (tail !== null) start = end - tail;
+    start = Math.max(0, Math.min(start, end));
+    const buf = Buffer.alloc(end - start);
+    let n = 0;
+    while (n < buf.length) { const r = readSync(fd, buf, n, buf.length - n, start + n); if (r === 0) break; n += r; }
+    return { buf: buf.subarray(0, n), start, end: start + n, size };
+  } catch { return { unreadable: true }; } finally { closeSync(fd); }
+}
+
+function logLine(seq, raw, env) {
+  let e; try { e = JSON.parse(raw); } catch { return { seq, at: '', stream: 'system', level: 'warning', text: 'Unreadable log entry.' }; }
+  if (!e || typeof e !== 'object') return { seq, at: '', stream: 'system', level: 'warning', text: 'Unreadable log entry.' };
+  const type = typeof e.type === 'string' ? e.type.slice(0, 60) : 'event';
+  const err = e.isError === true;
+  let text; let stream = 'system';
+  if (type === 'message') { stream = 'stdout'; text = String(e.text ?? ''); }
+  else if (type === 'tool.started') text = `tool started: ${String(e.tool ?? 'unknown').slice(0, 120)}`;
+  else if (type === 'tool.completed') text = `tool completed${err ? ' with an error' : ''}`;
+  else if (type === 'session.started') text = `session started${typeof e.model === 'string' ? ` (model ${e.model.slice(0, 80)})` : ''}`;
+  else if (type === 'result') text = `result${err ? ': error' : ''}${typeof e.subtype === 'string' ? ` (${e.subtype.slice(0, 60)})` : ''}`;
+  else if (type === 'file.changed') text = `files changed: ${(Array.isArray(e.files) ? e.files : []).slice(0, 20).map((f) => String(f?.path ?? '')).join(', ')}`;
+  else text = type;
+  return {
+    seq, at: typeof e.at === 'string' ? e.at.slice(0, 40) : '', stream,
+    level: err || /error|fail/i.test(type) ? 'error' : /rate_limit|warn/.test(type) ? 'warning' : 'info',
+    text: terminalText(redactString(text, { env })).slice(0, CONTROL.maxLogLineChars),
+  };
+}
+
+export function parseLogQuery(searchParams) {
+  const seen = new Set();
+  for (const name of searchParams.keys()) {
+    if (!['limit', 'cursor'].includes(name)) throw new PagingError('Unknown query parameter. Allowed: limit, cursor.');
+    if (seen.has(name)) throw new PagingError('A query parameter is repeated.');
+    seen.add(name);
+  }
+  let limit = CONTROL.logDefaultLines;
+  if (searchParams.has('limit')) {
+    const raw = searchParams.get('limit');
+    if (!/^[0-9]{1,4}$/.test(raw) || Number(raw) < 1 || Number(raw) > CONTROL.logMaxLines) throw new PagingError(`limit must be an integer from 1 to ${CONTROL.logMaxLines}.`);
+    limit = Number(raw);
+  }
+  const cursor = searchParams.has('cursor') ? searchParams.get('cursor') : null;
+  if (cursor !== null && cursor.length === 0) throw new PagingError('The cursor is malformed.');
+  return { limit, cursor };
+}
+
+/**
+ * Tail of a mission's normalized event log (<missions>/<id>/events.jsonl, written redacted by the
+ * provider adapters). The newest `limit` lines come first, oldest first within the page; nextCursor
+ * pages towards older lines. seq is the byte offset of the line in the file, so it is stable while
+ * the file grows. Each request reads at most CONTROL.logWindowBytes.
+ */
+function missionLog(rt, id, query, codec, env) {
+  const m = rt.state.get('missions', id);
+  if (!m) throw new NotFoundError('Mission not found.');
+  const dir = join(rt.paths.missions, id);
+  let dst = null; try { dst = lstatSync(dir); } catch { /* no output yet */ }
+  if (dst && (dst.isSymbolicLink() || !dst.isDirectory())) throw Object.assign(new Error('The mission output directory is not a plain directory.'), { code: 'INTEGRITY' });
+  let end = null;
+  if (query.cursor !== null) [end] = codec.decode(query.cursor, `l${id}`, '', 1);
+  const r = dst ? readRange(join(dir, 'events.jsonl'), 0, end, CONTROL.logWindowBytes) : { missing: true };
+  if (r.unreadable) throw Object.assign(new Error('The mission log could not be read.'), { code: 'INTEGRITY' });
+  if (r.missing) return { missionId: id, lines: [], nextCursor: null, truncated: false };
+  if (end !== null && end > r.size) throw new PagingError('The cursor does not belong to this log.');
+  let pos = 0; let truncated = false;
+  if (r.start > 0) {
+    const nl = r.buf.indexOf(0x0a);
+    if (nl < 0) { truncated = true; pos = r.buf.length; } else pos = nl + 1;
+  }
+  const lines = [];
+  let off = pos;
+  const body = r.buf.subarray(pos);
+  for (const part of body.toString('utf8').split('\n')) {
+    const len = Buffer.byteLength(part) + 1;
+    if (part.trim()) lines.push([r.start + off, part]);
+    off += len;
+  }
+  const page = lines.slice(-query.limit);
+  // A single line longer than the window: skip to the window start so paging always moves back.
+  const first = page.length ? page[0][0] : r.start;
+  const nextCursor = first > 0 ? codec.encode(`l${id}`, '', [first]) : null;
+  return { missionId: id, lines: page.map(([seq, raw]) => logLine(seq, raw, env)), nextCursor, truncated };
+}
+
+/** Deliverable groups (by slug), oldest version first within a group. */
+function deliverableGroups(rt) {
+  let recs = [];
+  try { recs = rt.deliverables.list(); } catch { recs = []; }
+  const groups = new Map();
+  for (const d of recs) {
+    if (!d || typeof d.id !== 'string' || typeof d.slug !== 'string') continue;
+    if (!groups.has(d.slug)) groups.set(d.slug, []);
+    groups.get(d.slug).push(d);
+  }
+  for (const g of groups.values()) g.sort((a, b) => (Number(a.version) || 0) - (Number(b.version) || 0) || cmpVal(str0(a.id), str0(b.id)));
+  return [...groups.values()];
+}
+const missionOf = (d) => (typeof d.evidence?.missionId === 'string' && MISSION_ID.test(d.evidence.missionId) ? d.evidence.missionId : null);
+
+function deliverableContext(rt) {
+  const tasks = new Map(rt.tasks.list().map((t) => [t.id, t]));
+  const stageOf = new Map();
+  try { for (const run of rt.workflows.runs()) for (const [key, tid] of Object.entries(run.taskMap ?? {})) stageOf.set(tid, key); } catch { /* runs unreadable */ }
+  return { tasks, stageOf, projectId: rt.paths.projectId };
+}
+
+function deliverableView(ctx, group) {
+  const first = group[0]; const last = group[group.length - 1];
+  const versions = [...group].reverse().slice(0, CONTROL.maxVersions).map((d) => ({
+    version: Number.isInteger(d.version) ? d.version : 0, status: String(d.status ?? 'UNKNOWN'), createdAt: iso(d.createdAt),
+    producedBy: typeof d.producedBy === 'string' ? d.producedBy : null, missionId: missionOf(d), summary: null,
+    contentType: 'text/markdown', sizeBytes: null, sha256: typeof d.contentHash === 'string' && /^[0-9a-f]{64}$/.test(d.contentHash) ? d.contentHash : null,
+  }));
+  const taskId = typeof last.taskId === 'string' ? last.taskId : '';
+  return {
+    id: first.id, name: safeText(last.name, 200) ?? '', kind: null, status: String(last.status ?? 'UNKNOWN'),
+    latestVersion: Number.isInteger(last.version) ? last.version : null, taskId, taskTitle: safeText(ctx.tasks.get(taskId)?.title, 200),
+    workflowRunId: typeof last.workflowRunId === 'string' ? last.workflowRunId : null, stageKey: ctx.stageOf.get(taskId) ?? null,
+    projectId: ctx.projectId, producedBy: typeof last.producedBy === 'string' ? last.producedBy : null, missionId: missionOf(last),
+    createdAt: iso(first.createdAt), updatedAt: iso(last.createdAt), versions, versionsTotal: group.length,
+  };
+}
+
+function findGroup(rt, id) {
+  const group = deliverableGroups(rt).find((g) => g.some((d) => d.id === id));
+  if (!group) throw new NotFoundError('Deliverable not found.');
+  return group;
+}
+
+function deliverableDetail(rt, id) { return deliverableView(deliverableContext(rt), findGroup(rt, id)); }
+
+function deliverableContent(rt, id, version, env) {
+  const group = findGroup(rt, id);
+  const rec = group.find((d) => d.version === version);
+  if (!rec) throw new NotFoundError('Deliverable version not found.');
+  if (!SLUG.test(String(rec.slug))) throw Object.assign(new Error('The deliverable record has an invalid slug.'), { code: 'INTEGRITY' });
+  const rel = join('deliverables', rec.slug, `v${version}.md`);
+  if (rec.files?.markdown !== undefined && rec.files.markdown !== rel) throw Object.assign(new Error('The deliverable record names an unexpected file.'), { code: 'INTEGRITY' });
+  // The store is <root>/.bootstrap: it must be a plain directory inside the project, not a link.
+  let base;
+  try {
+    const st = lstatSync(rt.paths.base);
+    if (st.isSymbolicLink() || !st.isDirectory()) throw new Error('not a directory');
+    base = realpathSync(rt.paths.base);
+    if (base !== join(realpathSync(rt.paths.root), '.bootstrap')) throw new Error('outside');
+  } catch { throw Object.assign(new Error('The deliverable store is not a plain directory in the project.'), { code: 'INTEGRITY' }); }
+  let file;
+  try { file = confinedPath(base, rel); } catch { throw Object.assign(new Error('The deliverable path is refused.'), { code: 'INTEGRITY' }); }
+  const r = readRange(file, 0, CONTROL.maxContentBytes);
+  if (r.missing) throw new NotFoundError('Deliverable content not found.');
+  if (r.unreadable) throw Object.assign(new Error('The deliverable content could not be read.'), { code: 'INTEGRITY' });
+  let buf = r.buf;
+  if (buf.includes(0)) throw Object.assign(new Error('The deliverable content is not text.'), { code: 'UNSUPPORTED_MEDIA_TYPE' });
+  const truncated = r.size > buf.length;
+  // A cut in the middle of a multi-byte character is dropped instead of shown as a replacement.
+  if (truncated) { let k = buf.length; while (k > 0 && (buf[k - 1] & 0xc0) === 0x80) k--; if (k > 0 && buf[k - 1] >= 0xc0) buf = buf.subarray(0, k - 1); }
+  return {
+    deliverableId: group[0].id, version, contentType: 'text/markdown',
+    text: terminalText(redactString(buf.toString('utf8'), { env })), truncated, sizeBytes: r.size,
+  };
+}
+
 export const ROUTES = {
   '/runtime/status': status,
   '/session': () => null, // answered from the request context, see handle()
@@ -645,6 +890,30 @@ export function createApiServer({ root, env = process.env, token, allowedHosts =
         else route = (rt) => taskDetail(rt, id);
       }
     }
+    // Control center read models. Ids are validated (after one URL decoding) before anything is read.
+    const ctl = taskPath ? null : /^\/(workflows|missions|deliverables)\/([^/]+)(?:\/(definition|log|versions)(?:\/([^/]+)\/(content))?)?$/.exec(path);
+    let logQuery = null;
+    if (ctl) {
+      const [, kind, rawId, sub, rawVersion, content] = ctl;
+      let id = null; try { id = decodeURIComponent(rawId); } catch { /* invalid escape */ }
+      if (kind === 'workflows' && sub === 'definition' && !content) {
+        if (!id || !WORKFLOW_ID.test(id)) return fail(res, 400, 'VALIDATION', 'Invalid workflow id.');
+        route = (rt) => workflowDefinition(rt, id);
+      } else if (kind === 'missions' && sub === 'log' && !content) {
+        if (!id || !MISSION_ID.test(id)) return fail(res, 400, 'VALIDATION', 'Invalid mission id.');
+        try { logQuery = parseLogQuery(url.searchParams); } catch (e) { return fail(res, 400, 'VALIDATION', e instanceof PagingError ? e.message : 'Invalid query.'); }
+        route = (rt) => missionLog(rt, id, logQuery, codec, env);
+      } else if (kind === 'deliverables' && !sub) {
+        if (!id || !DELIVERABLE_ID.test(id)) return fail(res, 400, 'VALIDATION', 'Invalid deliverable id.');
+        route = (rt) => deliverableDetail(rt, id);
+      } else if (kind === 'deliverables' && sub === 'versions' && content) {
+        if (!id || !DELIVERABLE_ID.test(id)) return fail(res, 400, 'VALIDATION', 'Invalid deliverable id.');
+        if (!/^[1-9][0-9]{0,5}$/.test(rawVersion)) return fail(res, 400, 'VALIDATION', 'Invalid version number.');
+        const version = Number(rawVersion);
+        route = (rt) => deliverableContent(rt, id, version, env);
+      } else return fail(res, 404, 'NOT_FOUND', 'Unknown endpoint.');
+      if (!logQuery && [...url.searchParams.keys()].length) return fail(res, 400, 'VALIDATION', 'This endpoint takes no query parameters.');
+    }
     if (!list && !route) return fail(res, 404, 'NOT_FOUND', 'Unknown endpoint.');
     let query = null;
     if (list) {
@@ -656,6 +925,12 @@ export function createApiServer({ root, env = process.env, token, allowedHosts =
     try {
       const rt = createRuntime(root, { env, overrides });
       // Untrusted workspace content is returned as data; values that look like secrets are redacted as the CLI does.
+      if (logQuery) {
+        let body;
+        try { body = route(rt); } catch (e) { if (e instanceof PagingError) return fail(res, 400, 'VALIDATION', e.message); throw e; }
+        // The cursor is built by the server and kept out of the redaction, like list page blocks.
+        return send(res, 200, { ...redact({ missionId: body.missionId, lines: body.lines, truncated: body.truncated }, { env }), nextCursor: body.nextCursor });
+      }
       if (!list) return send(res, 200, redact(route(rt), { env }));
       let body;
       try { body = pageOf(list, list.load(rt), query, codec); } catch (e) { if (e instanceof PagingError) return fail(res, 400, 'VALIDATION', e.message); throw e; }
@@ -664,7 +939,8 @@ export function createApiServer({ root, env = process.env, token, allowedHosts =
       return send(res, 200, { items: redact(body.items, { env }), page: body.page });
     } catch (e) {
       if (e instanceof NotFoundError) return fail(res, 404, 'NOT_FOUND', e.message);
-      log(`request ${taskPath ? '/tasks/{id}' : path} failed: ${e?.code ?? 'ERROR'}`);
+      if (e?.code === 'UNSUPPORTED_MEDIA_TYPE') return fail(res, 415, 'UNSUPPORTED_MEDIA_TYPE', 'The content is not text.');
+      log(`request ${taskPath ? '/tasks/{id}' : ctl ? `/${ctl[1]}/{id}` : path} failed: ${e?.code ?? 'ERROR'}`);
       return fail(res, 500, e?.code && /^[A-Z_]+$/.test(e.code) ? e.code : 'ERROR', safeMessage(e, env));
     } finally { inFlight--; }
   }

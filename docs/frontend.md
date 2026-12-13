@@ -224,22 +224,15 @@ URL values are looked up only through `Map` or own-property checks (`Object.hasO
 
 ### Honest states
 
-Loading, errors and "Not available from this runtime yet" are cards over the canvas, never invented data. On a live runtime the process template, mission logs and the deliverables index are not served: the run status card carries the template gap, the inspector the log gap, and the Deliverables card the index gap with the task deliverables the runtime does report. The HTTP adapter sends no request for any of them. Logs and deliverable content are text nodes and `<pre>`, never HTML.
+Loading, errors and "Not available from this runtime yet" are cards over the canvas, never invented data. The process template, mission logs, the deliverables index, deliverable history and content are read from the runtime (docs/frontend-api-contract.md, "Control center read models"). A runtime that predates these endpoints answers 404 "Unknown endpoint.": the HTTP adapter turns that into a `BackendGapError`, and the run status card, the inspector and the Deliverables card show the gap (with the task deliverables the runtime does report) instead of data. A missing record (404 with another message), a refused content type (415) or a bad payload is an error, never a gap. Invalid ids are refused in the adapter before any request. Logs and deliverable content are text nodes and `<pre>`, never HTML.
 
 ### Not done yet
 
-No touch pinch gesture beyond what the browser maps to Ctrl plus wheel. Agent filter in the Execution queue does not dim the canvas. The Process lists sheet does not repeat the stage timeline (it is on the run page, linked). Deliverables are not in the search (no live index).
+No touch pinch gesture beyond what the browser maps to Ctrl plus wheel. Agent filter in the Execution queue does not dim the canvas. The Process lists sheet does not repeat the stage timeline (it is on the run page, linked). Deliverables are not in the search.
 
-### Control center backend gaps
+### Control center endpoints
 
-The current API does not serve these read models. The HTTP adapter throws `BackendGapError` for them without sending a request; the UI shows "Not available from this runtime yet" with the endpoint needed, and keeps everything the runtime does serve (run stages, graph, task detail, missions, history, per-task deliverables). The demo adapter serves demonstration values with the proposed shapes (`src/types/control.ts`, `src/services/demo/demo-control.ts`). None of these endpoints exist yet:
-
-- `GET /workflows/{workflowId}/definition`: `{ id, name, version, description, source, stages: [{ key, title, kind, dependsOn, gate, roles, expectedOutputs, purpose }] }`. Used by the Process template panel.
-- `GET /missions/{id}/log?cursor=&limit=`: `{ missionId, lines: [{ seq, at, stream: stdout|stderr|system, level, text }], nextCursor, truncated }`, bounded and redacted on the server. Used by the mission log.
-- `GET /deliverables?limit=&cursor=&status=`: the standard page envelope over deliverable records `{ id, name, kind, status, latestVersion, taskId, taskTitle, workflowRunId, stageKey, projectId, producedBy, missionId, createdAt, updatedAt, versions }`, newest first. Used by the Deliverables facet index.
-- `GET /deliverables/{id}`: one record with `versions: [{ version, status, createdAt, producedBy, missionId, summary, contentType, sizeBytes, sha256 }]`.
-- `GET /deliverables/{id}/versions/{n}/content`: `{ deliverableId, version, contentType, text, truncated }`, text only, size capped by the server.
-- Useful but optional: a cross-task `GET /missions?status=&agent=` index (the Execution facet currently goes through tasks), `missionId` and `stageKey` on the deliverables of `GET /tasks/{id}`, and `startedAt` and `finishedAt` on missions.
+Served by the runtime since this change: `GET /workflows/{workflowId}/definition`, `GET /missions` (index, not used by the UI yet), `GET /missions/{id}/log?cursor=&limit=`, `GET /deliverables?limit=&cursor=`, `GET /deliverables/{id}` and `GET /deliverables/{id}/versions/{n}/content`. Shapes are in `src/types/control.ts` and the contract; mappers in `src/services/api/mappers.ts` copy allowlisted fields only, accept `text/plain` and `text/markdown` content only, and pass display text through `visibleText`. The demo adapter keeps serving demonstration values with the same shapes. Still optional: a `status` or `agent` filter on `GET /missions`, `missionId` and `stageKey` on the deliverables of `GET /tasks/{id}`, and a deliverable summary and size per version (both null today).
 
 ## Pagination
 
