@@ -17,7 +17,9 @@ import { CanvasNotice, CanvasSkeleton, SlideOver, useRoom } from '../room/RoomUi
 import { FacetCard, RunCanvas, useRunScene } from './ProcessFacet';
 import { GraphCanvas } from './DependenciesFacet';
 import { dateTime, relativeTime } from '../../../utils/format';
-import type { Task, TaskDetail, TaskStatus } from '../../../types/domain';
+import { ExecutionPanel, providerName, TaskRunControl } from '../../tasks/TaskRun';
+import { useRuntime } from '../../../app/providers';
+import type { Page, Task, TaskDetail, TaskExecution, TaskStatus } from '../../../types/domain';
 
 /** Statuses of work that is moving or should be: what an operator follows. */
 export const EXECUTION_STATUSES: TaskStatus[] = ['RUNNING', 'REVIEW', 'BLOCKED', 'FAILED', 'READY'];
@@ -66,6 +68,7 @@ export function ExecutionFacet() {
           {queue.status === 'success' ? `${n('RUNNING')} running, ${n('REVIEW')} in review, ${n('BLOCKED') + n('FAILED')} blocked or failed.` : queue.status === 'error' ? 'The execution queue could not be read.' : 'Reading the execution queue...'}
         </h2>
         <p className="mt-0.5 text-xs text-[var(--cr-muted)]">Running work pulses; initials name the agent; finished and idle work is dimmed. {trace.run ? 'Mapped on the run’s process.' : 'Mapped on the task graph; choose a run to see its process.'}</p>
+        <RunningAiRuns onPick={onSelectTask} />
       </FacetCard>
 
       {room.lists && (
@@ -122,8 +125,46 @@ function Queue({ queue, selected, agent, onAgent, onPick }: { queue: ReturnType<
   );
 }
 
-/** Missions, mission log, event timeline and results of one task (shown in the inspector on Execution). */
-export function ExecutionDetail({ taskId, missionId, onMission }: { taskId: string; missionId: string | null; onMission: (id: string) => void }) {
+/** Runs other than the one TaskRunControl shows (the live run, else the latest), newest first, at most 5. */
+function earlierRuns(d: TaskDetail): TaskExecution[] {
+  const shown = d.executions.find((x) => x.status === 'RUNNING') ?? d.executions[0];
+  return d.executions.filter((x) => x !== shown).slice(0, 5);
+}
+
+const loadRunningRuns = (a: Parameters<typeof pagedSelectors.tasks>[0]): Promise<Page<TaskExecution>> => a.pageExecutions({ status: ['RUNNING'], limit: 5 });
+
+/**
+ * Task runs of the AI executor in progress (GET /executions?status=RUNNING), one line each with the
+ * provider, model and attempt; a click selects the task. Silent with a runtime older than 2.17.
+ */
+function RunningAiRuns({ onPick }: { onPick: (taskId: string) => void }) {
+  const { adapter } = useRuntime();
+  const status = useResource(selectors.status);
+  const live = adapter.mode === 'live' && status.status === 'success' && status.data.capabilities.taskRuns;
+  const q = useAdapterQuery(live ? 'executions:running' : null, loadRunningRuns);
+  if (q.status !== 'success' || q.data.items.length === 0) return null;
+  return (
+    <div className="mt-2 border-t border-[var(--cr-line)] pt-2" data-testid="running-ai-runs">
+      <p className="text-xs font-medium text-[var(--cr-muted)]">{q.data.total} AI task run{q.data.total === 1 ? '' : 's'} in progress</p>
+      <ul aria-label="AI task runs in progress" className="mt-1 space-y-0.5">
+        {q.data.items.map((x) => (
+          <li key={x.id}>
+            <button type="button" onClick={() => x.taskId && onPick(x.taskId)} className={`text-left text-[12.5px] ${LINK}`}>
+              {x.taskTitle ?? x.taskId ?? x.id}
+            </button>
+            <span className="text-xs text-[var(--cr-muted)]"> {x.executor === 'agent' ? `read-only ${providerName(x.selection?.provider)} mission` : x.current ? `${providerName(x.current.provider)}${x.current.model ? ` ${x.current.model}` : ''}, attempt ${x.current.attempt ?? '?'}${x.maxAttempts ? ` of up to ${x.maxAttempts}` : ''}` : 'choosing a provider'}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/**
+ * The run of one task (live AI run panel with cancel, or Start disabled with the reason), its
+ * earlier AI runs, missions, mission log, event timeline and results (inspector on Execution).
+ */
+export function ExecutionDetail({ taskId, missionId, onMission, onSelectTask }: { taskId: string; missionId: string | null; onMission: (id: string) => void; onSelectTask?: (id: string) => void }) {
   const detail = useAdapterQuery(`task:${taskId}`, (a) => a.getTask(taskId));
   const history = useAdapterQuery(`hist:${taskId}`, (a) => a.pageTaskHistory(taskId, { limit: 50 }));
   return (
@@ -133,6 +174,18 @@ export function ExecutionDetail({ taskId, missionId, onMission }: { taskId: stri
         return (
           <div className="min-w-0 space-y-5" data-testid="execution-detail">
             <p className="text-xs text-muted">{d.task.assignedAgent ?? 'unassigned'} with {d.task.provider ?? 'no provider yet'}, attempt {d.task.attempts}{d.task.maxRetries !== null ? ` of ${d.task.maxRetries + 1}` : ''}</p>
+            {(d.startability || d.executions.length > 0) && (
+              <section aria-labelledby="cr-run-h">
+                <h3 id="cr-run-h" className="mb-1.5 text-[13px] font-semibold">Run</h3>
+                <TaskRunControl detail={d} onSelect={onSelectTask} />
+              </section>
+            )}
+            {earlierRuns(d).length > 0 && (
+              <section aria-labelledby="cr-runs-h">
+                <h3 id="cr-runs-h" className="mb-1.5 text-[13px] font-semibold">Earlier AI runs <span className="font-normal text-muted">{d.executionsTotal - 1}</span></h3>
+                <div className="space-y-2">{earlierRuns(d).map((x) => <ExecutionPanel key={x.id} execution={x} canAct={false} />)}</div>
+              </section>
+            )}
             <section aria-labelledby="cr-missions-h">
               <h3 id="cr-missions-h" className="mb-1.5 text-[13px] font-semibold">Missions <span className="font-normal text-muted">{d.missionsTotal}</span></h3>
               {d.missions.length === 0 ? <p className="text-[13px] text-muted">No mission started for this task yet.</p> : (

@@ -11,7 +11,7 @@ import { Mono } from '../shared/Card';
 import { StatusIcon } from './TicketList';
 import { ticketKey } from './ticket';
 import { visibleText } from '../../utils/visible';
-import { StartMission } from '../missions/ActionOutcome';
+import { TaskRunControl } from './TaskRun';
 
 const LINK = 'text-primary hover:underline';
 // Only shown when connected to an older runtime that still reports these gaps.
@@ -48,16 +48,28 @@ function RefRow({ r, onSelect }: { r: TaskRef; onSelect: (id: string) => void })
   );
 }
 
-/** Loads GET /tasks/{id} and its paged history for the ticket drawer. */
+/**
+ * Loads GET /tasks/{id} for the ticket drawer. Refreshes on every runtime event without blanking the
+ * drawer (a run reports progress often), and polls every 5 s while a run is under way and the event
+ * stream is not open, so the live run panel keeps moving.
+ */
 function useTaskDetail(id: string) {
-  const { adapter, revision } = useRuntime();
-  const [state, setState] = useState<{ detail?: TaskDetail; error?: unknown }>({});
+  const { adapter, revision, connection } = useRuntime();
+  const [state, setState] = useState<{ id?: string; detail?: TaskDetail; error?: unknown }>({});
+  const [tick, setTick] = useState(0);
   useEffect(() => {
-    let off = false; setState({});
-    adapter.getTask(id).then((detail) => !off && setState({ detail }), (error: unknown) => !off && setState({ error }));
+    let off = false;
+    setState((prev) => (prev.id === id ? prev : { id }));
+    adapter.getTask(id).then((detail) => !off && setState({ id, detail }), (error: unknown) => !off && setState((prev) => (prev.id === id && prev.detail ? prev : { id, error })));
     return () => { off = true; };
-  }, [adapter, id, revision]);
-  return state;
+  }, [adapter, id, revision, tick]);
+  const running = state.id === id && Boolean(state.detail && (state.detail.task.status === 'RUNNING' || state.detail.executions.some((x) => x.status === 'RUNNING')));
+  useEffect(() => {
+    if (!running || connection === 'open') return undefined;
+    const t = setInterval(() => setTick((n) => n + 1), 5000);
+    return () => clearInterval(t);
+  }, [running, connection]);
+  return state.id === id ? state : {};
 }
 
 function History({ id }: { id: string }) {
@@ -100,8 +112,9 @@ function History({ id }: { id: string }) {
  * root causes and the CLI command for whoever can act), the tasks it blocks, validation and retries,
  * missions, deliverables, decisions, gaps the runtime does not track, and the paged change history.
  */
-export function TaskInsight({ taskId, onSelect }: { taskId: string; onSelect: (id: string) => void }) {
+export function TaskInsight({ taskId, onSelect, hideRun = false }: { taskId: string; onSelect: (id: string) => void; hideRun?: boolean }) {
   const { detail, error } = useTaskDetail(taskId);
+  const { adapter } = useRuntime();
   if (error) return <p role="note" className="text-[13px] text-muted">The runtime detail of this task could not be read: {describeError(error).message}</p>;
   if (!detail) return <p role="status" className="text-[13px] text-muted">Reading the task from the runtime...</p>;
   const ex = explainTask(detail);
@@ -111,6 +124,12 @@ export function TaskInsight({ taskId, onSelect }: { taskId: string; onSelect: (i
   const iv = detail.intervention;
   return (
     <div className="space-y-6" data-testid="task-insight">
+      {!hideRun && (detail.startability || (adapter.mode === 'live' && (t.status === 'READY' || t.status === 'BLOCKED'))) && (
+        <Block title={t.status === 'RUNNING' ? 'Run (in progress)' : 'Run'} id="run-h">
+          <TaskRunControl detail={detail} onSelect={onSelect} />
+        </Block>
+      )}
+
       {ex.reasons.length > 0 && (
         <section aria-labelledby="why-h" className={`rounded-lg border p-3.5 ${people.length ? 'border-warning/40 bg-warning/[0.06]' : 'border-border bg-surface-2'}`}>
           <h3 id="why-h" className="mb-2 flex items-center gap-2 text-[13px] font-semibold">
@@ -203,7 +222,6 @@ export function TaskInsight({ taskId, onSelect }: { taskId: string; onSelect: (i
             ))}
           </ul>
         )}
-        {(t.status === 'READY' || t.status === 'BLOCKED') && <StartMission taskId={t.id} />}
       </Block>
 
       <Block title="Deliverables" id="dlv-h">

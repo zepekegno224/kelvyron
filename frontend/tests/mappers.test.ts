@@ -23,8 +23,9 @@ describe('mappers', () => {
 
   it('treats capabilities as disabled unless strictly true', () => {
     // Cycle 2.15: five capabilities were added (missions, webAuth, agentQuestions, usage, providerConfig); same strict rule.
-    const s = mapRuntimeStatus({ capabilities: { events: 'true', approvalDecisions: 1, missions: 'yes', webAuth: {}, agentQuestions: null, usage: 'true', providerConfig: 1 } });
-    expect(s.capabilities).toEqual({ events: false, approvalDecisions: false, missions: false, webAuth: false, agentQuestions: false, usage: false, providerConfig: false });
+    // Cycle 2.17 (converted): taskRuns and executionCancel were added; same strict rule.
+    const s = mapRuntimeStatus({ capabilities: { events: 'true', approvalDecisions: 1, missions: 'yes', webAuth: {}, agentQuestions: null, usage: 'true', providerConfig: 1, taskRuns: 'true', executionCancel: 1 } });
+    expect(s.capabilities).toEqual({ events: false, approvalDecisions: false, missions: false, webAuth: false, agentQuestions: false, usage: false, providerConfig: false, taskRuns: false, executionCancel: false });
     expect(s.available).toBe(false);
   });
 

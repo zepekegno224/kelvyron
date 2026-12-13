@@ -49,6 +49,10 @@ export interface RuntimeCapabilities {
   usage: boolean;
   /** Provider keys and settings can be changed from a signed-in session with a passkey per change. */
   providerConfig: boolean;
+  /** Cycle 2.17: AI-provider tasks (and decision gates) can be started from a signed-in session, not only agent missions. */
+  taskRuns: boolean;
+  /** Cycle 2.17: a running AI-provider call can be cancelled from a signed-in session (POST /executions/{id}/cancel). */
+  executionCancel: boolean;
 }
 
 export interface RuntimeStatus {
@@ -119,6 +123,91 @@ export interface MissionActionResult {
   approvalId: string | null;
   taskId: string | null;
   reason: string | null;
+  /** Cycle 2.17: the execution record of an AI-executor run (null for agent missions). */
+  executionId?: string | null;
+  /** ai | agent | gate ... as the runtime classifies the task. */
+  executor?: string | null;
+  /** The run was cancelled before it finished. */
+  cancelled?: boolean;
+}
+
+/** Why a task can or cannot be started now (GET /tasks/{id} startability, POST /tasks/{id}/run 409 NOT_STARTABLE). */
+export const STARTABILITY_CODES = ['READY', 'RETRY', 'PROVIDER_UNAVAILABLE', 'APPROVAL_DECIDED', 'RUNNING', 'DEPENDENCIES', 'APPROVAL_PENDING', 'BLOCKED', 'REVIEW', 'FINISHED', 'DRAFT', 'RETRIES_EXHAUSTED', 'AGENT_FIRST', 'AGENT_SCOPE', 'CLI_ONLY', 'UNKNOWN'] as const;
+export type StartabilityCode = (typeof STARTABILITY_CODES)[number];
+export interface StartBlocker { id: string; title: string | null; status: TaskStatus | null; missing: boolean }
+export interface TaskStartability {
+  canStart: boolean;
+  code: StartabilityCode;
+  /** The precise reason in words (null when it simply can start). */
+  reason: string | null;
+  /** retry: starting first returns a FAILED task to READY. */
+  action: 'start' | 'retry';
+  executor: string;
+  blockingTasks: StartBlocker[];
+  approvalId: string | null;
+  executionId: string | null;
+  missionId: string | null;
+  /** The CLI command for whoever acts in a terminal. */
+  command: string | null;
+}
+
+/** Who would execute an AI-type task now (hint, no provider probed): the AI provider layer or a read-only agent mission. */
+export interface ExecutionPlan {
+  executor: 'ai' | 'agent' | 'blocked';
+  provider: string | null;
+  mode: string | null;
+  reason: string;
+  keyedProviders: string[];
+  localProviders: string[];
+}
+
+export const EXECUTION_STATUSES = ['RUNNING', 'SUCCEEDED', 'FAILED', 'CANCELLED', 'BLOCKED', 'INTERRUPTED'] as const;
+export type ExecutionStatus = (typeof EXECUTION_STATUSES)[number];
+export const ATTEMPT_STATUSES = ['running', 'succeeded', 'invalid-output', 'failed', 'cancelled'] as const;
+export type AttemptStatus = (typeof ATTEMPT_STATUSES)[number];
+
+/** One model call (or one read-only mission) of an execution. Errors are redacted and short. */
+export interface ExecutionAttempt {
+  attempt: number | null;
+  provider: string | null;
+  model: string | null;
+  /** primary, escalation or fallback. */
+  role: string;
+  status: AttemptStatus;
+  startedAt: string | null;
+  finishedAt: string | null;
+  durationMs: number | null;
+  errorClass: string | null;
+  error: string | null;
+  issues: string[];
+}
+
+/** A run of the AI executor (GET /tasks/{id} executions, GET /executions, GET /executions/{id}). */
+export interface TaskExecution {
+  id: string;
+  taskId: string | null;
+  taskTitle: string | null;
+  taskType: string | null;
+  /** ai: the AI provider layer; agent: a read-only agent mission. */
+  executor: 'ai' | 'agent';
+  status: ExecutionStatus;
+  startedAt: string | null;
+  updatedAt: string | null;
+  finishedAt: string | null;
+  actor: string | null;
+  selection: { executor: 'ai' | 'agent' | 'none'; provider: string | null; mode: string | null; reason: string | null; keyedProviders: string[]; localProviders: string[]; agentUnavailable: string | null } | null;
+  /** Upper bound of attempts (every model of the chain retried as often as allowed). */
+  maxAttempts: number | null;
+  current: { attempt: number | null; provider: string | null; model: string | null; role: string; startedAt: string | null } | null;
+  attempts: ExecutionAttempt[];
+  missionId: string | null;
+  cancellable: boolean;
+  cancelUnavailableReason: string | null;
+  cancelRequested: { by: string | null; at: string | null } | null;
+  errorClass: string | null;
+  error: string | null;
+  taskOutcome: string | null;
+  approvalId: string | null;
 }
 
 /** GET /missions/{id}. */
@@ -394,6 +483,13 @@ export interface TaskDetail {
   commentsTotal: number;
   acceptanceCriteriaStatus: CriterionStatus[];
   intervention: TaskIntervention | null;
+  /** Cycle 2.17: whether the task can be started now and why not. null: runtime older than 2.17 (or demo). */
+  startability: TaskStartability | null;
+  /** Cycle 2.17: who would execute this AI-type task (null for other executors). */
+  executionPlan: ExecutionPlan | null;
+  /** Cycle 2.17: runs of the AI executor, newest first (at most 20). */
+  executions: TaskExecution[];
+  executionsTotal: number;
   /** Fields the runtime does not store (empty with a current runtime; older runtimes listed "deadline", "comments"). */
   notTracked: string[];
 }

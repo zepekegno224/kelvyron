@@ -9,7 +9,7 @@
     "providers": {
       "type": "object",
       "properties": {
-        "ai": { "type": "object", "properties": { "order": { "type": "array", "items": { "type": "string" } } } },
+        "ai": { "type": "object", "properties": { "order": { "type": "array", "items": { "type": "string" } }, "useAgentsForAnalysis": { "enum": ["auto", "always", "never"] } } },
         "agents": { "type": "object", "properties": { "order": { "type": "array", "items": { "type": "string" } }, "default": { "type": ["string", "null"] }, "assignments": { "type": "object" }, "fallback": { "type": "object" } } }
       }
     },

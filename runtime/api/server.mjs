@@ -19,6 +19,7 @@ import { criteriaStatus, storedComments, interventionApprovalId } from '../core/
 import { createWebLayer } from './web-layer.mjs';
 import { parseUsageQuery, usageReport, UsageQueryError } from './usage.mjs';
 import { providerSettingsView } from './provider-settings.mjs';
+import { EXECUTION_ID, EXECUTION_STATUSES, executionView } from '../core/execution/execution-tracker.mjs';
 
 export const API_BASE = '/api/v1';
 export const DEFAULT_PORT = 7878;
@@ -35,7 +36,7 @@ export const PAGING = Object.freeze({
   defaultLimit: 100, maxLimit: 500, maxCursorChars: 512, maxCursorKeyChars: 200, maxActivityScan: 50_000, maxAttention: 1000,
 });
 // Defaults; the live values come from the web layer (security.web.decisions can turn decisions off).
-export const CAPABILITIES = Object.freeze({ events: true, approvalDecisions: true, missions: true, webAuth: true, agentQuestions: false, usage: true, providerConfig: true });
+export const CAPABILITIES = Object.freeze({ events: true, approvalDecisions: true, missions: true, webAuth: true, agentQuestions: false, usage: true, providerConfig: true, taskRuns: true, executionCancel: true });
 
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
 export const isLoopbackAddress = (h) => LOOPBACK_HOSTS.has(String(h).toLowerCase()) || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(String(h));
@@ -252,7 +253,7 @@ function securityReport(rt, web = null) {
 
 const CATEGORY = [[/^(task|delegation|mission)\./, 'task'], [/^workflow\./, 'workflow'], [/^agent\./, 'agent'], [/^approval\./, 'approval'], [/^(provider|ai|model)\./, 'provider'], [/^(security|guard|sandbox|audit|integrity|egress|authority|web)\./, 'security']];
 const SUBJECT_KEYS = ['id', 'taskId', 'runId', 'missionId', 'approvalId'];
-const SAFE_KEYS = ['id', 'taskId', 'runId', 'missionId', 'workflowId', 'action', 'target', 'status', 'from', 'to', 'class', 'environment', 'provider'];
+const SAFE_KEYS = ['id', 'taskId', 'runId', 'missionId', 'workflowId', 'action', 'target', 'status', 'from', 'to', 'class', 'environment', 'provider', 'executionId', 'model', 'attempt', 'executor'];
 function activityView(e) {
   const type = String(e.type ?? 'unknown');
   const category = CATEGORY.find(([re]) => re.test(type))?.[1] ?? 'runtime';
@@ -322,6 +323,12 @@ export const LISTS = {
     // Most recently updated (newest version) first, then id descending. One row per deliverable.
     tag: 'd', dirs: [-1, -1], key: (g) => [str0(g[g.length - 1].createdAt), str0(g[0].id)],
     load: (rt) => { const ctx = deliverableContext(rt); return { rows: deliverableGroups(rt), view: (g) => deliverableView(ctx, g) }; },
+  },
+  '/executions': {
+    // Runs of the AI executor (cycle 2.17): newest started first, then id descending.
+    tag: 'x', dirs: [-1, -1], statuses: EXECUTION_STATUSES, status: (r) => executionView(r).status,
+    key: (r) => [str0(r.startedAt), str0(r.id)],
+    load: (rt) => ({ rows: rt.state.list('executions').filter((r) => r && typeof r.id === 'string'), view: (r) => executionView(r, { held: rt.executionHeld ?? (() => false) }) }),
   },
   '/activity': {
     // Newest first, then id descending. Pages over the newest PAGING.maxActivityScan audit entries.
@@ -481,7 +488,17 @@ function taskDetail(rt, id) {
   try { deliverables = rt.deliverables.list().filter((d) => d.taskId === id); } catch { /* deliverables unreadable */ }
   const comments = storedComments(t);
   const apId = interventionApprovalId(t);
-  const ap = apId ? rt.approvals.list().find((a) => a.id === apId) : null;
+  const allApprovals = rt.approvals.list();
+  const ap = apId ? allApprovals.find((a) => a.id === apId) : null;
+  // Cycle 2.17: whether the task can be started from the web UI now, and if not, why (no provider is
+  // probed), plus the AI-executor runs of the task with their attempts.
+  let startability = null;
+  try { startability = rt.orchestrator.startability(t, { via: 'web', tasks: ix.byId, approvals: allApprovals }); } catch { startability = null; }
+  let plan = null;
+  try { if (rt.orchestrator.executorFor(t) === 'ai') { const p = rt.orchestrator.analysisPlan(t, { probe: false }); plan = { executor: p.executor, provider: p.provider ?? null, mode: p.mode, reason: String(p.reason ?? '').slice(0, 400), keyedProviders: p.keyedProviders, localProviders: p.localProviders }; } } catch { plan = null; }
+  let executions = [];
+  try { executions = rt.state.list('executions', (x) => x.taskId === id).sort((x, y) => str0(y.startedAt).localeCompare(str0(x.startedAt))); } catch { executions = []; }
+  const held = rt.executionHeld ?? (() => false);
   return {
     task: {
       ...taskView(t, rt.paths.projectId),
@@ -510,6 +527,14 @@ function taskDetail(rt, id) {
     // The approval request a blocked task waits for. found:false when the id names no stored request.
     intervention: apId ? { kind: 'approval', approvalId: apId, found: Boolean(ap), status: ap ? String(ap.status ?? 'UNKNOWN') : null,
       action: ap && typeof ap.action === 'string' ? ap.action : null, target: ap && typeof ap.target === 'string' ? ap.target.slice(0, 300) : null } : null,
+    startability: startability ? {
+      canStart: startability.canStart === true, code: String(startability.code), reason: startability.reason ? String(startability.reason).slice(0, 600) : null, action: startability.action === 'retry' ? 'retry' : 'start',
+      executor: String(startability.executor), blockingTasks: (startability.blockingTasks ?? []).slice(0, GRAPH.maxRelated), approvalId: startability.approvalId ?? null,
+      executionId: startability.executionId ?? null, missionId: startability.missionId ?? null, command: startability.command ?? null,
+    } : null,
+    executionPlan: plan,
+    executions: executions.slice(0, GRAPH.maxMissions).map((x) => executionView(x, { held })),
+    executionsTotal: executions.length,
     // Fields the runtime does not store. Reported explicitly so the UI never invents them (now empty).
     notTracked: [],
   };
@@ -921,7 +946,7 @@ export function createApiServer({ root, env = process.env, token, allowedHosts =
         if (res.headersSent) { res.destroy(); return; }
         const h = web.errorStatus(e);
         const close = req.method === 'POST' && !req.complete ? { Connection: 'close' } : {};
-        if (h) return fail(res, h.status, h.code, h.message, { ...h.headers, ...close });
+        if (h) return send(res, h.status, { error: { code: h.code, message: h.message }, ...(h.body && typeof h.body === 'object' ? h.body : {}) }, { ...h.headers, ...close });
         log(`web request failed: ${e?.code ?? 'ERROR'}`);
         return fail(res, 500, e?.code && /^[A-Z_]+$/.test(e.code) ? e.code : 'ERROR', safeMessage(e, env), close);
       });
@@ -964,7 +989,7 @@ export function createApiServer({ root, env = process.env, token, allowedHosts =
       }
     }
     // Control center read models. Ids are validated (after one URL decoding) before anything is read.
-    const ctl = taskPath ? null : /^\/(workflows|missions|deliverables)\/([^/]+)(?:\/(definition|log|versions)(?:\/([^/]+)\/(content))?)?$/.exec(path);
+    const ctl = taskPath ? null : /^\/(workflows|missions|deliverables|executions)\/([^/]+)(?:\/(definition|log|versions)(?:\/([^/]+)\/(content))?)?$/.exec(path);
     let logQuery = null;
     if (ctl) {
       const [, kind, rawId, sub, rawVersion, content] = ctl;
@@ -979,6 +1004,9 @@ export function createApiServer({ root, env = process.env, token, allowedHosts =
       } else if (kind === 'missions' && !sub) {
         if (!id || !MISSION_ID.test(id)) return fail(res, 400, 'VALIDATION', 'Invalid mission id.');
         route = (rt) => missionDetail(rt, id);
+      } else if (kind === 'executions' && !sub) {
+        if (!id || !EXECUTION_ID.test(id)) return fail(res, 400, 'VALIDATION', 'Invalid execution id.');
+        route = (rt) => { const r = rt.state.get('executions', id); if (!r) throw new NotFoundError('Execution not found.'); return executionView(r, { held: rt.executionHeld ?? (() => false) }); };
       } else if (kind === 'deliverables' && !sub) {
         if (!id || !DELIVERABLE_ID.test(id)) return fail(res, 400, 'VALIDATION', 'Invalid deliverable id.');
         route = (rt) => deliverableDetail(rt, id);
@@ -1000,7 +1028,8 @@ export function createApiServer({ root, env = process.env, token, allowedHosts =
     inFlight++;
     try {
       const rt = createRuntime(root, { env, overrides });
-      if (path === '/runtime/status') route = (r) => status(r, web?.capabilities() ?? { ...CAPABILITIES, events: false, approvalDecisions: false, missions: false, webAuth: false, providerConfig: false });
+      rt.executionHeld = (id) => web?.executionHeld(id) ?? false;
+      if (path === '/runtime/status') route = (r) => status(r, web?.capabilities() ?? { ...CAPABILITIES, events: false, approvalDecisions: false, missions: false, webAuth: false, providerConfig: false, taskRuns: false, executionCancel: false });
       if (path === '/security/report') route = (r) => securityReport(r, web);
       if (usageQuery) return send(res, 200, route(rt));
       // Untrusted workspace content is returned as data; values that look like secrets are redacted as the CLI does.

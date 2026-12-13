@@ -35,6 +35,8 @@ export function settingSpecs(rt) {
     { path: 'resources.maxAgentSessions', label: 'Maximum concurrent agent sessions', kind: 'int', min: 1, max: 5 },
     { path: 'resources.budgetUsd', label: 'Project budget (USD, estimated cost)', kind: 'usd', min: 0, max: SETTINGS_LIMITS.maxBudgetUsd, nullable: true },
     { path: 'providers.ai.ollama.baseUrl', label: 'Ollama host', kind: 'loopbackUrl', nullable: true },
+    // Cycle 2.17: analysis and planning tasks as read-only agent missions (approval still required).
+    { path: 'providers.ai.useAgentsForAnalysis', label: 'Use agent providers for analysis and planning tasks', kind: 'choice', options: ['auto', 'always', 'never'] },
   ];
   for (const id of agentIds(rt)) {
     specs.push({ path: `providers.agents.${id}.model`, label: `${id} model`, kind: 'model', nullable: true });

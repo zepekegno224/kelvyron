@@ -7,7 +7,12 @@ import { redactString } from '../../security/secret-redaction.mjs';
 import { validate as schemaValidate } from '../../core/util/schema.mjs';
 import { BootstrapError } from '../../core/util/errors.mjs';
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// Waits between retries; a cancellation ends the wait at once (the loop then stops).
+const sleep = (ms, signal) => new Promise((r) => {
+  const done = () => { clearTimeout(t); signal?.removeEventListener?.('abort', done); r(); };
+  const t = setTimeout(done, ms);
+  signal?.addEventListener?.('abort', done, { once: true });
+});
 
 export class AIService {
   constructor({ providers, registry, guard, audit, resources, config, logger, env = process.env, secrets = null }) {
@@ -30,7 +35,11 @@ export class AIService {
     return { ...this.env, ...extra };
   }
 
-  async invoke({ purpose, taskId, requirements = {}, system, messages, schema, maxTokens, temperature, validateOutput, escalate = true, maxRetries = 2, timeoutMs, signal, actor = 'orchestrator' }) {
+  // onAttempt (cycle 2.17): progress callback, called before each model attempt with
+  // { phase: 'start', attempt, maxAttempts, provider, model, role } and after it with
+  // { phase: 'end', ..., outcome, errorKind, error, issues, durationMs }. maxAttempts is an upper bound
+  // (every model of the chain retried as often as allowed). A failing callback never stops the call.
+  async invoke({ purpose, taskId, requirements = {}, system, messages, schema, maxTokens, temperature, validateOutput, escalate = true, maxRetries = 2, timeoutMs, signal, actor = 'orchestrator', onAttempt }) {
     if (!this.registry.discovered.size) await this.refresh();
     const sel = this.plan({ ...requirements, needsStructured: Boolean(schema) || requirements.needsStructured });
     if (!sel.primary) {
@@ -43,13 +52,20 @@ export class AIService {
     const safeMessages = messages.map((m) => ({ role: m.role, content: redactString(m.content, { env: redactEnv }) }));
     const safeSystem = system ? redactString(system, { env: redactEnv }) : undefined;
     const attempts = [];
+    const maxAttempts = chain.length * (maxRetries + 1);
+    const notify = (ev) => { try { onAttempt?.({ maxAttempts, ...ev }); } catch { /* progress reporting never breaks the call */ } };
+    const cancelled = (provider) => new ProviderError('CANCELLED', `${purpose ?? 'request'} cancelled`, { provider });
     for (const model of chain) {
+      if (signal?.aborted) throw cancelled(model.provider);
       const provider = this.providers.get(model.provider);
       this.resources?.checkBudget();
       this.guard.authorize({ action: provider.remote ? 'ai.invoke.remote' : 'ai.invoke.local', target: `provider:${model.provider}` }, actor);
       const limit = this.resources?.limiter(`ai:${model.provider}`, this.config.providers?.ai?.[model.provider]?.maxConcurrent ?? (provider.remote ? 4 : 1));
       for (let retry = 0; retry <= maxRetries; retry++) {
+        if (signal?.aborted) throw cancelled(model.provider);
         const started = Date.now();
+        const attemptNo = attempts.length + 1;
+        notify({ phase: 'start', attempt: attemptNo, provider: model.provider, model: model.id, role: model.role });
         const release = await limit?.acquire();
         let res; let error;
         try {
@@ -66,9 +82,10 @@ export class AIService {
         this.resources?.record({ provider: model.provider, model: model.id, taskId, purpose, usage: res?.usage, pricing: model.cost, durationMs: Date.now() - started, outcome });
         this.audit?.record('provider.call', { provider: model.provider, model: model.id, taskId, purpose, outcome, attempt: attempts.length + 1, role: model.role }, actor);
         attempts.push({ provider: model.provider, model: model.id, role: model.role, outcome, error: error?.message, validation });
+        notify({ phase: 'end', attempt: attemptNo, provider: model.provider, model: model.id, role: model.role, outcome, errorKind: error?.kind ?? (validation?.status === 'FAIL' ? 'INVALID_OUTPUT' : null), error: error?.message ?? null, issues: validation?.issues ?? [], durationMs: Date.now() - started });
         if (res && validation.status === 'PASS') return { ...res, attempts, escalated: model.role === 'escalation', fellBack: model.role === 'fallback', selection: { primary: `${sel.primary.provider}/${sel.primary.id}` } };
         if (error && error.kind === 'CANCELLED') throw error;
-        if (error?.retryable && retry < maxRetries) { await sleep(Math.min(error.retryAfterMs ?? 500 * 2 ** retry, 10000)); continue; }
+        if (error?.retryable && retry < maxRetries) { await sleep(Math.min(error.retryAfterMs ?? 500 * 2 ** retry, 10000), signal); continue; }
         if (!error && retry < Math.min(1, maxRetries)) continue; // one re-ask for invalid output, then escalate
         break;
       }

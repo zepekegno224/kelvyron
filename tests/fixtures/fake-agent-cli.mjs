@@ -4,7 +4,10 @@
 // codex 0.153.x exec --json JSONL events), and performs real file changes so verification can be
 // tested. It is NOT the real provider. First argument: "claude" or "codex".
 // Behavior: FAKE_MODE = ok | review-approve | review-reject | review-writes | slow | auth-error |
-// rate-limit | no-result | crash. FAKE_AUTH = in | out. FAKE_ARGS_LOG = file receiving argv lines.
+// rate-limit | no-result | crash | analysis-invalid | analysis-writes. FAKE_AUTH = in | out.
+// FAKE_ARGS_LOG = file receiving argv lines. A read-only ANALYSIS mission (cycle 2.17) answers with
+// the work output of the AI path (summary, content, findings, criteria) and changes nothing.
+// FAKE_PROMPT_LOG = file receiving the mission prompt.
 import { readFileSync, writeFileSync, appendFileSync, mkdirSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 
@@ -29,10 +32,20 @@ if (kind === 'codex' && argv[0] === 'login' && argv[1] === 'status') {
 const prompt = readFileSync(0, 'utf8');
 const criteria = [...prompt.matchAll(/^\d+\. (.+)$/gm)].map((m) => m[1]);
 const review = /independent REVIEW/.test(prompt);
+const analysis = /read-only ANALYSIS/.test(prompt);
+if (process.env.FAKE_PROMPT_LOG) appendFileSync(process.env.FAKE_PROMPT_LOG, `${prompt}\n----\n`);
 const objective = prompt.match(/OBJECTIVE: (.+)/)?.[1] ?? '';
 
 async function work() {
   if (mode === 'slow') await sleep(30000);
+  if (analysis) {
+    if (mode === 'analysis-writes') writeFileSync('analyst-was-here.txt', 'x\n');
+    if (mode === 'analysis-invalid') return { summary: 'Looked at it', criteria: [], filesChanged: [] };
+    return { summary: `Analysis of: ${objective}`, content: `## Scope\n${objective}\n\n## Constraints\nNone found in the workspace.\n\n## Open questions\n- Who decides the budget?`,
+      findings: [{ statement: 'The budget is not stated', level: 'UNKNOWN' }, { statement: 'Assume one delivery team', level: 'ASSUMPTION', limitations: 'not confirmed' }],
+      assumptions: ['One delivery team'], openQuestions: ['Who decides the budget?'], researchPlan: ['Ask the owner for the budget'],
+      criteria: criteria.map((c) => ({ criterion: c, met: true, evidence: 'see the Scope and Open questions sections' })), filesChanged: [] };
+  }
   if (review) {
     if (mode === 'review-writes') writeFileSync('reviewer-was-here.txt', 'x\n');
     const reject = mode === 'review-reject';

@@ -53,9 +53,9 @@ export function Inspector({ trace, facet, update, open, onClose }: {
               </div>
               <FacetJumps trace={trace} exclude={facet} />
               {facet === 'deliverables' && trace.deliverable && <DeliverableDetail id={trace.deliverable} />}
-              {facet === 'execution' && <ExecutionDetail taskId={trace.task} missionId={trace.mission ?? null} onMission={(m) => update({ mission: m })} />}
+              {facet === 'execution' && <ExecutionDetail taskId={trace.task} missionId={trace.mission ?? null} onMission={(m) => update({ mission: m })} onSelectTask={selectTask} />}
               <p className="text-xs"><Link className={LINK} to={`/tasks?id=${encodeURIComponent(trace.task)}`}>Open its ticket in Tasks</Link></p>
-              <TaskInsight taskId={trace.task} onSelect={selectTask} />
+              <TaskInsight taskId={trace.task} onSelect={selectTask} hideRun={facet === 'execution'} />
             </>
           );
         })()}

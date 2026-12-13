@@ -5,7 +5,7 @@ import { ApiUnavailableError, OperationUnavailableError } from '../api/errors';
 import { MAX_PAGE_LIMIT } from '../api/mappers';
 import { SORTS, paginate } from '../api/paging';
 import { buildTaskDetail, buildTaskGraph } from '../../utils/taskGraph';
-import type { AttentionSummary, MissionDetail, PageQuery, Session, UsageGroup, UsageReport, WebAuthState } from '../../types/domain';
+import type { AttentionSummary, MissionDetail, PageQuery, Session, TaskExecution, UsageGroup, UsageReport, WebAuthState } from '../../types/domain';
 import type { RuntimeEvent } from '../../types/events';
 import * as data from './demo-data';
 import { demoContent, demoDeliverableIndex, demoExecutionLogs, demoWorkflowDefinitions } from './demo-control';
@@ -78,6 +78,9 @@ export class DemoRuntimeAdapter implements RuntimeAdapter {
   prepareDecision = async (_r?: unknown): Promise<never> => { throw new OperationUnavailableError('Demo mode cannot decide approvals. Nothing was approved or rejected.'); };
   confirmDecision = async (_p?: unknown): Promise<never> => { throw new OperationUnavailableError('Demo mode cannot decide approvals. Nothing was approved or rejected.'); };
   startTaskMission = async (_taskId?: string): Promise<never> => this.refuse('start missions');
+  cancelExecution = async (_executionId?: string): Promise<never> => this.refuse('cancel runs');
+  // The demonstration data records no AI-provider run.
+  pageExecutions = async (q?: PageQuery) => clone(paginate([] as TaskExecution[], { tag: 'x', dirs: [-1, -1], key: (x: TaskExecution) => [x.startedAt ?? '', x.id], status: (x: TaskExecution) => x.status }, q));
   sendMissionMessage = async (_missionId?: string, _text?: string): Promise<never> => this.refuse('message agents');
   cancelMission = async (_missionId?: string): Promise<never> => this.refuse('cancel missions');
   getUsage = async (q: UsageQuery = {}): Promise<UsageReport> => {

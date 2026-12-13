@@ -3,9 +3,9 @@ import { ApiAuthError, ApiResponseError, ApiUnavailableError, BackendGapError, O
 import {
   DELIVERABLE_ID_RE, MAX_PAGE_LIMIT, MISSION_ID_RE, TASK_ID_RE, WORKFLOW_ID_RE, mapActivity, mapDeliverableContent, mapDeliverableRecord, mapExecutionLog, mapWorkflowDefinition, mapTaskDetail, mapTaskGraph, mapTaskHistoryItem, mapAgent, mapApproval, mapAttention, mapList, mapPage, mapProject, mapProvider, mapRuntimeStatus,
   mapSecurityReport, mapSession, mapTask, mapWorkflowRun, csrfFrom, mapWebAuthState, mapDecisionBinding, mapMissionAction, mapMissionDetail,
-  mapUsageReport, mapProviderSettings, mapProviderConfigBinding,
+  mapUsageReport, mapProviderSettings, mapProviderConfigBinding, mapExecution, mapStartability, EXECUTION_ID_RE,
 } from './mappers';
-import type { Approval, AttentionSummary, MissionActionResult, MissionDetail, Page, PageQuery, ProviderSettings, RuntimeStatus, Session, UsageReport, WebAuthState } from '../../types/domain';
+import type { Approval, AttentionSummary, MissionActionResult, MissionDetail, Page, PageQuery, ProviderSettings, RuntimeStatus, Session, TaskExecution, UsageReport, WebAuthState } from '../../types/domain';
 import type { RuntimeEvent } from '../../types/events';
 import { connectEventStream } from '../events/event-stream';
 import { bindingDigest, browserPasskeys, canonical, sha256Hex, type PasskeyClient } from '../auth/webauthn';
@@ -80,7 +80,7 @@ export class HttpRuntimeAdapter implements RuntimeAdapter {
         throw new ApiAuthError(message, response.status, code);
       }
       if (response.status === 404 && !code) throw new ApiUnavailableError(`The runtime does not provide ${path} yet.`, path);
-      throw new ApiResponseError(message, response.status, code);
+      throw new ApiResponseError(message, response.status, code, code === 'NOT_STARTABLE' ? mapStartability(obj(raw).startability) : null);
     }
     return raw;
   }
@@ -280,8 +280,21 @@ export class HttpRuntimeAdapter implements RuntimeAdapter {
     return encodeURIComponent(id);
   }
 
+  // Starts a task from the web: an agent mission, an AI-provider run (or its read-only agent mission),
+  // or a decision gate. A task that cannot start rejects with ApiResponseError code NOT_STARTABLE and
+  // its startability (the precise reason and what blocks it).
   startTaskMission = async (taskId: string): Promise<MissionActionResult> =>
     mapMissionAction(await this.write(`/tasks/${this.checkId(taskId)}/run`, {}, 'mission', { timeoutMs: 20000 }));
+
+  cancelExecution = async (executionId: string): Promise<TaskExecution> => {
+    if (!EXECUTION_ID_RE.test(executionId)) throw new OperationUnavailableError('Invalid execution id.');
+    return mapExecution(await this.write(`/executions/${encodeURIComponent(executionId)}/cancel`, {}, 'mission'));
+  };
+
+  pageExecutions = async (q?: PageQuery): Promise<Page<TaskExecution>> => {
+    const raw = await this.request(`/executions${pageSearch(q)}`, {}, ['Task runs', 'GET /executions']);
+    try { return mapPage(raw, mapExecution); } catch { throw new ApiResponseError('Unexpected payload shape from /executions.'); }
+  };
 
   sendMissionMessage = async (missionId: string, text: string): Promise<MissionActionResult> => {
     const t = text.replace(/\r\n?/g, '\n').trim();

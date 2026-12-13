@@ -22,6 +22,10 @@ export const DEFAULTS = Object.freeze({
   providers: {
     ai: {
       order: ['anthropic', 'openai', 'gemini', 'ollama'],
+      // Cycle 2.17: who executes analysis and planning tasks when no AI provider has an API key.
+      // auto: an authenticated agent provider (read-only mission) before a local model; always: an
+      // agent provider only; never: the AI provider layer only. docs/provider-reference.md.
+      useAgentsForAnalysis: 'auto',
       anthropic: { apiKeyEnv: 'ANTHROPIC_API_KEY', baseUrl: 'https://api.anthropic.com' },
       openai: { apiKeyEnv: 'OPENAI_API_KEY', baseUrl: 'https://api.openai.com' },
       gemini: { apiKeyEnv: 'GEMINI_API_KEY', baseUrl: 'https://generativelanguage.googleapis.com' },

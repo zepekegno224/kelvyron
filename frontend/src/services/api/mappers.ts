@@ -7,6 +7,7 @@ import {
   type EventCategory, type OperatingMode, type Project, type Provider, type RuntimeStatus, type SecurityCapability,
   type AttentionSummary, type CriterionStatus, type TaskComment, type TaskIntervention, CRITERION_STATUSES, type Deliverable, type Mission, type Page, type TaskDetail, type TaskGraph, type TaskHistoryItem, type TaskRef, type SecurityReport, type Session, type WebAuthState, type DecisionBinding, type MissionActionResult, type MissionDetail, type Severity, type Task, type TaskStatus, type VerificationStatus, type WorkflowRun,
   type WorkflowRunStatus, type WorkflowStage,
+  ATTEMPT_STATUSES, EXECUTION_STATUSES, STARTABILITY_CODES, type ExecutionAttempt, type ExecutionPlan, type TaskExecution, type TaskStartability,
   type UsageGroupBy, type UsageTotals, type UsageReport, type BudgetLevel, type ProviderSettings, type ProviderSettingKind, type ProviderConfigBinding,
 } from '../../types/domain';
 import type {
@@ -52,6 +53,7 @@ export function mapRuntimeStatus(raw: unknown): RuntimeStatus {
       events: caps.events === true, approvalDecisions: caps.approvalDecisions === true,
       missions: caps.missions === true, webAuth: caps.webAuth === true, agentQuestions: caps.agentQuestions === true,
       usage: caps.usage === true, providerConfig: caps.providerConfig === true, ...(caps.approverDaemonRequired === true ? { approverDaemonRequired: true } : {}),
+      taskRuns: caps.taskRuns === true, executionCancel: caps.executionCancel === true,
     },
     warnings: strList(r.warnings),
     checkedAt: str(r.checkedAt, new Date().toISOString()),
@@ -104,7 +106,62 @@ export function mapMissionAction(raw: unknown): MissionActionResult {
     status: str(r.status, 'UNKNOWN'), missionId: typeof r.missionId === 'string' && MISSION_ID_RE.test(r.missionId) ? r.missionId : null,
     approvalId: typeof r.approvalId === 'string' && /^apr-[A-Za-z0-9-]{1,80}$/.test(r.approvalId) ? r.approvalId : null,
     taskId: typeof r.taskId === 'string' && TASK_ID_RE.test(r.taskId) ? r.taskId : null, reason: shownOrNull(r.reason),
+    executionId: typeof r.executionId === 'string' && EXECUTION_ID_RE.test(r.executionId) ? r.executionId : null,
+    executor: strOrNull(r.executor), cancelled: r.cancelled === true,
   };
+}
+
+// ---------------------------------------------------------------- cycle 2.17: runs and startability
+
+export const EXECUTION_ID_RE = /^exe-[A-Za-z0-9-]{1,80}$/;
+
+function mapAttempt(raw: Json): ExecutionAttempt {
+  return {
+    attempt: numOrNull(raw.attempt), provider: shownOrNull(raw.provider), model: shownOrNull(raw.model), role: str(raw.role, 'primary'),
+    status: oneOf(ATTEMPT_STATUSES, raw.status, 'failed'), startedAt: strOrNull(raw.startedAt), finishedAt: strOrNull(raw.finishedAt),
+    durationMs: numOrNull(raw.durationMs), errorClass: strOrNull(raw.errorClass), error: shownOrNull(raw.error), issues: strList(raw.issues).slice(0, 3).map((x) => visibleText(x)),
+  };
+}
+
+/** One execution record (GET /executions/{id}, items of GET /executions, TaskDetail.executions). */
+export function mapExecution(raw: unknown): TaskExecution {
+  const r = obj(raw);
+  if (typeof r.id !== 'string' || !EXECUTION_ID_RE.test(r.id)) throw new TypeError('expected an execution');
+  const sel = r.selection && typeof r.selection === 'object' ? obj(r.selection) : null;
+  const cur = r.current && typeof r.current === 'object' ? obj(r.current) : null;
+  const cr = r.cancelRequested && typeof r.cancelRequested === 'object' ? obj(r.cancelRequested) : null;
+  return {
+    id: r.id, taskId: typeof r.taskId === 'string' && TASK_ID_RE.test(r.taskId) ? r.taskId : null, taskTitle: shownOrNull(r.taskTitle), taskType: strOrNull(r.taskType),
+    executor: r.executor === 'agent' ? 'agent' : 'ai', status: oneOf(EXECUTION_STATUSES, r.status, 'FAILED'),
+    startedAt: strOrNull(r.startedAt), updatedAt: strOrNull(r.updatedAt), finishedAt: strOrNull(r.finishedAt), actor: shownOrNull(r.actor),
+    selection: sel ? { executor: sel.executor === 'agent' ? 'agent' : sel.executor === 'none' ? 'none' : 'ai', provider: shownOrNull(sel.provider), mode: strOrNull(sel.mode), reason: shownOrNull(sel.reason),
+      keyedProviders: strList(sel.keyedProviders), localProviders: strList(sel.localProviders), agentUnavailable: shownOrNull(sel.agentUnavailable) } : null,
+    maxAttempts: numOrNull(r.maxAttempts),
+    current: cur ? { attempt: numOrNull(cur.attempt), provider: shownOrNull(cur.provider), model: shownOrNull(cur.model), role: str(cur.role, 'primary'), startedAt: strOrNull(cur.startedAt) } : null,
+    attempts: list(r.attempts).slice(-50).map(mapAttempt),
+    missionId: typeof r.missionId === 'string' && MISSION_ID_RE.test(r.missionId) ? r.missionId : null,
+    cancellable: r.cancellable === true, cancelUnavailableReason: shownOrNull(r.cancelUnavailableReason),
+    cancelRequested: cr ? { by: shownOrNull(cr.by), at: strOrNull(cr.at) } : null,
+    errorClass: strOrNull(r.errorClass), error: shownOrNull(r.error), taskOutcome: strOrNull(r.taskOutcome), approvalId: approvalRef(r.approvalId),
+  };
+}
+
+export function mapStartability(raw: unknown): TaskStartability | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const r = obj(raw);
+  return {
+    canStart: r.canStart === true, code: oneOf(STARTABILITY_CODES, r.code, 'UNKNOWN'), reason: shownOrNull(r.reason), action: r.action === 'retry' ? 'retry' : 'start',
+    executor: str(r.executor, 'unknown'),
+    blockingTasks: list(r.blockingTasks).slice(0, 200).filter((b) => typeof b.id === 'string' && TASK_ID_RE.test(b.id)).map((b) => ({ id: str(b.id), title: shownOrNull(b.title), status: b.status == null ? null : toTaskStatus(b.status), missing: b.missing === true })),
+    approvalId: approvalRef(r.approvalId), executionId: typeof r.executionId === 'string' && EXECUTION_ID_RE.test(r.executionId) ? r.executionId : null,
+    missionId: typeof r.missionId === 'string' && MISSION_ID_RE.test(r.missionId) ? r.missionId : null, command: shownOrNull(r.command),
+  };
+}
+
+function mapExecutionPlan(raw: unknown): ExecutionPlan | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const r = obj(raw);
+  return { executor: r.executor === 'agent' ? 'agent' : r.executor === 'blocked' ? 'blocked' : 'ai', provider: shownOrNull(r.provider), mode: strOrNull(r.mode), reason: shown(r.reason), keyedProviders: strList(r.keyedProviders), localProviders: strList(r.localProviders) };
 }
 
 export function mapMissionDetail(raw: unknown): MissionDetail {
@@ -352,6 +409,10 @@ export function mapTaskDetail(raw: unknown): TaskDetail {
     commentsTotal: whole(r.commentsTotal),
     acceptanceCriteriaStatus: list(r.acceptanceCriteriaStatus).slice(0, 500).map(mapCriterionStatus),
     intervention: mapIntervention(r.intervention),
+    startability: mapStartability(r.startability),
+    executionPlan: mapExecutionPlan(r.executionPlan),
+    executions: list(r.executions).slice(0, 20).flatMap((x) => { try { return [mapExecution(x)]; } catch { return []; } }),
+    executionsTotal: whole(r.executionsTotal),
     notTracked: strList(r.notTracked),
   };
 }

@@ -15,10 +15,22 @@ import { missionPrompt } from '../../adapters/agent-providers/base.mjs';
 import { CONFIG_VERSION, readProjectConfigOnce, writeTrustedProjectConfig, fileDigest } from '../config/config.mjs';
 import { renderActive } from '../reporting/reports.mjs';
 import { outOfScope as outOfScopeOf } from '../validation/scope.mjs';
+import { validate as schemaValidate } from '../util/schema.mjs';
+import { ExecutionTracker } from '../execution/execution-tracker.mjs';
 
 const AI_TYPES = new Set(['analysis', 'planning', 'document', 'deliverable', 'research', 'review']);
 const AGENT_TYPES = new Set(['implementation', 'code-change', 'test-fix', 'refactor', 'operation', 'code-review']);
 const COMPLEXITY = { planning: 'high', analysis: 'medium', review: 'medium', deliverable: 'medium', research: 'medium', document: 'low' };
+// AI-executed task types that may run as a read-only agent mission instead (cycle 2.17,
+// providers.ai.useAgentsForAnalysis). Research is not one of them: its sources are gathered by the
+// orchestrator for the AI path, and a sandboxed agent has no network.
+export const AGENT_ANALYSIS_TYPES = new Set(['analysis', 'planning', 'review', 'document', 'deliverable']);
+export const ANALYSIS_MODES = ['auto', 'always', 'never'];
+// Executors a signed-in web session may start (cycle 2.17). Discovery, validation (workspace
+// commands) and consolidation stay on the CLI.
+export const WEB_EXECUTORS = new Set(['agent', 'ai', 'gate']);
+const APPROVAL_RE = /^awaiting approval (apr-[\w-]{1,80})/;
+const PROVIDER_RE = /^provider unavailable/i;
 
 // Worktree location (audit N-10): <root>/.bootstrap/worktrees/<taskId>, where every component is a
 // real directory owned by this user (never a symbolic link an agent could have planted), the
@@ -39,7 +51,7 @@ function safeWorktreePath(root, taskId) {
 }
 
 export class Orchestrator {
-  constructor(rt) { this.rt = rt; }
+  constructor(rt) { this.rt = rt; this.executions = new ExecutionTracker({ state: rt.state, audit: rt.audit, env: rt.env }); }
 
   // ---------- project lifecycle ----------
   project() { return this.rt.state.getSingleton('project'); }
@@ -184,11 +196,71 @@ export class Orchestrator {
     }
   }
 
+  /**
+   * Whether a task can be started now and, when not, the precise reason with what blocks it
+   * (cycle 2.17). Read-only: no provider is probed. via 'web' adds the web UI limits (AGENT_FIRST,
+   * executors started from the CLI only). Codes:
+   *   READY, RETRY (FAILED within its retry budget: starting returns it to READY first),
+   *   PROVIDER_UNAVAILABLE (the last attempt found no usable provider: starting checks again),
+   *   APPROVAL_DECIDED (the awaited approval was decided: starting re-evaluates it)  -> canStart
+   *   RUNNING, DEPENDENCIES, APPROVAL_PENDING, BLOCKED, REVIEW, FINISHED, DRAFT, RETRIES_EXHAUSTED,
+   *   AGENT_FIRST, AGENT_SCOPE, CLI_ONLY                                               -> cannot start
+   */
+  startability(taskOrId, { via = 'cli', tasks = null, approvals = null } = {}) {
+    const rt = this.rt;
+    const t = typeof taskOrId === 'string' ? rt.tasks.get(taskOrId) : taskOrId;
+    const byId = tasks ?? new Map(rt.tasks.list().map((x) => [x.id, x]));
+    const executor = this.executorFor(t);
+    const out = (canStart, code, reason, extra = {}) => ({ taskId: t.id, status: t.status, executor, canStart, code, reason, action: 'start', blockingTasks: [], approvalId: null, executionId: null, missionId: null, command: null, ...extra });
+    const ref = (id) => { const d = byId.get(id); return d ? { id, title: String(d.title ?? '').slice(0, 200), status: d.status, missing: false } : { id, title: null, status: null, missing: true }; };
+    const blockedReason = typeof t.blockedReason === 'string' ? t.blockedReason : '';
+    if (t.status === 'RUNNING') {
+      let exe = null; let msn = null;
+      try { exe = this.executions.list({ taskId: t.id, status: 'RUNNING' }).at(-1) ?? null; } catch { /* unreadable */ }
+      try { msn = rt.missions.list().filter((m) => m.taskId === t.id && ['CREATED', 'VALIDATED', 'AUTHORIZED', 'RUNNING'].includes(m.status)).at(-1) ?? null; } catch { /* unreadable */ }
+      const since = t.lease?.at ? ` since ${t.lease.at}` : '';
+      return out(false, 'RUNNING', `Already running${since}${msn ? ` (mission ${msn.id})` : exe ? ` (execution ${exe.id})` : ''}. Follow it below; it cannot be started twice.`, { executionId: exe?.id ?? t.lease?.executionId ?? null, missionId: msn?.id ?? exe?.missionId ?? null });
+    }
+    if (t.status === 'COMPLETED' || t.status === 'CANCELLED') return out(false, 'FINISHED', `The task is ${t.status.toLowerCase()}; there is nothing to start.`);
+    if (t.status === 'REVIEW') return out(false, 'REVIEW', 'The result waits for a human review; it is not started again.', { command: `bootstrap task review ${t.id} --accept|--reject` });
+    if (t.status === 'DRAFT') return out(false, 'DRAFT', 'The task is a draft: it must be made ready first.');
+    const unmet = (t.dependencies ?? []).filter((d) => byId.get(d)?.status !== 'COMPLETED');
+    if (unmet.length) {
+      const refs = unmet.map(ref);
+      const names = refs.slice(0, 3).map((r) => (r.missing ? `${r.id} (missing)` : `"${r.title}" (${String(r.status).toLowerCase()})`)).join(', ');
+      return out(false, 'DEPENDENCIES', `Waiting for ${refs.length === 1 ? 'a dependency' : `${refs.length} dependencies`} to complete first: ${names}${refs.length > 3 ? ', ...' : ''}.`, { blockingTasks: refs });
+    }
+    if (t.status === 'FAILED') {
+      const max = t.retryPolicy?.maxRetries ?? 0;
+      if (t.attempts > max) return out(false, 'RETRIES_EXHAUSTED', `The task failed and its retry budget is used up (${t.attempts} attempts, ${max} retries allowed).`);
+      const last = t.history?.at(-1)?.reason;
+      return out(true, 'RETRY', `The last attempt failed${last ? ` (${String(last).slice(0, 200)})` : ''}. Starting again returns it to READY (attempt ${t.attempts + 1} of ${max + 1}).`, { action: 'retry', command: `bootstrap task retry ${t.id}` });
+    }
+    if (t.status === 'BLOCKED') {
+      const m = APPROVAL_RE.exec(blockedReason);
+      if (m) {
+        const a = (approvals ?? rt.approvals.list()).find((x) => x.id === m[1]);
+        if (!a || a.status === 'PENDING') return out(false, 'APPROVAL_PENDING', a ? `Waiting for a human decision on approval ${a.id} (${a.action} on ${a.target}).` : `Waiting for approval ${m[1]}, which is not found in the runtime.`, { approvalId: m[1], command: `bootstrap approval grant ${m[1]}` });
+        return out(true, 'APPROVAL_DECIDED', a.status === 'APPROVED' ? `Approval ${a.id} was granted; starting uses it.` : `Approval ${a.id} was ${String(a.status).toLowerCase()}; starting asks for a new approval.`, { approvalId: a.id });
+      }
+      if (PROVIDER_RE.test(blockedReason)) return out(true, 'PROVIDER_UNAVAILABLE', `The last attempt found no usable provider: ${blockedReason.replace(PROVIDER_RE, '').replace(/^:\s*/, '').slice(0, 400)}. Starting checks the providers again.`, { command: 'bootstrap provider check' });
+      if (blockedReason && blockedReason !== 'dependencies') return out(false, 'BLOCKED', `Blocked: ${blockedReason.slice(0, 400)}.`, { command: `bootstrap task unblock ${t.id}` });
+    }
+    if (executor === 'agent' && rt.config.interaction === 'AGENT_FIRST') return out(false, 'AGENT_FIRST', 'AGENT_FIRST mode: the agent session claims this task, it is not started from here.', { command: `bootstrap task start ${t.id}` });
+    if (t.assignedAgent && !rt.agents.inScope(t.assignedAgent, t.type)) return out(false, 'AGENT_SCOPE', `Agent ${t.assignedAgent} is not scoped for task type ${t.type}.`);
+    if (via === 'web' && !WEB_EXECUTORS.has(executor)) return out(false, 'CLI_ONLY', `${executor} tasks are started from the CLI.`, { command: `bootstrap run ${t.id}` });
+    if (t.status === 'BLOCKED') return out(false, 'BLOCKED', 'Blocked without a recorded reason, although every dependency is complete.', { command: `bootstrap task unblock ${t.id}` });
+    return out(true, 'READY', null);
+  }
+
   async runTask(taskId, { actor = 'orchestrator', signal } = {}) {
     const rt = this.rt;
     let task = rt.tasks.get(taskId);
     if (task.status === 'BLOCKED') { this.unblockApproved(task.workflowRunId); task = rt.tasks.get(taskId); }
-    if (task.status !== 'READY') throw new BootstrapError('CONFLICT', `Task ${taskId} is ${task.status}${task.blockedReason ? ` (${task.blockedReason})` : ''}; only READY tasks can run`);
+    // Cycle 2.17: a task blocked because no provider was usable is re-checked when it is started
+    // again (a provider may have been configured or logged in since); it blocks again if not.
+    if (task.status === 'BLOCKED' && PROVIDER_RE.test(task.blockedReason ?? '')) { rt.tasks.unblock(taskId, actor); task = rt.tasks.get(taskId); }
+    if (task.status !== 'READY') throw new BootstrapError('CONFLICT', `Task ${taskId} is ${task.status}${task.blockedReason ? ` (${task.blockedReason})` : ''}; only READY tasks can run`, { startability: this.startability(task) });
     const executor = this.executorFor(task);
     if (executor === 'agent' && rt.config.interaction === 'AGENT_FIRST') {
       return { taskId, status: 'READY', note: 'AGENT_FIRST: claim this task in the agent session with "bootstrap task start"' };
@@ -197,33 +269,61 @@ export class Orchestrator {
     const executionId = newId('exe');
     task = rt.tasks.claim(taskId, { by: actor, executionId });
     if (task.assignedAgent) rt.agents.assign(task.assignedAgent, taskId, task.type);
+    // Runs of the AI executor (provider calls, or a read-only agent mission instead) get an
+    // execution record with live progress and a cancellable signal (cycle 2.17).
+    const tracked = executor === 'ai' ? this.executions.start({ id: executionId, task, actor, signal }) : null;
+    const runSignal = tracked?.signal ?? signal;
     const started = Date.now();
     let outcome;
+    let errorInfo = null;
     try {
-      const out = await this[`exec_${executor}`](task, { actor, signal });
-      if (out.blocked) {
+      const out = await this[`exec_${executor}`](task, { actor, signal: runSignal, executionId: tracked?.id ?? null });
+      if (out.cancelled) {
+        outcome = this.cancelled(task, out.reason ?? 'execution cancelled', actor);
+      } else if (out.blocked) {
         rt.tasks.block(taskId, out.blocked, actor);
         outcome = { taskId, status: 'BLOCKED', reason: out.blocked };
       } else if (out.failed) {
-        rt.tasks.setResult(taskId, { executor, output: out.output ?? null, error: out.failed, finishedAt: now() });
+        rt.tasks.setResult(taskId, { executor, output: out.output ?? null, error: out.failed, ...(out.provider ? { provider: out.provider } : {}), finishedAt: now() });
         rt.tasks.transition(taskId, 'FAILED', { by: actor, reason: out.failed });
         outcome = { taskId, status: 'FAILED', reason: out.failed, ...(out.budgetExceeded ? { budgetExceeded: true } : {}) };
+        errorInfo = { errorClass: out.errorClass ?? null, error: out.failed };
       } else {
         outcome = await this.finalize(task, executor, out, actor);
       }
     } catch (e) {
       outcome = this.handleError(task, e, actor);
+      errorInfo = { errorClass: e.details?.kind ?? (e.code === 'UNAUTHORIZED' ? 'APPROVAL_REQUIRED' : e.code ?? null), error: e.message };
     } finally {
       if (task.assignedAgent) rt.agents.release(task.assignedAgent, taskId, outcome?.status ?? 'FAILED');
+      if (tracked) {
+        const st = !outcome ? 'FAILED' : outcome.cancelled ? 'CANCELLED' : outcome.status === 'BLOCKED' ? 'BLOCKED' : ['COMPLETED', 'REVIEW'].includes(outcome.status) || (outcome.status === 'FAILED' && outcome.validation === 'FAIL') ? 'SUCCEEDED' : 'FAILED';
+        this.executions.finish(tracked.id, { status: st, taskOutcome: outcome?.status ?? null, approvalId: outcome?.approval ?? null,
+          errorClass: st === 'BLOCKED' ? (outcome.approval ? 'APPROVAL_REQUIRED' : 'NOT_CONFIGURED') : st === 'CANCELLED' ? 'CANCELLED' : errorInfo?.errorClass ?? null,
+          error: st === 'SUCCEEDED' ? null : (outcome?.reason ?? errorInfo?.error ?? null) }, actor);
+      }
     }
     rt.logger.metric('task.duration_ms', Date.now() - started, { taskId, executor, status: outcome.status });
     if (task.workflowRunId) rt.workflows.refresh(task.workflowRunId);
     this.refreshActive();
-    return outcome;
+    return { ...outcome, ...(tracked ? { executionId: tracked.id } : {}) };
+  }
+
+  // A cancelled run (cycle 2.17): the attempt counts, the task goes through FAILED (reason recorded)
+  // and back to READY when its retry budget allows, so it can be started again.
+  cancelled(task, reason, actor) {
+    const rt = this.rt;
+    rt.tasks.setResult(task.id, { error: reason, cancelled: true, finishedAt: now() });
+    rt.tasks.transition(task.id, 'FAILED', { by: actor, reason });
+    const t = rt.tasks.get(task.id);
+    if (t.attempts <= t.retryPolicy.maxRetries) rt.tasks.transition(task.id, 'READY', { by: 'orchestrator', reason: 'cancelled run: ready to start again' });
+    rt.audit.record('task.cancelled_run', { id: task.id, reason: reason.slice(0, 200) }, actor);
+    return { taskId: task.id, status: rt.tasks.get(task.id).status, reason, cancelled: true };
   }
 
   handleError(task, e, actor) {
     const rt = this.rt;
+    if (e.code === 'PROVIDER' && e.details?.kind === 'CANCELLED') return this.cancelled(task, `execution cancelled: ${e.message}`.slice(0, 300), actor);
     if (e.code === 'UNAUTHORIZED' && e.details?.action) {
       const req = rt.approvals.request({ action: e.details.action, target: e.details.target, environment: 'local', reason: `Required to run task ${task.id}: ${task.title}`, requestedBy: actor });
       rt.tasks.block(task.id, `awaiting approval ${req.id} (${e.details.action} on ${e.details.target})`, actor);
@@ -281,7 +381,7 @@ export class Orchestrator {
       if (!ready.length || executed >= maxTasks) break;
       const { selected } = planBatch(ready.slice(0, maxTasks - executed), [], {
         maxConcurrency: rt.config.resources.maxConcurrency,
-        providerLimits: this.agentLimits(), providerOf: (t) => (this.executorFor(t) === 'agent' ? ['agent', `agent:${this.plannedAgentProvider(t)}`] : null),
+        providerLimits: this.agentLimits(), providerOf: (t) => (this.executorFor(t) === 'agent' || this.analysisAgentLikely(t) ? ['agent', `agent:${this.plannedAgentProvider(t)}`] : null),
       });
       const results = await runPool(selected, (t) => this.runTask(t.id, { actor, signal }), { concurrency: selected.length, signal });
       for (const r of results) {
@@ -448,8 +548,75 @@ export class Orchestrator {
     return report;
   }
 
-  async exec_ai(task, { actor, signal }) {
+  // ---------- analysis executor choice (cycle 2.17) ----------
+  analysisMode() { const m = this.rt.config.providers?.ai?.useAgentsForAnalysis; return ANALYSIS_MODES.includes(m) ? m : 'auto'; }
+
+  // AI providers by kind, from configuration only (no network): "keyed" are remote providers with
+  // a credential (and the scripted test double, which stands in for one in the automated suite),
+  // "local" are configured local model servers (Ollama). Whether a local server has models is only
+  // known by calling it.
+  aiInventory() {
+    const keyed = []; const local = [];
+    for (const [id, p] of this.rt.aiProviders) {
+      let configured = false; let testDouble = false;
+      try { configured = p.isConfigured(); testDouble = Boolean(p.capabilities().testDouble); } catch { configured = false; }
+      if (!configured) continue;
+      if (p.remote || testDouble) keyed.push(id); else local.push(id);
+    }
+    return { keyed, local };
+  }
+
+  // Cheap hint for scheduling and read models (no health check): would this task likely run as an
+  // agent mission?
+  analysisAgentLikely(task) {
+    if (this.executorFor(task) !== 'ai' || !AGENT_ANALYSIS_TYPES.has(task.type)) return false;
+    const mode = this.analysisMode();
+    return mode === 'always' || (mode === 'auto' && !this.aiInventory().keyed.length);
+  }
+
+  /**
+   * Who executes an AI-type task, and why (providers.ai.useAgentsForAnalysis):
+   *   never   the AI provider layer, as before.
+   *   always  a read-only agent mission; when no agent provider is usable the task is blocked with
+   *           the reason (never silently sent to an AI provider).
+   *   auto    (default) an AI provider with an API key when one is configured; otherwise an
+   *           available and authenticated agent provider (read-only mission); otherwise the AI
+   *           provider layer, which uses a local model (Ollama) only if one is configured and serving.
+   * probe:false skips the agent health check (detection runs the agent CLI) and returns a hint.
+   * Approval rules do not change: the mission still needs its agent.execute approval.
+   */
+  analysisPlan(task, { probe = true } = {}) {
     const rt = this.rt;
+    const mode = this.analysisMode();
+    const { keyed, local } = this.aiInventory();
+    const base = { mode, keyedProviders: keyed, localProviders: local };
+    if (!AGENT_ANALYSIS_TYPES.has(task.type)) return { ...base, executor: 'ai', provider: null, reason: `${task.type} tasks are executed by the AI provider layer only` };
+    if (mode === 'never') return { ...base, executor: 'ai', provider: null, reason: 'providers.ai.useAgentsForAnalysis is "never": the AI provider layer executes it' };
+    if (mode === 'auto' && keyed.length) return { ...base, executor: 'ai', provider: null, reason: `an AI provider with an API key is configured (${keyed.join(', ')})` };
+    if (!probe) return { ...base, executor: 'agent', provider: this.plannedAgentProvider(task) === 'auto' ? null : this.plannedAgentProvider(task), hint: true,
+      reason: mode === 'always' ? 'providers.ai.useAgentsForAnalysis is "always": a read-only agent mission executes it' : `no AI provider with an API key is configured${local.length ? ` (local model provider only: ${local.join(', ')})` : ''}: an available, authenticated agent provider is preferred (read-only mission)` };
+    let chosen = null; let agentUnavailable = null;
+    try {
+      const required = [...new Set([...(task.executionPolicy?.requiredCapabilities ?? []), 'readOnlyMode'])];
+      chosen = rt.missions.resolveProvider({ task: { ...task, executionPolicy: { ...(task.executionPolicy ?? {}), requiredCapabilities: required } } });
+    } catch (e) { agentUnavailable = String(e.message ?? e).slice(0, 400); }
+    if (chosen) {
+      const id = chosen.provider.id;
+      return { ...base, executor: 'agent', provider: id, selection: chosen.selection,
+        reason: mode === 'always' ? `providers.ai.useAgentsForAnalysis is "always"; ${id} is available and authenticated` : `no AI provider with an API key is configured${local.length ? ` (local model provider only: ${local.join(', ')})` : ''}; ${id} is available and authenticated, so it runs as a read-only sandbox mission` };
+    }
+    if (mode === 'always') return { ...base, executor: 'blocked', provider: null, agentUnavailable, reason: `providers.ai.useAgentsForAnalysis is "always" but no agent provider can run it: ${agentUnavailable}` };
+    return { ...base, executor: 'ai', provider: null, agentUnavailable,
+      reason: `no AI provider with an API key and no usable agent provider (${agentUnavailable}); ${local.length ? `trying the local model provider (${local.join(', ')})` : 'trying the configured AI providers'}` };
+  }
+
+  async exec_ai(task, { actor, signal, executionId = null }) {
+    const rt = this.rt;
+    const plan = this.analysisPlan(task);
+    if (executionId) this.executions.select(executionId, plan, actor);
+    rt.audit.record('task.executor.selected', { taskId: task.id, executor: plan.executor, provider: plan.provider ?? null, mode: plan.mode, reason: plan.reason.slice(0, 300) }, actor);
+    if (plan.executor === 'blocked') return { blocked: `provider unavailable: ${plan.reason}` };
+    if (plan.executor === 'agent') return this.exec_agent_analysis(task, { actor, signal, executionId, plan });
     if (task.type === 'research') await this.gatherWebSources(task, actor);
     const ctx = this.buildContext(task);
     const research = researchCapability({ sources: rt.sources });
@@ -461,23 +628,91 @@ export class Orchestrator {
       'Respond only with the JSON object requested. Write the main deliverable in Markdown in "content".',
     ].join('\n\n');
     const user = `TASK: ${task.title}\nOBJECTIVE: ${task.objective}\nTYPE: ${task.type}${task.deliverable ? `\nDELIVERABLE: ${task.deliverable}` : ''}\nEXPECTED OUTPUTS: ${task.expectedOutputs.join('; ') || 'see objective'}\nACCEPTANCE CRITERIA:\n${task.acceptanceCriteria.map((c, i) => `${i + 1}. ${c}`).join('\n')}\n\nCONTEXT:\n${ctx.text || '(none)'}`;
-    const res = await rt.ai.invoke({
-      purpose: `task:${task.type}`, taskId: task.id, actor, signal, schema: WORK_SCHEMA,
-      requirements: { complexity: COMPLEXITY[task.type] ?? 'medium', ...(task.executionPolicy?.modelRequirements ?? {}) },
-      system, messages: [{ role: 'user', content: user }], maxTokens: 6000,
-      validateOutput: (r) => [...checkFindingSources(r.json?.findings, rt.sources), ...(!research.available && r.json?.findings?.some((f) => ['VERIFIED_FACT', 'SOURCE_SUPPORTED_FINDING'].includes(f.level)) ? ['sourced findings are not allowed without research sources'] : [])],
-    });
+    let res;
+    try {
+      res = await rt.ai.invoke({
+        purpose: `task:${task.type}`, taskId: task.id, actor, signal, schema: WORK_SCHEMA,
+        requirements: { complexity: COMPLEXITY[task.type] ?? 'medium', ...(task.executionPolicy?.modelRequirements ?? {}) },
+        system, messages: [{ role: 'user', content: user }], maxTokens: 6000,
+        validateOutput: (r) => this.workIssues(r.json, research),
+        onAttempt: executionId ? (ev) => this.executions.attempt(executionId, ev, actor) : undefined,
+      });
+    } catch (e) {
+      // No AI provider either: say why no agent provider was used, after the original message.
+      if (e.code === 'PROVIDER' && e.details?.kind === 'NOT_CONFIGURED' && plan.agentUnavailable) e.message = `${e.message} No agent provider could run it as a read-only mission either: ${plan.agentUnavailable}`.slice(0, 1000);
+      throw e;
+    }
     const output = { ...res.json, findings: (res.json.findings ?? []).map((f) => {
       const s = f.sourceId ? rt.sources.get(f.sourceId) : null;
       return s ? { ...f, source: s.title, reference: s.reference, retrievedAt: s.retrievedAt, excerpt: s.excerpt } : f;
     }) };
-    const provider = { provider: res.provider, model: res.model, escalated: res.escalated, fellBack: res.fellBack, attempts: res.attempts.length, failedAttempts: res.attempts.filter((a) => a.outcome !== 'success').map((a) => ({ model: `${a.provider}/${a.model}`, outcome: a.outcome, issues: a.validation?.issues?.slice(0, 3) })), testDouble: res.provider === 'scripted' };
+    const provider = { provider: res.provider, model: res.model, executor: 'ai', selectionReason: plan.reason, escalated: res.escalated, fellBack: res.fellBack, attempts: res.attempts.length, failedAttempts: res.attempts.filter((a) => a.outcome !== 'success').map((a) => ({ model: `${a.provider}/${a.model}`, outcome: a.outcome, issues: a.validation?.issues?.slice(0, 3) })), testDouble: res.provider === 'scripted' };
     let deliverable = null;
     if (task.deliverable || ['deliverable', 'research', 'document', 'planning', 'analysis'].includes(task.type)) {
       deliverable = rt.deliverables.save({ name: task.deliverable ?? task.title, taskId: task.id, workflowRunId: task.workflowRunId, content: output, producedBy: `${task.assignedAgent ?? 'orchestrator'} via ${res.provider}/${res.model}`, evidence: { contextId: ctx.id, sources: output.findings.filter((f) => f.sourceId).map((f) => f.sourceId) } });
       if (task.assignedAgent) rt.bus.send({ type: 'DELIVERABLE', from: task.assignedAgent, to: 'orchestrator', taskId: task.id, payload: { deliverableId: deliverable.id } });
     }
     return { output, deliverable, provider, checks: [{ method: 'schema', schema: WORK_SCHEMA }, { method: 'nonEmpty' }, { method: 'evidence' }] };
+  }
+
+  // Problems with a work output (WORK_SCHEMA plus the evidence rules), shared by both executors.
+  workIssues(json, research) {
+    const rt = this.rt;
+    return [...checkFindingSources(json?.findings, rt.sources), ...(!research.available && json?.findings?.some((f) => ['VERIFIED_FACT', 'SOURCE_SUPPORTED_FINDING'].includes(f.level)) ? ['sourced findings are not allowed without research sources'] : [])];
+  }
+
+  // An AI-type task executed as a READ-ONLY agent mission (cycle 2.17): the same read-only mission
+  // path as a code review (sandbox, no workspace lease, readOnlyViolation check, agent.execute
+  // approval), with a result block in the WORK_SCHEMA format the AI path requires, validated the same
+  // way (schema, sources, evidence rules) before the usual quality gates.
+  async exec_agent_analysis(task, { actor, signal, executionId, plan }) {
+    const rt = this.rt;
+    const ctx = this.buildContext(task);
+    const research = researchCapability({ sources: rt.sources });
+    const mission = rt.missions.create(task, { context: ctx, cwd: rt.root, isolation: 'none', kind: 'analysis', readOnly: true, provider: plan.provider });
+    Object.assign(mission, { evidenceRules: EVIDENCE_RULES, researchAvailable: research.available, taskType: task.type });
+    if (executionId) this.executions.linkMission(executionId, mission.id, actor);
+    const attempt = (ev) => { if (executionId) this.executions.attempt(executionId, { attempt: 1, provider: plan.provider, model: 'read-only mission', role: 'primary', ...ev }, actor); };
+    // The attempt is shown only once the mission can run: without its agent.execute approval the
+    // mission service refuses it (the task then waits for the approval, as for any mission).
+    const authorized = rt.guard.check({ action: 'agent.execute', target: `task:${task.id}` }).allowed;
+    if (authorized) attempt({ phase: 'start', maxAttempts: 1 });
+    const t0 = Date.now();
+    let res;
+    try {
+      res = await rt.missions.execute(mission, { actor, signal, timeoutMs: task.timeoutMs, task, preferredProvider: plan.provider });
+    } catch (e) {
+      if (authorized) attempt({ phase: 'end', status: 'failed', errorKind: e.details?.kind ?? e.code ?? 'UNKNOWN', error: e.message, durationMs: Date.now() - t0 });
+      throw e;
+    }
+    const providerInfo = { provider: res.mission.provider ?? plan.provider, executor: 'agent', missionId: mission.id, readOnly: true, selection: res.mission.selection ?? null, selectionReason: plan.reason, mode: plan.mode, sessionId: res.mission.sessionId ?? null, usage: res.mission.usage ?? null };
+    if (res.status === 'CANCELLED') { attempt({ phase: 'end', status: 'cancelled', errorKind: 'CANCELLED', error: 'mission cancelled', durationMs: Date.now() - t0 }); return { cancelled: true, reason: `read-only mission ${mission.id} cancelled` }; }
+    if (res.status !== 'COLLECTED') {
+      const why = res.mission.history.at(-1)?.reason ?? '';
+      const invalid = res.mission.errorClass === 'INVALID_OUTPUT';
+      attempt({ phase: 'end', status: invalid ? 'invalid-output' : 'failed', errorKind: res.mission.errorClass ?? res.status, error: why || res.status, durationMs: Date.now() - t0 });
+      return { failed: `read-only ${providerInfo.provider} mission ${mission.id} ${res.status}: ${why}`, output: res.result ?? null, provider: providerInfo, errorClass: res.mission.errorClass ?? res.status, ...(res.status === 'BUDGET_EXCEEDED' ? { budgetExceeded: true } : {}) };
+    }
+    const json = res.result;
+    const issues = [...schemaValidate(WORK_SCHEMA, json), ...this.workIssues(json, research)];
+    if (issues.length) {
+      attempt({ phase: 'end', status: 'invalid-output', errorKind: 'INVALID_OUTPUT', issues, error: `output rejected: ${issues.slice(0, 3).join('; ')}`, durationMs: Date.now() - t0 });
+      return { failed: `the ${providerInfo.provider} read-only mission ${mission.id} returned output that does not match the required work schema: ${issues.slice(0, 3).join('; ')}`, output: json ?? null, provider: providerInfo, errorClass: 'INVALID_OUTPUT' };
+    }
+    attempt({ phase: 'end', status: 'succeeded', durationMs: Date.now() - t0 });
+    const keep = ['summary', 'content', 'findings', 'assumptions', 'recommendations', 'openQuestions', 'researchPlan', 'criteria'];
+    const output = Object.fromEntries(keep.filter((k) => json[k] !== undefined).map((k) => [k, json[k]]));
+    output.findings = (output.findings ?? []).map((f) => {
+      const src = f.sourceId ? rt.sources.get(f.sourceId) : null;
+      return src ? { ...f, source: src.title, reference: src.reference, retrievedAt: src.retrievedAt, excerpt: src.excerpt } : f;
+    });
+    let deliverable = null;
+    if (task.deliverable || ['deliverable', 'document', 'planning', 'analysis'].includes(task.type)) {
+      deliverable = rt.deliverables.save({ name: task.deliverable ?? task.title, taskId: task.id, workflowRunId: task.workflowRunId, content: output, producedBy: `${task.assignedAgent ?? 'orchestrator'} via ${providerInfo.provider} (read-only mission ${mission.id})`, evidence: { contextId: ctx.id, missionId: mission.id, sources: output.findings.filter((f) => f.sourceId).map((f) => f.sourceId) } });
+      if (task.assignedAgent) rt.bus.send({ type: 'DELIVERABLE', from: task.assignedAgent, to: 'orchestrator', taskId: task.id, payload: { deliverableId: deliverable.id } });
+    }
+    const v = res.verification;
+    return { output, deliverable, provider: providerInfo, verification: { ...v, missionId: mission.id }, checks: [{ method: 'schema', schema: WORK_SCHEMA }, { method: 'nonEmpty' }, { method: 'evidence' }] };
   }
 
   async exec_agent(task, { actor, signal }) {

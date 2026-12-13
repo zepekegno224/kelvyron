@@ -59,7 +59,7 @@ export function takeManifest(root, { exclude = [] } = {}) {
     for (const name of names) {
       if (entries.size >= MAX_ENTRIES) { truncated = true; return; }
       const abs = join(dir, name); const rel = relative(root, abs).split(sep).join('/');
-      if (exclude.some((x) => rel === x || rel.startsWith(`${x}/`))) continue;
+      if (exclude.some((x) => (x instanceof RegExp ? x.test(rel) : rel === x || rel.startsWith(`${x}/`)))) continue;
       let st; try { st = lstatSync(abs); } catch { continue; }
       const type = st.isFile() ? 'file' : st.isDirectory() ? 'dir' : st.isSymbolicLink() ? 'symlink' : 'special';
       const e = { type, mode: st.mode & 0o7777, size: type === 'file' ? st.size : 0, ino: st.ino, nlink: st.nlink };

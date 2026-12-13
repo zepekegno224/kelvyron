@@ -15,7 +15,9 @@ export function useAdapterQuery<T>(key: string | null, load: (adapter: RuntimeAd
   useEffect(() => {
     if (key === null) return;
     let cancelled = false;
-    setState({ key, s: { status: 'loading', data: undefined, error: undefined } });
+    // Same key refreshed by a runtime event: keep showing the last answer until the new one arrives
+    // (task runs report progress often; blanking the inspector on each event would flicker).
+    setState((prev) => (prev.key === key && prev.s.status === 'success' ? prev : { key, s: { status: 'loading', data: undefined, error: undefined } }));
     load(adapter).then(
       (data) => { if (!cancelled) setState({ key, s: { status: 'success', data, error: undefined } }); },
       (error: unknown) => { if (!cancelled) setState({ key, s: { status: 'error', data: undefined, error } }); },

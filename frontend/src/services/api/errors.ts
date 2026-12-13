@@ -1,3 +1,5 @@
+import type { TaskStartability } from '../../types/domain';
+
 /** No server answered, or the endpoint does not exist yet. Never treated as success. */
 export class ApiUnavailableError extends Error {
   readonly kind = 'unavailable' as const;
@@ -35,7 +37,8 @@ export class ApiAuthError extends Error {
 /** The server answered with an error or an invalid payload. */
 export class ApiResponseError extends Error {
   readonly kind = 'response' as const;
-  constructor(message: string, readonly status?: number, readonly code?: string) {
+  /** `startability`: why a task cannot start (POST /tasks/{id}/run answered 409 NOT_STARTABLE, cycle 2.17). */
+  constructor(message: string, readonly status?: number, readonly code?: string, readonly startability: TaskStartability | null = null) {
     super(message);
     this.name = 'ApiResponseError';
   }

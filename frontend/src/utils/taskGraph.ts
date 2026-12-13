@@ -91,6 +91,7 @@ export function buildTaskDetail(all: Task[], id: string, related: { approvals: A
     commentsTotal: notes?.comments.length ?? 0,
     acceptanceCriteriaStatus: t.acceptanceCriteria.map((criterion, index) => ({ index, criterion, status: notes?.criteria?.[index] ?? 'PENDING', by: notes?.criteria?.[index] ? 'human' : null, at: null, note: null })),
     intervention: interventionFor(t, related.approvals),
+    startability: null, executionPlan: null, executions: [], executionsTotal: 0,
     notTracked: [],
   };
 }

@@ -9,7 +9,7 @@ export class ScriptedProvider extends AIProvider {
   get remote() { return false; }
   file() { return this.env.BOOTSTRAP_SCRIPTED_FILE; }
   isConfigured() { return Boolean(this.file() && existsSync(this.file())); }
-  capabilities() { return { textGeneration: true, structuredOutput: 'json-schema', streaming: false, toolCalling: false, modelDiscovery: true, usageReporting: false, cancellation: false, testDouble: true }; }
+  capabilities() { return { textGeneration: true, structuredOutput: 'json-schema', streaming: false, toolCalling: false, modelDiscovery: true, usageReporting: false, cancellation: true, testDouble: true }; }
   async health() { return this.isConfigured() ? { status: 'HEALTHY', detail: 'scripted test double' } : { status: 'NOT_CONFIGURED', detail: 'BOOTSTRAP_SCRIPTED_FILE not set' }; }
   async listModels() { return [{ id: 'scripted-basic', tier: 'low' }, { id: 'scripted-strong', tier: 'high' }]; }
   async generate(req) {
@@ -18,6 +18,14 @@ export class ScriptedProvider extends AIProvider {
     const prompt = req.messages.map((m) => m.content).join('\n');
     const rule = script.rules.find((r) => (!r.model || r.model === req.model) && new RegExp(r.match, 'i').test(prompt)) ?? script.default;
     if (!rule) throw new ProviderError('INVALID_REQUEST', 'no scripted response matches', { provider: this.id });
+    // delayMs: a slow answer, for progress and cancellation tests; an abort ends it as a real call would.
+    if (rule.delayMs) {
+      await new Promise((ok, ko) => {
+        const t = setTimeout(() => { req.signal?.removeEventListener?.('abort', stop); ok(); }, Math.min(Number(rule.delayMs) || 0, 120000));
+        const stop = () => { clearTimeout(t); ko(new ProviderError('CANCELLED', 'scripted request cancelled', { provider: this.id })); };
+        if (req.signal?.aborted) stop(); else req.signal?.addEventListener?.('abort', stop, { once: true });
+      });
+    }
     if (rule.error) throw new ProviderError(rule.error, `scripted ${rule.error}`, { provider: this.id });
     const out = typeof rule.json === 'object' ? JSON.parse(JSON.stringify(rule.json).replaceAll('{{prompt}}', '')) : undefined;
     return { provider: this.id, model: req.model, text: rule.text ?? JSON.stringify(out ?? ''), json: req.schema ? out : undefined, finishReason: 'stop', toolCalls: [], usage: { inputTokens: null, outputTokens: null, reported: false } };

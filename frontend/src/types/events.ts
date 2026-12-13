@@ -16,6 +16,10 @@ export const RUNTIME_EVENT_TYPES = [
   'security.alert.created',
   'provider.status.changed',
   'mission.output',
+  // Cycle 2.17: progress of AI-executor runs (provider, model, attempt, status).
+  'execution.started',
+  'execution.progress',
+  'execution.finished',
 ] as const;
 export type RuntimeEventType = (typeof RUNTIME_EVENT_TYPES)[number];
 

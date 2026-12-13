@@ -21,6 +21,7 @@ import { decisionBinding, configBinding, bindingChallenge, DECISIONS, STEP_UP_MS
 import { setProviderSecret, removeProviderSecret } from '../security/provider-secrets.mjs';
 import { normalizeChange, keyMatches, applySettings, providerSettingsView } from './provider-settings.mjs';
 import { checkEnrollmentCode, enrollmentOpen } from '../security/web-credentials.mjs';
+import { EXECUTION_ID, executionView } from '../core/execution/execution-tracker.mjs';
 import { SessionManager, LoginLimiter, LocalWebAuthority, DaemonWebAuthority, RateLimitedError, parseCookies, WebStatePersistence } from './web-auth.mjs';
 
 // Shown by the API and the web UI when web decisions need the separate approver identity
@@ -42,6 +43,7 @@ export const WEB = Object.freeze({
 });
 const TASK_ID = /^task-[A-Za-z0-9-]{1,80}$/;
 const MISSION_ID = /^msn-[A-Za-z0-9-]{1,80}$/;
+const STARTABILITY_KEYS = ['taskId', 'status', 'executor', 'canStart', 'code', 'reason', 'action', 'blockingTasks', 'approvalId', 'executionId', 'missionId', 'command'];
 const APPROVAL_ID = /^apr-[A-Za-z0-9-]{1,80}$/;
 const UNSAFE_ONE = new RegExp(TERMINAL_UNSAFE.source, 'v');
 const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/;
@@ -49,9 +51,11 @@ const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/;
 const AGENT_ENV = ['BOOTSTRAP_SANDBOX', 'BOOTSTRAP_BROKER_SOCKET', 'CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'BOOTSTRAP_MISSION_ID', 'BOOTSTRAP_AGENT_SESSION', 'CODEX_SANDBOX', 'CODEX_SANDBOX_NETWORK_DISABLED', 'CODEX_THREAD_ID'];
 
 export class HttpError extends Error {
-  constructor(status, code, message, headers = {}) { super(message); this.status = status; this.code = code; this.headers = headers; }
+  // body: extra top-level fields of the error answer (cycle 2.17: the startability of a task that
+  // cannot be started), next to { error: { code, message } }.
+  constructor(status, code, message, headers = {}, body = null) { super(message); this.status = status; this.code = code; this.headers = headers; this.body = body; }
 }
-const http = (status, code, message, headers) => new HttpError(status, code, message, headers);
+const http = (status, code, message, headers, body) => new HttpError(status, code, message, headers, body);
 const configBindingProof = (binding, assertion) => ({ nonce: binding.nonce, binding, assertion });
 
 /** Plain text a person typed: bounded, no control or invisible characters (newline and tab allowed). */
@@ -100,11 +104,17 @@ const fileSize = (file) => { try { const st = lstatSync(file); return st.isFile(
 // ------------------------------------------------------------------ audit to live events
 
 const SAFE = ['id', 'taskId', 'runId', 'missionId', 'workflowId', 'action', 'target', 'status', 'from', 'to', 'class', 'environment', 'provider', 'decision', 'exitCode', 'errorClass'];
+// Extra fields of the execution progress events (cycle 2.17); reason and errors are already
+// redacted and shortened when recorded, and cut again below.
+const EXECUTION_SAFE = ['executionId', 'model', 'attempt', 'maxAttempts', 'role', 'executor', 'mode', 'reason', 'durationMs', 'attempts', 'approvalId', 'by'];
 const SUBJECTS = ['id', 'missionId', 'taskId', 'runId']; // the record's own id first (mission, task, approval)
 function eventType(type, data) {
   if (type === 'mission.started') return 'agent.started';
   if (type === 'mission.finished') return ['COLLECTED', 'ENDED'].includes(data.status) || (data.interactive && data.exitCode === 0 && !data.failure) ? 'agent.completed' : 'agent.failed';
   if (type === 'mission.cancelled' || type === 'mission.budget_exceeded') return 'agent.failed';
+  if (type === 'task.execution.started') return 'execution.started';
+  if (type === 'task.execution.finished') return 'execution.finished';
+  if (/^task\.execution\.(selected|attempt|cancelled)$/.test(type)) return 'execution.progress';
   if (type === 'task.created') return 'task.created';
   if (/^task\.(transition|claimed|failed|reviewed|sensitive_changes)$/.test(type)) return 'task.status.changed';
   if (type === 'workflow.started') return 'workflow.started';
@@ -121,7 +131,7 @@ export function auditToEvent(e, env) {
   const type = eventType(e.type, d);
   if (!type) return null;
   const data = { source: e.type.slice(0, 60) };
-  for (const k of SAFE) if (['string', 'number', 'boolean'].includes(typeof d[k])) data[k] = typeof d[k] === 'string' ? terminalText(d[k]).slice(0, 200) : d[k];
+  for (const k of type.startsWith('execution.') ? [...SAFE, ...EXECUTION_SAFE] : SAFE) if (['string', 'number', 'boolean'].includes(typeof d[k])) data[k] = typeof d[k] === 'string' ? terminalText(d[k]).slice(0, k === 'reason' ? 400 : 200) : d[k];
   const subject = SUBJECTS.map((k) => d[k]).find((v) => typeof v === 'string') ?? null;
   return redact({ id: String(e.id ?? '').slice(0, 80), type, at: String(e.at ?? '').slice(0, 40), subject: subject ? terminalText(subject).slice(0, 120) : null, data }, { env });
 }
@@ -385,7 +395,9 @@ export function createWebLayer({ root, env = process.env, overrides = {}, clock 
   // ---------------------------------------------------------------- missions
 
   const latestMission = (rt, pred) => rt.missions.list().filter(pred).at(-1) ?? null;
-  async function settle(rt, promise, pred) {
+  // Waits up to WEB.startWaitMs for the run to start (a mission RUNNING, or an execution with an
+  // attempt under way) or to end (blocked, failed...), whichever comes first.
+  async function settle(rt, promise, pred, execPred = null) {
     const deadline = clock() + WEB.startWaitMs;
     let outcome; let error; let settled = false;
     promise.then((o) => { outcome = o; settled = true; }, (e) => { error = e; settled = true; });
@@ -393,6 +405,10 @@ export function createWebLayer({ root, env = process.env, overrides = {}, clock 
       if (settled) break;
       const m = latestMission(rt, pred);
       if (m && m.status === 'RUNNING') return { running: m };
+      if (execPred) {
+        const x = rt.state.list('executions', execPred).at(-1);
+        if (x && x.status === 'RUNNING' && x.current && !x.missionId) return { runningExecution: x };
+      }
       if (clock() > deadline || Date.now() > deadline) break;
       await new Promise((r) => setTimeout(r, 100));
     }
@@ -405,26 +421,61 @@ export function createWebLayer({ root, env = process.env, overrides = {}, clock 
     return entry;
   }
 
+  // Cycle 2.17: agent tasks, AI-provider tasks (or their read-only agent mission) and decision gates
+  // can be started; a task that cannot start gets 409 NOT_STARTABLE with the precise reason and what
+  // blocks it (startability), instead of a generic refusal.
+  const startabilityView = (st) => Object.fromEntries(STARTABILITY_KEYS.map((k) => [k, st[k] ?? null]));
   async function runTask(s, id) {
     const rt = runtime();
     let task; try { task = rt.tasks.get(id); } catch (e) { if (e?.code === 'NOT_FOUND') throw http(404, 'NOT_FOUND', 'Task not found.'); throw e; }
-    if (rt.config.interaction === 'AGENT_FIRST') throw http(409, 'AGENT_FIRST', 'AGENT_FIRST mode: tasks are claimed by the agent session, not started from the web UI.');
-    if (rt.orchestrator.executorFor(task) !== 'agent') throw http(409, 'NOT_AN_AGENT_TASK', 'This task is not executed by an agent; run it from the CLI.');
-    if (runs.size >= WEB.maxRuns) throw http(429, 'TOO_MANY_RUNS', `At most ${WEB.maxRuns} missions can be started from the web UI at once.`, { 'Retry-After': '30' });
+    const executor = rt.orchestrator.executorFor(task);
+    if (rt.config.interaction === 'AGENT_FIRST' && executor === 'agent') throw http(409, 'AGENT_FIRST', 'AGENT_FIRST mode: tasks are claimed by the agent session, not started from the web UI.');
+    const st = rt.orchestrator.startability(task, { via: 'web' });
+    if (!st.canStart) throw http(409, 'NOT_STARTABLE', terminalText(st.reason ?? `The task is ${task.status}.`).slice(0, 500), {}, { startability: redact(startabilityView(st), { env }) });
+    if (runs.size >= WEB.maxRuns) throw http(429, 'TOO_MANY_RUNS', `At most ${WEB.maxRuns} tasks or missions can be started from the web UI at once.`, { 'Retry-After': '30' });
+    const actor = `web:${principal}`;
+    if (st.action === 'retry') {
+      rt.tasks.transition(id, 'READY', { by: actor, reason: 'retry from the web UI' });
+      audit('web.task.retry', { taskId: id });
+    }
     const since = new Date(clock() - 1000).toISOString();
     const ac = new AbortController();
-    audit('web.mission.start', { taskId: id });
-    const p = rt.orchestrator.runTask(id, { actor: `web:${principal}`, signal: ac.signal });
+    audit(executor === 'agent' ? 'web.mission.start' : 'web.task.start', { taskId: id, executor });
+    const p = rt.orchestrator.runTask(id, { actor, signal: ac.signal });
     track(rt, 'run', id, p, ac);
-    const r = await settle(rt, p, (m) => m.taskId === id && m.createdAt >= since);
-    if (r.error) throw r.error;
+    const r = await settle(rt, p, (m) => m.taskId === id && m.createdAt >= since, (x) => x.taskId === id && x.startedAt >= since);
+    if (r.error) {
+      // Lost a race (started elsewhere meanwhile): the precise reason, not a bare conflict.
+      if (r.error?.code === 'CONFLICT' && r.error.details?.startability) throw http(409, 'NOT_STARTABLE', terminalText(r.error.details.startability.reason ?? r.error.message).slice(0, 500), {}, { startability: redact(startabilityView(r.error.details.startability), { env }) });
+      throw r.error;
+    }
+    const exe = (o) => (typeof o?.executionId === 'string' ? o.executionId : rt.state.list('executions', (x) => x.taskId === id && x.startedAt >= since).at(-1)?.id ?? null);
     if (r.outcome) {
-      if (r.outcome.status === 'BLOCKED' && r.outcome.approval) return { status: 'APPROVAL_REQUIRED', taskId: id, approvalId: r.outcome.approval, reason: 'The agent.execute approval for this task is needed first. Decide it on the Approvals page, then start again.' };
+      if (r.outcome.status === 'BLOCKED' && r.outcome.approval) {
+        const a = rt.approvals.list().find((x) => x.id === r.outcome.approval);
+        return { status: 'APPROVAL_REQUIRED', taskId: id, approvalId: r.outcome.approval, executionId: exe(r.outcome), executor,
+          reason: `The ${a?.action ?? 'required'} approval for this task is needed first. Decide it on the Approvals page, then start again.` };
+      }
       const m = latestMission(rt, (x) => x.taskId === id && x.createdAt >= since);
-      return { status: String(r.outcome.status), taskId: id, missionId: m?.id ?? null, reason: typeof r.outcome.reason === 'string' ? terminalText(r.outcome.reason).slice(0, 300) : null };
+      return { status: String(r.outcome.status), taskId: id, missionId: m?.id ?? null, executionId: exe(r.outcome), executor, cancelled: r.outcome.cancelled === true, reason: typeof r.outcome.reason === 'string' ? terminalText(r.outcome.reason).slice(0, 300) : null };
     }
     const m = r.running ?? latestMission(rt, (x) => x.taskId === id && x.createdAt >= since);
-    return { status: 'RUNNING', taskId: id, missionId: m?.id ?? null, reason: null };
+    return { status: 'RUNNING', taskId: id, missionId: m?.id ?? null, executionId: r.runningExecution?.id ?? exe(null), executor, reason: null };
+  }
+
+  /** Whether this server process runs the execution (so it can cancel it). */
+  const executionHeld = (id) => [...runs].some((e) => e.rt.orchestrator?.executions?.holds(id));
+
+  function cancelExecution(s, id) {
+    const owner = [...runs].find((e) => e.rt.orchestrator?.executions?.holds(id));
+    const rt = owner?.rt ?? runtime();
+    const rec = rt.state.get('executions', id);
+    if (!rec) throw http(404, 'NOT_FOUND', 'Execution not found.');
+    if (rec.status !== 'RUNNING') throw http(409, 'CONFLICT', `This execution is ${rec.status}; only a running execution can be cancelled.`);
+    if (!owner) throw http(409, 'NOT_CANCELLABLE', 'This execution was started by another process (the CLI or another server); stop it there.');
+    rt.orchestrator.executions.cancel(id, `web:${principal}`);
+    audit('web.execution.cancel', { executionId: id, taskId: rec.taskId });
+    return redact(executionView(rt.state.get('executions', id), { held: executionHeld }), { env });
   }
 
   async function message(s, id, body) {
@@ -666,6 +717,8 @@ export function createWebLayer({ root, env = process.env, overrides = {}, clock 
     if (m) return { kind: 'session', name: m[2] ? 'decisionOptions' : 'decide', rawId: m[1], idRe: APPROVAL_ID, intents: ['approval-decision'] };
     m = /^\/tasks\/([^/]+)\/run$/.exec(path);
     if (m) return { kind: 'session', name: 'runTask', rawId: m[1], idRe: TASK_ID, intents: ['mission'] };
+    m = /^\/executions\/([^/]+)\/cancel$/.exec(path);
+    if (m) return { kind: 'session', name: 'cancelExecution', rawId: m[1], idRe: EXECUTION_ID, intents: ['mission'] };
     m = /^\/missions\/([^/]+)\/(messages|cancel)$/.exec(path);
     if (m) return { kind: 'session', name: m[2] === 'messages' ? 'message' : 'cancel', rawId: m[1], idRe: MISSION_ID, intents: ['mission'] };
     m = /^\/providers\/config(\/options)?$/.exec(path);
@@ -728,6 +781,7 @@ export function createWebLayer({ root, env = process.env, overrides = {}, clock 
     if (r.name === 'providerConfig') return send(200, providerConfig(s, body));
     if (r.name === 'runTask') { const out = await runTask(s, id); return send(out.status === 'RUNNING' ? 202 : 200, out); }
     if (r.name === 'message') { const out = await message(s, id, body); return send(out.status === 'RUNNING' ? 202 : 200, out); }
+    if (r.name === 'cancelExecution') return send(200, cancelExecution(s, id));
     return send(200, cancel(s, id));
   }
 
@@ -745,10 +799,10 @@ export function createWebLayer({ root, env = process.env, overrides = {}, clock 
   }
 
   return {
-    route, dispatch, readSession, close, sessions, limiter, authority, streams, runs, providerWritable,
+    route, dispatch, readSession, close, sessions, limiter, authority, streams, runs, providerWritable, executionHeld,
     setPort(p) { port = p; },
     report() { let n = 0; try { n = credentials().length; } catch { /* unreadable: reported as none */ } return { decisions: decisionsEnabled, credentials: n, mode: authority.mode, approverDaemonRequired: daemonRequired, storeIntegrity: authority.integrity() }; },
-    capabilities: () => ({ events: true, approvalDecisions: decisionsEnabled, missions: true, webAuth: true, agentQuestions: false, usage: true, providerConfig: true, approverDaemonRequired: daemonRequired }),
+    capabilities: () => ({ events: true, approvalDecisions: decisionsEnabled, missions: true, webAuth: true, agentQuestions: false, usage: true, providerConfig: true, taskRuns: true, executionCancel: true, approverDaemonRequired: daemonRequired }),
     errorStatus(e) {
       if (e instanceof HttpError) return e;
       if (e instanceof RateLimitedError) return http(429, 'RATE_LIMITED', e.message, { 'Retry-After': String(e.retryAfter) });

@@ -25,6 +25,30 @@ Remote calls are EXTERNAL (`ai.invoke.remote` on `provider:<id>`): approve them,
 
 Adding a provider: implement the `AIProvider` interface (`base.mjs`) and call `registerAIProvider(id, factory)`. The orchestrator core does not change.
 
+### Visible task runs (cycle 2.17)
+
+Every run of an AI-executor task creates an execution record (`<project>/executions`, `runtime/core/execution/execution-tracker.mjs`): the executor chosen and why, the attempt being made (provider, model, attempt number out of the upper bound `maxAttempts`, role primary, escalation or fallback, start time), and every finished attempt with its outcome (`succeeded`, `invalid-output`, `failed`, `cancelled`), duration, error class and a short redacted error. Each change is audited (`task.execution.started`, `task.execution.selected`, `task.execution.attempt`, `task.execution.cancelled`, `task.execution.finished`), which feeds the web UI's live events. `AIService.invoke` reports attempts through its `onAttempt` option and checks its abort signal before each model and each retry; backoff waits are abortable, and the HTTP providers pass the signal to `fetch`. A cancelled run returns the task to READY (within its retry budget) and is audited as `task.cancelled_run`. Read it with `GET /executions`, `GET /executions/{id}` or the task detail (docs/frontend-api-contract.md).
+
+### Analysis and planning on an agent subscription (`providers.ai.useAgentsForAnalysis`)
+
+Tasks of type analysis, planning, review, document and deliverable normally go to the AI provider layer, which needs an API key or a local model. Users with only a Claude Code or ChatGPT (Codex) subscription can have these tasks run as a read-only sandbox mission on the agent CLI instead:
+
+| Value | Behaviour |
+|---|---|
+| `auto` (default) | An AI provider with an API key (anthropic, openai, gemini) is configured: it runs the task as before. Otherwise an installed, authenticated agent provider that supports `readOnlyMode` runs it as a read-only mission. If none is usable, the AI provider layer runs it, which uses a local model (Ollama) only when one is configured and serving. |
+| `always` | Always a read-only agent mission. When no agent provider is usable the task is blocked with the reason; it is never sent to an AI provider instead. |
+| `never` | Always the AI provider layer (behaviour before cycle 2.17). |
+
+Research tasks are excluded (they gather sources through web research first and stay on the AI path). The agent provider is chosen with the usual rules (see "Selection and fallback" below), plus the `readOnlyMode` capability.
+
+The mission reuses the read-only mission path: workspace mounted read-only, Claude Code in `plan` permission mode, Codex with `--sandbox read-only`, the same sandbox boundary, guard hook and workspace manifest. The prompt asks for an analysis (no file change) and for the result block to hold the same JSON as the AI path (`summary`, `content`, `claims`, `sources`, `confidence`, `openQuestions`, `risks`), which is validated against the same schema and evidence rules. A missing or invalid result, or any file change, fails the task with errorClass `INVALID_OUTPUT`. The deliverable is saved as for an AI run, noted "via <provider> (read-only mission <id>)".
+
+Governance does not change: the mission needs its `agent.execute` approval on `task:<id>` (the first run asks for it and blocks the task, exactly like an agent task), counts against `resources.maxAgentSessions` and the per-provider concurrency, and every guard rule applies. The executor, the provider and the reason are recorded on the task (`provider.selectionReason`), on the execution record, in the audit (`task.executor.selected`) and shown in the web UI. Settable from the web UI provider settings (`providers.ai.useAgentsForAnalysis`, passkey step-up) or the config file:
+
+```json
+{ "providers": { "ai": { "useAgentsForAnalysis": "auto" } } }
+```
+
 ## Agent execution providers (`runtime/adapters/agent-providers`)
 
 Claude Code and Codex are agent CLIs, distinct from the Anthropic and OpenAI API providers above. They use the login the CLI already has (claude.ai or Console login, ChatGPT login, or an API key known to the CLI); Bootstrap never needs an API key to drive them.

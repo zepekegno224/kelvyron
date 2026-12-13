@@ -34,8 +34,13 @@ export const ERROR_CLASSES = ['NOT_INSTALLED', 'AUTH', 'RATE_LIMIT', 'BUDGET', '
 // Only provider-side transient failures are retryable. Agent errors may have changed files already.
 const RETRYABLE = new Set(['RATE_LIMIT', 'PROVIDER_ERROR']);
 
+// Result block of a read-only analysis mission (cycle 2.17): the same structured output the AI
+// provider path requires (core/orchestrator/work-schema.mjs WORK_SCHEMA), validated the same way.
+export const ANALYSIS_RESULT_TEMPLATE = '{"summary": "one paragraph", "content": "the deliverable in Markdown", "findings": [{"statement": "...", "level": "ASSUMPTION", "sourceId": "only when a SOURCES entry supports it", "confidence": "low|medium|high", "limitations": "..."}], "assumptions": ["..."], "recommendations": ["..."], "openQuestions": ["..."], "researchPlan": ["..."], "criteria": [{"criterion": "<criterion text>", "met": true, "evidence": "which section of content shows it"}]}';
+
 export function missionPrompt(mission) {
   const review = mission.kind === 'review';
+  const analysis = mission.kind === 'analysis';
   return [
     'You are executing a mission dispatched by Bootstrap Orchestrator. Bootstrap enforces governance; follow these rules:',
     '- Work only within the stated scope and working directory.',
@@ -43,6 +48,10 @@ export function missionPrompt(mission) {
     '- Do not read secret files (.env, keys, credentials).',
     '- Report honestly. Never claim a test passed unless you ran it.',
     review ? '- This is an independent REVIEW. Do not modify any file. Inspect the work and report findings.' : '',
+    analysis ? '- This is a read-only ANALYSIS. Do not modify, create or delete any file and do not run commands that change anything. Read what you need and write the deliverable in the result block only.' : '',
+    analysis && mission.evidenceRules ? mission.evidenceRules : '',
+    analysis ? (mission.researchAvailable ? '- SOURCES are provided in the context as sourceId entries. Only those may be cited.' : '- No research sources are available. You MUST NOT use VERIFIED_FACT or SOURCE_SUPPORTED_FINDING. Provide a researchPlan describing what must be researched and how.') : '',
+    analysis && mission.taskType ? `TASK TYPE: ${mission.taskType}` : '',
     '',
     `MISSION ID: ${mission.id}`,
     `TASK: ${mission.title}`,
@@ -54,7 +63,7 @@ export function missionPrompt(mission) {
     '',
     `When finished, print exactly one block with this format as the last thing in your answer:`,
     RESULT_BEGIN,
-    review
+    analysis ? ANALYSIS_RESULT_TEMPLATE : review
       ? '{"summary": "what you reviewed", "verdict": "APPROVE or REQUEST_CHANGES", "criteria": [{"criterion": "<criterion text>", "met": true, "evidence": "what you checked"}], "findings": [{"severity": "high|medium|low", "file": "path", "issue": "...", "recommendation": "..."}], "filesChanged": [], "testsRun": [{"command": "...", "exitCode": 0}], "limitations": ["..."]}'
       : '{"summary": "what you did", "criteria": [{"criterion": "<criterion text>", "met": true, "evidence": "how you verified it"}], "filesChanged": ["path"], "testsRun": [{"command": "...", "exitCode": 0}], "limitations": ["..."]}',
     RESULT_END,
