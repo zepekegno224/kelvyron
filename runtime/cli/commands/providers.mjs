@@ -44,6 +44,6 @@ export const providerCommands = {
   },
   'usage': {
     group: 'Providers', class: 'READ_ONLY', summary: 'Usage and estimated cost per provider, model and task', agentRoot: true, usage: 'bootstrap usage',
-    async run(ctx) { const u = runtime(ctx).resources.summary(); return { data: u, text: `${table(Object.entries(u.byProvider).map(([k, v]) => ({ k, ...v })), [['k', 'PROVIDER'], ['calls', 'CALLS'], ['failures', 'FAILED'], ['inputTokens', 'IN'], ['outputTokens', 'OUT'], ['unreportedCalls', 'NO_USAGE'], ['estimatedCostUsd', 'EST_USD']])}\nEstimated total: $${u.estimatedCostUsd} (${u.uncostedCalls} call(s) without cost data)\n${u.note}` }; },
+    async run(ctx) { const u = runtime(ctx).resources.summary(); return { data: u, text: `${table(Object.entries(u.byProvider).map(([k, v]) => ({ k, ...v })), [['k', 'PROVIDER'], ['calls', 'CALLS'], ['failures', 'FAILED'], ['inputTokens', 'IN'], ['outputTokens', 'OUT'], ['unreportedCalls', 'NO_USAGE'], ['reportedCostUsd', 'REPORTED_USD'], ['estimatedCostUsd', 'EST_USD']])}\nReported by providers: $${u.reportedCostUsd} (${u.reportedCostCalls} call(s))\nEstimated by Bootstrap: $${u.estimatedCostUsd} (${u.uncostedCalls} call(s) without pricing)\n${u.note}` }; },
   },
 };

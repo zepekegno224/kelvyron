@@ -328,7 +328,7 @@ async function main() {
   let missionId = null; let executeLink = null;
   await step('mission-start-needs-approval', async () => {
     await goto(`/tasks?id=${encodeURIComponent(task.id)}`);
-    await click('[data-testid=start-mission] button', 'Start mission');
+    await click('[data-testid=start-task] button, [data-testid=start-mission] button', 'Start mission');
     // The outcome links the agent.execute approval; the task panel links it too once the task is
     // BLOCKED on it (the outcome line can be replaced by that refresh).
     executeLink = await waitFor('the approval link', `(() => { const a = [...document.querySelectorAll('[data-testid=task-insight] a[href*="/approvals?id="]')].find((x) => x.textContent.includes('Open approval')); return a ? a.getAttribute('href') : null; })()`);
@@ -351,7 +351,7 @@ async function main() {
     await goto(`/tasks?id=${encodeURIComponent(task.id)}`);
     const known = `[...document.querySelectorAll('[data-testid=task-insight] a[href^="/missions/"]')].map((a) => a.getAttribute('href'))`;
     const before = await evaluate(known);
-    await click('[data-testid=start-mission] button', 'Start mission');
+    await click('[data-testid=start-task] button, [data-testid=start-mission] button', 'Start mission');
     const href = await waitFor('a new mission link', `(() => { const b = ${JSON.stringify(before)}; return ${known}.find((h) => !b.includes(h)) ?? null; })()`, 30000);
     missionId = decodeURIComponent(href.split('/missions/')[1]);
     await goto(href);

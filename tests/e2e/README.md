@@ -65,3 +65,22 @@ Steps (one screenshot each, plus the two confirmation dialogs):
 `result.json` lists each step with its timing, details and screenshot path, the leak scan, the
 number of captured responses and any browser console errors. The serve, daemon and Chrome logs are
 copied next to it.
+
+## Starting an analysis task from the web (`web-task-run-e2e.mjs`, cycle 2.17)
+
+Same harness, other scenario: a project with no AI provider API key and an `analysis` task, started
+from the task page.
+
+```sh
+npm --prefix frontend run build
+TMPDIR=/tmp node tests/e2e/web-task-run-e2e.mjs --out /tmp/bootstrap-e2e-run
+```
+
+Steps: enroll a passkey; the task page shows the plan ("read-only Claude Code mission", not the local
+model); Start asks for the `agent.execute` approval; approve it with a passkey step-up; Start again:
+the execution panel is live (headline, Cancel run); the run finishes with its outcome; the mission is
+read-only and changed no project file; the Usage page loads.
+
+By default the agent is the scripted fake CLI. `--live` uses the real Claude Code CLI with the
+existing login and the local Ollama as configured on the host, with a per-mission cap
+(`--budget USD`, default 1): it spends real money, run it only when authorized.

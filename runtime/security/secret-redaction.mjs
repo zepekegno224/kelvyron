@@ -18,6 +18,10 @@ const PATTERNS = [
 const SENSITIVE_KEY = /(pass(word)?|passwd|secret|token|api[_-]?key|apikey|private[_-]?key|credential|authorization|cookie|session[_-]?id|access[_-]?key)/i;
 
 export const isSensitiveKey = (key) => SENSITIVE_KEY.test(String(key));
+// Token COUNTS (usage: inputTokens, cache_read_input_tokens, maxTokens...) are not credentials: a
+// numeric value under one of these exact names is kept. Any other "token" key stays redacted.
+const TOKEN_COUNT_KEY = /^(input|output|cache[_-]?(read|write|creation)([_-]?input)?|cached[_-]?input|total|max|prompt|completion|reasoning)[_-]?tokens$/i;
+const isTokenCount = (key, v) => typeof v === 'number' && TOKEN_COUNT_KEY.test(String(key));
 
 // Values of secret-named environment variables are redacted verbatim wherever they appear.
 const SECRET_ENV_NAME = /(pass(word)?|passwd|secret|token|api[_-]?key|apikey|private[_-]?key|credential|access[_-]?key)/i;
@@ -49,7 +53,7 @@ export function redact(value, opts = {}, depth = 0) {
   if (value && typeof value === 'object') {
     const out = {};
     for (const [k, v] of Object.entries(value)) {
-      out[k] = isSensitiveKey(k) && v != null && typeof v !== 'object' && typeof v !== 'boolean' ? '[REDACTED:FIELD]' : redact(v, opts, depth + 1);
+      out[k] = isSensitiveKey(k) && !isTokenCount(k, v) && v != null && typeof v !== 'object' && typeof v !== 'boolean' ? '[REDACTED:FIELD]' : redact(v, opts, depth + 1);
     }
     return out;
   }

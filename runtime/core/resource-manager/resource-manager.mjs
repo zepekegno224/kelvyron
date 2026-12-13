@@ -50,16 +50,21 @@ export class ResourceManager {
     const rows = this.state.list('usage', filter);
     const agg = (key) => rows.reduce((acc, r) => {
       const k = r[key] ?? 'none';
-      const a = acc[k] ??= { calls: 0, failures: 0, inputTokens: 0, outputTokens: 0, unreportedCalls: 0, estimatedCostUsd: 0, uncostedCalls: 0 };
+      const a = acc[k] ??= { calls: 0, failures: 0, inputTokens: 0, outputTokens: 0, unreportedCalls: 0, estimatedCostUsd: 0, uncostedCalls: 0, reportedCostUsd: 0, reportedCostCalls: 0 };
       a.calls++; if (r.outcome !== 'success') a.failures++;
       if (r.usageReported) { a.inputTokens += r.inputTokens ?? 0; a.outputTokens += r.outputTokens ?? 0; } else a.unreportedCalls++;
       if (r.estimatedCostUsd != null) a.estimatedCostUsd += r.estimatedCostUsd; else a.uncostedCalls++;
+      if (Number.isFinite(r.reportedCostUsd)) { a.reportedCostUsd = Math.round((a.reportedCostUsd + r.reportedCostUsd) * 1e6) / 1e6; a.reportedCostCalls++; }
       return acc;
     }, {});
     const known = rows.filter((r) => r.estimatedCostUsd != null).reduce((s, r) => s + r.estimatedCostUsd, 0);
     return { calls: rows.length, byProvider: agg('provider'), byTask: agg('taskId'), byModel: agg('model'),
       estimatedCostUsd: Math.round(known * 1e6) / 1e6, uncostedCalls: rows.filter((r) => r.estimatedCostUsd == null).length,
-      note: 'Costs are estimates covering only calls with reported usage and configured pricing.' };
+      // The cost a provider reported itself (Claude Code does; on a subscription it is an estimate by
+      // the provider, not a charge), kept apart from Bootstrap's own estimate (cycle 2.17).
+      reportedCostUsd: Math.round(rows.reduce((s, r) => s + (Number.isFinite(r.reportedCostUsd) ? r.reportedCostUsd : 0), 0) * 1e6) / 1e6,
+      reportedCostCalls: rows.filter((r) => Number.isFinite(r.reportedCostUsd)).length,
+      note: 'estimatedCostUsd is computed by Bootstrap only from reported tokens and configured pricing; reportedCostUsd is what providers reported themselves.' };
   }
 
   checkBudget() {

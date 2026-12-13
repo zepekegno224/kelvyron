@@ -128,7 +128,7 @@ export function TicketDetail({ task, all, runs, approvals, events, previous = nu
           <dl>
             <Prop label="Status"><StatusBadge status={task.status} /></Prop>
             <Prop label="Assignee">{task.assignedAgent ? <Link className={LINK} to={`/agents?id=${encodeURIComponent(task.assignedAgent)}`}>{task.assignedAgent}</Link> : <span className="text-faint">Unassigned</span>}</Prop>
-            <Prop label="Provider">{task.provider ?? <span className="text-faint">None</span>}</Prop>
+            <Prop label="Provider">{task.provider ?? <span className="text-faint" title="No provider is pinned on this task: the runtime chooses one for each run (see Run)">Automatic</span>}</Prop>
             <Prop label="Priority"><span className="tabular-nums">P{task.priority}</span></Prop>
             <Prop label="Type">{task.type}</Prop>
             <Prop label="Mode">{humanize(task.mode)}</Prop>
