@@ -16,6 +16,9 @@
 //         account data) never enters the sandbox.
 //     { kind: 'file-copy', file, to: 'relative/path' } copies one credential file into the
 //         private home (used only when the CLI supports nothing narrower).
+//     { kind: 'json-minimal-copy', file, to, drop: [[path]], blank: [[path]], requireField,
+//       alternativeField, set } writes a 0600 copy of a JSON credential with its long-lived
+//         fields removed (drop) or emptied (blank, when the CLI requires the field to exist).
 //     { kind: 'env', names: [...] } passes explicitly named host variables (API keys).
 // - The environment is built from an allowlist. Nothing else from the host is inherited.
 import { readRegularFile } from '../core/util/fs.mjs';
@@ -80,7 +83,12 @@ export function buildIsolatedEnv({ hostEnv, profile = {}, missionHome, config, m
       // Audit N-07: copy a JSON credential without its long-lived fields (refresh tokens). The
       // short-lived token kept must be valid for the mission (JWT "exp" claim when decodable).
       let j; try { j = JSON.parse(readFileSync(c.file, 'utf8')); } catch { throw new BootstrapError('UNAUTHORIZED', `credential file for ${c.label ?? 'the provider'} is not readable JSON; mission refused`); }
-      for (const path of c.drop ?? []) { const parent = pick(j, path.slice(0, -1)); if (parent && typeof parent === 'object') delete parent[path.at(-1)]; }
+      // drop: the field is removed. blank: the field is kept with an empty string value, for CLIs whose
+      // credential schema requires the field (Codex 0.177 refuses an auth.json without
+      // tokens.refresh_token: "failed to deserialize CLI auth", reported as "Not logged in").
+      const removed = [];
+      for (const path of c.drop ?? []) { const parent = pick(j, path.slice(0, -1)); if (parent && typeof parent === 'object') { removed.push(parent[path.at(-1)]); delete parent[path.at(-1)]; } }
+      for (const path of c.blank ?? []) { const parent = pick(j, path.slice(0, -1)); if (parent && typeof parent === 'object' && path.at(-1) in parent) { removed.push(parent[path.at(-1)]); parent[path.at(-1)] = ''; } }
       const token = c.requireField ? pick(j, c.requireField) : null;
       const apiKey = c.alternativeField ? pick(j, c.alternativeField) : null;
       if (c.requireField && (typeof token !== 'string' || !token) && !(typeof apiKey === 'string' && apiKey)) { if (c.optional) continue; throw new BootstrapError('UNAUTHORIZED', `no usable ${c.label ?? 'credential'}; mission refused`); }
@@ -89,9 +97,12 @@ export function buildIsolatedEnv({ hostEnv, profile = {}, missionHome, config, m
         if (exp !== null && exp - Date.now() < minValidityMs) throw new BootstrapError('UNAUTHORIZED', `${c.label ?? 'access token'} expires in less than ${Math.round(minValidityMs / 60000)} minutes. Bootstrap never passes the refresh token to an agent: refresh the login on the host, then retry.`);
       }
       for (const [k, v] of Object.entries(c.set ?? {})) j[k] = v === '$now' ? new Date().toISOString() : v;
+      const out = JSON.stringify(j);
+      // Fail closed if a removed long-lived value still appears anywhere in the copy.
+      if (removed.some((v) => typeof v === 'string' && v.length >= 8 && out.includes(v))) throw new BootstrapError('UNAUTHORIZED', `${c.label ?? 'credential'} copy would still contain a removed long-lived field; mission refused`);
       const to = join(missionHome, c.to);
       mkdirSync(dirname(to), { recursive: true, mode: 0o700 });
-      writeFileSync(to, JSON.stringify(j), { mode: 0o600 });
+      writeFileSync(to, out, { mode: 0o600 });
       chmodSync(to, 0o600);
     } else if (c.kind === 'file-copy') {
       const to = join(missionHome, c.to);

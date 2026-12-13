@@ -90,8 +90,10 @@ export class CodexProvider extends AgentProvider {
 
   // Codex in the sandbox: a private CODEX_HOME (no user config.toml, hooks, rules, prompts,
   // plugins, AGENTS.md, sessions). Codex has no narrower credential mechanism than its auth.json, so
-  // that one file is copied in (it contains a refresh token: see docs/security.md). OPENAI_API_KEY is
-  // passed when set on the host.
+  // a minimal copy of that file is written (0600) into the private home: the refresh token is
+  // replaced by an empty string (Codex requires the field to parse the file) and last_refresh is set
+  // so the CLI does not try to refresh. The copy is never written back to the user's ~/.codex. See
+  // docs/security.md. OPENAI_API_KEY is passed when set on the host.
   isolationProfile(hostEnv = this.env) {
     const home = hostEnv.CODEX_HOME || join(hostEnv.HOME || homedir(), '.codex');
     return {
@@ -102,7 +104,7 @@ export class CodexProvider extends AgentProvider {
       // bubblewrap path (security.sandbox.bwrapPath) when configured. See docs/security.md.
       nestedSandbox: true,
       homeEnv: { CODEX_HOME: '.codex' },
-      credentials: [{ kind: 'json-minimal-copy', label: 'Codex access token', file: join(home, 'auth.json'), to: '.codex/auth.json', optional: true, drop: [['tokens', 'refresh_token']], requireField: ['tokens', 'access_token'], alternativeField: ['OPENAI_API_KEY'], set: { last_refresh: '$now' } }],
+      credentials: [{ kind: 'json-minimal-copy', label: 'Codex access token', file: join(home, 'auth.json'), to: '.codex/auth.json', optional: true, blank: [['tokens', 'refresh_token']], requireField: ['tokens', 'access_token'], alternativeField: ['OPENAI_API_KEY'], set: { last_refresh: '$now' } }],
     };
   }
 

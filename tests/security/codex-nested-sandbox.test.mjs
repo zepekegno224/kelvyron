@@ -230,7 +230,10 @@ test('install script --dry-run: prints every action, checks the profile, changes
   const before = existsSync(DEDICATED);
   const r = spawnSync('bash', [INSTALL, '--dry-run'], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
-  for (const want of ['[dry-run] install -d -o root -g root -m 0755 /usr/local/lib/bootstrap', `[dry-run] install -o root -g root -m 0755 /usr/bin/bwrap ${DEDICATED}`, '/etc/apparmor.d/bootstrap-bwrap', '-r -W /etc/apparmor.d/bootstrap-bwrap', 'nothing was changed', '"bwrapPath": "/usr/local/lib/bootstrap/bwrap"']) {
+  // Once installed (identical copy present), the script reapplies ownership and mode instead of copying.
+  const copyLine = `[dry-run] install -o root -g root -m 0755 /usr/bin/bwrap ${DEDICATED}`;
+  assert.ok(r.stdout.includes(copyLine) || (r.stdout.includes('already identical to /usr/bin/bwrap') && r.stdout.includes(`[dry-run] chmod 0755 ${DEDICATED}`)), 'dry-run output mentions the copy or the ownership/mode reapply');
+  for (const want of ['[dry-run] install -d -o root -g root -m 0755 /usr/local/lib/bootstrap', '/etc/apparmor.d/bootstrap-bwrap', '-r -W /etc/apparmor.d/bootstrap-bwrap', 'nothing was changed', '"bwrapPath": "/usr/local/lib/bootstrap/bwrap"']) {
     assert.ok(r.stdout.includes(want), `dry-run output mentions ${want}`);
   }
   assert.ok(!/^\+ install|^\+ .*apparmor_parser -r/m.test(r.stdout), 'no action executed');

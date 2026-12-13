@@ -9,7 +9,7 @@ Legend:
 - UNKNOWN: implemented but never exercised against the real external system.
 - MISSING: not implemented.
 
-Full suite: 408 tests, 408 pass, 0 fail (Node 24, Linux, bubblewrap 0.9.0), with forced file storage and forced SQLite. Claude Code live tests re-run during audit 4.13 (after remediation cycle 2.13, user authorized, budget cap 1 USD per mission, no remote): 3/3 pass, including the guard hook blocking `git push origin main` and the disguised `git -C . push origin main` in a real session. Claude Code managed missions: supervised, live-verified. Codex live not run (fails closed on this host). Final audit 4.13: ACCEPT at Level A; A413 findings were then fixed in Cycle 2.14 (pending audit 4.14). Frontend: 303 vitest tests.
+Full suite: 413 tests, 413 pass, 0 fail (Node 24, Linux, bubblewrap 0.9.0), with forced file storage and forced SQLite. Claude Code live tests re-run during audit 4.13 (after remediation cycle 2.13, user authorized, budget cap 1 USD per mission, no remote): 3/3 pass, including the guard hook blocking `git push origin main` and the disguised `git -C . push origin main` in a real session. Claude Code managed missions: supervised, live-verified. Codex live (2026-12-13, user authorized, codex-cli 0.177.3, ChatGPT login, dedicated AppArmor profile installed): 1/1 pass after fixing the credential copy (mission, live events, session continuation, nested Codex sandbox). Final audit 4.13: ACCEPT at Level A; A413 findings were then fixed in Cycle 2.14 (pending audit 4.14). Frontend: 303 vitest tests.
 
 ## Core runtime
 
@@ -45,7 +45,7 @@ Full suite: 408 tests, 408 pass, 0 fail (Node 24, Linux, bubblewrap 0.9.0), with
 | Approvals bound to task and mission context | PASS | agent-boundary tests (other task, other target, other action, reuse, expiry) |
 | Project config integrity for executable settings | PASS | agent-boundary tests |
 | Legacy layout relocation (`bootstrap security relocate`) | PASS | agent-boundary tests, temporary projects only; not run on any real project |
-| Codex missions inside the agent sandbox | READY pending install + live verification (still FAIL closed on this host until installed; verified live 2026-12-12) | Without the dedicated profile, Codex cannot start its own bubblewrap sandbox inside Bootstrap's (nested user namespaces blocked by AppArmor) and the mission fails closed with an explicit reason. Dedicated `bootstrap_bwrap` AppArmor profile, `security.sandbox.bwrapPath` validation, nesting probe and install scripts: mocked tests and dry-run only (tests/security/codex-nested-sandbox.test.mjs); profile never loaded (needs root). See docs/security.md, "Codex nested sandbox (dedicated AppArmor profile)" |
+| Codex missions inside the agent sandbox | PASS (LIVE 2026-12-13, with the dedicated AppArmor profile installed and `security.sandbox.bwrapPath` set) | Self-test PASS, nesting probe PASS, Codex commands ran inside its own `workspace-write` sandbox nested in Bootstrap's. Without the profile (or on a host where the probe fails) the mission still fails closed with an explicit reason (verified live 2026-12-12). Mocked: tests/security/codex-nested-sandbox.test.mjs. See docs/security.md, "Codex nested sandbox (dedicated AppArmor profile)" |
 | V-01 Workspace-derived execution (quality gates, detected tests) sandboxed, never on the host | PASS | tests/security/remediation.test.mjs (configured gate and detected `npm test` through runTask) |
 | V-02 Network namespace, host sockets masked, controlled egress proxy | PASS | remediation tests (Docker socket, system bus, X11, abstract socket, localhost, host socket, direct TCP and DNS, proxy refusals), self-test (22 probes) |
 | V-03 Private provider home; real provider directories unreachable | PASS | remediation tests |
@@ -67,7 +67,7 @@ Full suite: 408 tests, 408 pass, 0 fail (Node 24, Linux, bubblewrap 0.9.0), with
 | N-02 Structural socket masking, uncached scan of bound trees | PARTIAL | real sandbox tests; late sockets inside the workspace remain reachable (documented) |
 | N-03 Integrity manifest with ctime, extended review classification | PASS | remediation-c2 tests |
 | N-06 Interactive sessions with full supervision | PASS (fixture), UNKNOWN live | real sandbox tests with an interactive fixture; no real provider session run |
-| N-07 Codex credential without refresh token | PASS (copy), UNKNOWN (Codex behavior) | remediation-c2 tests with a synthetic auth.json |
+| N-07 Codex credential without refresh token | PASS (copy and LIVE Codex behavior, 2026-12-13) | The refresh token is emptied, not deleted (Codex 0.177.3 refuses an auth.json without the field and reported "Not logged in"); fail closed if the value survives in the copy; user file never written. remediation-c2 N-07 and tests/security/codex-chatgpt-auth.test.mjs with a synthetic auth.json |
 | N-08 Audit head mandatory, no silent key regeneration | PASS | remediation-c2 tests |
 | N-09 Allow-list address validation | PASS | remediation-c2 tests (incl. DNS answers) |
 | N-10 Safe worktree path | PASS | remediation-c2 tests |
@@ -96,8 +96,8 @@ Full suite: 408 tests, 408 pass, 0 fail (Node 24, Linux, bubblewrap 0.9.0), with
 | OpenAI API | UNKNOWN | implemented, no key available, never called |
 | Gemini API | UNKNOWN | implemented, no key available, never called |
 | Claude Code agent missions | PASS (LIVE re-run after remediation cycle 2, with /home, /opt, /var, /snap masked) | mocked: tests/integration/agent-providers.test.mjs; LIVE inside the 2.1 sandbox (network namespace, egress proxy, private home, access token only): mission, live events, session continuation, guard hook |
-| Codex agent missions | READY pending install + live verification (FAIL closed until then) | mocked tests pass; LIVE inside the 2.1 sandbox the mission is refused with PERMISSION_DENIED because Codex cannot nest its own sandbox on this host. Path to support: root installs the dedicated AppArmor profile (scripts/install-codex-nested-sandbox.sh), self-test PASS, `security.sandbox.bwrapPath` set, then one live Codex mission. None of these steps has been run |
-| Cross-provider review workflow | PARTIAL | mocked (agreement and conflict escalation) PASS; the earlier live run predates the 2.1 sandbox and is not repeated, because Codex now fails closed |
+| Codex agent missions | PASS (LIVE 2026-12-13, ChatGPT login, inside the 2.1 sandbox with the dedicated bwrap) | mocked tests pass; LIVE (tests/live/codex.live.mjs): mission COLLECTED, task REVIEW, validation PASS, 14 JSONL events, result block present, observed changes equal claimed; continuation `codex exec resume` COLLECTED on the same session. Egress used: chatgpt.com only (ab.chatgpt.com and *.oaiusercontent.com denied, not needed). Requires the dedicated AppArmor profile on hosts that restrict user namespaces; without it, fails closed with PERMISSION_DENIED |
+| Cross-provider review workflow | PARTIAL | mocked (agreement and conflict escalation) PASS; the earlier live run predates the 2.1 sandbox and has not been repeated (Codex alone is live-verified again since 2026-12-13; the cross-provider run also needs a Claude Code live run) |
 | Interactive agent sessions | UNKNOWN | `bootstrap mission interactive` implemented; needs a terminal, not tested automatically |
 | Codex native hooks | MISSING | Codex supports hooks but Bootstrap does not inject them; Codex missions rely on its sandbox and post-run verification |
 | Claude Agent SDK / Codex SDK | NOT_APPLICABLE | not installed; Bootstrap uses the CLI protocols directly |

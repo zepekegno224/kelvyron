@@ -8,6 +8,7 @@ export async function liveMissionAndContinuation(t, providerId, agentsExtra = {}
   const d = tempDir();
   try {
     initRepo(d.dir, { 'README.md': '# demo\n', 'src/.keep': '' });
+    if (process.env.BOOTSTRAP_LIVE_BWRAP) { const { mkdirSync, writeFileSync } = await import('node:fs'); mkdirSync(`${d.dir}.home`, { recursive: true }); writeFileSync(`${d.dir}.home/config.json`, JSON.stringify({ security: { sandbox: { bwrapPath: process.env.BOOTSTRAP_LIVE_BWRAP } } })); }
     const rt = makeRuntime(d.dir, liveEnv(d.dir), { providers: { agents: { order: [providerId], default: providerId, ...agentsExtra } } });
     const p = rt.agentProviders.get(providerId);
     const det = p.detect();
@@ -34,5 +35,5 @@ export async function liveMissionAndContinuation(t, providerId, agentsExtra = {}
     assert.equal(c.mission.sessionId, m.sessionId, 'same session continued');
     assert.match(readFileSync(join(d.dir, 'src/greet.js'), 'utf8'), /farewell/);
     return { rt, dir: d.dir };
-  } finally { d.cleanup(); }
+  } finally { if (process.env.BOOTSTRAP_LIVE_KEEP === '1') console.log(`kept: ${d.dir} and ${d.dir}.home`); else d.cleanup(); }
 }

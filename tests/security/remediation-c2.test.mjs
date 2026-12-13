@@ -399,13 +399,14 @@ test('N-07: the Codex credential copy never contains the refresh token, is priva
     const { readFileSync: rf, statSync } = await import('node:fs');
     const src = readFileSync(join(REPO, 'runtime', 'adapters', 'agent-providers', 'codex.mjs'), 'utf8');
     assert.ok(!/kind: 'file-copy'/.test(src), 'the Codex adapter no longer copies auth.json whole');
-    const profile = { credentials: [{ kind: 'json-minimal-copy', label: 'Codex access token', file: join(codexHome, 'auth.json'), to: '.codex/auth.json', drop: [['tokens', 'refresh_token']], requireField: ['tokens', 'access_token'], alternativeField: ['OPENAI_API_KEY'], set: { last_refresh: '$now' } }] };
+    const profile = { credentials: [{ kind: 'json-minimal-copy', label: 'Codex access token', file: join(codexHome, 'auth.json'), to: '.codex/auth.json', blank: [['tokens', 'refresh_token']], requireField: ['tokens', 'access_token'], alternativeField: ['OPENAI_API_KEY'], set: { last_refresh: '$now' } }] };
     const h1 = createMissionHome(); const h2 = createMissionHome();
     try {
       buildIsolatedEnv({ hostEnv: process.env, profile, missionHome: h1 });
       const copy = rf(join(h1, '.codex', 'auth.json'), 'utf8');
       assert.ok(!copy.includes('SYNTHETIC-REFRESH-TOKEN'));
       assert.ok(JSON.parse(copy).tokens.access_token);
+      assert.equal(JSON.parse(copy).tokens.refresh_token, '', 'field kept empty: Codex requires it to parse auth.json');
       assert.equal(statSync(join(h1, '.codex', 'auth.json')).mode & 0o777, 0o600);
       assert.equal(statSync(h1).mode & 0o777, 0o700, 'mission home private');
       assert.notEqual(h1, h2, 'each mission has its own home');
