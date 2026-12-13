@@ -1,0 +1,66 @@
+/** No server answered, or the endpoint does not exist yet. Never treated as success. */
+export class ApiUnavailableError extends Error {
+  readonly kind = 'unavailable' as const;
+  constructor(message: string, readonly endpoint?: string) {
+    super(message);
+    this.name = 'ApiUnavailableError';
+  }
+}
+
+/**
+ * The current runtime API has no endpoint for this read model yet. Thrown by the HTTP adapter
+ * without sending any request; `proposed` names the endpoint the backend would need to add.
+ * Extends ApiUnavailableError so generic error handling keeps treating it as "no data".
+ */
+export class BackendGapError extends ApiUnavailableError {
+  readonly gap = true as const;
+  constructor(readonly feature: string, readonly proposed: string) {
+    super(`${feature} is not available from this runtime yet. The backend needs ${proposed}.`, proposed);
+    this.name = 'BackendGapError';
+  }
+}
+
+export const isBackendGap = (e: unknown): e is BackendGapError => e instanceof BackendGapError;
+
+/** The session is missing, expired or lacks permission. */
+export class ApiAuthError extends Error {
+  readonly kind = 'auth' as const;
+  constructor(message: string, readonly status: 401 | 403) {
+    super(message);
+    this.name = 'ApiAuthError';
+  }
+}
+
+/** The server answered with an error or an invalid payload. */
+export class ApiResponseError extends Error {
+  readonly kind = 'response' as const;
+  constructor(message: string, readonly status?: number) {
+    super(message);
+    this.name = 'ApiResponseError';
+  }
+}
+
+/** The operation is deliberately not available in this mode (demo, or missing backend contract). */
+export class OperationUnavailableError extends Error {
+  readonly kind = 'operation-unavailable' as const;
+  constructor(message: string) {
+    super(message);
+    this.name = 'OperationUnavailableError';
+  }
+}
+
+export type KnownApiError = ApiUnavailableError | ApiAuthError | ApiResponseError | OperationUnavailableError;
+
+export function describeError(error: unknown): { title: string; message: string; kind: KnownApiError['kind'] | 'unknown' } {
+  if (error instanceof ApiUnavailableError) return { kind: error.kind, title: 'Runtime API unavailable', message: error.message };
+  if (error instanceof ApiAuthError) {
+    return {
+      kind: error.kind,
+      title: error.status === 401 ? 'Session expired or missing' : 'Permission denied',
+      message: error.message,
+    };
+  }
+  if (error instanceof ApiResponseError) return { kind: error.kind, title: 'Runtime returned an error', message: error.message };
+  if (error instanceof OperationUnavailableError) return { kind: error.kind, title: 'Not available', message: error.message };
+  return { kind: 'unknown', title: 'Unexpected error', message: error instanceof Error ? error.message : String(error) };
+}

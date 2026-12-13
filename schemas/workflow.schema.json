@@ -1,0 +1,41 @@
+{
+  "$id": "workflow.schema.json",
+  "type": "object",
+  "required": ["id", "name", "version", "description", "mode", "trigger", "tasks", "completionCriteria"],
+  "properties": {
+    "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
+    "name": { "type": "string" },
+    "version": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$" },
+    "description": { "type": "string" },
+    "mode": { "enum": ["GENERIC_MODE", "PROJECT_MODE", "STARTUP_MODE", "CUSTOM_MODE", "ANY"] },
+    "trigger": { "type": "string" },
+    "inputs": { "type": "array", "items": { "type": "string" } },
+    "outputs": { "type": "array", "items": { "type": "string" } },
+    "requiredAgents": { "type": "array", "items": { "type": "string" } },
+    "requiredCapabilities": { "type": "array", "items": { "type": "string" } },
+    "validationRules": { "type": "array", "items": { "type": "string" } },
+    "approvalGates": { "type": "array" },
+    "failurePolicy": { "enum": ["STOP", "CONTINUE", "RETRY"] },
+    "completionCriteria": { "type": "array", "items": { "type": "string" } },
+    "tasks": {
+      "type": "array", "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["key", "title", "type"],
+        "properties": {
+          "key": { "type": "string", "pattern": "^[a-z0-9-]+$" },
+          "title": { "type": "string" },
+          "type": { "type": "string" },
+          "agent": { "type": "string" },
+          "dependsOn": { "type": "array", "items": { "type": "string" } },
+          "condition": { "type": "string" },
+          "subWorkflow": { "type": "string" },
+          "gate": { "type": "string" },
+          "deliverable": { "type": "string" },
+          "acceptanceCriteria": { "type": "array", "items": { "type": "string" } },
+          "outputs": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    }
+  }
+}

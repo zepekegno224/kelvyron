@@ -1,0 +1,339 @@
+// Domain types for the Bootstrap Runtime, aligned with schemas/*.schema.json in the repository.
+// These are read models for display. The frontend never computes orchestration decisions.
+
+export type OperatingMode = 'GENERIC_MODE' | 'PROJECT_MODE' | 'STARTUP_MODE' | 'CUSTOM_MODE';
+export type InteractionModel = 'CLI_FIRST' | 'AGENT_FIRST';
+
+export const PROJECT_TYPES = [
+  'SOFTWARE_PROJECT', 'BUSINESS_PROJECT', 'STARTUP_PROJECT', 'DOCUMENTATION_PROJECT',
+  'INFRASTRUCTURE_PROJECT', 'MIXED_PROJECT', 'EMPTY_WORKSPACE', 'UNKNOWN_PROJECT',
+] as const;
+export type ProjectType = (typeof PROJECT_TYPES)[number];
+
+export const TASK_STATUSES = ['DRAFT', 'READY', 'BLOCKED', 'RUNNING', 'REVIEW', 'COMPLETED', 'FAILED', 'CANCELLED'] as const;
+export type TaskStatus = (typeof TASK_STATUSES)[number];
+
+export const APPROVAL_CLASSES = ['READ_ONLY', 'LOCAL_WRITE', 'SENSITIVE', 'DESTRUCTIVE', 'EXTERNAL'] as const;
+export type ApprovalClass = (typeof APPROVAL_CLASSES)[number];
+
+export const APPROVAL_STATUSES = ['PENDING', 'APPROVED', 'REJECTED', 'REVOKED', 'CONSUMED', 'EXPIRED'] as const;
+export type ApprovalStatus = (typeof APPROVAL_STATUSES)[number];
+
+/** Explicit verification status. Anything not verified is UNKNOWN, never PASS. */
+export const VERIFICATION_STATUSES = ['PASS', 'FAIL', 'SKIP', 'UNKNOWN'] as const;
+export type VerificationStatus = (typeof VERIFICATION_STATUSES)[number];
+
+export type WorkflowRunStatus = 'PENDING' | 'RUNNING' | 'BLOCKED' | 'COMPLETED' | 'FAILED' | 'CANCELLED';
+export type StageKind = 'SEQUENTIAL' | 'PARALLEL';
+export type AgentStatus = 'ACTIVE' | 'IDLE' | 'INACTIVE';
+export type Availability = 'AVAILABLE' | 'UNAVAILABLE' | 'NOT_CONFIGURED' | 'UNKNOWN';
+export type AuthStatus = 'AUTHENTICATED' | 'NOT_AUTHENTICATED' | 'NOT_REQUIRED' | 'UNKNOWN';
+export type ProviderKind = 'ai' | 'agent';
+export type Severity = 'info' | 'warning' | 'error' | 'critical';
+export type EventCategory = 'runtime' | 'agent' | 'task' | 'workflow' | 'provider' | 'approval' | 'security';
+
+export interface RuntimeCapabilities {
+  /** Server pushes typed events (SSE). */
+  events: boolean;
+  /** Approval decisions are accepted through the authenticated approval service. */
+  approvalDecisions: boolean;
+}
+
+export interface RuntimeStatus {
+  version: string;
+  available: boolean;
+  storage: 'sqlite' | 'file' | 'unknown';
+  interactionModel: InteractionModel | null;
+  capabilities: RuntimeCapabilities;
+  warnings: string[];
+  checkedAt: string;
+}
+
+export interface Session {
+  authenticated: boolean;
+  principal: string | null;
+  expiresAt: string | null;
+}
+
+export interface Project {
+  id: string;
+  name: string;
+  /** Workspace reference, as provided by the backend. May be redacted. */
+  root: string;
+  mode: OperatingMode;
+  type: ProjectType;
+  classificationConfidence: number | null;
+  status: 'ACTIVE' | 'IDLE' | 'ARCHIVED';
+  objective: string | null;
+  activeWorkflowRun: string | null;
+  lastActivityAt: string | null;
+}
+
+export interface Task {
+  id: string;
+  title: string;
+  objective: string;
+  projectId: string;
+  type: string;
+  mode: OperatingMode;
+  status: TaskStatus;
+  priority: number;
+  assignedAgent: string | null;
+  provider: string | null;
+  dependencies: string[];
+  expectedOutputs: string[];
+  acceptanceCriteria: string[];
+  workflowRunId: string | null;
+  attempts: number;
+  history: TaskHistoryEntry[];
+  createdAt: string;
+  updatedAt: string;
+  /** Why the runtime blocked the task, as it recorded it ("dependencies", "awaiting approval ...", ...). */
+  blockedReason?: string | null;
+  /** Due date, ISO 8601 (YYYY-MM-DD or a zoned date-time). Absent or null when none is set. */
+  dueAt?: string | null;
+  /** Number of comments and decisions recorded on the task. */
+  commentCount?: number;
+  decisionCount?: number;
+  /** Acceptance criteria status counts (the per-criterion list is in TaskDetail). */
+  criteriaSummary?: CriteriaSummary | null;
+  /** The approval request a BLOCKED task waits for, if any. */
+  interventionApprovalId?: string | null;
+}
+
+export interface CriteriaSummary { total: number; met: number; notMet: number }
+
+export const CRITERION_STATUSES = ['PENDING', 'MET', 'NOT_MET'] as const;
+export type CriterionStatusValue = (typeof CRITERION_STATUSES)[number];
+
+/** One acceptance criterion with its recorded status (index is 0-based). */
+export interface CriterionStatus {
+  index: number; criterion: string; status: CriterionStatusValue; by: string | null; at: string | null; note: string | null;
+}
+
+/** A comment or decision on a task. The text is untrusted: always render it as plain text. */
+export interface TaskComment {
+  id: string; kind: 'comment' | 'decision'; text: string; by: string; at: string | null;
+}
+
+/** Link from a BLOCKED task to the approval request it waits for. */
+export interface TaskIntervention {
+  kind: 'approval'; approvalId: string; found: boolean; status: string | null; action: string | null; target: string | null;
+}
+
+export interface TaskHistoryEntry {
+  at: string;
+  from: TaskStatus | null;
+  to: TaskStatus;
+  by: string;
+  reason?: string;
+}
+
+export interface WorkflowStage {
+  key: string;
+  title: string;
+  kind: StageKind;
+  status: TaskStatus;
+  taskIds: string[];
+  agents: string[];
+  dependsOn: string[];
+  gate?: string | null;
+}
+
+export interface ValidationResult {
+  rule: string;
+  status: VerificationStatus;
+  detail?: string;
+}
+
+export interface WorkflowRun {
+  id: string;
+  workflowId: string;
+  name: string;
+  projectId: string;
+  status: WorkflowRunStatus;
+  progress: number;
+  currentStage: string | null;
+  stages: WorkflowStage[];
+  validation: ValidationResult[];
+  blockers: string[];
+  startedAt: string | null;
+  updatedAt: string;
+}
+
+export interface Agent {
+  id: string;
+  name: string;
+  domain: string;
+  mission: string;
+  status: AgentStatus;
+  requiredCapabilities: string[];
+  provider: string | null;
+  assignedTaskIds: string[];
+  recentResults: { taskId: string; status: TaskStatus; at: string }[];
+}
+
+export interface Provider {
+  id: string;
+  name: string;
+  kind: ProviderKind;
+  availability: Availability;
+  version: string | null;
+  auth: AuthStatus;
+  capabilities: string[];
+  selectionPolicy: string | null;
+  activeMissions: number | null;
+  limitations: string[];
+}
+
+export interface Approval {
+  id: string;
+  status: ApprovalStatus;
+  action: string;
+  class: ApprovalClass;
+  target: string;
+  environment: string;
+  scope: string;
+  requestedBy: string;
+  requestedAt: string;
+  expiresAt: string | null;
+  taskId: string | null;
+  context: string | null;
+  auditRef: string | null;
+  decidedBy: string | null;
+}
+
+export interface SecurityCapability {
+  id: string;
+  name: string;
+  area: string;
+  status: VerificationStatus;
+  detail: string;
+  verifiedAt: string | null;
+}
+
+export interface SecurityReport {
+  capabilities: SecurityCapability[];
+  knownVulnerabilities: string[];
+  residualRisks: string[];
+  selfTestAt: string | null;
+}
+
+export interface ActivityEvent {
+  id: string;
+  type: string;
+  category: EventCategory;
+  severity: Severity;
+  securityCritical: boolean;
+  message: string;
+  subject: string | null;
+  at: string;
+}
+
+/** Query for one page of a list endpoint (docs/frontend-api-contract.md, "Pagination"). */
+export interface PageQuery {
+  /** Page size, 1 to 500. The server default is 100. */
+  limit?: number;
+  /** Opaque cursor from the previous page's `nextCursor`. */
+  cursor?: string | null;
+  /** Server-side status filter (tasks and approvals only). */
+  status?: readonly string[];
+}
+
+/** One page of a list, with the server's count of every item matching the query. */
+export interface Page<T> {
+  items: T[];
+  limit: number;
+  nextCursor: string | null;
+  /** Items matching the query on the server, across all pages. */
+  total: number;
+  /** True when the server hit a hard cap and some items are not reachable at all. */
+  truncated: boolean;
+  /** Count per status over the unfiltered list, when the endpoint provides it. */
+  statusCounts: Record<string, number> | null;
+}
+
+/** GET /attention: what needs a person, complete regardless of list paging. */
+export interface AttentionSummary {
+  pendingApprovals: Approval[];
+  pendingTotal: number;
+  failedChecks: SecurityCapability[];
+  failedTotal: number;
+  /** True when more approvals are pending than the summary returns (pendingTotal stays exact). */
+  truncated: boolean;
+  generatedAt: string;
+}
+
+/** Short reference to a related task (dependency or dependent). `missing` marks a dependency id that no longer exists. */
+export interface TaskRef {
+  id: string;
+  title: string | null;
+  status: TaskStatus | null;
+  assignedAgent: string | null;
+  blockedReason: string | null;
+  dependencies: string[];
+  missing: boolean;
+  /** Distance from the task, for transitive lists. */
+  depth: number | null;
+}
+
+export interface Mission {
+  id: string; status: string; provider: string | null; kind: string | null; reason: string | null; createdAt: string | null; updatedAt: string | null;
+}
+
+export interface Deliverable {
+  id: string; name: string; version: number | null; status: string; producedBy: string | null; createdAt: string | null;
+}
+
+/** GET /tasks/{id}. */
+export interface TaskDetail {
+  task: Task & {
+    validation: { status: VerificationStatus; requirements: string[] };
+    maxRetries: number | null; gate: string | null; deliverable: string | null; files: string[]; completedAt: string | null;
+  };
+  dependsOn: TaskRef[];
+  upstream: TaskRef[];
+  upstreamTruncated: boolean;
+  blocks: TaskRef[];
+  downstream: TaskRef[];
+  downstreamTruncated: boolean;
+  approvals: Approval[];
+  missions: Mission[];
+  missionsTotal: number;
+  deliverables: Deliverable[];
+  /** Comments and decisions, oldest first (at most the 200 newest). */
+  comments: TaskComment[];
+  commentsTotal: number;
+  acceptanceCriteriaStatus: CriterionStatus[];
+  intervention: TaskIntervention | null;
+  /** Fields the runtime does not store (empty with a current runtime; older runtimes listed "deadline", "comments"). */
+  notTracked: string[];
+}
+
+/** One entry of GET /tasks/{id}/history. */
+export interface TaskHistoryItem {
+  id: string; at: string; kind: 'transition' | 'audit' | 'comment';
+  from: TaskStatus | null; to: TaskStatus | null; by: string | null; reason: string | null;
+  type: string | null; message: string | null; severity: Severity;
+}
+
+export interface TaskGraphNode {
+  id: string; title: string; status: TaskStatus; priority: number; assignedAgent: string | null;
+  blockedReason: string | null; dependencies: string[]; workflowRunId: string | null;
+  dueAt?: string | null; interventionApprovalId?: string | null;
+}
+
+/** GET /tasks/graph. Edges go from a dependency to the task that needs it. */
+export interface TaskGraph {
+  nodes: TaskGraphNode[];
+  edges: { from: string; to: string }[];
+  /** Dependencies that name a task that does not exist. */
+  missing: { from: string; to: string }[];
+  /** Edges to tasks outside the returned nodes. */
+  hiddenEdges: number;
+  focus: string | null;
+  depth: number | null;
+  total: number;
+  truncated: boolean;
+  limit: number;
+}

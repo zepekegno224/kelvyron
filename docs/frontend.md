@@ -1,0 +1,307 @@
+# Web frontend
+
+The web frontend in `frontend/` is a supervision interface for the Bootstrap Runtime. It is an additional interface: the CLI remains the primary and fully functional control surface. It is read only: the runtime serves a read-only local HTTP API (`bootstrap serve`, see `docs/frontend-api-contract.md`), and approval decisions stay on the CLI.
+
+## Stack
+
+React 19, TypeScript, Vite, Tailwind CSS 4, React Router 7, lucide-react, self-hosted Inter and JetBrains Mono (`@fontsource-variable`, bundled by Vite, so the CSP needs no font CDN). Tests: Vitest, Testing Library, jsdom. The frontend has its own `frontend/package.json` and does not change the zero dependency runtime.
+
+## Running
+
+```
+cd frontend
+npm install
+npm run dev:demo     # demonstration data, clearly labeled on every screen
+npm run dev          # live mode: talks to /api/v1 (set BOOTSTRAP_API_TARGET to proxy to a runtime API)
+npm run typecheck
+npm test
+npm run build        # live build; npm run build:demo for a demo build
+```
+
+Mode is chosen at start or build time with `VITE_BOOTSTRAP_MODE` (`demo` or anything else for live). It cannot be switched from the browser. Live mode is the default.
+
+## Live mode
+
+1. In the workspace to supervise, start the read-only API (bound to 127.0.0.1 by default):
+
+   ```
+   bootstrap serve --port 7878
+   ```
+
+   It writes a new random bearer token to `$BOOTSTRAP_HOME/api/token` (mode 0600) at each start and prints only the file path, never the token. Stop it with Ctrl+C (the token file is removed).
+
+2. Start the frontend with the dev proxy pointed at it:
+
+   ```
+   cd frontend
+   BOOTSTRAP_API_TARGET=http://127.0.0.1:7878 BOOTSTRAP_API_TOKEN="$(cat "$BOOTSTRAP_HOME/api/token")" npm run dev
+   ```
+
+   The Vite proxy adds the `Authorization` header on the server side. The token never reaches the browser bundle, `localStorage` or cookies. Requests stay same origin (`/api/v1` through the proxy); the API sends no CORS headers and accepts only loopback `Host` and `Origin` values.
+
+Live mode shows the runtime status, project, tasks, workflow runs and stages, agents, providers (as of the last `bootstrap provider check`), approvals, the security report and the audit activity. Real-time events are not served (`capabilities.events` is false): pages refresh on load and on retry. Approval decisions are refused by the API with the equivalent CLI command.
+
+## Architecture
+
+- `src/types`: domain read models aligned with `schemas/*.schema.json`, and the real-time event contract.
+- `src/services/api`: the `RuntimeAdapter` interface, the HTTP adapter, error types and mappers from untrusted JSON to domain types (whitelisted fields only, unknown values become `UNKNOWN`).
+- `src/services/demo`: the isolated demo adapter and its data. It never executes anything, refuses approval decisions and emits no live events.
+- `src/services/events`: SSE client with reconnection, only used when the runtime advertises events.
+- `src/app`: app root, routes, grouped navigation, runtime context, theme context (`theme.tsx`).
+- `src/components`: layout (shell, sidebar, header, demo banner, command palette), shared components (status badge, card, data table, filters, detail drawer, states), workflow stage graph, approval cards and decision panel.
+- `src/utils`: pure helpers. `brief.ts` derives every Brief section (`buildBrief`), its plain-text export (`briefToText`, built from data, complete lists, no button labels) and the decision order used by the Home decision queue. `attention.ts` (`needsAttention`) is the single count of what needs a person (pending approvals plus failed safety checks), used by the header bell, the sidebar and Home.
+- `src/pages`: Home, Control center, Projects, Workflows, Tasks, Agents, Approvals, Security, Activity, Providers and Settings.
+
+## Navigation
+
+The sidebar has 11 entries in four groups (`src/app/navigation.ts`):
+
+| Group | Entries |
+| --- | --- |
+| Pilot | Home, Control center |
+| Manage | Projects, Workflows, Tasks, Agents |
+| Govern | Approvals, Security, Activity |
+| System | Providers, Settings |
+
+Pilot holds the two pages an operator lives in: Home says what needs a person now, the Control center shows how work moves from plan to result. Manage holds the directories (lists to search, filter and page). Workflows is the searchable list of every run, and each run has its full page (`/workflows/:runId`) with a prominent link into the Control center; Tasks stays as the ticket list and Kanban (triage by status, priority, agent) and links its dependency map into the Control center. Tasks no longer draws the dependency graph. Executions and Deliverables have no entry: they are facets of the Control center.
+
+Home (`/`) merges the former Brief, Console and Overview pages. It uses the full content width (the 1680px cap of other pages does not apply): a summary band (summary sentence, copy as text and print), then a real tab bar (WAI-ARIA tabs: `tablist`, `tab`, `tabpanel`, `aria-selected`, `aria-controls`, roving tabindex, Left, Right, Home and End) with one tab per section, ordered by urgency, with counts. Only the selected panel is shown, full width, with its content spread over columns on wide screens; there are no anchor links and no scrolling to sections. The bar scrolls sideways on phones. The active tab lives in `?tab=` (`needs`, `projects`, `changes`, `next`, `agents`, `health`), checked against a `Map` allowlist: any other value, `constructor` and `__proto__` included, opens the first tab. Print shows every panel (print CSS overrides `hidden` on tab panels) and "Copy as text" is built from data, so both always cover all sections. "Needs you now" splits into the decision queue and the blocked or unverified lists from xl. "Needs you now" comes first: decision figures (decide now, high risk, soonest expiry, blocked work), the pending requests from `GET /attention` highest risk first (risk class, plain-language risk, scope, request time, linked task, a link to decide on the Approvals page), failed safety checks, capabilities not verified, and work waiting on a person or blocked. Then where projects stand, what changed since the last visit, what comes next, agents and resources (with work figures linking to Projects, Agents and Tasks), and runtime, security and providers (availability, version, storage, live events, web approvals, warnings, security counts per result, provider availability). Partial data is shown section by section; the whole page errors only when nothing can be read.
+
+Workflows (`/workflows`): the paged list of runs with search and status filter; a row opens the run page. The run page (`/workflows/:runId`, `src/pages/WorkflowDetailPage.tsx`) shows everything about one run with every section open: header (name, status, run and definition ids) with a prominent "Open in Control center" link (`/control?facet=process&run=ID`), project, current stage, progress, start, update and blockers, stages and dependencies (the process map itself is in the Control center) (stepper and timeline, every stage expanded), agents per stage, validation results, the process template (or the honest gap), the run's tasks and its execution events. The id is validated; an invalid one leads back to the list, an unknown one says "Workflow run not found".
+
+| Route | Shows |
+| --- | --- |
+| `/workflows` | Run list |
+| `/workflows/:runId` | Run page (invalid id: `/workflows`) |
+| `/workflows?run=ID` | Redirects to `/workflows/ID` (invalid id: the list) |
+| `/control?facet=process&run=ID` | The same run in the control room |
+
+Old addresses redirect with their query string kept (`src/app/router.tsx` `REDIRECTS`, plus `WorkflowsPage` and `TasksPage`). Every id is validated again by the page that reads it.
+
+| Old address | Leads to |
+| --- | --- |
+| `/brief`, `/overview`, `/console` | `/` |
+| `/control/workflows` | `/control?facet=process` |
+| `/control/dependencies` | `/control?facet=dependencies` |
+| `/control/executions`, `/executions` | `/control?facet=execution` |
+| `/control/deliverables`, `/deliverables` | `/control?facet=deliverables` |
+| `/workflows?run=ID` | `/workflows/ID`, other parameters kept (an invalid id is dropped and the list is shown) |
+| `/tasks?view=dependencies` or `?view=graph` | `/control?facet=dependencies`, keeping `task`, `focus`, `depth`, `scope`; an open ticket `id` becomes `task` |
+| `/control?facet=workflows` or `facet=executions` | the Process or Execution facet (earlier facet names) |
+
+Tasks: a cross-cutting, read-only view of every task with two modes, chosen with `?view=` (`list`, the default detailed list; `kanban`). A "Dependency map in the Control center" link opens the Dependencies facet with the open ticket and agent filter. The search (`?q=`), the open ticket (`?id=`), the status (`?status=`, filtered on the server), the agent (`?agent=`), the priority tier (`?priority=high|medium|low`) and "blocked only" (`?blocked=1`) live in the URL. The agent filter is the shared `?agent=` selection and is validated the same way. Without a search or client filter, status chips show the server's complete counts; with one, the matches among the loaded tasks. The ticket list uses a roving tabindex (one row in the Tab order, arrows, Home and End move, ArrowDown on a group header enters that group), across every loaded page. Opening a dependency from the drawer offers a "Back to" link to the ticket it came from.
+
+- Detailed list: tickets grouped by status, with "Blocked: reason" and "Blocks N" on rows.
+- Kanban: one column per status, display only (no drag and drop: statuses change in the runtime). Columns scroll horizontally on small screens; cards are buttons that open the drawer.
+- Dependency graph (shown by the Dependencies facet of the Control center): an SVG layered layout (`src/utils/taskGraph.ts`, no dependency library), dependencies on the left, drawn on the control room canvas (pan, zoom, minimap). Focus mode (`F` on a node or "Focus on the selected task"). Focusing or hovering a node highlights its upstream and downstream paths. Arrow keys move (Left to a dependency, Right to a dependent, Up and Down within a layer), Enter selects. Cycles and missing dependencies are marked and announced. The Text view shows the same graph as nested lists. Over 500 tasks the graph says so and offers focus mode.
+- Drawer (`TaskInsight`, from `GET /tasks/{id}`): "Why this task is blocked" computed by the pure `explainTask` from real causes (unmet dependencies with the transitive root causes, missing dependencies, a pending approval, a human review or gate, a failed validation, a failed mission, an unavailable provider, an exhausted retry budget, or the raw recorded reason). Each reason that needs a person is marked "Intervention needed" with the equivalent CLI command (`bootstrap approval grant`, `bootstrap task review`, `bootstrap task retry`, `bootstrap task unblock`, `bootstrap mission show`, `bootstrap provider check`). Also: "Blocks N tasks" with the downstream list, validation and attempts, missions, deliverables, decisions (approvals), the paged change history, and what the runtime does not track (deadlines, comments, per-criterion status), shown as "Not tracked".
+- The intervention line at the top uses the attention summary (same source as Home and the header) plus the server count of tasks in review.
+
+## Control center
+
+One page, `/control`, to supervise work from plan to result: how the workflow is built, how its tasks depend on each other, which agents act, how executions progress and what they produce. Read only: no action button, changes go through the runtime CLI. Code: `src/pages/ControlCenterPage.tsx`, `src/components/control` (canvas renderer in `src/components/control/room`, facets in `src/components/control/facets`), `src/components/workflows/RunPanels.tsx`, read models in `src/types/control.ts`.
+
+### Design: a visual control room
+
+The previous version was a scrolling reading column with closed disclosures ("airy"). Operators found it quiet but indirect: the map was one block among many and details hid behind clicks. This version is a supervision room. The current facet's visual takes the whole screen as a pan and zoom canvas, state is read on the canvas itself, and everything else floats over it or slides in on demand.
+
+```
++-sidebar-+-header (app, slim)---------------------------------------------------------------+
+| icons   | [Control center] [Process|Dependencies|Execution 1|Deliverables]   [Run v | search | Run details | Text view | ?] |
+|  rail   | [1 running] [2 blocked] [2 awaiting approval] [0 failed]  [Following: Software delivery x]                 |
+|         | [Run status card: name, status, stage, progress, blockers, gaps]                                           |
+|         |                                                                                                            |
+|         |   (Start) --> [Discover] --> [Plan] --> [Gate] - - > [Implement*] - - > [Verify] - - > [Review] - - (End)    |
+|         |                 full-bleed canvas on a navy plotting grid; pan, zoom, keyboard                    [Inspector |
+|         |                                                                                                    slides in |
+|         | [Legend]   [Latest events | newest event, one line]                         [minimap] [+ 66% - fit]  from right] |
++---------+------------------------------------------------------------------------------------------------------------+
+```
+
+- Focus layout. On `/control` the sidebar collapses to an icon rail on wide screens (labels stay as accessible names and tooltips; the phone drawer is unchanged) and the page drops its padding and width cap, so the canvas fills everything below the app's slim header. Keeping the global header and rail, rather than hiding them, keeps the rest of the app one click away and the skip link, search and notifications in place. `NavItem.layout: 'room'` turns this on (`src/app/navigation.ts`, `AppShell`, `Sidebar compact`).
+- Canvas. Process: the selected run as a process map (stages as nodes in dependency columns, Start to End). Dependencies: the task graph with waves ("can start now", "wave 2") and blockers ("holds 3", hatched) on the nodes. Execution: live work mapped on the run's process (or on the task graph without a run): running work pulses, agent initials sit on each task, edges feeding running work flow, idle and finished work is dimmed. Deliverables: document markers with a count placed on the task (and so the stage) that produced them.
+- HUD overlays, compact and translucent: title and facet switcher, run selector, search, the lists toggle, the text view toggle and help across the top; KPI chips (running, blocked, awaiting approval, failed, for the run or all work) and the selection chips under them; a facet card (run status, or the facet's one sentence summary, scope controls and alerts) top left; legend bottom left; a one line event ticker with "Latest events" bottom center; minimap and zoom controls bottom right.
+- Slide-overs. Details slide in from the right (the inspector: task, agent or deliverable, with the facet's detail first: missions, mission log, events and results on Execution; origin, content and versions on Deliverables). Lists slide in from the left (Process: run details, i.e. agents across the process, validation, events, template; Dependencies: waves and blockers; Execution: the execution queue with agent filter; Deliverables: the index with search and status filter). Both are closed by default; the inspector opens on a new selection. Esc closes the lists first, then the inspector (the selection stays), then clears the selection, then the run.
+- Dark always. The room is a supervision surface read for long stretches; state colors must keep one meaning and one contrast regardless of the app theme, and a light canvas would make the pulsing and flowing cues glare. The room sets `data-theme="dark"` on itself and re-binds the app tokens, so shared components inside its panels follow; the rest of the app keeps the user's theme. Offering a light room was rejected: two palettes for state would halve the testing and weaken the single meaning of each color.
+- Palette: navy night `#070b14` with a 32px plotting grid, panels `#0b111e` at 92% with blur, one accent (signal blue `#6aa8ff`, also "running"), and four semantic states: done `#43c98d`, needs a person `#e8b54a`, blocked `#f39a52`, failed `#ff7a7a`; not started is slate `#6b7b96`. Contrast on the background: text 16.3:1, muted 9.1:1, faint 6.4:1, accent 8.1:1, state colors 7.8 to 10.4:1, slate (lines only) 4.6:1; all at least 5.6:1 for text on every panel surface.
+- Status never relies on color alone: each state has an icon (the task status icons), a word in the node label and the legend, and a line style: dashed for not started, a double ring for needs a person, hatching for blocked, a pulse for running.
+- Motion: pan and zoom ease over 220ms (none while dragging or wheeling), sheets slide in over 200ms, running work pulses, live edges flow. All of it stops under `prefers-reduced-motion` (CSS media query, and the `cr-reduced-motion` class set from `matchMedia` on the room).
+
+### Control center: design v3
+
+**Critique of v2** (screenshots taken headless at 1440x900 and 1920x1080, every facet):
+
+- The all-work dependency graph was one giant column of about 140 unlinked archive tasks, with long vertical edges cutting across it. The minimap was a useless sliver, and the facet card sat on top of nodes.
+- On the process map a decision gate looked like any other stage. There was no progress inside stages, parallel stages were signalled only by a tiny icon, and secondary text was about 9px.
+- Opening the inspector hid the selected node, and the selection chips ran under the sheet.
+- The HUD was about ten unrelated boxes plus a permanent large legend. The execution view dimmed everything to 55%, which looked murky. At 1440px the top bar wrapped and overlapped.
+
+**Proposal and what v3 does:**
+
+- **One glass HUD.** Row 1 holds the title, the facet tabs, the inline key figures, the run picker and icon actions (labels appear from 1536px up). Row 2 holds the facet context line (status, scope, highlight selector, alerts) and the selection chips. Row 2 collapses when empty.
+  - The HUD height is measured, so the canvas, the sheets and the camera stay clear of it.
+  - The legend is a closed popover beside the event ticker at the bottom.
+- **Camera rule.** The camera works in the free area: the room minus the HUD, the bottom bar and any open sheet.
+  - With a selection, the selection is centred in that area, so opening the inspector moves the scene instead of hiding the selected node.
+  - Without a selection, the scene gets a readable fit (zoom floor 0.85, starting at the left edge).
+  - Transitions ease over 420ms; under reduced motion they are instant.
+- **Dependency graph.** A Sugiyama-style layered layout, written in `utils/layered.ts` with no dependency. When no run is selected, tasks are clustered by run in framed areas, ordered by most unfinished work. More than 12 unlinked tasks in a group fold into one summary node ("142 unlinked tasks: 124 completed, ...") that expands on request.
+  - Edges are orthogonal with rounded corners, leave and enter through ports spread along the node side, and end in arrowheads.
+  - Hover or focus lights the upstream and downstream paths and dims the rest.
+  - A Highlight selector shows the critical path (the longest chain of unfinished tasks) or the blocker chains (each blocked task and everything it holds back).
+- **Process map.** Stages sit in step columns ("Step N, K in parallel", with a bracket for parallel stages).
+  - A gate without tasks is a diamond with a shield whose icon gives the decision (approved, waiting, rejected).
+  - Stage cards carry a progress bar with a done/total count, task rows, agent initials and a task count pill. The current stage glows.
+  - Hand-off edges are orthogonal; only live hand-offs animate.
+- **Nodes.** Compact 216x56 cards with a state rail, a status icon, a mono key line, a title of at most 27 characters (the full title appears in a tooltip on focus or hover), agent initials and a count or wave pill.
+- **Level of detail.** Below 50% zoom, nodes become plain colored shapes and run areas become large labels (`data-lod="far"`).
+- **Tokens.** 8px grid. Inter is the UI face, with a heavier display style for the title, and JetBrains Mono is the mono face for keys and counts. Tonal dark palette: background `#060a12`, node `#0e1628`, raised node `#16223a`, lane and line hairlines, and glass overlays with blur and a 1px hairline. Spring easing for sheets.
+- **Loading.** A skeleton of ghost nodes, with no layout shift. All motion stops under reduced motion.
+
+**Layout algorithm** (`layeredLayout`, memoized per graph and grouping):
+
+1. Cycle breaking: an iterative depth-first search reverses back edges. Cycles are still reported to the user.
+2. Layering: longest path from the sources (Kahn order), so every edge points left to right.
+3. Long edges are split into dummy nodes, one per crossed layer.
+4. Crossing reduction: alternating down and up barycenter sweeps, keeping the order with the fewest counted crossings (16 sweeps, or 6 without counting above 300 nodes).
+5. Vertical coordinates: per layer, the nodes stay in order with minimum gaps while getting as close as possible to the mean of their neighbours. This is a weighted isotonic regression, solved exactly with pool adjacent violators. Dummy nodes weigh more, so long edges straighten. A final pass snaps one-to-one links level when there is room, so chains read as straight lines.
+6. Routing: ports are sorted by the other end of each edge. Points pass through the dummies and are drawn as orthogonal paths with rounded corners.
+
+**Limits.**
+
+- A gate stage that has its own tasks (the Startup run) stays a card with a shield badge; only gates without tasks become diamonds.
+- The folded cluster lists counts only; expanding it lays out every task in a 4 column grid.
+- Zoom and pan are not kept in the URL.
+- Crossing counting is quadratic per layer pair and is switched off above 300 nodes.
+- Robustness (audit A411-05): every step is iterative (no recursion and no spread of large arrays into `Math.max`), so deep or dense graphs cannot overflow the stack. Duplicate edges are dropped. Above 4000 edges (`MAX_EDGES`) or 20000 dummy nodes (`MAX_DUMMIES`) the layout degrades: long edges get no dummy chain and are drawn directly, one crossing sweep runs and crossings are not counted. The canvas then shows a "Simplified layout" notice suggesting focus mode. Crossing counting is also skipped above 4000 segments in one layer gap. Edge routes are keyed by their ends, so ids containing `>` route correctly, and dummy ids never collide with real ids.
+
+### Canvas interaction
+
+- Mouse and trackpad: drag the background to pan, wheel or two finger scroll to pan, Ctrl or pinch to zoom around the pointer, click the minimap to move there.
+- Keyboard: the canvas is a focusable region ("canvas"); arrows pan, `+` and `-` zoom, `0` fits the whole scene. The first view keeps labels readable (at least 85%) and starts at the left of a wide scene. Tab reaches every task of a process map; in a graph one node is in the Tab order (roving tabindex), arrows follow links (Left to a dependency, Right to a dependent, Up and Down in a layer), Enter or Space selects, `F` focuses the graph on the node. A focused node is panned into view. Arrows a node handles are not used for panning.
+- Page keys: `1` to `4` switch facet, `/` search, `L` lists, `T` text view, Esc as above. Ignored while typing, with a modifier, or while a dialog or menu is open.
+- Text alternative: "Text view" (or `T`) replaces the canvas with the same content as lists (stages in order with their tasks, or the dependency graph as nested lists), with the same selection behavior.
+
+### Performance
+
+Layouts (`layoutProcess`, `layoutTaskGraph`) are memoized per run or graph. The scene is drawn once inside one SVG group; pan and zoom only change that group's CSS transform, so moving the view never re-renders nodes. Graph nodes are memoized components: hovering a node re-renders only the nodes whose highlight changes. The minimap draws plain rectangles from the same layout. A 500 node graph renders and pans in the test suite (`tests/control-room.test.tsx`); the runtime caps graphs at 500 nodes and the card says so, with focus mode for a neighbourhood.
+
+### Components
+
+| Component | File | Role | Status |
+| --- | --- | --- | --- |
+| `ControlCenterPage`, `useControlKeys`, `escapeSelection` | `src/pages/ControlCenterPage.tsx` | Room layout, HUD, keys, Esc chain | rewritten |
+| `Viewport`, `useReveal` | `room/Viewport.tsx` | Pan and zoom surface, zoom controls, minimap | new |
+| `ProcessScene`, `layoutProcess`, `processMini`, `SceneDefs` | `ProcessCanvas.tsx` | Process map renderer (SVG), three modes | refactored from `ProcessCanvas` (HTML boxes) |
+| `GraphScene`, `layoutTaskGraph`, `graphMini` | `room/GraphScene.tsx` | Task graph renderer (SVG), three modes | new, from `TaskGraphView`'s drawing and keys |
+| `RoomContext`, `SlideOver`, `CanvasNotice`, `Hud`, `ProcessText`, `GraphText`, `TextSurface`, `useReducedMotion` | `room/RoomUi.tsx` | Sheets, notices, text view | new |
+| `KpiChips` | `room/Kpis.tsx` | Key figures | new |
+| `Legend` | `room/Legend.tsx` | States and line styles | new |
+| `tone.ts` | `room/tone.ts` | State colors and patterns | new |
+| `FacetTrack` | `FacetTrack.tsx` | Facet switcher (segmented HUD) | restyled |
+| `RunPicker`, `ControlSearch`, `SelectionThread`, `FacetJumps` | | Run scope, search, selection chips, jumps | reused |
+| `LatestEvents` | `LatestEvents.tsx` | Event ticker with popover | restyled |
+| `HelpMenu` | `StatusLegend.tsx` | Purpose and shortcuts (legend moved to `Legend`) | trimmed |
+| `Inspector` | `Inspector.tsx` | Right slide-over, facet detail first | reworked |
+| `ProcessFacet`, `RunCanvas`, `useRunScene`, `FacetCard` | `facets/ProcessFacet.tsx` | Process canvas, run status card, run details sheet | rewritten |
+| `DependenciesFacet`, `GraphCanvas`, `scopeGraph` | `facets/DependenciesFacet.tsx` | Graph canvas, scope controls, waves and blockers sheet | rewritten |
+| `ExecutionFacet`, `ExecutionDetail`, `useAllTasksGraph` | `facets/ExecutionFacet.tsx` | Live canvas, queue sheet, task execution detail | rewritten |
+| `DeliverablesFacet`, `DeliverableDetail` | `facets/DeliverablesFacet.tsx` | Deliverables canvas, index sheet, deliverable detail | rewritten |
+| `flow.ts`, `trace.ts`, `LogView`, `TaskInsight`, `useAdapterQuery`, `QueryView`, `GapNotice` | | Data logic and states | reused unchanged |
+| `AgentMatrix`, `DefinitionPanel`, `ValidationList`, `RunEvents`, `RunTasks`, `runEvents` | `src/components/workflows/RunPanels.tsx` | Run sections shared with the Workflow run page | extended |
+
+Removed: `TaskGraphView` (its drawing and keyboard model moved to `GraphScene`, its text version to `GraphText`), and from `ui.tsx` the `Panel`, `Disclosure`, `Headline` and `CHIP_BTN` helpers of the airy version.
+
+### URL
+
+Unchanged: `/control?facet=process|dependencies|execution|deliverables` plus the shared selection `?run=&task=&agent=&mission=&deliverable=` (ids validated by `validTraceId`, invalid ones ignored), and for Dependencies `?focus=&depth=&scope=`. `traceHref`, `runHref`, `useControlNav` build every link. View state (pan, zoom, open sheets, text view) is not in the URL.
+
+URL values are looked up only through `Map` or own-property checks (`Object.hasOwn`), never plain object indexing, so `?facet=constructor`, `__proto__`, `toString` or any unknown name falls back to the Process facet (audit A411-04). Every id placed in a link path or query is passed through `encodeURIComponent` (audit A411-09).
+
+### Error boundaries
+
+`src/components/shared/ErrorBoundary.tsx` wraps the Control center route and the routed page outlet in `AppShell`. A render error shows an in-page panel ("... could not be displayed", the message and a "Try again" button) while the header and navigation keep working. The boundary resets when the URL changes.
+
+### Honest states
+
+Loading, errors and "Not available from this runtime yet" are cards over the canvas, never invented data. On a live runtime the process template, mission logs and the deliverables index are not served: the run status card carries the template gap, the inspector the log gap, and the Deliverables card the index gap with the task deliverables the runtime does report. The HTTP adapter sends no request for any of them. Logs and deliverable content are text nodes and `<pre>`, never HTML.
+
+### Not done yet
+
+No touch pinch gesture beyond what the browser maps to Ctrl plus wheel. Agent filter in the Execution queue does not dim the canvas. The Process lists sheet does not repeat the stage timeline (it is on the run page, linked). Deliverables are not in the search (no live index).
+
+### Control center backend gaps
+
+The current API does not serve these read models. The HTTP adapter throws `BackendGapError` for them without sending a request; the UI shows "Not available from this runtime yet" with the endpoint needed, and keeps everything the runtime does serve (run stages, graph, task detail, missions, history, per-task deliverables). The demo adapter serves demonstration values with the proposed shapes (`src/types/control.ts`, `src/services/demo/demo-control.ts`). None of these endpoints exist yet:
+
+- `GET /workflows/{workflowId}/definition`: `{ id, name, version, description, source, stages: [{ key, title, kind, dependsOn, gate, roles, expectedOutputs, purpose }] }`. Used by the Process template panel.
+- `GET /missions/{id}/log?cursor=&limit=`: `{ missionId, lines: [{ seq, at, stream: stdout|stderr|system, level, text }], nextCursor, truncated }`, bounded and redacted on the server. Used by the mission log.
+- `GET /deliverables?limit=&cursor=&status=`: the standard page envelope over deliverable records `{ id, name, kind, status, latestVersion, taskId, taskTitle, workflowRunId, stageKey, projectId, producedBy, missionId, createdAt, updatedAt, versions }`, newest first. Used by the Deliverables facet index.
+- `GET /deliverables/{id}`: one record with `versions: [{ version, status, createdAt, producedBy, missionId, summary, contentType, sizeBytes, sha256 }]`.
+- `GET /deliverables/{id}/versions/{n}/content`: `{ deliverableId, version, contentType, text, truncated }`, text only, size capped by the server.
+- Useful but optional: a cross-task `GET /missions?status=&agent=` index (the Execution facet currently goes through tasks), `missionId` and `stageKey` on the deliverables of `GET /tasks/{id}`, and `startedAt` and `finishedAt` on missions.
+
+## Pagination
+
+Tasks, Workflows, Approvals history and Activity load 50 items per page through cursor pagination (`src/hooks/usePaged.ts`). Each list ends with "Showing N of M" (an `aria-live` status), a keyboard reachable "Load more (K left)" button and "Load all" (stops at 2000 loaded items). Search and client-side filters only cover the loaded items: when more exist, a note says "Searching the N loaded ... of M, not all of them" with a button to load the rest. Tasks and approvals filter by status on the server. If the server reports `truncated: true`, the list says that some items cannot be reached. Home, the header bell, the sidebar badge and the Approvals "Pending" section use `GET /attention`, which is complete, never a page of `/approvals`. The `list*` adapter methods return the first page (up to 500) and serve context lookups only (dashboards, drawers, command palette). Demo mode pages over the demo data plus generated archive records (older than two days, finished), with the same sort orders and envelope.
+
+Components never build requests: pages read data through `useResource(selectors.x)`, which calls the adapter.
+
+## Design
+
+A calm, precise operations console. Graphite surfaces, one indigo accent, semantic color used only in small pills, dots and rails.
+
+Tokens are CSS variables in `src/styles/index.css`, exposed to Tailwind through `@theme inline` (`bg-surface`, `text-muted`, `border-border`, `bg-success/12` ...). Both themes share the same token names; `data-theme` on `<html>` selects the values.
+
+| Token | Dark | Light | Use |
+|---|---|---|---|
+| bg | #0B0C0E | #F7F7F8 | app background, sidebar |
+| surface | #111215 | #FFFFFF | cards, drawer, popovers |
+| surface-2 / surface-3 | #16181C / #1D1F24 | #F3F3F5 / #E9EAED | inputs, hover, selected nav |
+| border / border-strong | white 7% / 12% | ink 8% / 15% | hairlines |
+| text / muted / faint | #ECEDEF / #A3A6AD / #878B94 | #15171B / #565A63 / #60646D | text hierarchy (faint still AA on every surface) |
+| accent / accent-strong | #8B8FFB / #5E63E6 | #4A50D8 | focus, selection, links, primary buttons, running |
+| success / warning / danger / info | #4FBF87 / #E0A650 / #EE6B67 / #84A6D6 | #126B41 / #864D00 / #AD2A27 / #3A649E | status pills and rails |
+
+Theme: System, Light or Dark from the session menu in the header. Default follows `prefers-color-scheme`; an explicit choice is persisted in `localStorage`. `public/theme-init.js` is loaded synchronously in `<head>` before the stylesheet (an external file, so the CSP keeps `script-src 'self'`) and sets `data-theme` and `color-scheme` on `<html>` before first paint; `src/app/theme.tsx` applies the same rule afterwards. Without JavaScript the CSS falls back to `prefers-color-scheme`.
+
+Contrast: every text and background pair (text, muted, faint and accent on each surface, status pills on their tints, banner label, button text) meets WCAG AA in both themes, checked with plain WCAG luminance math against the token values.
+
+Type: Inter Variable (latin and latin-ext subsets only, declared in `src/styles/fonts.css`) for UI (13.5px base, 13px tables and controls, 12px meta, page titles 22px semibold with tight tracking, metrics 28px), JetBrains Mono Variable for ids, paths, commands, actions and targets. Metrics, timestamps and numeric columns use tabular figures.
+
+Spacing: 4px grid; cards use 16px padding, sections are 20px apart, table rows are 36 to 48px with right aligned numbers. Radius 10px for cards, 6px for controls, full for status pills.
+
+Components:
+- Sidebar grouped as Pilot, Plan, Execute, Govern, System, with a 2px accent bar on the active item and the pending approval count.
+- Header: breadcrumbs, a search trigger (Cmd/Ctrl+K) that opens the command palette, runtime health (labelled "Demo runtime" in demo mode, never "online"), notifications, session menu with the theme switch.
+- Command palette: jumps to any page, and to workflow runs, tasks, approvals, projects and agents present in the loaded data. Arrow keys, Enter, Escape.
+- Metric strip: number first, label, and a sub line with real derived context (blocked, destructive), no decorative charts.
+- Tables: dense rows, sticky header, hover, sortable headers, right aligned numbers, row click opens the detail drawer. Below the md breakpoint the same column definitions render as stacked cards (first column primary, status top right, other columns as labelled fields) with a Sort by control; selection and row opening work the same.
+- Detail drawer: a modal dialog (`aria-modal`, labelled by its title) rendered in a portal; the rest of the app is inert while it is open, Tab and Shift+Tab cycle inside it, Escape or backdrop closes it, focus returns to the opener. The command palette uses the same modal behavior.
+- Status pills: icon plus text on a tinted background. UNKNOWN has no fill and a dashed outline, so it never reads as secure.
+- Approval cards: risk class tag with its own icon (Destructive and External are outlined and louder, with a colored rail), then Action, Target and Scope in monospace.
+- Stage graph: at lg and up, a compact stepper (ordered list, `aria-current="step"` on the current stage, parallel stages stacked in one column with fork and join lines) with an "N of M stages" summary; below lg, a segmented progress bar with "Stage 4 of 6: Implement". Below it a vertical timeline, one row per stage: state text, duration or relative time, agents, tasks (status shown only when it differs from the stage), non trivial dependencies only, and gates as an inline row linking a pending gate to its approval. Completed stages start collapsed; the current stage is tinted. State rule (`stageState.ts`): BLOCKED, DRAFT or READY stages are Waiting (neutral) unless a predecessor failed (directly or upstream) or a run blocker names their gate; a gate in REVIEW is Blocked (amber); FAILED is red; unrecognized status is Unknown (dashed), never green.
+- Loading uses skeletons, errors explain the cause and offer a retry, empty states say what will appear.
+- Demo banner: a thin striped bar with an explicit "Demonstration data" label, always visible above the app; on phones it shows a shorter explanation that wraps instead of being cut.
+- Logo: an orchestration mark (one source node fanning out to two branches) on an accent square, used in the sidebar and as `public/favicon.svg`.
+
+Motion is limited to 150 to 200ms transitions (drawer, popovers, palette) and is disabled under `prefers-reduced-motion`. Every focusable element has a visible accent focus ring.
+
+## Behavior without a backend
+
+In live mode with no server, every section shows "Runtime API unavailable" with a retry button. No value is invented. Approval decision controls are disabled with an explanation and the equivalent CLI command.
+
+## Security notes
+
+- No credentials in source or browser storage (the only stored value is the theme preference, key `bootstrap.theme`); same-origin cookie session expected, never an Authorization header.
+- Approval decisions are sent only if the runtime advertises `capabilities.approvalDecisions` and the session is authenticated; the UI shows only the state returned by the server.
+- Security status is PASS only when every capability was verified PASS; any FAIL gives FAIL; anything else stays UNKNOWN.
+- Backend and agent text is rendered as React text, never as HTML. A restrictive Content Security Policy is set in `index.html`.
+- Runtime text shown to people (task titles and reasons, approval action, target, scope and context, workflow names and blockers, activity messages, graph titles, and the ids inside suggested terminal commands) goes through `visibleText` (`src/utils/visible.ts`). Controls, bidirectional overrides and isolates, zero width and other format characters and blank fillers are replaced by a visible `\u{XXXX}` marker, mirroring the backend terminal filter. Tab and newline are kept. Ids used for API calls and links are not changed.
+- Render errors are caught by an in-page error boundary around each page (AppShell) and around the Control center route. The boundary resets when the URL changes.
+
+## Known limitations
+
+- No HTTP API, authentication service, web approval channel or event bus exists in the runtime yet.
+- Settings are informational only.
+- The demo data module is included in the live bundle (it is not loaded unless demo mode is set).

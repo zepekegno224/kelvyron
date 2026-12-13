@@ -1,0 +1,61 @@
+{
+  "id": "generic-plan",
+  "name": "Generic objective planning",
+  "mode": "ANY",
+  "description": "Clarify an objective, decompose it into tasks and get human sign-off.",
+  "inputs": [
+    "objective"
+  ],
+  "outputs": [
+    "plan"
+  ],
+  "requiredAgents": [
+    "project-manager"
+  ],
+  "requiredCapabilities": [],
+  "validationRules": [],
+  "approvalGates": [
+    {
+      "gate": "plan-approval",
+      "action": "decision.approve"
+    }
+  ],
+  "completionCriteria": [
+    "Plan approved by a human"
+  ],
+  "tasks": [
+    {
+      "key": "clarify",
+      "title": "Clarify objective, scope and constraints",
+      "type": "analysis",
+      "agent": "project-manager",
+      "acceptanceCriteria": [
+        "Scope, constraints and open questions listed"
+      ]
+    },
+    {
+      "key": "plan",
+      "title": "Decompose the objective into a task plan",
+      "type": "planning",
+      "agent": "project-manager",
+      "dependsOn": [
+        "clarify"
+      ],
+      "acceptanceCriteria": [
+        "Tasks have owners, dependencies and acceptance criteria"
+      ]
+    },
+    {
+      "key": "plan-approval",
+      "title": "Human approval of the plan",
+      "type": "gate",
+      "gate": "plan-approval",
+      "dependsOn": [
+        "plan"
+      ]
+    }
+  ],
+  "version": "1.0.0",
+  "trigger": "manual",
+  "failurePolicy": "STOP"
+}

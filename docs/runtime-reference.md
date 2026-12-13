@@ -1,0 +1,34 @@
+# Runtime reference
+
+All services are created by `createRuntime(root, { env, overrides })` in `runtime/core/runtime.mjs`.
+
+| Service | Module | Responsibility |
+|---|---|---|
+| `config` | `core/config/config.mjs` | Layered config: defaults < global `~/.bootstrap/config.json` < project `.bootstrap/config.json` < overrides. `security` only from defaults and global (project may only add protected branches). Validated by `schemas/config.schema.json`. A project file from another version is ignored until migrated. |
+| `state` | `core/state-manager/state-manager.mjs` | Atomic, locked, revisioned, checksummed collections; schema validation; checkpoints; integrity verification; storage backends `FileStorage` and `SqliteStorage` (`core/state-manager/sqlite-storage.mjs`). |
+| `audit` | `security/audit-log.mjs` | Hash-chained JSONL audit log with redaction. |
+| `approvals`, `guard` | `security/approval-engine.mjs`, `security/execution-guard.mjs` | Approval lifecycle and the single enforcement point. |
+| `tasks` | `core/task-engine/task-engine.mjs` | Task records, valid transitions, dependency readiness, cycle detection, idempotent creation, execution claims, bounded retries, prioritization. |
+| `workflows` | `core/workflow-engine/workflow-engine.mjs` | Versioned definitions (built-in, `company/workflows`, `.bootstrap/workflows`), conditions, gates, nested sub-workflows, run status. |
+| `validation` | `core/validation/validation-engine.mjs`, `quality-gates.mjs` | Methods: schema, acceptance, command, files, nonEmpty, secrets, evidence, scope, human. Statuses PASS, FAIL, SKIP, UNKNOWN. |
+| `delegation` | `core/delegation/delegation-engine.mjs` | Decomposition (AI-proposed or supplied), capability matching, contracts, aggregation, conflicts, escalation, reassignment. |
+| scheduler | `core/parallelism/scheduler.mjs` | Conflict-free batches, provider limits, bounded worker pool. |
+| `recovery`, `idempotency` | `core/recovery/` | Interrupted execution detection; idempotency keys; UNCERTAIN external operations. |
+| `context` | `core/context/context-manager.mjs` | Relevance ranking, secret exclusion, compression to a budget, hashed and expiring context packages. |
+| `resources` | `core/resource-manager/resource-manager.mjs` | Usage ledger, cost estimates, soft budget, per-provider concurrency. |
+| `missions` | `core/execution/mission-service.mjs` | Agent mission lifecycle and independent verification. |
+| `agents`, `bus` | `agents/registry.mjs`, `agents/communication.mjs` | Contracts, lifecycle, matching, typed messages. |
+| `ai`, `models`, `aiProviders` | `adapters/ai-providers/` | AI Service, Model Registry, providers. |
+| `agentProviders` | `adapters/agent-providers/` | Claude Code, Codex, custom CLI agents. |
+| `git`, `gitGuard` | `adapters/git/` | Read-only inspection, worktrees, conflict detection, commit policy, protected branches. |
+| `webResearch` | `adapters/research/web-research.mjs` | Web search (SearXNG, Brave) and page fetch, guarded as EXTERNAL per host. |
+| `sources`, `knowledge`, `deliverables` | `adapters/research/research.mjs`, `company/knowledge`, `company/deliverables` | Research sources, company memory, versioned deliverables. |
+| `orchestrator` | `core/orchestrator/orchestrator.mjs` | init, discover, plan, runTask, runWorkflow, startTask/submitResult (AGENT_FIRST), review. |
+
+## Task states
+
+DRAFT, READY, BLOCKED, RUNNING, REVIEW, COMPLETED, FAILED, CANCELLED. COMPLETED requires validation PASS or a recorded human exception. RUNNING requires completed dependencies and an atomic claim. FAILED to READY is limited by `retryPolicy.maxRetries`.
+
+## Files under `.bootstrap/`
+
+`config.json`, `state/`, `audit/audit.jsonl`, `governance/approvals.json`, `ACTIVE.md`, `deliverables/<slug>/v<N>.{json,md}`, `missions/<id>/`, `checkpoints/`, `backups/`, `reports/`, `logs/runtime.jsonl`, `install-manifest.json`, optional `workflows/` and `agents/` for custom definitions.

@@ -1,0 +1,126 @@
+// Web research adapter against a local HTTP server standing in for SearXNG and web pages.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { writeFileSync, mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { tempDir, scriptedEnv, makeRuntime, grantAll, cli, HUMAN } from '../helpers.mjs';
+import { isPrivateAddress, htmlToText, selectExcerpt } from '../../runtime/adapters/research/web-research.mjs';
+
+let server, base, hits = [];
+before(async () => {
+  server = createServer((req, res) => {
+    hits.push(req.url);
+    const u = new URL(req.url, 'http://x');
+    if (u.pathname === '/search') {
+      res.setHeader('content-type', 'application/json');
+      return res.end(JSON.stringify({ results: [
+        { title: 'Market page', url: `${base}/market`, content: '<b>Bakery</b> market size' },
+        { title: 'Elsewhere', url: 'http://localhost:9/other', content: 'other host' },
+        { title: 'Bad scheme', url: 'ftp://x/y', content: '' },
+      ] }));
+    }
+    if (u.pathname === '/market') { res.setHeader('content-type', 'text/html; charset=utf-8'); return res.end('<html><head><title>Bakery market 2026</title><script>var secret=1</script></head><body><nav>menu</nav><p>Intro text.</p><p>The regional bakery market grew 4% in 2025 according to the survey.</p></body></html>'); }
+    if (u.pathname === '/redirect-same') { res.statusCode = 302; res.setHeader('location', '/market'); return res.end(); }
+    if (u.pathname === '/redirect-other') { res.statusCode = 302; res.setHeader('location', 'http://localhost:9/x'); return res.end(); }
+    if (u.pathname === '/binary') { res.setHeader('content-type', 'application/octet-stream'); return res.end(Buffer.alloc(10)); }
+    if (u.pathname === '/big') { res.setHeader('content-type', 'text/plain'); return res.end('a'.repeat(3 * 1024 * 1024)); }
+    if (u.pathname === '/slow') { setTimeout(() => { res.setHeader('content-type', 'text/plain'); res.end('late'); }, 3000); return; }
+    res.statusCode = 404; res.end('no');
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  base = `http://127.0.0.1:${server.address().port}`;
+});
+after(() => { server.closeAllConnections?.(); server.close(); });
+
+function setup(overrides = {}) {
+  const t = tempDir();
+  const rt = makeRuntime(t.dir, scriptedEnv(t.dir, []), { research: { searchProvider: 'searxng', searxngUrl: base, timeoutMs: 1000 }, security: { allowPrivateResearchHosts: true }, ...overrides });
+  return { ...t, rt };
+}
+
+test('helpers: private address detection, HTML extraction, excerpt selection', () => {
+  for (const ip of ['127.0.0.1', '10.1.2.3', '192.168.0.1', '172.20.0.1', '169.254.169.254', '::1', 'fd00::1', '::ffff:127.0.0.1']) assert.equal(isPrivateAddress(ip), true, ip);
+  for (const ip of ['8.8.8.8', '1.1.1.1', '2606:4700::1111']) assert.equal(isPrivateAddress(ip), false, ip);
+  const h = htmlToText('<title>T &amp; U</title><style>x{}</style><p>Hello&nbsp;world</p><script>bad()</script>');
+  assert.equal(h.title, 'T & U'); assert.match(h.text, /Hello world/); assert.doesNotMatch(h.text, /bad|x\{\}/);
+  const text = 'filler '.repeat(400) + 'the bakery market grew' + ' tail'.repeat(50);
+  assert.match(selectExcerpt(text, 'bakery market'), /bakery market grew/);
+});
+
+test('web requests are EXTERNAL: refused without approval, allowed per host after approval', async () => {
+  const s = setup();
+  try {
+    await assert.rejects(s.rt.webResearch.fetchSource(`${base}/market`), /research\.web denied/);
+    assert.equal(hits.length, 0, 'no request left before approval');
+    s.rt.approvals.request({ action: 'research.web', target: 'host:127.0.0.1' }); grantAll(s.rt);
+    const src = await s.rt.webResearch.fetchSource(`${base}/market`, { query: 'bakery market growth' });
+    assert.equal(src.title, 'Bakery market 2026');
+    assert.match(src.excerpt, /grew 4% in 2025/); assert.doesNotMatch(src.excerpt, /secret/);
+    assert.equal(src.retrieval, 'automatic'); assert.match(src.limitations, /not reviewed by a human/); assert.match(src.contentSha256, /^[0-9a-f]{64}$/);
+    assert.ok(s.rt.audit.verify().valid);
+  } finally { s.cleanup(); }
+});
+
+test('private hosts are refused by default even with approval', async () => {
+  const t = tempDir();
+  try {
+    const rt = makeRuntime(t.dir, scriptedEnv(t.dir, []), { research: { searchProvider: 'searxng', searxngUrl: base } });
+    rt.approvals.request({ action: 'research.web', target: 'host:127.0.0.1' }); grantAll(rt);
+    await assert.rejects(rt.webResearch.fetchSource(`${base}/market`), /private or local address/);
+    rt.approvals.request({ action: 'research.web', target: 'host:127.0.0.1' }); grantAll(rt);
+    await assert.rejects(rt.webResearch.fetchSource('file:///etc/passwd'), /only http and https|denied|Only http/i);
+  } finally { t.cleanup(); }
+});
+
+test('search returns leads, not sources; filters bad schemes', async () => {
+  const s = setup({ security: { allowPrivateResearchHosts: true, preAuthorized: ['research.web'] } });
+  try {
+    const r = await s.rt.webResearch.search('bakery market');
+    assert.equal(r.provider, 'searxng'); assert.equal(r.results.length, 2);
+    assert.equal(r.results[0].snippet, 'Bakery market size');
+    assert.equal(s.rt.sources.list().length, 0);
+  } finally { s.cleanup(); }
+});
+
+test('redirects, content type, size and timeout limits', async () => {
+  const s = setup({ security: { allowPrivateResearchHosts: true, preAuthorized: ['research.web'] } });
+  try {
+    assert.equal((await s.rt.webResearch.fetchSource(`${base}/redirect-same`)).url, `${base}/market`);
+    await assert.rejects(s.rt.webResearch.fetchSource(`${base}/redirect-other`), /Redirect to another host/);
+    await assert.rejects(s.rt.webResearch.fetchSource(`${base}/binary`), /Unsupported content type/);
+    await assert.rejects(s.rt.webResearch.fetchSource(`${base}/big`), /larger than/);
+    await assert.rejects(s.rt.webResearch.fetchSource(`${base}/slow`), /timed out/);
+    await assert.rejects(s.rt.webResearch.fetchSource(`${base}/missing`), /HTTP 404/);
+  } finally { s.cleanup(); }
+});
+
+test('research task gathers web sources before the AI call, only from allowed hosts', async () => {
+  const s = setup();
+  try {
+    const a = s.rt.approvals.request({ action: 'research.web', target: 'host:127.0.0.1' }); s.rt.approvals.grant(a.id, { approver: HUMAN, maxUses: 5 });
+    await s.rt.orchestrator.init({ mode: 'GENERIC_MODE' });
+    const task = s.rt.tasks.create({ title: 'Bakery market', objective: 'Size the regional bakery market', type: 'research', acceptanceCriteria: ['market size estimated'] });
+    const report = await s.rt.orchestrator.gatherWebSources(task, 'human');
+    assert.equal(report.searched, true);
+    assert.equal(report.fetched.length, 1);
+    assert.deepEqual(report.needsApproval, ['localhost']);
+    assert.equal(s.rt.tasks.get(task.id).webResearch.fetched[0], report.fetched[0]);
+  } finally { s.cleanup(); }
+});
+
+test('CLI: research search and fetch respect approvals', () => {
+  const t = tempDir();
+  try {
+    const env = scriptedEnv(t.dir, []);
+    cli(['init', '--mode', 'GENERIC_MODE'], { cwd: t.dir, env });
+    // Destinations are global-only (audit N-01): the project config cannot set them.
+    const refused = cli(['config', 'set', 'research.searxngUrl', base], { cwd: t.dir, env });
+    assert.notEqual(refused.code, 0); assert.match(refused.err + refused.out, /global config/);
+    mkdirSync(`${t.dir}.home`, { recursive: true }); writeFileSync(join(`${t.dir}.home`, 'config.json'), JSON.stringify({ research: { searchProvider: 'searxng', searxngUrl: base } }));
+    const r = cli(['research', 'fetch', `${base}/market`], { cwd: t.dir, env });
+    assert.equal(r.code, 4, r.err + r.out);
+    const l = cli(['research', 'list', '--json'], { cwd: t.dir, env });
+    assert.match(l.out, /SearXNG/);
+  } finally { t.cleanup(); }
+});

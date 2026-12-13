@@ -1,0 +1,6 @@
+node_modules/
+.bootstrap/
+*.log
+.playwright-mcp/
+frontend/dist/
+*.tsbuildinfo

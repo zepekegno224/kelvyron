@@ -1,0 +1,80 @@
+{
+  "id": "project-discovery",
+  "name": "Project discovery",
+  "mode": "ANY",
+  "description": "Read-only discovery of an unknown workspace followed by architecture and risk analysis.",
+  "inputs": [
+    "objective"
+  ],
+  "outputs": [
+    "project profile",
+    "architecture analysis",
+    "risk summary"
+  ],
+  "requiredAgents": [
+    "tech-lead",
+    "project-manager"
+  ],
+  "requiredCapabilities": [
+    "fs.read"
+  ],
+  "validationRules": [
+    "discovery is read-only"
+  ],
+  "approvalGates": [],
+  "completionCriteria": [
+    "Project profile persisted",
+    "Architecture and risks summarized with evidence"
+  ],
+  "tasks": [
+    {
+      "key": "discover",
+      "title": "Discover and classify the workspace",
+      "type": "discovery",
+      "agent": "tech-lead",
+      "acceptanceCriteria": [
+        "Project profile persisted"
+      ]
+    },
+    {
+      "key": "architecture",
+      "title": "Analyze architecture from discovered evidence",
+      "type": "analysis",
+      "agent": "tech-lead",
+      "dependsOn": [
+        "discover"
+      ],
+      "acceptanceCriteria": [
+        "Architecture described using only detected evidence"
+      ]
+    },
+    {
+      "key": "risks",
+      "title": "Identify technical and delivery risks",
+      "type": "analysis",
+      "agent": "cto",
+      "dependsOn": [
+        "discover"
+      ],
+      "acceptanceCriteria": [
+        "Risks listed with evidence and severity"
+      ]
+    },
+    {
+      "key": "summary",
+      "title": "Summarize findings and recommend next workflows",
+      "type": "document",
+      "agent": "project-manager",
+      "dependsOn": [
+        "architecture",
+        "risks"
+      ],
+      "acceptanceCriteria": [
+        "Summary distinguishes facts, assumptions and recommendations"
+      ]
+    }
+  ],
+  "version": "1.0.0",
+  "trigger": "manual",
+  "failurePolicy": "STOP"
+}

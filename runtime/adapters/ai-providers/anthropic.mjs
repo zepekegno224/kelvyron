@@ -1,0 +1,57 @@
+import { AIProvider, httpJson, streamLines, ProviderError } from './base.mjs';
+
+const VERSION_HEADER = '2023-06-01';
+
+export class AnthropicProvider extends AIProvider {
+  constructor(opts) { super({ id: 'anthropic', ...opts }); }
+  key() { return this.env[this.credentialEnv('ANTHROPIC_API_KEY')]; }
+  isConfigured() { return Boolean(this.key()); }
+  capabilities() { return { textGeneration: true, structuredOutput: 'tool-forced', streaming: true, toolCalling: true, modelDiscovery: true, usageReporting: true, cancellation: true }; }
+  headers() { return { 'x-api-key': this.key(), 'anthropic-version': VERSION_HEADER }; }
+  base() { return this.trustedBase('https://api.anthropic.com'); }
+
+  async listModels({ signal } = {}) {
+    this.requireConfigured();
+    const { json } = await httpJson(this.id, `${this.base()}/v1/models?limit=100`, { method: 'GET', headers: this.headers(), timeoutMs: 15000, signal });
+    return (json.data ?? []).map((m) => ({ id: m.id, displayName: m.display_name, contextWindow: m.max_input_tokens ?? null }));
+  }
+  async health() {
+    if (!this.isConfigured()) return { status: 'NOT_CONFIGURED', detail: `set ${this.credentialEnv('ANTHROPIC_API_KEY')}` };
+    try { const m = await this.listModels(); return { status: 'HEALTHY', detail: `${m.length} models visible` }; } catch (e) { return { status: 'UNHEALTHY', detail: e.message, kind: e.kind }; }
+  }
+
+  buildBody({ model, system, messages, maxTokens = 4096, temperature, schema, tools }) {
+    const body = { model, max_tokens: maxTokens, messages: messages.map((m) => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: m.content })) };
+    if (system) body.system = system;
+    if (temperature != null) body.temperature = temperature;
+    const t = (tools ?? []).map((x) => ({ name: x.name, description: x.description, input_schema: x.parameters }));
+    if (schema) {
+      t.push({ name: 'emit_result', description: 'Return the final structured result.', input_schema: schema });
+      body.tool_choice = { type: 'tool', name: 'emit_result' };
+    }
+    if (t.length) body.tools = t;
+    return body;
+  }
+
+  async generate(req) {
+    this.requireConfigured();
+    const { json } = await httpJson(this.id, `${this.base()}/v1/messages`, { headers: this.headers(), body: this.buildBody(req), timeoutMs: req.timeoutMs, signal: req.signal });
+    const text = (json.content ?? []).filter((c) => c.type === 'text').map((c) => c.text).join('');
+    const toolUses = (json.content ?? []).filter((c) => c.type === 'tool_use');
+    const structured = req.schema ? toolUses.find((t) => t.name === 'emit_result')?.input ?? null : undefined;
+    if (req.schema && !structured) throw new ProviderError('INVALID_OUTPUT', 'anthropic did not return the structured result', { provider: this.id });
+    return {
+      provider: this.id, model: json.model, text, json: structured, finishReason: json.stop_reason,
+      toolCalls: toolUses.filter((t) => t.name !== 'emit_result').map((t) => ({ id: t.id, name: t.name, arguments: t.input })),
+      usage: { inputTokens: json.usage?.input_tokens ?? null, outputTokens: json.usage?.output_tokens ?? null, reported: Boolean(json.usage) },
+    };
+  }
+
+  async *stream(req) {
+    this.requireConfigured();
+    for await (const ev of streamLines(this.id, `${this.base()}/v1/messages`, { headers: this.headers(), body: { ...this.buildBody(req), stream: true }, timeoutMs: req.timeoutMs, signal: req.signal })) {
+      if (ev.type === 'content_block_delta' && ev.delta?.type === 'text_delta') yield { type: 'text', text: ev.delta.text };
+      if (ev.type === 'message_delta' && ev.usage) yield { type: 'usage', outputTokens: ev.usage.output_tokens };
+    }
+  }
+}

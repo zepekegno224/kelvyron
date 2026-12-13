@@ -1,0 +1,128 @@
+// Validation Engine. Every check yields a record with target, method, execution status, result,
+// evidence, timestamp, validator and limitations. A check that did not execute is never PASS.
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { validate as schemaValidate } from '../util/schema.mjs';
+import { now } from '../util/ids.mjs';
+import { containsSecret, redactString } from '../../security/secret-redaction.mjs';
+
+export const RESULT = Object.freeze({ PASS: 'PASS', FAIL: 'FAIL', SKIP: 'SKIP', UNKNOWN: 'UNKNOWN' });
+export const EVIDENCE_LEVELS = Object.freeze(['VERIFIED_FACT', 'SOURCE_SUPPORTED_FINDING', 'ESTIMATE', 'ASSUMPTION', 'HYPOTHESIS', 'RECOMMENDATION', 'UNKNOWN']);
+const SOURCED = new Set(['VERIFIED_FACT', 'SOURCE_SUPPORTED_FINDING']);
+
+const record = (target, method, executed, result, evidence, limitations = []) => ({
+  target, method, executionStatus: executed ? 'EXECUTED' : 'NOT_EXECUTED', result: executed ? result : (result === 'PASS' ? 'UNKNOWN' : result),
+  evidence, timestamp: now(), validator: 'bootstrap.validation-engine', limitations,
+});
+
+const METHODS = {
+  schema(target, { schema }, output) {
+    const errors = schemaValidate(schema, output);
+    return record(target, 'schema', true, errors.length ? 'FAIL' : 'PASS', errors.length ? errors.slice(0, 10) : 'output matches schema');
+  },
+
+  // Output must report each acceptance criterion with met=true and non-empty evidence. Self-reported
+  // success without evidence is not accepted.
+  acceptance(target, { criteria = [] }, output) {
+    if (!criteria.length) return record(target, 'acceptance', true, 'SKIP', 'no acceptance criteria defined', ['nothing to evaluate']);
+    const reported = Array.isArray(output?.criteria) ? output.criteria : [];
+    const missing = []; const unmet = []; const noEvidence = [];
+    for (const c of criteria) {
+      const r = reported.find((x) => x.criterion === c) ?? reported[criteria.indexOf(c)];
+      if (!r) missing.push(c);
+      else if (r.met !== true) unmet.push(c);
+      else if (!r.evidence || String(r.evidence).trim().length < 3) noEvidence.push(c);
+    }
+    const result = unmet.length ? 'FAIL' : missing.length || noEvidence.length ? 'UNKNOWN' : 'PASS';
+    return record(target, 'acceptance', true, result, { missing, unmet, noEvidence, evaluated: criteria.length, verification: 'AGENT_REPORTED' },
+      ['criteria evaluation is reported by the executor (AGENT_REPORTED) and checked for completeness and evidence; criteria Bootstrap can check itself are verified by separate checks (method files)']);
+  },
+
+  // Quality gates, detected test commands and any custom command are WORKSPACE_DERIVED_EXECUTION:
+  // the code they run (scripts, tests, package.json, build files) can be changed by an agent. They
+  // run only through the injected sandboxed runner (runtime/security/execution-boundary.mjs), never
+  // on the host. Without a runner, or when the sandbox is unavailable, nothing runs (fail closed).
+  async command(target, { command, cwd, timeoutMs = 300000, writable = 'none' }, _output, engine) {
+    if (!command) return record(target, 'command', false, 'SKIP', 'no command configured');
+    if (!engine?.commandRunner) return record(target, 'command', false, 'UNKNOWN', { command, security: 'NOT_EXECUTED: no sandboxed runner; workspace-derived commands never run on the host' }, ['command not executed']);
+    const r = await engine.commandRunner({ command, cwd, timeoutMs, writable });
+    if (!r.sandboxed) return record(target, 'command', false, 'UNKNOWN', { command, executionClass: r.executionClass, security: redactString(String(r.error)) }, ['command not executed: sandbox unavailable (fail closed)']);
+    if (r.error && r.status == null) return record(target, 'command', false, 'UNKNOWN', { command, executionClass: r.executionClass, sandboxed: true, error: redactString(String(r.error)) }, ['command could not be executed']);
+    if (r.status === 127) return record(target, 'command', false, 'SKIP', `command not found: ${command}`, ['tool unavailable inside the validation sandbox']);
+    const tail = redactString(`${r.stdout ?? ''}\n${r.stderr ?? ''}`.trim().slice(-2000));
+    return record(target, 'command', true, r.status === 0 ? 'PASS' : 'FAIL', { command, exitCode: r.status, signal: r.signal ?? null, outputTail: tail, executionClass: r.executionClass, sandboxed: true, workspace: writable === 'copy' ? 'disposable copy' : 'read-only' });
+  },
+
+  files(target, { paths = [], root = '.' }) {
+    const missing = paths.filter((p) => !existsSync(resolve(root, p)));
+    return record(target, 'files', true, missing.length ? 'FAIL' : 'PASS', missing.length ? { missing } : { present: paths });
+  },
+
+  nonEmpty(target, _opts, output) {
+    const text = typeof output === 'string' ? output : output?.content ?? output?.summary ?? '';
+    return record(target, 'nonEmpty', true, String(text).trim().length > 0 ? 'PASS' : 'FAIL', { length: String(text).length });
+  },
+
+  secrets(target, _opts, output) {
+    const text = typeof output === 'string' ? output : JSON.stringify(output ?? '');
+    return record(target, 'secrets', true, containsSecret(text) ? 'FAIL' : 'PASS', containsSecret(text) ? 'output contains secret-like values' : 'no secret patterns detected',
+      ['pattern based detection; cannot detect every secret format']);
+  },
+
+  // Research evidence: every finding has an evidence level; sourced findings need source, url or
+  // reference, retrieval date and excerpt. Unsourced numeric claims presented as facts fail.
+  evidence(target, _opts, output) {
+    const findings = Array.isArray(output?.findings) ? output.findings : [];
+    if (!findings.length) return record(target, 'evidence', true, 'SKIP', 'no findings to evaluate');
+    const problems = [];
+    findings.forEach((f, i) => {
+      if (!EVIDENCE_LEVELS.includes(f.level)) problems.push(`finding ${i}: invalid evidence level ${f.level}`);
+      if (SOURCED.has(f.level)) {
+        for (const k of ['source', 'reference', 'retrievedAt', 'excerpt']) if (!f[k]) problems.push(`finding ${i}: ${f.level} requires ${k}`);
+      }
+    });
+    return record(target, 'evidence', true, problems.length ? 'FAIL' : 'PASS', problems.length ? problems.slice(0, 20) : `${findings.length} findings correctly classified`);
+  },
+
+  // Independent observation of what an agent changed (git status before/after), compared to scope.
+  scope(target, { observedChanges, outOfScope = [] }) {
+    if (!observedChanges) return record(target, 'scope', true, 'SKIP', 'file changes could not be observed (no git repository)', ['scope not independently verified']);
+    return record(target, 'scope', true, outOfScope.length ? 'FAIL' : 'PASS', outOfScope.length ? { outOfScope } : { observedChanges });
+  },
+
+  human(target, { review }) {
+    if (!review) return record(target, 'human', false, 'UNKNOWN', 'awaiting human review', ['requires a human reviewer']);
+    return record(target, 'human', true, review.accepted ? 'PASS' : 'FAIL', { reviewer: review.reviewer, note: review.note });
+  },
+};
+
+export class ValidationEngine {
+  constructor({ audit, commandRunner = null } = {}) { this.audit = audit; this.commandRunner = commandRunner; this.methods = { ...METHODS }; }
+  register(name, fn) { this.methods[name] = fn; }
+
+  async run(target, checks, output) {
+    const results = [];
+    for (const c of checks) {
+      const fn = this.methods[c.method];
+      if (!fn) { results.push({ ...record(target, c.method, false, 'UNKNOWN', `unknown validation method ${c.method}`), mandatory: c.mandatory !== false }); continue; }
+      try { results.push({ ...(await fn(target, c, output, this)), mandatory: c.mandatory !== false }); } catch (e) {
+        results.push({ ...record(target, c.method, false, 'UNKNOWN', `validator error: ${e.message}`), mandatory: c.mandatory !== false });
+      }
+    }
+    const status = aggregate(results);
+    this.audit?.record('validation.result', { target, status, results: results.map((r) => ({ method: r.method, result: r.result })) });
+    return { target, status, results };
+  }
+}
+
+// Aggregate: any mandatory FAIL -> FAIL; all mandatory PASS (or SKIP for documented non-applicable
+// checks marked skippable) -> PASS; otherwise UNKNOWN. Never PASS if a mandatory check did not run.
+export function aggregate(results) {
+  const mandatory = results.filter((r) => r.mandatory !== false);
+  if (mandatory.some((r) => r.result === 'FAIL')) return 'FAIL';
+  if (!mandatory.length) return 'UNKNOWN';
+  if (mandatory.every((r) => r.result === 'PASS' || (r.result === 'SKIP' && r.executionStatus === 'EXECUTED'))) {
+    return mandatory.some((r) => r.result === 'PASS') ? 'PASS' : 'UNKNOWN';
+  }
+  return 'UNKNOWN';
+}

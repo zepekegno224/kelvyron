@@ -1,0 +1,40 @@
+{
+  "$id": "config.schema.json",
+  "type": "object",
+  "required": ["configVersion", "mode", "interaction", "providers", "resources", "security"],
+  "properties": {
+    "configVersion": { "type": "string", "const": "2.1" },
+    "mode": { "enum": ["GENERIC_MODE", "PROJECT_MODE", "STARTUP_MODE", "CUSTOM_MODE"] },
+    "interaction": { "enum": ["CLI_FIRST", "AGENT_FIRST"] },
+    "providers": {
+      "type": "object",
+      "properties": {
+        "ai": { "type": "object", "properties": { "order": { "type": "array", "items": { "type": "string" } } } },
+        "agents": { "type": "object", "properties": { "order": { "type": "array", "items": { "type": "string" } }, "default": { "type": ["string", "null"] }, "assignments": { "type": "object" }, "fallback": { "type": "object" } } }
+      }
+    },
+    "resources": {
+      "type": "object",
+      "properties": {
+        "maxConcurrency": { "type": "integer", "minimum": 1, "maximum": 16 },
+        "maxAgentSessions": { "type": "integer", "minimum": 1, "maximum": 5 },
+        "taskTimeoutMs": { "type": "integer", "minimum": 1000 },
+        "maxRetries": { "type": "integer", "minimum": 0, "maximum": 10 },
+        "contextBudgetChars": { "type": "integer", "minimum": 1000 },
+        "budgetUsd": { "type": ["number", "null"], "minimum": 0 }
+      }
+    },
+    "security": {
+      "type": "object",
+      "properties": {
+        "preAuthorized": { "type": "array", "items": { "type": "string" } },
+        "protectedBranches": { "type": "array", "items": { "type": "string" } },
+        "trustedApprovalChannels": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "storage": { "type": "object", "properties": { "backend": { "enum": ["auto", "file", "sqlite"] } } },
+    "research": { "type": "object", "properties": { "searchProvider": { "enum": ["none", "searxng", "brave"] }, "searxngUrl": { "type": ["string", "null"] }, "braveApiKeyEnv": { "type": "string" }, "timeoutMs": { "type": "integer", "minimum": 1000 }, "maxFetchPerTask": { "type": "integer", "minimum": 0 } } },
+    "companyOs": { "type": "object", "properties": { "enabled": { "type": "boolean" }, "domains": { "type": "array", "items": { "type": "string" } } } },
+    "qualityGates": { "type": "object" }
+  }
+}

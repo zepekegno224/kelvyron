@@ -1,0 +1,12 @@
+{
+  "$id": "authorization.schema.json",
+  "description": "An operation submitted to the Execution Guard.",
+  "type": "object",
+  "required": ["action"],
+  "properties": {
+    "action": { "type": "string", "minLength": 1 },
+    "target": { "type": "string" },
+    "environment": { "type": "string" },
+    "approvalId": { "type": "string" }
+  }
+}

@@ -1,0 +1,3 @@
+#!/bin/sh
+# Bootstrap Orchestrator pre-commit hook (installed non-destructively by "bootstrap install --git-hooks").
+exec node "{{BOOTSTRAP_ROOT}}/hooks/orchestrator-guard.mjs" pre-commit "$@"

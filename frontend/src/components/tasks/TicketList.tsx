@@ -1,0 +1,167 @@
+import { useState, type KeyboardEvent } from 'react';
+import { CalendarClock, ChevronRight, Link2, ListChecks, MessageSquare, ShieldAlert, UserX } from 'lucide-react';
+import type { Approval, Task, TaskStatus, WorkflowRun } from '../../types/domain';
+import { relativeTime, dateTime, dueInfo } from '../../utils/format';
+import { COLLAPSED_BY_DEFAULT, GROUP_ORDER, STATUS_META, ticketKey } from './ticket';
+
+export function StatusIcon({ status, className = 'size-4' }: { status: TaskStatus; className?: string }) {
+  const m = STATUS_META[status];
+  return <m.icon aria-hidden className={`${className} shrink-0 ${m.tone}`} strokeWidth={2} />;
+}
+
+function Initials({ name }: { name: string }) {
+  const letters = name.split(/[-_\s]+/).filter(Boolean).slice(0, 2).map((p) => p[0]).join('').toUpperCase();
+  return <span aria-hidden className="grid size-5 shrink-0 place-items-center rounded-full bg-surface-3 text-[9.5px] font-semibold text-muted">{letters}</span>;
+}
+
+/**
+ * Index of the row to focus after a navigation key, or null when the key is not handled.
+ * `current` is -1 when focus is not on a row; `fromHeader` is then the first row of that group.
+ */
+export function nextRowIndex(key: string, current: number, count: number, fromHeader: number | null = null): number | null {
+  if (!count) return null;
+  switch (key) {
+    case 'Home': return 0;
+    case 'End': return count - 1;
+    case 'ArrowDown': return current < 0 ? (fromHeader ?? 0) : Math.min(count - 1, current + 1);
+    case 'ArrowUp': return current < 0 ? null : Math.max(0, current - 1);
+    default: return null;
+  }
+}
+
+/** Moves focus between ticket rows with the arrow keys, Home and End; ArrowDown on a group header enters that group. */
+function onListKey(e: KeyboardEvent<HTMLDivElement>) {
+  const rows = [...e.currentTarget.querySelectorAll<HTMLElement>('[data-ticket-row]')];
+  const active = document.activeElement as HTMLElement | null;
+  const i = rows.indexOf(active as HTMLElement);
+  let fromHeader: number | null = null;
+  if (i < 0 && active?.hasAttribute('data-group-toggle')) {
+    const first = active.closest('section')?.querySelector<HTMLElement>('[data-ticket-row]');
+    if (!first) return;
+    fromHeader = rows.indexOf(first);
+  }
+  const next = nextRowIndex(e.key, i, rows.length, fromHeader);
+  if (next === null) return;
+  e.preventDefault();
+  rows[next].focus();
+}
+
+/** Priority shown as a tier with its number: high (80 and up), medium (50 and up), low. */
+/** Due date, comment count and criteria progress for a task row or card. Text only. */
+export function TaskBadges({ task }: { task: Pick<Task, 'dueAt' | 'status' | 'commentCount' | 'criteriaSummary'> }) {
+  const due = dueInfo(task.dueAt, task.status === 'COMPLETED' || task.status === 'CANCELLED');
+  const c = task.criteriaSummary;
+  return (
+    <>
+      {due && <span data-testid="due" title={due.title} className={`inline-flex items-center gap-1 ${due.overdue ? 'font-medium text-danger' : ''}`}><CalendarClock aria-hidden className="size-3" />{due.label}</span>}
+      {(task.commentCount ?? 0) > 0 && <span className="inline-flex items-center gap-1" title="Comments and decisions"><MessageSquare aria-hidden className="size-3" />{task.commentCount}<span className="sr-only"> comments</span></span>}
+      {c && c.total > 0 && (c.met > 0 || c.notMet > 0) && <span className="inline-flex items-center gap-1" title="Acceptance criteria met"><ListChecks aria-hidden className="size-3" />{c.met}/{c.total}<span className="sr-only"> criteria met</span></span>}
+    </>
+  );
+}
+
+export function priorityTier(p: number): { label: string; bars: number; tone: string } {
+  if (p >= 80) return { label: 'High', bars: 3, tone: 'bg-danger' };
+  if (p >= 50) return { label: 'Medium', bars: 2, tone: 'bg-warning' };
+  return { label: 'Low', bars: 1, tone: 'bg-faint' };
+}
+
+function Priority({ value }: { value: number }) {
+  const t = priorityTier(value);
+  return (
+    <span className="inline-flex items-center gap-1.5 tabular-nums" title={`${t.label} priority (${value}); higher runs first`}>
+      <span aria-hidden className="inline-flex h-3 items-end gap-px">
+        {[1, 2, 3].map((b) => <span key={b} className={`w-[3px] rounded-[1px] ${b <= t.bars ? t.tone : 'bg-surface-3'}`} style={{ height: `${b * 4}px` }} />)}
+      </span>
+      P{value}<span className="sr-only"> {t.label} priority</span>
+    </span>
+  );
+}
+
+function TicketRow({ task, run, stageTitle, approvals, selected, tabbable, onFocus, onOpen, blocks = 0 }: {
+  task: Task; run: WorkflowRun | null; stageTitle: string | null; approvals: Approval[]; selected: boolean; tabbable: boolean; onFocus: () => void; onOpen: () => void; blocks?: number;
+}) {
+  const pendingApproval = approvals.find((a) => a.status === 'PENDING');
+  return (
+    <li>
+      <button type="button" data-ticket-row={task.id} tabIndex={tabbable ? 0 : -1} onFocus={onFocus} onClick={onOpen} aria-current={selected ? 'true' : undefined}
+        aria-label={`${ticketKey(task.id)} ${task.title}, ${STATUS_META[task.status].label}`}
+        className={`group grid w-full grid-cols-[1rem_minmax(0,1fr)] items-start gap-x-3 gap-y-1 px-4 py-2.5 text-left transition-colors hover:bg-surface-2 focus-visible:bg-surface-2 focus-visible:outline-offset-[-2px] md:grid-cols-[1rem_7.5rem_minmax(0,1fr)_auto] md:items-center ${selected ? 'bg-primary/[0.06]' : ''}`}>
+        <span className="pt-0.5 md:pt-0"><StatusIcon status={task.status} /></span>
+        <span className="hidden truncate font-mono text-[11.5px] text-faint md:block" title={task.id}>{ticketKey(task.id)}</span>
+        <span className="min-w-0">
+          <span className="block truncate text-[13.5px] font-medium text-text">{task.title}</span>
+          <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
+            <span className="font-mono text-[11px] text-faint md:hidden">{ticketKey(task.id)}</span>
+            <span className="rounded border border-border px-1.5 leading-[18px]">{task.type}</span>
+            {run && <span className="truncate">{run.name}{stageTitle ? ` / ${stageTitle}` : ''}</span>}
+            {task.dependencies.length > 0 && <span className="inline-flex items-center gap-1" title="Dependencies"><Link2 aria-hidden className="size-3" />{task.dependencies.length}<span className="sr-only"> dependencies</span></span>}
+            {task.status === 'BLOCKED' && task.blockedReason && <span className="max-w-[16rem] truncate text-warning" title={task.blockedReason}>Blocked: {task.blockedReason}</span>}
+            {blocks > 0 && <span className="rounded bg-surface-3 px-1">Blocks {blocks}</span>}
+            {pendingApproval && <span className="inline-flex items-center gap-1 text-warning"><ShieldAlert aria-hidden className="size-3" />Approval pending</span>}
+            <TaskBadges task={task} />
+          </span>
+        </span>
+        <span className="col-start-2 flex items-center gap-3 text-xs text-muted md:col-start-auto md:justify-end">
+          <Priority value={task.priority} />
+          <span className="inline-flex min-w-0 items-center gap-1.5 md:w-40">
+            {task.assignedAgent ? <><Initials name={task.assignedAgent} /><span className="truncate">{task.assignedAgent}</span></> : <><UserX aria-hidden className="size-4 shrink-0 text-faint" /><span className="italic text-faint">Unassigned</span></>}
+          </span>
+          <time dateTime={task.updatedAt} title={dateTime(task.updatedAt)} className="whitespace-nowrap tabular-nums text-faint md:w-20 md:text-right">{relativeTime(task.updatedAt)}</time>
+        </span>
+      </button>
+    </li>
+  );
+}
+
+/**
+ * Issue-tracker style list: one group per status (attention first), collapsible headers, one row
+ * per ticket. Arrow keys move between rows, Enter opens the ticket.
+ */
+export function TicketList({ tasks, runs, approvals, selected, onOpen, collapseFinished = true, blocksCount }: {
+  tasks: Task[]; runs: WorkflowRun[]; approvals: Approval[]; selected: string | null; onOpen: (id: string) => void; collapseFinished?: boolean;
+  /** Unfinished tasks depending on each task, for the "Blocks N" badge. */
+  blocksCount?: Map<string, number>;
+}) {
+  const [collapsed, setCollapsed] = useState<Set<TaskStatus>>(() => new Set(collapseFinished ? COLLAPSED_BY_DEFAULT : []));
+  const toggle = (s: TaskStatus) => setCollapsed((prev) => { const n = new Set(prev); if (n.has(s)) n.delete(s); else n.add(s); return n; });
+  const runById = new Map(runs.map((r) => [r.id, r]));
+  const [focused, setFocused] = useState<string | null>(null);
+  const groups = GROUP_ORDER.map((s) => [s, tasks.filter((t) => t.status === s).sort((a, b) => b.priority - a.priority)] as const).filter(([, list]) => list.length);
+
+  // Roving tabindex: one row is in the Tab order (last focused, else the selected, else the first visible).
+  const visible = groups.flatMap(([status, list]) => (collapsed.has(status) ? [] : list.map((t) => t.id)));
+  const tabbable = [focused, selected].find((id) => id && visible.includes(id)) ?? visible[0] ?? null;
+
+  return (
+    <div onKeyDown={onListKey} aria-label="Tasks" aria-describedby="ticket-list-help" role="region">
+      <p id="ticket-list-help" className="sr-only">Arrow keys move between tickets, Home and End jump to the first and last, Enter opens a ticket.</p>
+      {groups.map(([status, list]) => {
+        const open = !collapsed.has(status);
+        const id = `ticket-group-${status}`;
+        return (
+          <section key={status} aria-labelledby={`${id}-h`} className="border-t border-border first:border-t-0">
+            <h3 id={`${id}-h`} className="sticky top-12 z-[5] bg-surface-2/95 backdrop-blur">
+              <button type="button" data-group-toggle onClick={() => toggle(status)} aria-expanded={open} aria-controls={id}
+                className="flex h-9 w-full items-center gap-2 px-4 text-left text-[12.5px] font-semibold text-text hover:bg-surface-3">
+                <ChevronRight aria-hidden className={`size-3.5 text-faint transition-transform ${open ? 'rotate-90' : ''}`} />
+                <StatusIcon status={status} className="size-3.5" />
+                {STATUS_META[status].label}
+                <span className="font-normal tabular-nums text-faint">{list.length}</span>
+              </button>
+            </h3>
+            {open && (
+              <ul id={id} aria-label={`${STATUS_META[status].label} tasks`} className="divide-y divide-border">
+                {list.map((t) => {
+                  const run = t.workflowRunId ? runById.get(t.workflowRunId) ?? null : null;
+                  return <TicketRow key={t.id} task={t} run={run} stageTitle={run?.stages.find((s) => s.taskIds.includes(t.id))?.title ?? null}
+                    approvals={approvals.filter((a) => a.taskId === t.id)} selected={selected === t.id} tabbable={tabbable === t.id} blocks={blocksCount?.get(t.id) ?? 0} onFocus={() => setFocused(t.id)} onOpen={() => onOpen(t.id)} />;
+                })}
+              </ul>
+            )}
+          </section>
+        );
+      })}
+    </div>
+  );
+}

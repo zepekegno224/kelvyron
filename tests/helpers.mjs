@@ -1,0 +1,101 @@
+import { DatabaseSync } from 'node:sqlite';
+import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export const REPO = join(dirname(fileURLToPath(import.meta.url)), '..');
+export const CLI = join(REPO, 'runtime', 'cli', 'index.mjs');
+
+// Tests never touch the real ~/.bootstrap: code that runs in-process (or a child that inherits
+// process.env) without an explicit BOOTSTRAP_HOME gets a disposable per-process home.
+if (!process.env.BOOTSTRAP_HOME) process.env.BOOTSTRAP_HOME = mkdtempSync(join(tmpdir(), 'bs-test-home-'));
+
+export function tempDir(prefix = 'bs-') {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  return { dir, cleanup: () => { rmSync(dir, { recursive: true, force: true }); rmSync(`${dir}.home`, { recursive: true, force: true }); } };
+}
+export function writeTree(root, files) {
+  for (const [p, content] of Object.entries(files)) {
+    const f = join(root, p);
+    mkdirSync(dirname(f), { recursive: true });
+    writeFileSync(f, typeof content === 'string' ? content : JSON.stringify(content, null, 2));
+  }
+}
+// Human approver over the trusted terminal channel, as the CLI would construct it.
+export const HUMAN = { name: 'test-owner', channel: 'cli-tty', kind: 'human' };
+
+import { createRuntime } from '../runtime/core/runtime.mjs';
+import { spawnSync } from 'node:child_process';
+
+// Generic work output accepted by the WORK_SCHEMA; criteria are matched by index.
+export const WORK_OK = {
+  summary: 'Scripted summary', content: '## Section\nScripted content.',
+  findings: [{ statement: 'Customer segment size is unknown', level: 'UNKNOWN' }, { statement: 'Assume 10 pilot customers', level: 'ASSUMPTION', limitations: 'not validated' }],
+  assumptions: ['Pilot customers are reachable'], recommendations: ['Interview 10 producers'], researchPlan: ['Survey producers'],
+  criteria: [0, 1, 2, 3].map((i) => ({ criterion: `c${i}`, met: true, evidence: `section ${i} of content` })),
+};
+
+const NO_AGENT = { CLAUDECODE: '', CLAUDE_CODE_ENTRYPOINT: '', BOOTSTRAP_MISSION_ID: '', BOOTSTRAP_AGENT_SESSION: '', CODEX_SANDBOX: '', CODEX_SANDBOX_NETWORK_DISABLED: '', CODEX_THREAD_ID: '', BOOTSTRAP_PROJECT_ROOT: '', BOOTSTRAP_INTERACTION: '' };
+export function scriptedEnv(dir, rules, extra = {}) {
+  const file = join(dir, 'scripted.json');
+  writeFileSync(file, JSON.stringify({ rules, default: { json: WORK_OK } }));
+  return { ...process.env, ...NO_AGENT, BOOTSTRAP_HOME: `${dir}.home`, CLAUDE_CONFIG_DIR: `${dir}.home/claude-config`, CODEX_HOME: `${dir}.home/codex-home`, BOOTSTRAP_ENABLE_SCRIPTED_PROVIDER: '1', BOOTSTRAP_SCRIPTED_FILE: file, OLLAMA_HOST: 'http://127.0.0.1:9', ANTHROPIC_API_KEY: '', OPENAI_API_KEY: '', GEMINI_API_KEY: '', ...extra };
+}
+// Environment with no AI providers at all (Ollama pointed at a closed port).
+export function bareEnv(dir, extra = {}) {
+  return { ...process.env, ...NO_AGENT, BOOTSTRAP_HOME: `${dir}.home`, CLAUDE_CONFIG_DIR: `${dir}.home/claude-config`, CODEX_HOME: `${dir}.home/codex-home`, OLLAMA_HOST: 'http://127.0.0.1:9', ANTHROPIC_API_KEY: '', OPENAI_API_KEY: '', GEMINI_API_KEY: '', BOOTSTRAP_ENABLE_SCRIPTED_PROVIDER: '', ...extra };
+}
+
+// Test fixtures pass their scenario through these variables. The agent sandbox forwards only
+// allowlisted variables (security.agentEnvPassthrough, a global-only setting), so tests list them
+// explicitly; nothing else from the host reaches the fixtures.
+export const TEST_ENV_PASSTHROUGH = ['TEST_AGENT_*', 'FAKE_*', 'BOOTSTRAP_ATTACK_SPEC', 'SCRIPTED_*'];
+export function makeRuntime(dir, env, overrides = {}) {
+  const sec = overrides.security ?? {};
+  const merged = { ...overrides, security: { ...sec, agentEnvPassthrough: sec.agentEnvPassthrough ?? TEST_ENV_PASSTHROUGH } };
+  return createRuntime(dir, { env, overrides: merged });
+}
+
+// Grants every pending approval as the human owner (stands in for the interactive terminal).
+export function grantAll(rt, filter = () => true) {
+  const ids = rt.approvals.list({ status: 'PENDING' }).filter(filter).map((a) => a.id);
+  for (const id of ids) rt.approvals.grant(id, { approver: HUMAN });
+  return ids;
+}
+
+export function git(dir, ...args) {
+  const r = spawnSync('git', args, { cwd: dir, encoding: 'utf8', env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.com' } });
+  if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr}`);
+  return r.stdout.trim();
+}
+export function initRepo(dir, files = { 'README.md': '# demo\n' }) {
+  writeTree(dir, files);
+  git(dir, 'init', '-q', '-b', 'main'); git(dir, 'add', '-A'); git(dir, 'commit', '-q', '-m', 'Initial commit');
+}
+
+export function cli(args, { cwd, env, input } = {}) {
+  const r = spawnSync(process.execPath, [CLI, ...args], { cwd, env, encoding: 'utf8', input, timeout: 60000 });
+  return { code: r.status, out: r.stdout, err: r.stderr };
+}
+
+// Damages one collection on whichever storage backend the runtime uses.
+export function corruptCollection(rt, name) {
+  if (rt.state.storage.kind === 'sqlite') {
+    // A separate connection, as another process or a manual edit would be.
+    const db = new DatabaseSync(rt.state.storage.file);
+    db.prepare("UPDATE items SET data = '{\"broken\":true}' WHERE collection = ?").run(name); db.close();
+  }
+  else writeFileSync(join(rt.paths.state, `${name}.json`), '{"broken": true');
+}
+
+// Paths of a test workspace (protected data lives under <dir>.home, outside the workspace).
+export async function testPaths(dir) { const { projectPaths } = await import('../runtime/core/paths.mjs'); return projectPaths(dir, { BOOTSTRAP_HOME: `${dir}.home` }); }
+
+// Live tests only: like bareEnv, but keeps the user's real provider configuration directories so the
+// real CLI login is visible. Bootstrap itself never mounts them into the sandbox.
+export function liveEnv(dir, extra = {}) {
+  const e = bareEnv(dir, extra);
+  for (const k of ['CLAUDE_CONFIG_DIR', 'CODEX_HOME']) { if (process.env[k]) e[k] = process.env[k]; else delete e[k]; }
+  return e;
+}

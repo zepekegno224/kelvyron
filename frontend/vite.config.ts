@@ -1,0 +1,35 @@
+/// <reference types="vitest/config" />
+import { defineConfig } from 'vite';
+import react from '@vitejs/plugin-react';
+import tailwindcss from '@tailwindcss/vite';
+
+// Live mode: point the dev proxy at a running `bootstrap serve` with BOOTSTRAP_API_TARGET.
+// The read-only API requires a bearer token (BOOTSTRAP_HOME/api/token). The proxy adds it from
+// BOOTSTRAP_API_TOKEN on the server side: the token never reaches the browser bundle or storage.
+const env = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
+const apiTarget = env.BOOTSTRAP_API_TARGET;
+const apiToken = env.BOOTSTRAP_API_TOKEN?.trim();
+
+export default defineConfig({
+  plugins: [react(), tailwindcss()],
+  // The dev server listens on loopback only, and the token is added only to requests the browser
+  // marks as coming from this page (Sec-Fetch-Site: same-origin). A request from another local
+  // process without that header reaches the API without the token (audit A48-03). A local process
+  // can still forge the header: do not run the dev server on a machine shared with other users.
+  server: apiTarget ? {
+    host: '127.0.0.1',
+    proxy: { '/api': { target: apiTarget, changeOrigin: false, configure: (proxy) => {
+      type ProxyReq = { removeHeader(name: string): void; setHeader(name: string, value: string): void };
+      type InReq = { headers: Record<string, string | string[] | undefined> };
+      (proxy as unknown as { on(event: 'proxyReq', fn: (proxyReq: ProxyReq, req: InReq) => void): void }).on('proxyReq', (proxyReq, req) => {
+        proxyReq.removeHeader('authorization');
+        if (apiToken && req.headers['sec-fetch-site'] === 'same-origin') proxyReq.setHeader('Authorization', `Bearer ${apiToken}`);
+      });
+    } } },
+  } : undefined,
+  test: {
+    environment: 'jsdom',
+    setupFiles: ['./tests/setup.ts'],
+    include: ['tests/**/*.test.{ts,tsx}'],
+  },
+});

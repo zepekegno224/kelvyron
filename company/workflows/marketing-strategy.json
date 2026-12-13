@@ -1,0 +1,67 @@
+{
+  "id": "marketing-strategy",
+  "name": "Marketing strategy",
+  "mode": "ANY",
+  "description": "Company OS marketing strategy workflow.",
+  "inputs": [
+    "objective"
+  ],
+  "outputs": [
+    "Positioning Statement",
+    "Marketing Plan",
+    "Editorial Calendar"
+  ],
+  "requiredAgents": [
+    "growth-manager"
+  ],
+  "requiredCapabilities": [],
+  "validationRules": [
+    "evidence levels are declared"
+  ],
+  "approvalGates": [],
+  "completionCriteria": [
+    "All deliverables produced and validated"
+  ],
+  "tasks": [
+    {
+      "key": "positioning",
+      "title": "Define market positioning and brand strategy",
+      "type": "deliverable",
+      "deliverable": "Positioning Statement",
+      "agent": "growth-manager",
+      "dependsOn": [],
+      "acceptanceCriteria": [
+        "Positioning Statement produced with evidence levels for every claim"
+      ]
+    },
+    {
+      "key": "marketing-plan",
+      "title": "Build marketing plan with acquisition channels and growth experiments",
+      "type": "deliverable",
+      "deliverable": "Marketing Plan",
+      "agent": "growth-manager",
+      "dependsOn": [
+        "positioning"
+      ],
+      "acceptanceCriteria": [
+        "Marketing Plan produced with evidence levels for every claim"
+      ]
+    },
+    {
+      "key": "editorial",
+      "title": "Plan editorial calendar and community approach",
+      "type": "deliverable",
+      "deliverable": "Editorial Calendar",
+      "agent": "content-writer",
+      "dependsOn": [
+        "positioning"
+      ],
+      "acceptanceCriteria": [
+        "Editorial Calendar produced with evidence levels for every claim"
+      ]
+    }
+  ],
+  "version": "1.0.0",
+  "trigger": "manual",
+  "failurePolicy": "STOP"
+}

@@ -1,0 +1,23 @@
+{
+  "$id": "manifest.schema.json",
+  "type": "object",
+  "required": ["bootstrapVersion", "installedAt", "files"],
+  "properties": {
+    "bootstrapVersion": { "type": "string" },
+    "installedAt": { "type": "string" },
+    "updatedAt": { "type": "string" },
+    "files": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["path", "strategy", "sha256"],
+        "properties": {
+          "path": { "type": "string" },
+          "strategy": { "enum": ["create", "append-block", "merge-json", "merge-toml-block", "chain-hook"] },
+          "sha256": { "type": "string" },
+          "backup": { "type": ["string", "null"] }
+        }
+      }
+    }
+  }
+}

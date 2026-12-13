@@ -1,0 +1,121 @@
+# Implementation status
+
+Status as of 2026-12-13 for version 2.1.0.
+
+Legend:
+- PASS: implemented and covered by a test that was run and passed.
+- PARTIAL: implemented, with known gaps listed.
+- SKIP: not run, because it needs credentials, an external account or explicit authorization.
+- UNKNOWN: implemented but never exercised against the real external system.
+- MISSING: not implemented.
+
+Full suite: 342 tests, 342 pass, 0 fail (Node 24, Linux, bubblewrap 0.9.0), with forced file storage and forced SQLite. Claude Code live tests re-run during audit 4.13 (after remediation cycle 2.13, user authorized, budget cap 1 USD per mission, no remote): 3/3 pass, including the guard hook blocking `git push origin main` and the disguised `git -C . push origin main` in a real session. Claude Code managed missions: supervised, live-verified. Codex live not run (fails closed on this host). Final audit 4.13: ACCEPT at Level A; remaining findings are listed as known limitations in docs/security.md.
+
+## Core runtime
+
+| Capability | Status | Evidence |
+| --- | --- | --- |
+| CLI (59 commands, exit codes, JSON output) | PASS | tests/acceptance/cli-scenarios.test.mjs, docs/cli-reference.md generated from the command table |
+| Persistent state (atomic writes, locks, revisions, checksums) | PASS | tests/unit/state-task-workflow.test.mjs, tests/recovery/recovery.test.mjs (4 concurrent processes) |
+| Task engine (dependencies, priorities, lifecycle) | PASS | unit and performance tests |
+| Workflow engine (built in and project workflows, sub workflows) | PASS | tests/integration/workflow-execution.test.mjs |
+| Validation engine and quality gates | PASS | integration and security tests |
+| Adaptive parallelism (default max 5) | PASS | tests/integration/delegation-parallel.test.mjs |
+| Delegation and agent contracts (17 agents) | PASS | delegation tests, docs/agent-reference.md |
+| Recovery, checkpoints, idempotency | PASS | tests/recovery/recovery.test.mjs |
+| Reports (ACTIVE.md and 9 report kinds) | PASS | acceptance tests |
+| Load testing | PASS | `npm run test:load` (scripts/perf.mjs): 2000 tasks created in 1.5 s, 199 dependencies in 14.3 s, ready() in 14 ms, 150 AI tasks (scripted provider) in 13.7 s (11 tasks/s), 5000 audit entries in 3.4 s, 8 processes x 100 locked updates with no lost update |
+| Endurance (soak) testing | PASS | `node --expose-gc scripts/perf.mjs soak 120`: 2 minutes, 47 workflow cycles, 517 tasks, no errors, no leftover locks, audit chain valid, heap growth 1.7 MB between halves. The 300 second `npm run test:soak` default has not been run |
+| Large state scalability | PASS on SQLite, PARTIAL on file | with 2000 tasks a dependency change takes about 1.3 ms on SQLite and about 64 ms on file storage (each file write rewrites the whole collection). Load test on SQLite: 199 dependencies in 0.56 s (14.3 s on file), 150 AI tasks in 6.6 s (22.6 tasks/s). Soak on SQLite, 2 minutes: 100 cycles, 1100 tasks, no errors, no leftover locks, audit valid, heap growth 4.2 MB between halves |
+| Default backend | PASS | new projects get SQLite, pinned in config at init; projects with JSON state stay on file storage (sqlite-storage test) |
+| Migration from SQLite back to file storage | PASS | file to SQLite, back to file, then SQLite again; stale copies moved to a backup folder, work done in between preserved (sqlite-storage test) |
+| SQLite storage | PASS | tests/integration/sqlite-storage.test.mjs: incremental writes, rollback on invalid record, tamper detection, checkpoint restore, 6 processes x 40 updates, CLI migration from file storage |
+| PostgreSQL storage | MISSING | not implemented |
+
+## Governance and security
+
+| Capability | Status | Evidence |
+| --- | --- | --- |
+| Execution classes and operation catalog (unknown is SENSITIVE) | PASS | tests/security/p0-governance.test.mjs |
+| Signed approvals, trusted channel, agent sessions cannot approve | PASS | p0-governance tests |
+| Hash chained audit log, tamper detection | PASS | p0-governance tests |
+| Keyed audit log (per-entry HMAC, signed head against truncation) | PASS | p0-governance tests |
+| Agent trust boundary: bubblewrap sandbox for every mission, protected data outside the workspace, approval broker | PASS | tests/security/agent-boundary.test.mjs: a hostile agent under real isolation, 35 attacks, positive control outside the sandbox. LIVE with Claude Code (mission, continuation, guard hook through the broker) |
+| Approvals bound to task and mission context | PASS | agent-boundary tests (other task, other target, other action, reuse, expiry) |
+| Project config integrity for executable settings | PASS | agent-boundary tests |
+| Legacy layout relocation (`bootstrap security relocate`) | PASS | agent-boundary tests, temporary projects only; not run on any real project |
+| Codex missions inside the agent sandbox | FAIL on this host (fail closed, verified live 2026-12-12) | Codex cannot start its own bubblewrap sandbox inside Bootstrap's (nested user namespaces blocked by AppArmor); the mission fails closed with an explicit reason. See docs/security.md |
+| V-01 Workspace-derived execution (quality gates, detected tests) sandboxed, never on the host | PASS | tests/security/remediation.test.mjs (configured gate and detected `npm test` through runTask) |
+| V-02 Network namespace, host sockets masked, controlled egress proxy | PASS | remediation tests (Docker socket, system bus, X11, abstract socket, localhost, host socket, direct TCP and DNS, proxy refusals), self-test (22 probes) |
+| V-03 Private provider home; real provider directories unreachable | PASS | remediation tests |
+| V-04 Sensitive workspace configuration changes force REVIEW | PASS | remediation tests |
+| V-05 Home credentials unreachable, minimal credential injection | PASS | remediation tests; Claude Code token injection verified LIVE |
+| V-06 Environment allowlist | PASS | remediation tests |
+| H1 Read-only reviews enforced by the operating system | PASS | remediation tests (11 write techniques) and agent-providers tests |
+| H5 Concurrent missions: serialization or worktree isolation | PASS | remediation tests (non-git serialization, worktree isolation, approvals, cancellation) |
+| V-07 Relocation without links or special files | PASS | remediation tests |
+| V-08 Approval field validation and quoted prompt | PASS | remediation tests |
+| V-09 Broker uses task-bound approvals only | PASS | remediation tests |
+| V-11 Self-test covers the real boundary, missing probe fails | PASS | agent-boundary tests and every mission start |
+| M2 Agent-reported versus verified; missing verdict is a conflict | PARTIAL | `<path> exists` criteria verified; other criteria remain AGENT_REPORTED |
+| M3 Closed tasks cannot be continued; validation marked stale | PASS | agent-providers and live tests |
+| M4 Interrupted AUTHORIZED, VALIDATED and RUNNING missions recovered | PASS | remediation tests |
+| N-01 Workspace config cannot choose destinations or credential variables; untrusted file ignored | PASS | tests/security/remediation-c2.test.mjs (audit PoC with a listener and a synthetic secret, redirects, URL forms) |
+| N-05 Approver passphrase; no self-grant through a fake terminal; high-risk grants disabled in AGENT_FIRST | PASS (same-user limit remains) | remediation-c2 tests through script(1) |
+| N-04 Inter-process workspace and task locks | PASS | remediation-c2 multi-process tests (8 racing processes, SIGKILL, pid reuse, aliases) |
+| N-02 Structural socket masking, uncached scan of bound trees | PARTIAL | real sandbox tests; late sockets inside the workspace remain reachable (documented) |
+| N-03 Integrity manifest with ctime, extended review classification | PASS | remediation-c2 tests |
+| N-06 Interactive sessions with full supervision | PASS (fixture), UNKNOWN live | real sandbox tests with an interactive fixture; no real provider session run |
+| N-07 Codex credential without refresh token | PASS (copy), UNKNOWN (Codex behavior) | remediation-c2 tests with a synthetic auth.json |
+| N-08 Audit head mandatory, no silent key regeneration | PASS | remediation-c2 tests |
+| N-09 Allow-list address validation | PASS | remediation-c2 tests (incl. DNS answers) |
+| N-10 Safe worktree path | PASS | remediation-c2 tests |
+| N-11 One environment passthrough policy | PASS | remediation-c2 tests (real sandbox) |
+| C2-01 / C41-01 Untrusted project config cannot pick host commands (allowlist, custom providers) | PASS (implementer tests; independent re-audit pending) | remediation-c22, audit-c2-fixes |
+| C41-02 init never trusts a pre-existing config; trust bound to the reviewed digest | PASS (implementer tests; independent re-audit pending) | remediation-c22 |
+| C2-02 / C41-04 / C41-06 Research address policy, no env proxy, special-purpose ranges | PASS (implementer tests; independent re-audit pending) | remediation-c22, audit-c2-fixes |
+| C2-03 / C41-03 Audit anchor outside the audit directory (rollback, replay, cross-project, latch) | PARTIAL: holds against sandboxed agents and audit-directory rollback, not against an unconfined same-user process (C2-04) | remediation-c22 |
+| C41-05 Crash-consistent audit append and acknowledged recovery | PASS (implementer tests; independent re-audit pending) | remediation-c22 |
+| Separate system identity for the approval service | MISSING | needs root; not available. See docs/security.md, limits |
+| Secret redaction (logs, reports, agent output) | PASS | security tests |
+| Authority hierarchy | PASS | security tests |
+| Git adapter, Git Guard, commit message policy | PASS | tests/security/hooks-git.test.mjs |
+| Branch conflict detection without touching the working tree | PASS | hooks-git test |
+| Git hooks (pre-commit, commit-msg, pre-push) | PARTIAL | tested; a user can always bypass them with git options |
+| Claude Code PreToolUse guard hook | PASS | recorded inputs in the suite, and LIVE: a real Claude Code session was blocked from `git push` and the denial was audited (tests/live/claude-code.live.mjs) |
+
+## Providers
+
+| Provider | Status | Evidence |
+| --- | --- | --- |
+| Ollama (local AI) | PASS | tests/live/ollama.live.mjs ran: schema failure on the primary model, fallback model completed, validation PASS |
+| Scripted test provider | PASS | unit and acceptance tests |
+| Anthropic API | UNKNOWN | implemented, no key available, never called |
+| OpenAI API | UNKNOWN | implemented, no key available, never called |
+| Gemini API | UNKNOWN | implemented, no key available, never called |
+| Claude Code agent missions | PASS (LIVE re-run after remediation cycle 2, with /home, /opt, /var, /snap masked) | mocked: tests/integration/agent-providers.test.mjs; LIVE inside the 2.1 sandbox (network namespace, egress proxy, private home, access token only): mission, live events, session continuation, guard hook |
+| Codex agent missions | FAIL (fail closed) | mocked tests pass; LIVE inside the 2.1 sandbox the mission is refused with PERMISSION_DENIED because Codex cannot nest its own sandbox on this host. Not supported for managed missions here |
+| Cross-provider review workflow | PARTIAL | mocked (agreement and conflict escalation) PASS; the earlier live run predates the 2.1 sandbox and is not repeated, because Codex now fails closed |
+| Interactive agent sessions | UNKNOWN | `bootstrap mission interactive` implemented; needs a terminal, not tested automatically |
+| Codex native hooks | MISSING | Codex supports hooks but Bootstrap does not inject them; Codex missions rely on its sandbox and post-run verification |
+| Claude Agent SDK / Codex SDK | NOT_APPLICABLE | not installed; Bootstrap uses the CLI protocols directly |
+| Generic command agent provider | PASS | tests/integration/agent-mission.test.mjs (incl. timeout and cancellation) |
+| Web research (fetch, SearXNG and Brave search) | PASS | tests/integration/web-research.test.mjs against a local server: approval per host, private address blocking, redirect, type, size and timeout limits, automatic gathering for research tasks |
+| Web research against the real internet | UNKNOWN | not run: it needs a search provider and your approval for outbound requests |
+
+## Company OS and STARTUP_MODE
+
+| Capability | Status | Evidence |
+| --- | --- | --- |
+| Startup launch workflow (36 tasks, 7 decision gates) | PASS | tests/acceptance/startup.test.mjs |
+| Evidence levels and source checking | PASS | startup acceptance tests |
+| Company OS optional outside STARTUP_MODE | PASS | workflow-execution test |
+| Domain workflows (marketing, sales, finance, customer success, operations) | PARTIAL | definitions load and marketing planning is tested; the startup workflow runs them as sub workflows with the scripted provider; output quality with real models not assessed |
+
+## Installation and migration
+
+| Capability | Status | Evidence |
+| --- | --- | --- |
+| Non destructive installer (merge, backup, manifest, rollback) | PASS | tests/integration/installer-migration.test.mjs |
+| v2 to v2.1 migration (dry run, apply with approval, rollback) | PASS | installer-migration tests |
+| Install into the user's real ~/.claude configuration | SKIP | not performed; tests use temporary homes |

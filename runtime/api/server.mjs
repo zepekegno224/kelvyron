@@ -1,0 +1,716 @@
+// Read-only local HTTP API for the web frontend (docs/frontend-api-contract.md).
+// node:http only, no dependencies. The server is a thin read model over the same runtime the CLI
+// builds: it never authorizes, approves, executes missions, runs provider checks or writes project
+// state. Approval decisions over HTTP are disabled (they stay on the trusted CLI channel).
+import { createServer } from 'node:http';
+import { randomBytes, timingSafeEqual, createHash, createHmac } from 'node:crypto';
+import { lstatSync, mkdirSync, chmodSync, unlinkSync } from 'node:fs';
+import { join } from 'node:path';
+import { createRuntime, VERSION } from '../core/runtime.mjs';
+import { globalHome } from '../core/paths.mjs';
+import { atomicWrite } from '../core/util/fs.mjs';
+import { redact, redactString } from '../security/secret-redaction.mjs';
+import { isApproverConfigured } from '../security/approver-secret.mjs';
+import { criteriaStatus, storedComments, interventionApprovalId } from '../core/task-engine/task-annotations.mjs';
+
+export const API_BASE = '/api/v1';
+export const DEFAULT_PORT = 7878;
+export const LIMITS = Object.freeze({
+  maxHeaderBytes: 8 * 1024, requestTimeoutMs: 10_000, headersTimeoutMs: 3_000, keepAliveTimeoutMs: 5_000,
+  idleSocketMs: 5_000, connectionsCheckMs: 500,
+  maxConnections: 64, hardMaxConnections: 256, maxInFlight: 4, maxRequestsPerSocket: 100,
+});
+// Cursor pagination of the list endpoints (docs/frontend-api-contract.md, "Pagination").
+// maxActivityScan bounds how many of the newest audit entries /activity pages over; beyond it the
+// page says truncated:true instead of dropping entries silently. maxAttention bounds the pending
+// approvals returned by /attention (pendingTotal and truncated always tell the full count).
+export const PAGING = Object.freeze({
+  defaultLimit: 100, maxLimit: 500, maxCursorChars: 512, maxCursorKeyChars: 200, maxActivityScan: 50_000, maxAttention: 1000,
+});
+export const CAPABILITIES = Object.freeze({ events: false, approvalDecisions: false });
+
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
+export const isLoopbackAddress = (h) => LOOPBACK_HOSTS.has(String(h).toLowerCase()) || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(String(h));
+
+// ---------------------------------------------------------------- token
+
+// A fresh random token per server start, stored 0600 in BOOTSTRAP_HOME/api/token (directory 0700).
+// The token is never printed or logged; only its file path is.
+export function tokenFile(env = process.env) { return join(globalHome(env), 'api', 'token'); }
+export function createToken(env = process.env, token) {
+  const dir = join(globalHome(env), 'api');
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const st = lstatSync(dir);
+  if (st.isSymbolicLink() || !st.isDirectory()) throw new Error('the API token directory is not a plain directory; refusing to write the token');
+  if (typeof process.getuid === 'function' && st.uid !== process.getuid()) throw new Error('the API token directory is owned by another user; refusing to write the token');
+  chmodSync(dir, 0o700);
+  token ??= randomBytes(32).toString('base64url');
+  const file = tokenFile(env);
+  atomicWrite(file, `${token}\n`, 0o600);
+  chmodSync(file, 0o600);
+  return { token, file };
+}
+
+const digest = (s) => createHash('sha256').update(String(s)).digest();
+// Constant time: both sides are hashed to a fixed length first, so neither length nor content leaks.
+export function tokenMatches(header, token) {
+  if (typeof header !== 'string' || !header.startsWith('Bearer ')) return false;
+  return timingSafeEqual(digest(header.slice(7).trim()), digest(token));
+}
+
+// ---------------------------------------------------------------- read models
+
+const iso = (v) => (typeof v === 'string' && v ? v : null);
+const strs = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []);
+const RUN_STATUS = { RUNNING: 'RUNNING', COMPLETED: 'COMPLETED', FAILED: 'FAILED', CANCELLED: 'CANCELLED', WAITING_APPROVAL: 'BLOCKED', BLOCKED: 'BLOCKED', PENDING: 'PENDING' };
+const AGENT_STATUS = { CREATED: 'INACTIVE', REGISTERED: 'INACTIVE', DISABLED: 'INACTIVE', AVAILABLE: 'IDLE', COMPLETED: 'IDLE', FAILED: 'IDLE', ASSIGNED: 'ACTIVE', RUNNING: 'ACTIVE', WAITING: 'ACTIVE', REVIEW: 'ACTIVE' };
+
+function status(rt) {
+  const project = rt.state.getSingleton('project');
+  const warnings = [...(rt.configWarnings ?? []).map(String)];
+  if (!project) warnings.push('Workspace not initialized: run "bootstrap init".');
+  warnings.push('Read-only API: approval decisions and all actions stay on the CLI.');
+  return {
+    version: VERSION, available: true, storage: rt.state.storage.kind === 'sqlite' ? 'sqlite' : 'file',
+    interactionModel: rt.config.interaction === 'AGENT_FIRST' ? 'AGENT_FIRST' : rt.config.interaction === 'CLI_FIRST' ? 'CLI_FIRST' : null,
+    capabilities: { ...CAPABILITIES }, warnings, checkedAt: new Date().toISOString(),
+  };
+}
+
+function projects(rt) {
+  const p = rt.state.getSingleton('project');
+  if (!p) return [];
+  const profile = rt.state.getSingleton('profile');
+  const types = profile?.classification?.types ?? [];
+  return [{
+    id: rt.paths.projectId, name: String(p.name ?? rt.paths.projectId), root: rt.paths.root, mode: p.mode ?? null,
+    type: types.length === 1 ? types[0] : types.length > 1 ? 'MIXED_PROJECT' : 'UNKNOWN_PROJECT',
+    classificationConfidence: typeof profile?.classification?.confidence === 'number' ? profile.classification.confidence : null,
+    status: p.activeWorkflowRun ? 'ACTIVE' : 'IDLE', objective: p.objective ?? null,
+    activeWorkflowRun: p.activeWorkflowRun ?? null, lastActivityAt: iso(p.updatedAt),
+  }];
+}
+
+// Annotation summaries carried by every task read model (lists, detail, graph nodes).
+const dueAt = (t) => (typeof t.dueAt === 'string' && t.dueAt.length <= 40 ? t.dueAt : null);
+const annotationSummary = (t) => {
+  const crit = criteriaStatus(t); const comments = storedComments(t);
+  return {
+    dueAt: dueAt(t), commentCount: comments.length, decisionCount: comments.filter((c) => c.kind === 'decision').length,
+    criteriaSummary: { total: crit.length, met: crit.filter((c) => c.status === 'MET').length, notMet: crit.filter((c) => c.status === 'NOT_MET').length },
+    interventionApprovalId: interventionApprovalId(t),
+  };
+};
+
+const taskView = (t, projectId) => ({
+  id: t.id, title: t.title, objective: t.objective ?? '', projectId, type: t.type, mode: t.mode, status: t.status,
+  priority: { score: typeof t.priority?.score === 'number' ? t.priority.score : 0 },
+  assignedAgent: t.assignedAgent ?? null, provider: typeof t.provider === 'string' ? t.provider : null,
+  dependencies: strs(t.dependencies), expectedOutputs: strs(t.expectedOutputs), acceptanceCriteria: strs(t.acceptanceCriteria),
+  workflowRunId: t.workflowRunId ?? null, attempts: Number.isFinite(t.attempts) ? t.attempts : 0,
+  history: (Array.isArray(t.history) ? t.history : []).slice(-100).map((h) => ({ at: h.at, from: h.from ?? null, to: h.to, by: h.by ?? 'unknown', ...(typeof h.reason === 'string' ? { reason: h.reason } : {}) })),
+  blockedReason: typeof t.blockedReason === 'string' ? t.blockedReason : null,
+  ...annotationSummary(t),
+  createdAt: t.createdAt, updatedAt: t.updatedAt,
+});
+
+// Run status recomputed without writing (WorkflowEngine.refresh would persist a change).
+function runStatus(run, list) {
+  if (run.status === 'CANCELLED') return 'CANCELLED';
+  if (list.length && list.every((t) => t.status === 'COMPLETED' || t.status === 'CANCELLED')) return 'COMPLETED';
+  if (list.some((t) => t.status === 'FAILED' && t.attempts > (t.retryPolicy?.maxRetries ?? 0)) && run.failurePolicy === 'STOP') return 'FAILED';
+  if (list.some((t) => t.status === 'BLOCKED' && String(t.blockedReason ?? '').startsWith('awaiting approval'))) return 'BLOCKED';
+  return RUN_STATUS[run.status] ?? 'PENDING';
+}
+function runView(rt, all, run) {
+  const list = all.filter((t) => t.workflowRunId === run.id);
+  let def = null; try { def = rt.workflows.get(run.workflowId); } catch { /* definition removed */ }
+  const byId = new Map(list.map((t) => [t.id, t]));
+  const steps = def?.tasks ?? Object.keys(run.taskMap ?? {}).map((key) => ({ key }));
+  const stages = steps.filter((s) => run.taskMap?.[s.key]).map((s) => {
+    const t = byId.get(run.taskMap[s.key]);
+    return { key: s.key, title: s.title ?? t?.title ?? s.key, kind: s.parallel ? 'PARALLEL' : 'SEQUENTIAL', status: t?.status ?? 'DRAFT',
+      taskIds: t ? [t.id] : [], agents: t?.assignedAgent ? [t.assignedAgent] : s.agent ? [s.agent] : [], dependsOn: strs(s.dependsOn), gate: s.gate ?? null };
+  });
+  const done = list.filter((t) => t.status === 'COMPLETED' || t.status === 'CANCELLED').length;
+  return {
+    id: run.id, workflowId: run.workflowId, name: def?.name ?? run.workflowId, projectId: rt.paths.projectId,
+    status: runStatus(run, list), progress: list.length ? done / list.length : 0,
+    currentStage: stages.find((s) => s.status !== 'COMPLETED' && s.status !== 'CANCELLED')?.key ?? null, stages,
+    validation: list.filter((t) => t.validation?.status && t.validation.status !== 'UNKNOWN').map((t) => ({ rule: `task ${t.id}`, status: ['PASS', 'FAIL', 'SKIP'].includes(t.validation.status) ? t.validation.status : 'UNKNOWN' })),
+    blockers: list.filter((t) => t.status === 'BLOCKED' && !/depend/i.test(String(t.blockedReason ?? ''))).map((t) => `${t.id}: ${t.blockedReason ?? 'blocked'}`),
+    startedAt: iso(run.startedAt), updatedAt: run.updatedAt ?? run.startedAt ?? '',
+  };
+}
+
+function agentView(contracts, all, a) {
+  const c = contracts.get(a.id) ?? {};
+  const results = all.filter((t) => t.assignedAgent === a.id && (t.status === 'COMPLETED' || t.status === 'FAILED'))
+    .sort((x, y) => String(y.updatedAt).localeCompare(String(x.updatedAt))).slice(0, 5)
+    .map((t) => ({ taskId: t.id, status: t.status, at: t.completedAt ?? t.updatedAt }));
+  return { id: a.id, name: a.name, domain: a.domain, mission: c.mission ?? '', status: AGENT_STATUS[a.status] ?? 'INACTIVE',
+    lifecycle: a.status, requiredCapabilities: strs(c.requiredCapabilities), provider: null, assignedTaskIds: strs(a.activeTasks), recentResults: results };
+}
+
+// Provider status comes only from what is already known: configuration presence (environment
+// variable set or not, never its value) and the result persisted by the last "bootstrap provider
+// check". The API never runs a health check, a network probe or a provider binary.
+function providers(rt) {
+  const persisted = Object.fromEntries(rt.state.list('providers').map((p) => [p.id, p]));
+  const missions = (() => { try { return rt.missions.list(); } catch { return []; } })();
+  const active = (id) => missions.filter((m) => m.provider === id && /RUNNING|STARTING|WAITING/.test(String(m.status))).length;
+  const lastCheck = (h) => (h?.at ? `Status from the last "bootstrap provider check" at ${h.at}.` : 'Never checked: run "bootstrap provider check" in a terminal.');
+  const out = [];
+  for (const [id, p] of rt.aiProviders) {
+    const h = persisted[id]?.health;
+    const configured = (() => { try { return p.isConfigured(); } catch { return false; } })();
+    const availability = h ? (/HEALTHY|DEGRADED/.test(h.status) ? 'AVAILABLE' : h.status === 'NOT_CONFIGURED' ? 'NOT_CONFIGURED' : 'UNAVAILABLE') : configured ? 'UNKNOWN' : 'NOT_CONFIGURED';
+    out.push({ id, name: id, kind: 'ai', availability, version: null,
+      auth: !p.remote ? 'NOT_REQUIRED' : h && /HEALTHY|DEGRADED/.test(h.status) ? 'AUTHENTICATED' : 'UNKNOWN',
+      capabilities: Object.entries(p.capabilities?.() ?? {}).filter(([, v]) => v).map(([k]) => k),
+      selectionPolicy: null, activeMissions: null, limitations: [lastCheck(h)] });
+  }
+  for (const [id, p] of rt.agentProviders) {
+    const h = persisted[id]?.health;
+    const availability = !h ? 'UNKNOWN' : h.status === 'AVAILABLE' || h.status === 'NOT_AUTHENTICATED' ? 'AVAILABLE' : 'UNAVAILABLE';
+    const caps = (() => { try { return p.capabilities(); } catch { return {}; } })();
+    out.push({ id, name: id, kind: 'agent', availability,
+      version: h?.status === 'AVAILABLE' && typeof h.detail === 'string' ? h.detail.split(';')[0].slice(0, 80) : null,
+      auth: h?.status === 'NOT_AUTHENTICATED' ? 'NOT_AUTHENTICATED' : 'UNKNOWN',
+      capabilities: Object.entries(caps).filter(([, v]) => v?.supported).map(([k]) => k),
+      selectionPolicy: null, activeMissions: active(id), limitations: [lastCheck(h)] });
+  }
+  return out;
+}
+
+function approvalAuditRefs(rt) {
+  const auditRefs = new Map();
+  try { for (const e of rt.audit.read({ type: 'approval.requested' })) if (e.data?.id) auditRefs.set(e.data.id, e.id); } catch { /* audit unreadable */ }
+  return auditRefs;
+}
+function approvalView(auditRefs, a) {
+  return {
+    id: a.id, status: a.status, action: a.action, class: a.class, target: a.target, environment: a.environment, scope: a.scope,
+    requestedBy: a.requestedBy, requestedAt: a.requestedAt, expiresAt: a.expiresAt ?? null, taskId: a.context?.taskId ?? null,
+    context: a.reason ? `Requester reason (unverified): ${a.reason}` : null, auditRef: auditRefs.get(a.id) ?? null,
+    decidedBy: a.approver?.name ?? null, integrity: a.integrity ?? 'UNKNOWN',
+  };
+}
+
+function securityReport(rt) {
+  const now = new Date().toISOString();
+  const caps = [];
+  const add = (id, name, area, st, detail) => caps.push({ id, name, area, status: st, detail, verifiedAt: st === 'UNKNOWN' ? null : now });
+  const a = rt.audit.verify();
+  add('keyed-audit', 'Keyed audit log', 'audit', !a.valid ? 'FAIL' : rt.audit.key ? 'PASS' : 'UNKNOWN', a.valid ? `${a.entries} entries, chain intact${rt.audit.key ? ', signed' : ', no signing key loaded'}` : `integrity problem: ${a.reason}`);
+  const list = rt.approvals.list();
+  const tampered = list.filter((x) => x.integrity === 'TAMPERED');
+  add('approval-signatures', 'Approval record signatures', 'approvals', tampered.length ? 'FAIL' : 'PASS', tampered.length ? `${tampered.length} tampered record(s)` : `${list.length} record(s) verified`);
+  const configured = isApproverConfigured(rt.env);
+  add('approval-identity', 'Approver passphrase', 'approvals', configured ? 'PASS' : 'FAIL', configured ? 'configured (secret not exposed)' : 'not configured: run "bootstrap approval passphrase" in a terminal');
+  const integ = rt.state.verifyIntegrity();
+  const bad = integ.filter((r) => r.status !== 'PASS');
+  add('state-integrity', 'State integrity', 'state', bad.length ? 'FAIL' : 'PASS', bad.length ? `invalid collections: ${bad.map((r) => r.collection).join(', ')}` : `${integ.length} collection(s) valid`);
+  for (const [id, name, area] of [['sandbox', 'Agent sandbox', 'isolation'], ['egress-proxy', 'Egress proxy', 'network'], ['filesystem-isolation', 'Filesystem isolation', 'isolation'], ['env-allowlist', 'Environment allowlist', 'isolation'], ['workspace-manifest', 'Workspace manifest', 'workspace'], ['approval-broker', 'Sandbox approval broker', 'approvals']]) {
+    add(id, name, area, 'UNKNOWN', 'Not verified by the read-only API. Run "bootstrap doctor" in a terminal.');
+  }
+  add('web-approval-channel', 'Web approval channel', 'approvals', 'SKIP', 'Disabled: approval decisions are only accepted on the trusted CLI channel.');
+  return {
+    capabilities: caps, knownVulnerabilities: [],
+    residualRisks: [
+      'The API token file is readable by any process running as the same OS user.',
+      'Provider status reflects the last "bootstrap provider check", not a live probe.',
+      'Isolation capabilities are reported UNKNOWN until verified on the CLI.',
+    ],
+    selfTestAt: null,
+  };
+}
+
+const CATEGORY = [[/^(task|delegation|mission)\./, 'task'], [/^workflow\./, 'workflow'], [/^agent\./, 'agent'], [/^approval\./, 'approval'], [/^(provider|ai|model)\./, 'provider'], [/^(security|guard|sandbox|audit|integrity|egress|authority)\./, 'security']];
+const SUBJECT_KEYS = ['id', 'taskId', 'runId', 'missionId', 'approvalId'];
+const SAFE_KEYS = ['id', 'taskId', 'runId', 'missionId', 'workflowId', 'action', 'target', 'status', 'from', 'to', 'class', 'environment', 'provider'];
+function activityView(e) {
+  const type = String(e.type ?? 'unknown');
+  const category = CATEGORY.find(([re]) => re.test(type))?.[1] ?? 'runtime';
+  const severity = /tamper|integrity|violation/.test(type) ? 'critical' : /denied|reject|fail|error/.test(type) ? 'error' : /block|revok|expire|cancel/.test(type) ? 'warning' : 'info';
+  const d = e.data && typeof e.data === 'object' ? e.data : {};
+  const facts = SAFE_KEYS.filter((k) => ['string', 'number', 'boolean'].includes(typeof d[k])).map((k) => `${k}=${String(d[k]).slice(0, 120)}`);
+  return { id: e.id, type, category, severity, securityCritical: category === 'security' || severity === 'critical',
+    message: `${type} by ${String(e.actor ?? 'unknown').slice(0, 120)}${facts.length ? ` (${facts.join(', ')})` : ''}`,
+    subject: SUBJECT_KEYS.map((k) => d[k]).find((v) => typeof v === 'string') ?? null, at: e.at };
+}
+
+// ---------------------------------------------------------------- pagination
+//
+// Every list endpoint answers { items, page: { limit, nextCursor, total, truncated } }.
+// Each list has a fixed, total sort order on a key tuple that ends with the record id, so the order
+// is deterministic. The cursor is the key tuple of the last item of the previous page; the next page
+// starts strictly after it, so a deleted cursor item never breaks paging and no item is repeated.
+// Cursors are opaque: base64url(JSON) "." base64url(HMAC-SHA256 truncated to 16 bytes) under a
+// random key held in memory by this server instance (no server-side state, nothing persisted). A
+// tampered, foreign, malformed or over-long cursor is refused with 400 and never echoed. Cursors are
+// bound to the endpoint and its filter, and stop working when the server restarts.
+
+const TASK_STATUSES = ['DRAFT', 'READY', 'BLOCKED', 'RUNNING', 'REVIEW', 'COMPLETED', 'FAILED', 'CANCELLED'];
+const APPROVAL_STATUSES = ['PENDING', 'APPROVED', 'REJECTED', 'REVOKED', 'CONSUMED', 'EXPIRED'];
+const str0 = (v) => (typeof v === 'string' ? v : '');
+
+const cmpVal = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+// dirs: one entry per key position, 1 ascending or -1 descending.
+const tupleCmp = (dirs) => (a, b) => { for (let i = 0; i < dirs.length; i++) { const c = cmpVal(a[i], b[i]); if (c) return c * dirs[i]; } return 0; };
+
+/**
+ * List specs. key(raw) returns the sort tuple (strings and numbers only, id last), dirs the direction
+ * per position, view(ctx, raw) the whitelisted read model, status(raw) the value filtered by ?status=.
+ */
+export const LISTS = {
+  '/projects': {
+    tag: 'p', dirs: [1], key: (p) => [str0(p.id)], load: (rt) => ({ rows: projects(rt), view: (x) => x }),
+  },
+  '/tasks': {
+    // Newest created first, then id descending. Tasks created during a walk sort before the cursor:
+    // they appear on the next load from the first page, and the walk neither repeats nor skips items.
+    tag: 't', dirs: [-1, -1], statuses: TASK_STATUSES, status: (t) => t.status,
+    key: (t) => [str0(t.createdAt), str0(t.id)],
+    load: (rt) => ({ rows: rt.tasks.list(), view: (t) => taskView(t, rt.paths.projectId) }),
+  },
+  '/workflow-runs': {
+    // Newest started first, then id descending.
+    tag: 'w', dirs: [-1, -1], key: (r) => [str0(r.startedAt), str0(r.id)],
+    load: (rt) => { const all = rt.tasks.list(); return { rows: rt.workflows.runs(), view: (r) => runView(rt, all, r) }; },
+  },
+  '/agents': {
+    tag: 'g', dirs: [1], key: (a) => [str0(a.id)],
+    load: (rt) => { const contracts = rt.agents.contracts(); const all = rt.tasks.list(); return { rows: rt.agents.list(), view: (a) => agentView(contracts, all, a) }; },
+  },
+  '/approvals': {
+    // PENDING first, then newest requested first, then id descending.
+    tag: 'a', dirs: [1, -1, -1], statuses: APPROVAL_STATUSES, status: (a) => a.status,
+    key: (a) => [a.status === 'PENDING' ? 0 : 1, str0(a.requestedAt), str0(a.id)],
+    load: (rt) => { const refs = approvalAuditRefs(rt); return { rows: rt.approvals.list(), view: (a) => approvalView(refs, a) }; },
+  },
+  '/activity': {
+    // Newest first, then id descending. Pages over the newest PAGING.maxActivityScan audit entries.
+    tag: 'e', dirs: [-1, -1], key: (e) => [str0(e.at), str0(e.id)],
+    load: (rt) => {
+      const rows = rt.audit.read();
+      return { rows: rows.length > PAGING.maxActivityScan ? rows.slice(-PAGING.maxActivityScan) : rows, truncated: rows.length > PAGING.maxActivityScan, view: activityView };
+    },
+  },
+};
+
+export class PagingError extends Error {
+  constructor(message) { super(message); this.code = 'VALIDATION'; }
+}
+
+export function createCursorCodec(key = randomBytes(32)) {
+  const mac = (body) => createHmac('sha256', key).update(body).digest().subarray(0, 16);
+  return {
+    encode(tag, filter, k) {
+      const body = Buffer.from(JSON.stringify({ v: 1, r: tag, f: filter, k })).toString('base64url');
+      return `${body}.${mac(body).toString('base64url')}`;
+    },
+    decode(cursor, tag, filter, arity) {
+      if (cursor.length > PAGING.maxCursorChars || !/^[A-Za-z0-9_-]{1,600}\.[A-Za-z0-9_-]{22}$/.test(cursor)) throw new PagingError('The cursor is malformed.');
+      const [body, sig] = cursor.split('.');
+      const given = Buffer.from(sig, 'base64url');
+      // Canonical encodings only: base64url ignores the low bits of the last character, so a
+      // non-canonical signature or body would be a second accepted spelling of the same cursor.
+      if (given.toString('base64url') !== sig || Buffer.from(body, 'base64url').toString('base64url') !== body) throw new PagingError('The cursor is malformed.');
+      if (given.length !== 16 || !timingSafeEqual(given, mac(body))) throw new PagingError('The cursor is invalid or was issued by another server instance. Reload from the first page.');
+      let c; try { c = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')); } catch { throw new PagingError('The cursor is malformed.'); }
+      if (!c || c.v !== 1 || c.r !== tag || c.f !== filter || !Array.isArray(c.k) || c.k.length !== arity
+        || !c.k.every((x) => (typeof x === 'string' && x.length <= PAGING.maxCursorKeyChars) || Number.isInteger(x))) throw new PagingError('The cursor does not belong to this list or filter.');
+      return c.k;
+    },
+  };
+}
+
+/** Strict query validation for a list endpoint. Unknown, repeated or out-of-range parameters are refused. */
+export function parseListQuery(spec, searchParams) {
+  const allowed = new Set(['limit', 'cursor', ...(spec.statuses ? ['status'] : [])]);
+  const seen = new Set();
+  for (const name of searchParams.keys()) {
+    if (!allowed.has(name)) throw new PagingError(`Unknown query parameter. Allowed: ${[...allowed].join(', ')}.`);
+    if (seen.has(name)) throw new PagingError('A query parameter is repeated.');
+    seen.add(name);
+  }
+  let limit = PAGING.defaultLimit;
+  if (searchParams.has('limit')) {
+    const raw = searchParams.get('limit');
+    if (!/^[0-9]{1,4}$/.test(raw) || Number(raw) < 1 || Number(raw) > PAGING.maxLimit) throw new PagingError(`limit must be an integer from 1 to ${PAGING.maxLimit}.`);
+    limit = Number(raw);
+  }
+  let statuses = null;
+  if (searchParams.has('status')) {
+    const parts = searchParams.get('status').split(',');
+    if (parts.length > spec.statuses.length || !parts.every((x) => spec.statuses.includes(x))) throw new PagingError(`status must be a comma separated list of: ${spec.statuses.join(', ')}.`);
+    statuses = [...new Set(parts)].sort();
+  }
+  const cursor = searchParams.has('cursor') ? searchParams.get('cursor') : null;
+  if (cursor !== null && cursor.length === 0) throw new PagingError('The cursor is malformed.');
+  return { limit, statuses, cursor };
+}
+
+/** One page of a list. Pure over the loaded rows: views are built only for the returned slice. */
+export function pageOf(spec, loaded, query, codec) {
+  const filter = query.statuses ? query.statuses.join(',') : '';
+  const cmp = tupleCmp(spec.dirs);
+  const counts = spec.statuses ? Object.fromEntries(spec.statuses.map((s) => [s, 0])) : null;
+  if (counts) for (const r of loaded.rows) if (Object.hasOwn(counts, spec.status(r))) counts[spec.status(r)]++;
+  const keyed = loaded.rows.filter((r) => !query.statuses || query.statuses.includes(spec.status(r))).map((r) => [spec.key(r), r]);
+  keyed.sort((x, y) => cmp(x[0], y[0]));
+  let start = 0;
+  if (query.cursor !== null) {
+    const after = codec.decode(query.cursor, spec.tag, filter, spec.dirs.length);
+    start = keyed.findIndex(([k]) => cmp(k, after) > 0);
+    if (start < 0) start = keyed.length;
+  }
+  const slice = keyed.slice(start, start + query.limit);
+  const more = start + query.limit < keyed.length;
+  return {
+    items: slice.map(([, r]) => loaded.view(r)),
+    page: {
+      limit: query.limit, nextCursor: more && slice.length ? codec.encode(spec.tag, filter, slice[slice.length - 1][0]) : null,
+      total: keyed.length, truncated: loaded.truncated === true,
+      ...(counts ? { statusCounts: counts } : {}),
+    },
+  };
+}
+
+/**
+ * What needs a person, complete regardless of list paging: every pending approval (newest first, at
+ * most PAGING.maxAttention, with the exact total and truncated:true beyond) and every failed check.
+ */
+function attention(rt) {
+  const refs = approvalAuditRefs(rt);
+  const pending = rt.approvals.list().filter((a) => a.status === 'PENDING');
+  const cmp = tupleCmp([-1, -1]);
+  pending.sort((x, y) => cmp([str0(x.requestedAt), str0(x.id)], [str0(y.requestedAt), str0(y.id)]));
+  const failed = securityReport(rt).capabilities.filter((c) => c.status === 'FAIL');
+  return {
+    pendingApprovals: pending.slice(0, PAGING.maxAttention).map((a) => approvalView(refs, a)), pendingTotal: pending.length,
+    failedChecks: failed, failedTotal: failed.length, truncated: pending.length > PAGING.maxAttention,
+    limit: PAGING.maxAttention, generatedAt: new Date().toISOString(),
+  };
+}
+
+// ---------------------------------------------------------------- task detail, history and graph
+//
+// Read models for the cross-cutting task view. Ids are validated against the runtime's id format
+// before anything is read; unknown ids answer 404 without echoing the request. Only allowlisted
+// fields are returned (never task inputs or results), lists are bounded, and every body is redacted.
+
+export const TASK_ID = /^task-[A-Za-z0-9-]{1,80}$/;
+export const GRAPH = Object.freeze({ maxNodes: 500, maxDepth: 5, defaultDepth: 2, maxRelated: 200, maxMissions: 20, maxComments: 200 });
+const FINISHED = new Set(['COMPLETED', 'CANCELLED']);
+const label = (v) => (typeof v === 'string' ? v.slice(0, 200) : v && typeof v === 'object' && typeof v.name === 'string' ? v.name.slice(0, 200) : v ? 'yes' : null);
+const brief = (t) => ({ id: t.id, title: t.title, status: t.status, assignedAgent: t.assignedAgent ?? null,
+  blockedReason: typeof t.blockedReason === 'string' ? t.blockedReason.slice(0, 300) : null, dependencies: strs(t.dependencies) });
+export class NotFoundError extends Error { constructor(m) { super(m); this.code = 'NOT_FOUND'; } }
+
+/** Breadth-first walk over dependency edges ('up': what a task depends on, 'down': what depends on it). */
+function walk(startIds, next, maxDepth, max) {
+  const seen = new Map(); let frontier = [...startIds]; let truncated = false;
+  for (let depth = 1; depth <= maxDepth && frontier.length; depth++) {
+    const out = [];
+    for (const id of frontier) for (const n of next(id)) {
+      if (seen.has(n) || startIds.includes(n)) continue;
+      if (seen.size >= max) { truncated = true; break; }
+      seen.set(n, depth); out.push(n);
+    }
+    frontier = out;
+  }
+  return { ids: [...seen.keys()], depthOf: seen, truncated };
+}
+function dependencyIndex(all) {
+  const byId = new Map(all.map((t) => [t.id, t]));
+  const dependents = new Map();
+  for (const t of all) for (const d of strs(t.dependencies)) { if (!dependents.has(d)) dependents.set(d, []); dependents.get(d).push(t.id); }
+  return { byId, up: (id) => strs(byId.get(id)?.dependencies), down: (id) => dependents.get(id) ?? [] };
+}
+
+function taskDetail(rt, id) {
+  const all = rt.tasks.list();
+  const ix = dependencyIndex(all);
+  const t = ix.byId.get(id);
+  if (!t) throw new NotFoundError('Task not found.');
+  const up = walk([id], ix.up, 50, GRAPH.maxRelated);
+  const down = walk([id], ix.down, 50, GRAPH.maxRelated);
+  const refs = approvalAuditRefs(rt);
+  const approvals = rt.approvals.list().filter((a) => a.context?.taskId === id)
+    .sort((x, y) => tupleCmp([1, -1])([x.status === 'PENDING' ? 0 : 1, str0(x.requestedAt)], [y.status === 'PENDING' ? 0 : 1, str0(y.requestedAt)]))
+    .slice(0, GRAPH.maxRelated).map((a) => approvalView(refs, a));
+  let missions = [];
+  try { missions = rt.missions.list().filter((m) => m.taskId === id); } catch { /* missions unreadable */ }
+  let deliverables = [];
+  try { deliverables = rt.deliverables.list().filter((d) => d.taskId === id); } catch { /* deliverables unreadable */ }
+  const comments = storedComments(t);
+  const apId = interventionApprovalId(t);
+  const ap = apId ? rt.approvals.list().find((a) => a.id === apId) : null;
+  return {
+    task: {
+      ...taskView(t, rt.paths.projectId),
+      validation: { status: ['PASS', 'FAIL', 'SKIP'].includes(t.validation?.status) ? t.validation.status : 'UNKNOWN', requirements: strs(t.validation?.requirements).slice(0, 50) },
+      maxRetries: Number.isInteger(t.retryPolicy?.maxRetries) ? t.retryPolicy.maxRetries : null,
+      gate: label(t.gate), deliverable: label(t.deliverable), files: strs(t.files).slice(0, 50), completedAt: iso(t.completedAt),
+    },
+    dependsOn: strs(t.dependencies).map((d) => (ix.byId.has(d) ? { ...brief(ix.byId.get(d)), missing: false } : { id: d, title: null, status: null, assignedAgent: null, blockedReason: null, dependencies: [], missing: true })),
+    upstream: up.ids.map((u) => ({ ...brief(ix.byId.get(u) ?? { id: u, title: null, status: null }), missing: !ix.byId.has(u), depth: up.depthOf.get(u) })),
+    upstreamTruncated: up.truncated,
+    blocks: ix.down(id).map((d) => brief(ix.byId.get(d))),
+    downstream: down.ids.map((d) => ({ ...brief(ix.byId.get(d)), depth: down.depthOf.get(d) })),
+    downstreamTruncated: down.truncated,
+    approvals,
+    missions: missions.sort((x, y) => str0(y.createdAt).localeCompare(str0(x.createdAt))).slice(0, GRAPH.maxMissions).map((m) => ({
+      id: m.id, status: String(m.status ?? 'UNKNOWN'), provider: typeof m.provider === 'string' ? m.provider : null, kind: typeof m.kind === 'string' ? m.kind : null,
+      reason: typeof m.reason === 'string' ? m.reason.slice(0, 300) : null, createdAt: iso(m.createdAt), updatedAt: iso(m.updatedAt),
+    })),
+    missionsTotal: missions.length,
+    deliverables: deliverables.slice(-GRAPH.maxRelated).map((d) => ({ id: d.id, name: String(d.name ?? ''), version: Number.isFinite(d.version) ? d.version : null, status: String(d.status ?? 'UNKNOWN'), producedBy: d.producedBy ?? null, createdAt: iso(d.createdAt) })),
+    // Comments and decisions are untrusted plain text (cleaned, capped and redacted at write time),
+    // oldest first, at most GRAPH.maxComments (the newest ones).
+    comments: comments.slice(-GRAPH.maxComments).map((c) => ({ id: String(c.id ?? ''), kind: c.kind, text: c.text.slice(0, 2000), by: String(c.by ?? 'unknown').slice(0, 120), at: iso(c.at) })),
+    commentsTotal: comments.length,
+    acceptanceCriteriaStatus: criteriaStatus(t).map((c) => ({ ...c, criterion: c.criterion.slice(0, 500), note: c.note ? c.note.slice(0, 500) : null })),
+    // The approval request a blocked task waits for. found:false when the id names no stored request.
+    intervention: apId ? { kind: 'approval', approvalId: apId, found: Boolean(ap), status: ap ? String(ap.status ?? 'UNKNOWN') : null,
+      action: ap && typeof ap.action === 'string' ? ap.action : null, target: ap && typeof ap.target === 'string' ? ap.target.slice(0, 300) : null } : null,
+    // Fields the runtime does not store. Reported explicitly so the UI never invents them (now empty).
+    notTracked: [],
+  };
+}
+
+/** Paged history of one task: its state transitions plus the audit entries that name it. */
+function taskHistorySpec(id) {
+  return {
+    tag: `h${id}`, dirs: [-1, -1], key: (h) => [str0(h.at), str0(h.id)],
+    load: (rt) => {
+      const t = rt.tasks.list().find((x) => x.id === id);
+      if (!t) throw new NotFoundError('Task not found.');
+      const transitions = (Array.isArray(t.history) ? t.history : []).map((h, i) => ({ id: `${id}:h${String(i).padStart(5, '0')}`, at: str0(h.at), kind: 'transition',
+        from: h.from ?? null, to: h.to ?? null, by: String(h.by ?? 'unknown').slice(0, 120), ...(typeof h.reason === 'string' ? { reason: h.reason.slice(0, 300) } : {}) }));
+      const notes = storedComments(t).map((c, i) => ({ id: `${id}:c${String(i).padStart(5, '0')}`, at: str0(c.at), kind: 'comment', type: c.kind,
+        by: String(c.by ?? 'unknown').slice(0, 120), message: c.text.slice(0, 300) }));
+      const audit = rt.audit.read().filter((e) => e.data && (e.data.id === id || e.data.taskId === id))
+        .map((e) => { const v = activityView(e); return { id: v.id, at: str0(v.at), kind: 'audit', type: v.type, category: v.category, severity: v.severity, message: v.message }; });
+      return { rows: [...transitions, ...notes, ...audit], view: (x) => x };
+    },
+  };
+}
+
+function parseGraphQuery(searchParams) {
+  const seen = new Set();
+  for (const name of searchParams.keys()) {
+    if (!['focus', 'depth'].includes(name)) throw new PagingError('Unknown query parameter. Allowed: focus, depth.');
+    if (seen.has(name)) throw new PagingError('A query parameter is repeated.');
+    seen.add(name);
+  }
+  const focus = searchParams.get('focus');
+  if (focus !== null && !TASK_ID.test(focus)) throw new PagingError('focus must be a task id.');
+  let depth = GRAPH.defaultDepth;
+  if (searchParams.has('depth')) {
+    const raw = searchParams.get('depth');
+    if (!/^[0-9]$/.test(raw) || Number(raw) < 1 || Number(raw) > GRAPH.maxDepth) throw new PagingError(`depth must be an integer from 1 to ${GRAPH.maxDepth}.`);
+    depth = Number(raw);
+  }
+  if (searchParams.has('depth') && focus === null) throw new PagingError('depth needs focus.');
+  return { focus, depth };
+}
+
+/**
+ * Dependency graph: nodes, edges (from a dependency to the task that needs it) and missing
+ * dependencies. At most GRAPH.maxNodes nodes: beyond that unfinished tasks are kept first, newest
+ * first, and truncated:true says so; ?focus=ID&depth=N returns one task's neighbourhood instead.
+ */
+export function taskGraph(all, { focus, depth }) {
+  const ix = dependencyIndex(all);
+  let ids; let truncated = false;
+  if (focus) {
+    if (!ix.byId.has(focus)) throw new NotFoundError('Task not found.');
+    const up = walk([focus], ix.up, depth, GRAPH.maxNodes); const down = walk([focus], ix.down, depth, GRAPH.maxNodes);
+    ids = [focus, ...new Set([...up.ids, ...down.ids])].filter((i) => ix.byId.has(i));
+    truncated = up.truncated || down.truncated || ids.length > GRAPH.maxNodes;
+    ids = ids.slice(0, GRAPH.maxNodes);
+  } else {
+    const ordered = [...all].sort((a, b) => (FINISHED.has(a.status) - FINISHED.has(b.status)) || str0(b.createdAt).localeCompare(str0(a.createdAt)) || cmpVal(b.id, a.id));
+    truncated = ordered.length > GRAPH.maxNodes;
+    ids = ordered.slice(0, GRAPH.maxNodes).map((t) => t.id);
+  }
+  const inGraph = new Set(ids);
+  const edges = []; const missing = []; let hiddenEdges = 0;
+  for (const id of ids) for (const d of ix.up(id)) {
+    if (!ix.byId.has(d)) missing.push({ from: d, to: id });
+    else if (inGraph.has(d)) edges.push({ from: d, to: id });
+    else hiddenEdges++;
+  }
+  for (const id of ids) for (const d of ix.down(id)) if (!inGraph.has(d)) hiddenEdges++;
+  return {
+    nodes: ids.map((i) => { const t = ix.byId.get(i); return { ...brief(t), priority: typeof t.priority?.score === 'number' ? t.priority.score : 0, workflowRunId: t.workflowRunId ?? null, dueAt: dueAt(t), interventionApprovalId: interventionApprovalId(t) }; }),
+    edges, missing, hiddenEdges, focus: focus ?? null, depth: focus ? depth : null,
+    total: all.length, truncated, limit: GRAPH.maxNodes,
+  };
+}
+
+export const ROUTES = {
+  '/runtime/status': status,
+  '/session': () => null, // answered from the request context, see handle()
+  '/providers': providers, '/security/report': securityReport, '/attention': attention,
+  // List endpoints are served through LISTS (paged); they are listed here for discovery only.
+  ...Object.fromEntries(Object.keys(LISTS).map((k) => [k, null])),
+};
+
+// ---------------------------------------------------------------- HTTP layer
+
+const SECURITY_HEADERS = {
+  'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer', 'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'",
+  'Cross-Origin-Resource-Policy': 'same-origin', 'Cross-Origin-Opener-Policy': 'same-origin', 'Permissions-Policy': 'interest-cohort=()',
+};
+const HOST_RE = /^(?<name>\[[0-9a-f:]+\]|[a-z0-9.-]+)(?::(?<port>\d{1,5}))?$/i;
+const APPROVAL_ID = /^apr-[A-Za-z0-9-]{1,80}$/;
+
+export function hostAllowed(hostHeader, allowedNames) {
+  if (typeof hostHeader !== 'string') return false;
+  const m = HOST_RE.exec(hostHeader.trim());
+  return Boolean(m && allowedNames.has(m.groups.name.toLowerCase()));
+}
+
+// Errors carry a code and a sanitized message: no stack, no secret values, no home path.
+function safeMessage(e, env) {
+  let msg = redactString(String(e?.message ?? 'error'), { env });
+  const home = globalHome(env);
+  if (home) msg = msg.split(home).join('$BOOTSTRAP_HOME');
+  return msg.slice(0, 300);
+}
+
+export function createApiServer({ root, env = process.env, token, allowedHosts = [], overrides = {}, log = () => {} } = {}) {
+  if (!token || typeof token !== 'string') throw new Error('createApiServer requires a token');
+  const allowed = new Set(['localhost', '127.0.0.1', '[::1]', ...allowedHosts.map((h) => String(h).toLowerCase())]);
+  let inFlight = 0;
+  const codec = createCursorCodec();
+
+  // Open sockets, oldest first, and whether each has presented the token (audit A49-02).
+  const sockets = new Map();
+  const send = (res, code, body, extra = {}) => {
+    const payload = JSON.stringify(body);
+    // Only a token holder keeps a connection open: every other response closes it, so an
+    // unauthenticated client cannot hold slots with keep-alive requests.
+    const close = sockets.get(res.req.socket)?.authed ? {} : { Connection: 'close' };
+    res.writeHead(code, { ...SECURITY_HEADERS, 'Content-Length': Buffer.byteLength(payload), ...close, ...extra });
+    res.end(res.req.method === 'HEAD' ? undefined : payload);
+  };
+  const fail = (res, code, errCode, message, extra) => send(res, code, { error: { code: errCode, message } }, extra);
+
+  function handle(req, res) {
+    let url;
+    try { url = new URL(req.url, 'http://localhost'); } catch { return fail(res, 400, 'BAD_REQUEST', 'Invalid request target.'); }
+    // DNS rebinding: the Host header must name a loopback host (or an explicitly allowed one).
+    if (!hostAllowed(req.headers.host, allowed)) return fail(res, 421, 'HOST_REFUSED', 'Host header not allowed.');
+    // Same origin only: a browser Origin, when present, must be loopback too. No CORS headers are ever sent.
+    if (req.headers.origin !== undefined) {
+      let o = null; try { o = new URL(req.headers.origin); } catch { /* invalid */ }
+      if (!o || !allowed.has(o.hostname.toLowerCase()) && !allowed.has(`[${o.hostname.toLowerCase()}]`)) return fail(res, 403, 'ORIGIN_REFUSED', 'Cross-origin requests are not allowed.');
+    }
+    if (url.pathname === `${API_BASE}/health`) {
+      if (req.method !== 'GET' && req.method !== 'HEAD') return fail(res, 405, 'METHOD_NOT_ALLOWED', 'Only GET and HEAD are allowed.', { Allow: 'GET, HEAD' });
+      return send(res, 200, { status: 'ok' });
+    }
+    if (!url.pathname.startsWith(`${API_BASE}/`)) return fail(res, 404, 'NOT_FOUND', 'Unknown endpoint.');
+    if (!tokenMatches(req.headers.authorization, token)) return fail(res, 401, 'UNAUTHORIZED', 'A valid bearer token is required.', { 'WWW-Authenticate': 'Bearer realm="bootstrap"' });
+    const meta = sockets.get(req.socket); if (meta) meta.authed = true;
+    const path = url.pathname.slice(API_BASE.length);
+
+    const decision = /^\/approvals\/([^/]+)\/decision$/.exec(path);
+    if (decision) {
+      const id = APPROVAL_ID.test(decision[1]) ? decision[1] : 'APPROVAL_ID';
+      return fail(res, 501, 'APPROVAL_DECISIONS_DISABLED', `Approval decisions over HTTP are disabled. Decide in your own interactive terminal: bootstrap approval grant ${id} (or: bootstrap approval reject ${id}).`, { Connection: 'close' });
+    }
+    if (req.method !== 'GET' && req.method !== 'HEAD') return fail(res, 405, 'METHOD_NOT_ALLOWED', 'This API is read-only: only GET and HEAD are allowed.', { Allow: 'GET, HEAD' });
+    if (Number(req.headers['content-length'] ?? 0) > 0 || req.headers['transfer-encoding']) return fail(res, 413, 'BODY_NOT_ALLOWED', 'Request bodies are not accepted.', { Connection: 'close' });
+    if (path === '/events') return fail(res, 501, 'NOT_IMPLEMENTED', 'Real-time events are not implemented; capabilities.events is false.');
+    if (path === '/session') return send(res, 200, { authenticated: true, principal: 'local-token', expiresAt: null });
+    // Task detail, history and graph. The id is validated before anything is read and never echoed.
+    const taskPath = /^\/tasks\/([^/]+)(\/history)?$/.exec(path);
+    let list = Object.hasOwn(LISTS, path) ? LISTS[path] : null;
+    let route = list ? null : Object.hasOwn(ROUTES, path) ? ROUTES[path] : null;
+    if (taskPath) {
+      if (taskPath[1] === 'graph' && !taskPath[2]) {
+        let gq; try { gq = parseGraphQuery(url.searchParams); } catch (e) { return fail(res, 400, 'VALIDATION', e.message); }
+        route = (rt) => taskGraph(rt.tasks.list(), gq);
+      } else {
+        let id = null; try { id = decodeURIComponent(taskPath[1]); } catch { /* invalid escape */ }
+        if (!id || !TASK_ID.test(id)) return fail(res, 400, 'VALIDATION', 'Invalid task id.');
+        if (taskPath[2]) list = taskHistorySpec(id);
+        else route = (rt) => taskDetail(rt, id);
+      }
+    }
+    if (!list && !route) return fail(res, 404, 'NOT_FOUND', 'Unknown endpoint.');
+    let query = null;
+    if (list) {
+      // Validated before any state is read. Error messages are fixed strings: the request is never echoed.
+      try { query = parseListQuery(list, url.searchParams); } catch (e) { return fail(res, 400, 'VALIDATION', e instanceof PagingError ? e.message : 'Invalid query.'); }
+    }
+    if (inFlight >= LIMITS.maxInFlight) return fail(res, 503, 'BUSY', 'Too many concurrent requests.', { 'Retry-After': '1' });
+    inFlight++;
+    try {
+      const rt = createRuntime(root, { env, overrides });
+      // Untrusted workspace content is returned as data; values that look like secrets are redacted as the CLI does.
+      if (!list) return send(res, 200, redact(route(rt), { env }));
+      let body;
+      try { body = pageOf(list, list.load(rt), query, codec); } catch (e) { if (e instanceof PagingError) return fail(res, 400, 'VALIDATION', e.message); throw e; }
+      // Items are redacted; the page block is built by the server (counts and an opaque cursor), so
+      // the cursor is never mangled by the redaction patterns.
+      return send(res, 200, { items: redact(body.items, { env }), page: body.page });
+    } catch (e) {
+      if (e instanceof NotFoundError) return fail(res, 404, 'NOT_FOUND', e.message);
+      log(`request ${taskPath ? '/tasks/{id}' : path} failed: ${e?.code ?? 'ERROR'}`);
+      return fail(res, 500, e?.code && /^[A-Z_]+$/.test(e.code) ? e.code : 'ERROR', safeMessage(e, env));
+    } finally { inFlight--; }
+  }
+
+  // Slow clients are cut off quickly (audit A48-02): timeouts are checked every 500 ms instead of
+  // Node's default 30 s, and an idle socket is destroyed after 5 s, so a slowloris cannot hold
+  // every connection slot for long.
+  const server = createServer({ maxHeaderSize: LIMITS.maxHeaderBytes, requestTimeout: LIMITS.requestTimeoutMs, headersTimeout: LIMITS.headersTimeoutMs, keepAliveTimeout: LIMITS.keepAliveTimeoutMs, connectionsCheckingInterval: LIMITS.connectionsCheckMs }, (req, res) => {
+    req.on('error', () => {});
+    // Bodies are never read: drain nothing, close the connection if a body was sent.
+    try { handle(req, res); } catch { if (!res.headersSent) fail(res, 500, 'ERROR', 'Internal error.'); else res.destroy(); }
+  });
+  // Connection slots (audit A49-02): past maxConnections, a new connection evicts the oldest one
+  // that has not presented the token, instead of being refused. A local client without the token
+  // can no longer lock out the token holder by keeping every slot busy; the hard cap only bounds
+  // file descriptors.
+  server.maxConnections = LIMITS.hardMaxConnections;
+  server.on('connection', (socket) => {
+    socket.setTimeout(LIMITS.idleSocketMs, () => socket.destroy());
+    sockets.set(socket, { authed: false });
+    socket.on('close', () => sockets.delete(socket));
+    if (sockets.size <= LIMITS.maxConnections) return;
+    for (const [s, m] of sockets) if (!m.authed && s !== socket) { s.destroy(); sockets.delete(s); return; }
+    socket.destroy();
+  });
+  server.maxRequestsPerSocket = LIMITS.maxRequestsPerSocket;
+  // A client error (bad request, header timeout, oversized headers) is answered, then the socket is
+  // destroyed: end() alone waits for the client to close its side, which a slowloris never does, so
+  // the connection slot used to stay taken forever (audit A48-02).
+  server.on('clientError', (_e, socket) => {
+    try { if (socket.writable) socket.end('HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{"error":{"code":"BAD_REQUEST","message":"Bad request."}}'); } catch { /* destroyed below */ }
+    setTimeout(() => socket.destroy(), 100).unref();
+  });
+  return server;
+}
+
+// Starts the server, on a loopback address only (audit A48-07: there is no remote mode; the API
+// is plain HTTP with a bearer token and is meant for this machine). The token file is written
+// only once the port is bound (A48-06: a failed start leaves no token behind).
+export async function startApiServer({ root, env = process.env, host = '127.0.0.1', port = DEFAULT_PORT, overrides, log = () => {} } = {}) {
+  if (!isLoopbackAddress(host)) throw Object.assign(new Error(`refusing to bind to non-loopback address ${host}; the API is local only`), { code: 'USAGE' });
+  const token = randomBytes(32).toString('base64url');
+  const server = createApiServer({ root, env, token, allowedHosts: [], overrides, log });
+  await new Promise((ok, ko) => { server.once('error', ko); server.listen(port, host, () => { server.off('error', ko); ok(); }); });
+  let file;
+  try { ({ file } = createToken(env, token)); } catch (e) { server.close(); throw e; }
+  const close = () => new Promise((ok) => { server.close(() => ok()); server.closeAllConnections?.(); try { unlinkSync(file); } catch { /* gone */ } });
+  return { server, port: server.address().port, host, tokenFile: file, token, close };
+}

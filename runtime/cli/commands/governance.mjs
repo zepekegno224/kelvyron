@@ -1,0 +1,156 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { runtime, requireArg, intFlag, table, humanApprover } from './util.mjs';
+import { isApproverConfigured, verifyApproverPassphrase, setApproverPassphrase, readSecretFromTty, MIN_LENGTH } from '../../security/approver-secret.mjs';
+import { isProjectConfigTrusted } from '../../core/config/config.mjs';
+import { BootstrapError } from '../../core/util/errors.mjs';
+import { classify } from '../../security/classification.mjs';
+import { checkCommitMessage } from '../../adapters/git/git-guard.mjs';
+import { researchCapability } from '../../adapters/research/research.mjs';
+
+// Trusted labels are written by Bootstrap; every value that came from the request is shown as a
+// JSON string literal (quotes and escapes visible), so no request text can imitate a prompt line.
+export function approvalPrompt(a) {
+  const q = (v) => JSON.stringify(String(v ?? ''));
+  return [
+    '=== Bootstrap approval request (labels below are Bootstrap\'s; quoted values come from the requester) ===',
+    `Operation class : ${a.class}`,
+    `Action          : ${q(a.action)}`,
+    `Target          : ${q(a.target)}`,
+    `Environment     : ${q(a.environment)}`,
+    `Bound to        : ${a.context?.taskId ? `task ${q(a.context.taskId)}${a.context.missionId ? `, mission ${q(a.context.missionId)}` : ''}` : 'no task (usable by Bootstrap and human commands only, never by agents)'}`,
+    `Requested by    : ${q(a.requestedBy)}`,
+    `Reason (unverified requester text): ${q(a.reason || 'none given')}`,
+  ].join('\n');
+}
+
+export const governanceCommands = {
+  'approval list': {
+    group: 'Governance', class: 'READ_ONLY', summary: 'List approval requests and records', agentRoot: true, usage: 'bootstrap approval list [--status PENDING|APPROVED|...]',
+    async run(ctx) { const l = runtime(ctx).approvals.list({ status: ctx.flags.status ? String(ctx.flags.status).toUpperCase() : undefined }); return { data: l, text: table(l.map((a) => ({ ...a, who: a.approver?.name ?? a.requestedBy, exp: a.expiresAt ?? '' })), [['id', 'APPROVAL'], ['status', 'STATUS'], ['action', 'ACTION'], ['target', 'TARGET'], ['environment', 'ENV'], ['who', 'BY'], ['exp', 'EXPIRES'], ['integrity', 'INTEGRITY']]) }; },
+  },
+  'approval request': {
+    group: 'Governance', class: 'LOCAL_WRITE', summary: 'Request approval for a specific action on a specific target (agents may request)', agentRoot: true,
+    usage: 'bootstrap approval request ACTION TARGET [--env ENV] [--reason TEXT] [--task TASK_ID] [--mission MISSION_ID]',
+    details: 'An approval meant for an agent mission must name its task (--task, optionally --mission): agents can only use approvals bound to their own task. Approvals without a task are usable by Bootstrap and human commands only.',
+    async run(ctx) {
+      const action = requireArg(ctx.args[0], 'ACTION', this.usage); const target = requireArg(ctx.args[1], 'TARGET', this.usage);
+      const context = ctx.flags.task ? { taskId: String(ctx.flags.task), ...(ctx.flags.mission ? { missionId: String(ctx.flags.mission) } : {}) } : null;
+      const r = runtime(ctx).approvals.request({ action, target, environment: ctx.flags.env ?? 'local', reason: ctx.flags.reason ?? '', requestedBy: ctx.env.CLAUDECODE ? 'claude-code-session' : 'cli', context });
+      return { data: r, text: `${r.id} PENDING: ${action} (${classify(action)}) on ${target} [${r.environment}]\nA human must run: bootstrap approval grant ${r.id}` };
+    },
+  },
+  'approval check': {
+    group: 'Governance', class: 'READ_ONLY', summary: 'Check whether an action on a target currently has a valid approval (does not consume it)', agentRoot: true,
+    usage: 'bootstrap approval check ACTION TARGET [--env ENV]',
+    async run(ctx) {
+      const action = requireArg(ctx.args[0], 'ACTION', this.usage); const target = requireArg(ctx.args[1], 'TARGET', this.usage);
+      const d = runtime(ctx).guard.check({ action, target, environment: ctx.flags.env ?? 'local' });
+      return { data: d, text: `${d.allowed ? 'ALLOWED' : 'DENIED'}: ${action} (${d.class}) on ${target}${d.reason ? ` (${d.reason})` : ''}`, exitCode: d.allowed ? 0 : 4 };
+    },
+  },
+  'approval grant': {
+    group: 'Governance', class: 'SENSITIVE', summary: 'Grant a pending approval (human, interactive terminal only)', usage: 'bootstrap approval grant APPROVAL_ID [--expires MINUTES] [--uses N]',
+    details: 'Refused inside agent sessions and when input is not an interactive terminal. The approval covers exactly the requested action, target and environment.',
+    async run(ctx) {
+      const id = requireArg(ctx.args[0], 'APPROVAL_ID', this.usage);
+      const rt = runtime(ctx); let a;
+      a = rt.approvals.store.get(id);
+      // AGENT_FIRST (audit N-05): the agent runs unconfined as the same user, so no channel on this
+      // machine can prove a human decision for high-risk classes. Also refused when the project
+      // config is untrusted, since an agent could have changed the interaction mode.
+      if (a && ['SENSITIVE', 'DESTRUCTIVE', 'EXTERNAL'].includes(a.class) && (rt.config.interaction === 'AGENT_FIRST' || !isProjectConfigTrusted(rt.root, ctx.env))) {
+        throw new BootstrapError('UNAUTHORIZED', `${a.class} approvals are disabled ${rt.config.interaction === 'AGENT_FIRST' ? 'in AGENT_FIRST mode (the agent is not confined)' : 'while the project config is untrusted (run "bootstrap config trust" after reviewing it)'}. Use CLI_FIRST with managed missions.`);
+      }
+      const approver = await humanApprover(ctx, id.slice(-6), () => approvalPrompt(a));
+      const r = rt.approvals.grant(id, { approver, expiresInMinutes: intFlag(ctx.flags.expires, 'expires') ?? 60, maxUses: intFlag(ctx.flags.uses, 'uses', { max: 100 }) ?? 1 });
+      rt.orchestrator.refreshActive();
+      return { data: r, text: `${id} APPROVED until ${r.expiresAt} (${r.maxUses} use(s))` };
+    },
+  },
+  'approval passphrase': {
+    group: 'Governance', class: 'SENSITIVE', summary: 'Set or change the approver passphrase (human, interactive terminal only)', usage: 'bootstrap approval passphrase',
+    details: 'Every protected decision (grant, reject, revoke, review, config trust) asks for this passphrase on the terminal. Changing it requires the current one. It is stored as a scrypt hash in the Bootstrap home, never in a project.',
+    async run(ctx) {
+      const inAgent = ['BOOTSTRAP_SANDBOX', 'BOOTSTRAP_BROKER_SOCKET', 'CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'BOOTSTRAP_MISSION_ID', 'BOOTSTRAP_AGENT_SESSION', 'CODEX_SANDBOX', 'CODEX_THREAD_ID'].find((k) => ctx.env[k]);
+      if (inAgent || !process.stdin.isTTY || !process.stdout.isTTY) throw new BootstrapError('UNAUTHORIZED', 'The approver passphrase can only be set by you, in an interactive terminal outside any agent session');
+      if (isApproverConfigured(ctx.env)) verifyApproverPassphrase(ctx.env, readSecretFromTty('Current approver passphrase: '));
+      const p1 = readSecretFromTty(`New approver passphrase (at least ${MIN_LENGTH} characters): `);
+      const p2 = readSecretFromTty('Repeat: ');
+      if (p1 !== p2) throw new BootstrapError('INVALID_INPUT', 'The two entries differ; nothing was changed');
+      setApproverPassphrase(ctx.env, p1);
+      runtime(ctx).audit.record('approver.passphrase.set', {}, 'human');
+      return { data: { configured: true }, text: 'Approver passphrase set' };
+    },
+  },
+  'approval reject': {
+    group: 'Governance', class: 'SENSITIVE', summary: 'Reject a pending approval (human, interactive terminal only)', usage: 'bootstrap approval reject APPROVAL_ID [--reason TEXT]',
+    async run(ctx) { const id = requireArg(ctx.args[0], 'APPROVAL_ID', this.usage); const rt = runtime(ctx); const approver = await humanApprover(ctx, id.slice(-6), `Reject ${id}`); const r = rt.approvals.reject(id, { approver, reason: ctx.flags.reason ?? '' }); return { data: r, text: `${id} REJECTED` }; },
+  },
+  'approval revoke': {
+    group: 'Governance', class: 'SENSITIVE', summary: 'Revoke an approval (human, interactive terminal only)', usage: 'bootstrap approval revoke APPROVAL_ID',
+    async run(ctx) { const id = requireArg(ctx.args[0], 'APPROVAL_ID', this.usage); const rt = runtime(ctx); const approver = await humanApprover(ctx, id.slice(-6), `Revoke ${id}`); const r = rt.approvals.revoke(id, { approver, reason: ctx.flags.reason ?? '' }); return { data: r, text: `${id} REVOKED` }; },
+  },
+  'guard check': {
+    group: 'Governance', class: 'READ_ONLY', summary: 'Check whether an operation is currently allowed (no side effects)', agentRoot: true, usage: 'bootstrap guard check ACTION [TARGET] [--env ENV]',
+    async run(ctx) { const d = runtime(ctx).guard.check({ action: requireArg(ctx.args[0], 'ACTION', this.usage), target: ctx.args[1], environment: ctx.flags.env ?? 'local' }); return { data: d, text: `${d.allowed ? 'ALLOWED' : 'DENIED'} [${d.class}] ${d.reason}`, exitCode: d.allowed ? 0 : 4 }; },
+  },
+  'git status': {
+    group: 'Git', class: 'READ_ONLY', summary: 'Read-only git inspection with Git Guard warnings', agentRoot: true, usage: 'bootstrap git status',
+    async run(ctx) { const rt = runtime(ctx); const p = rt.gitGuard.preflight(); return { data: { ...p, branches: rt.git.branches(), worktrees: rt.git.worktrees(), recent: rt.git.log(5) }, text: p.repository ? [`Branch: ${p.branch} (${rt.gitGuard.isProtected(p.branch) ? 'protected' : 'unprotected'})`, `Clean: ${p.clean}`, ...p.warnings.map((w) => `WARNING: ${w}`)].join('\n') : 'Not a git repository' }; },
+  },
+  'git check-commit-msg': {
+    group: 'Git', class: 'READ_ONLY', summary: 'Validate a commit message against the commit policy (used by commit-msg hook)', usage: 'bootstrap git check-commit-msg FILE',
+    async run(ctx) { const msg = readFileSync(resolve(ctx.cwd, requireArg(ctx.args[0], 'FILE', this.usage)), 'utf8'); const r = checkCommitMessage(msg); return { data: r, text: r.valid ? 'Commit message OK' : `Commit message rejected:\n${r.problems.map((p) => `  - ${p}`).join('\n')}`, exitCode: r.valid ? 0 : 4 }; },
+  },
+  'git check': {
+    group: 'Git', class: 'READ_ONLY', summary: 'Git Guard decision for commit|push|merge|rebase|cherry-pick (used by hooks)', usage: 'bootstrap git check OPERATION [--branch B] [--consume]',
+    async run(ctx) {
+      const op = requireArg(ctx.args[0], 'OPERATION', this.usage);
+      if (!['commit', 'push', 'merge', 'rebase', 'cherry-pick'].includes(op)) throw new BootstrapError('USAGE', this.usage);
+      const rt = runtime(ctx); const branch = ctx.flags.branch ?? rt.git.status().branch;
+      const r = rt.gitGuard.evaluate({ operation: op, branch, actor: 'git-hook', consume: Boolean(ctx.flags.consume) });
+      return { data: r, text: r.allowed ? `ALLOWED git ${op} on ${branch}` : `DENIED git ${op} on ${branch}:\n${r.reasons.map((x) => `  - ${x}`).join('\n')}\nRequest approval: bootstrap approval request git.${op} branch:${branch}`, exitCode: r.allowed ? 0 : 4 };
+    },
+  },
+  'research add': {
+    group: 'Company', class: 'LOCAL_WRITE', summary: 'Record a research source you verified (title, URL, excerpt)', usage: 'bootstrap research add --title T (--url U | --reference R) --excerpt E [--retrieved YYYY-MM-DD] [--limitations L]',
+    async run(ctx) { const s = runtime(ctx).sources.add({ title: ctx.flags.title, url: ctx.flags.url, reference: ctx.flags.reference, excerpt: ctx.flags.excerpt, retrievedAt: ctx.flags.retrieved, limitations: ctx.flags.limitations, addedBy: 'human' }); return { data: s, text: `Source ${s.id} recorded` }; },
+  },
+  'research list': {
+    group: 'Company', class: 'READ_ONLY', summary: 'List recorded research sources and research capability', agentRoot: true, usage: 'bootstrap research list',
+    async run(ctx) { const rt = runtime(ctx); const l = rt.sources.list(); const cap = researchCapability({ sources: rt.sources, web: rt.webResearch }); return { data: { capability: cap, sources: l }, text: `${cap.detail}\n${table(l, [['id', 'SOURCE'], ['title', 'TITLE'], ['reference', 'REFERENCE'], ['retrievedAt', 'RETRIEVED']])}` }; },
+  },
+  'research search': {
+    group: 'Company', class: 'EXTERNAL', summary: 'Search the web with the configured provider (needs approval for the provider host)', usage: 'bootstrap research search "query" [--limit N]',
+    async run(ctx) {
+      const rt = runtime(ctx); const q = requireArg(ctx.args.join(' '), 'query', this.usage);
+      const r = await rt.webResearch.search(q, { limit: Number(ctx.flags.limit ?? 8), actor: ctx.env.CLAUDECODE ? 'agent' : 'human' });
+      return { data: r, text: r.results.map((x, i) => `${i + 1}. ${x.title}\n   ${x.url}\n   ${x.snippet.slice(0, 200)}`).join('\n') || 'No results' };
+    },
+  },
+  'research fetch': {
+    group: 'Company', class: 'EXTERNAL', summary: 'Fetch a web page and record it as a source (needs approval for the host)', usage: 'bootstrap research fetch URL [--query "terms for the excerpt"]',
+    async run(ctx) {
+      const rt = runtime(ctx); const url = requireArg(ctx.args[0], 'URL', this.usage);
+      const s = await rt.webResearch.fetchSource(url, { query: ctx.flags.query, actor: ctx.env.CLAUDECODE ? 'agent' : 'human' });
+      return { data: s, text: `Source ${s.id} recorded: ${s.title}\n${s.excerpt.slice(0, 400)}` };
+    },
+  },
+  'knowledge list': {
+    group: 'Company', class: 'READ_ONLY', summary: 'List company knowledge entries with status and provenance', agentRoot: true, usage: 'bootstrap knowledge list [--status VERIFIED|UNVERIFIED|DEPRECATED]',
+    async run(ctx) { const l = runtime(ctx).knowledge.list({ status: ctx.flags.status }); return { data: l, text: table(l.map((k) => ({ ...k, src: k.provenance.source })), [['id', 'ID'], ['kind', 'KIND'], ['status', 'STATUS'], ['src', 'SOURCE'], ['statement', 'STATEMENT']]) }; },
+  },
+  'knowledge add': {
+    group: 'Company', class: 'LOCAL_WRITE', summary: 'Add a knowledge entry stated by you (human provenance)', usage: 'bootstrap knowledge add KIND "statement"',
+    async run(ctx) { const k = runtime(ctx).knowledge.add({ kind: requireArg(ctx.args[0], 'KIND', this.usage), statement: requireArg(ctx.args.slice(1).join(' '), 'statement', this.usage), provenance: { source: ctx.env.CLAUDECODE ? 'ai' : 'human', by: 'cli' } }); return { data: k, text: `${k.id} ${k.status}` }; },
+  },
+  'knowledge verify': {
+    group: 'Company', class: 'SENSITIVE', summary: 'Mark a knowledge entry VERIFIED (human, interactive terminal only)', usage: 'bootstrap knowledge verify ID',
+    async run(ctx) { const id = requireArg(ctx.args[0], 'ID', this.usage); const rt = runtime(ctx); const approver = await humanApprover(ctx, id.slice(-6), `Verify knowledge ${id}`); const k = rt.knowledge.verify(id, approver); return { data: k, text: `${id} VERIFIED` }; },
+  },
+  'deliverable list': {
+    group: 'Company', class: 'READ_ONLY', summary: 'List versioned deliverables and their evidence levels', agentRoot: true, usage: 'bootstrap deliverable list [--all]',
+    async run(ctx) { const rt = runtime(ctx); const l = ctx.flags.all ? rt.deliverables.list() : rt.deliverables.latest(); return { data: l, text: table(l.map((d) => ({ ...d, ev: JSON.stringify(d.evidence.levels), f: `.bootstrap/${d.files.markdown}` })), [['name', 'DELIVERABLE'], ['version', 'V'], ['taskId', 'TASK'], ['ev', 'EVIDENCE'], ['f', 'FILE']]) }; },
+  },
+};

@@ -1,0 +1,180 @@
+// Agent Execution Provider contract, shared by Claude Code, Codex and configured command agents.
+// Providers launch an external agent to carry out a mission and report what happened. They never
+// decide success: Bootstrap validates the result independently. Capabilities are declared
+// explicitly; an unsupported capability is reported as unsupported, never simulated.
+//
+// Contract (all providers):
+//   detect()                      -> { available, version, detail }
+//   authStatus()                  -> { authenticated: true|false|null, method, detail }   (no secrets, no identity)
+//   capabilities()                -> CAPABILITY_KEYS, each { supported: boolean, ...details }
+//   execute(mission, opts)        -> RawOutcome (see below)
+//       opts: { dir, cwd, projectRoot, signal, timeoutMs, onSpawn, onEvent, resumeSessionId, readOnly }
+//   interactiveCommand(mission)   -> { command, args, cwd } for a human-driven terminal session
+//   classifyError(raw)            -> { class, retryable, detail }
+// RawOutcome: { exitCode, signal, timedOut, cancelled, error, errorClass, text, sessionId, usage,
+//               events: count, stderrTail }
+import { readUntrustedText } from '../../core/util/fs.mjs';
+import { homedir } from 'node:os';
+import { spawn, spawnSync } from 'node:child_process';
+import { createWriteStream, existsSync, readFileSync, chmodSync } from 'node:fs';
+import { join } from 'node:path';
+import { redactString } from '../../security/secret-redaction.mjs';
+
+export const RESULT_BEGIN = 'BOOTSTRAP_RESULT_BEGIN';
+export const RESULT_END = 'BOOTSTRAP_RESULT_END';
+
+export const CAPABILITY_KEYS = [
+  'nonInteractiveExecution', 'interactiveExecution', 'structuredEvents', 'structuredResult', 'sessionTracking',
+  'sessionContinuation', 'cancellation', 'usageReporting', 'costReporting', 'nativePermissions', 'bootstrapGuardHook',
+  'readOnlyMode', 'worktreeIsolation', 'authDetection', 'sdk',
+];
+export const unsupported = (reason) => ({ supported: false, reason });
+
+export const ERROR_CLASSES = ['NOT_INSTALLED', 'AUTH', 'RATE_LIMIT', 'BUDGET', 'TIMEOUT', 'CANCELLED', 'PERMISSION_DENIED', 'INVALID_OUTPUT', 'AGENT_ERROR', 'PROVIDER_ERROR', 'UNKNOWN'];
+// Only provider-side transient failures are retryable. Agent errors may have changed files already.
+const RETRYABLE = new Set(['RATE_LIMIT', 'PROVIDER_ERROR']);
+
+export function missionPrompt(mission) {
+  const review = mission.kind === 'review';
+  return [
+    'You are executing a mission dispatched by Bootstrap Orchestrator. Bootstrap enforces governance; follow these rules:',
+    '- Work only within the stated scope and working directory.',
+    '- Do NOT commit, push, merge, rebase, delete files, run migrations, deploy or contact external services. These require human approval through Bootstrap and are blocked.',
+    '- Do not read secret files (.env, keys, credentials).',
+    '- Report honestly. Never claim a test passed unless you ran it.',
+    review ? '- This is an independent REVIEW. Do not modify any file. Inspect the work and report findings.' : '',
+    '',
+    `MISSION ID: ${mission.id}`,
+    `TASK: ${mission.title}`,
+    `OBJECTIVE: ${mission.objective}`,
+    mission.description ? `DETAILS: ${mission.description}` : '',
+    `ACCEPTANCE CRITERIA:\n${mission.acceptanceCriteria.map((c, i) => `${i + 1}. ${c}`).join('\n')}`,
+    mission.files?.length ? `FILES IN SCOPE: ${mission.files.join(', ')}` : '',
+    mission.context ? `CONTEXT:\n${mission.context}` : '',
+    '',
+    `When finished, print exactly one block with this format as the last thing in your answer:`,
+    RESULT_BEGIN,
+    review
+      ? '{"summary": "what you reviewed", "verdict": "APPROVE or REQUEST_CHANGES", "criteria": [{"criterion": "<criterion text>", "met": true, "evidence": "what you checked"}], "findings": [{"severity": "high|medium|low", "file": "path", "issue": "...", "recommendation": "..."}], "filesChanged": [], "testsRun": [{"command": "...", "exitCode": 0}], "limitations": ["..."]}'
+      : '{"summary": "what you did", "criteria": [{"criterion": "<criterion text>", "met": true, "evidence": "how you verified it"}], "filesChanged": ["path"], "testsRun": [{"command": "...", "exitCode": 0}], "limitations": ["..."]}',
+    RESULT_END,
+  ].filter(Boolean).join('\n');
+}
+
+export function parseResultBlock(text) {
+  if (typeof text !== 'string') return null;
+  const i = text.lastIndexOf(RESULT_BEGIN);
+  const j = text.lastIndexOf(RESULT_END);
+  if (i < 0 || j < i) return null;
+  try { return JSON.parse(text.slice(i + RESULT_BEGIN.length, j).replace(/```(json)?/g, '').trim()); } catch { return null; }
+}
+
+// Runs a short command (version, auth status). Never uses a shell.
+export function runQuick(command, args, { env, timeoutMs = 10000, cwd } = {}) {
+  // TRUSTED_BOOTSTRAP_EXECUTION: an installed CLI, fixed arguments, run from the home directory so
+  // no workspace configuration is read.
+  const r = spawnSync(command, args, { encoding: 'utf8', timeout: timeoutMs, env, cwd: cwd ?? homedir(), shell: false });
+  return { ok: !r.error && r.status === 0, status: r.status, error: r.error?.code ?? null, stdout: r.stdout ?? '', stderr: r.stderr ?? '' };
+}
+
+export function detectCommand(command, versionArgs = ['--version'], { prefixArgs = [], env } = {}) {
+  const r = runQuick(command, [...prefixArgs, ...versionArgs], { env });
+  if (!r.ok) return { available: false, detail: r.error === 'ENOENT' ? `${command} not found` : (r.error ?? `exit ${r.status}`) };
+  return { available: true, version: (r.stdout || r.stderr).trim().split('\n')[0] };
+}
+
+// Environment for agent subprocesses: the user's environment (so existing CLI logins work), minus
+// markers of the calling agent session, plus the mission markers the guard hook relies on.
+export function agentEnv(env, { missionId, projectRoot }) {
+  const out = { ...env };
+  for (const k of ['CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'CODEX_THREAD_ID', 'CODEX_SANDBOX', 'CODEX_SANDBOX_NETWORK_DISABLED']) delete out[k];
+  out.BOOTSTRAP_PROJECT_ROOT = projectRoot; out.BOOTSTRAP_MISSION_ID = missionId; out.BOOTSTRAP_AGENT_SESSION = '1';
+  return out;
+}
+
+// Runs a provider process. Output streams to files (0600) and, line by line, to onLine for live
+// event parsing. The child gets its own process group so cancellation and timeouts stop every
+// process the agent started, not only the CLI.
+// When `sandbox` is given (agent missions), the command is launched through it: see
+// runtime/security/agent-sandbox.mjs. The provider never chooses whether it is sandboxed.
+export function runProcess({ command, args, cwd, env, outFile, errFile, timeoutMs, onSpawn, stdin, onLine, signal, sandbox }) {
+  if (sandbox) ({ command, args, env } = sandbox.wrap({ command, args, cwd, env }));
+  return new Promise((resolve) => {
+    let child;
+    try { child = spawn(command, args, { cwd, env, stdio: [stdin != null ? 'pipe' : 'ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32', shell: false }); } catch (e) { resolve({ exitCode: null, error: e.code ?? e.message, timedOut: false }); return; }
+    const killTree = (sig) => { try { if (process.platform !== 'win32' && child.pid) process.kill(-child.pid, sig); else child.kill(sig); } catch { try { child.kill(sig); } catch { /* gone */ } } };
+    child.killTree = killTree;
+    onSpawn?.(child);
+    const out = createWriteStream(outFile, { mode: 0o600 }); const err = createWriteStream(errFile, { mode: 0o600 });
+    child.stdout.pipe(out); child.stderr.pipe(err);
+    if (onLine) {
+      let buf = '';
+      child.stdout.on('data', (d) => {
+        buf += d.toString('utf8');
+        let i;
+        while ((i = buf.indexOf('\n')) >= 0) { const line = buf.slice(0, i); buf = buf.slice(i + 1); if (line.trim()) { try { onLine(line); } catch { /* a bad event never stops the run */ } } }
+      });
+      child.stdout.on('end', () => { if (buf.trim()) { try { onLine(buf); } catch { /* ignore */ } } });
+    }
+    if (stdin != null) { child.stdin.on('error', () => {}); child.stdin.write(stdin); child.stdin.end(); }
+    let timedOut = false; let cancelled = false;
+    const stop = () => { killTree('SIGTERM'); setTimeout(() => killTree('SIGKILL'), 5000).unref(); };
+    const timer = setTimeout(() => { timedOut = true; stop(); }, timeoutMs);
+    const onAbort = () => { cancelled = true; stop(); };
+    signal?.addEventListener?.('abort', onAbort, { once: true });
+    child.on('error', (e) => { clearTimeout(timer); resolve({ exitCode: null, error: e.code ?? e.message, timedOut, cancelled }); });
+    child.on('close', (code, sig) => {
+      clearTimeout(timer); signal?.removeEventListener?.('abort', onAbort);
+      Promise.all([new Promise((r) => out.end(r)), new Promise((r) => err.end(r))]).then(() => resolve({ exitCode: code, signal: sig, timedOut, cancelled }));
+    });
+  });
+}
+
+export function classifyFromText({ exitCode, error, timedOut, cancelled, stderr = '', text = '' }) {
+  const s = `${error ?? ''}\n${stderr}\n${text}`.toLowerCase();
+  if (cancelled) return 'CANCELLED';
+  if (timedOut) return 'TIMEOUT';
+  if (error === 'ENOENT') return 'NOT_INSTALLED';
+  if (/not logged in|please (run )?.*login|unauthori[sz]ed|authentication|invalid api key|401\b|oauth token/.test(s)) return 'AUTH';
+  if (/rate limit|429\b|too many requests|usage limit|quota/.test(s)) return 'RATE_LIMIT';
+  if (/budget|max.?budget|spend limit/.test(s)) return 'BUDGET';
+  if (/permission denied|not permitted|blocked by|denied by/.test(s)) return 'PERMISSION_DENIED';
+  if (/overloaded|5\d\d\b|service unavailable|connection (reset|refused)|network error|econn/.test(s)) return 'PROVIDER_ERROR';
+  if (exitCode !== 0 && exitCode != null) return 'AGENT_ERROR';
+  return error ? 'UNKNOWN' : null;
+}
+export const errorInfo = (cls, detail) => (cls ? { class: cls, retryable: RETRYABLE.has(cls), detail: detail ?? null } : null);
+
+export class AgentProvider {
+  constructor({ id, config = {}, env = process.env }) { this.id = id; this.config = config; this.env = env; this.version = '2.0.0'; }
+  get kind() { return 'agent'; }
+  // A configured command may be an interpreter plus a script (prefixArgs), as in the test fixtures.
+  command() { return this.config.command; }
+  prefixArgs() { return this.config.commandArgs ?? []; }
+  detect() { return { available: false, detail: 'not implemented' }; }
+  authStatus() { return { authenticated: null, method: null, detail: 'authentication status not reported by this provider' }; }
+  capabilities() { return Object.fromEntries(CAPABILITY_KEYS.map((k) => [k, unsupported('not declared')])); }
+  supports(cap) { return this.capabilities()[cap]?.supported === true; }
+  isConfigured() { return this.detect().available; }
+  async health() {
+    const d = this.detect();
+    if (!d.available) return { status: 'UNAVAILABLE', detail: d.detail };
+    const a = this.authStatus();
+    if (a.authenticated === false) return { status: 'NOT_AUTHENTICATED', detail: a.detail, version: d.version };
+    return { status: 'HEALTHY', detail: d.version, auth: a };
+  }
+  describe() { const d = this.detect(); return { id: this.id, kind: 'agent', version: this.version, available: d.available, detail: d.version ?? d.detail, capabilities: this.capabilities(), auth: d.available ? this.authStatus() : null }; }
+  interactiveCommand() { return null; }
+  // What the provider CLI needs inside the shared sandbox (runtime/security/provider-home.mjs):
+  // egress destinations, environment variable names, config directories in the private home and
+  // credentials. Unknown providers declare nothing: no network, no credentials.
+  isolationProfile() { return {}; }
+  classifyError(raw) { return errorInfo(classifyFromText(raw), raw.error); }
+  async execute() { throw new Error(`${this.id} cannot execute missions`); }
+}
+
+// Exchange files are written by the sandboxed agent: never followed through a link, never blocking,
+// bounded (audit A47-01).
+export const readText = (f) => redactString(readUntrustedText(f));
+export const missionFiles = (dir) => ({ out: join(dir, 'stdout.log'), err: join(dir, 'stderr.log'), last: join(dir, 'last-message.txt'), events: join(dir, 'events.jsonl') });
+export const restrictFile = (f) => { try { chmodSync(f, 0o600); } catch { /* may not exist */ } };

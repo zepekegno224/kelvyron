@@ -1,0 +1,174 @@
+import { describe, expect, it } from 'vitest';
+import { screen, within, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { DemoRuntimeAdapter } from '../src/services/demo/demo-adapter';
+import { fakeHttp, offlineAdapter, renderApp } from './helpers';
+
+const ROUTES: [string, string][] = [
+  ['/', 'Home'], ['/control', 'Control center'], ['/projects', 'Projects'], ['/workflows', 'Workflows'], ['/tasks', 'Tasks'], ['/agents', 'Agents'],
+  ['/approvals', 'Approvals'], ['/providers', 'Providers'], ['/security', 'Security'], ['/activity', 'Activity'], ['/settings', 'Settings'],
+];
+
+describe('routing and shell (demo mode)', () => {
+  it.each(ROUTES)('renders %s with its title and the demo banner', async (path, title) => {
+    renderApp(new DemoRuntimeAdapter(), path);
+    expect(await screen.findByRole('heading', { level: 1, name: title })).toBeInTheDocument();
+    expect(screen.getByTestId('demo-banner')).toHaveTextContent(/demonstration data/i);
+  });
+
+  it('navigates through the sidebar', async () => {
+    const user = userEvent.setup();
+    renderApp(new DemoRuntimeAdapter(), '/');
+    const nav = screen.getByRole('complementary', { name: 'Primary' });
+    await user.click(within(nav).getByRole('link', { name: /^Security/ }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Security' })).toBeInTheDocument();
+  });
+
+  it('shows a not found page for unknown routes', async () => {
+    renderApp(new DemoRuntimeAdapter(), '/nope');
+    expect(await screen.findByText('Page not found')).toBeInTheDocument();
+  });
+
+  it('opens a workflow run with its stages and linked tasks', async () => {
+    renderApp(new DemoRuntimeAdapter(), '/workflows/run-sl-0007');
+    expect(await screen.findByRole('list', { name: 'Workflow stages' })).toBeInTheDocument();
+    expect(document.querySelector('[data-kind="PARALLEL"]')).not.toBeNull();
+    // Linked from the stage graph and from the run's task list.
+    for (const l of await screen.findAllByRole('link', { name: 'Size the target market' })) expect(l).toHaveAttribute('href', '/tasks?id=task-sl-market');
+  });
+});
+
+describe('live mode without a backend', () => {
+  it('shows no demo banner and no fabricated data', async () => {
+    renderApp(offlineAdapter(), '/');
+    expect((await screen.findAllByText('Runtime API unavailable')).length).toBeGreaterThan(0);
+    expect(screen.queryByTestId('demo-banner')).toBeNull();
+    expect(screen.queryByText('Billing API')).toBeNull();
+    // The merged Home replaces the whole page by an error when nothing could be read: no summary,
+    // no figures (the former Overview showed four "Unavailable" figures here).
+    expect(screen.queryByTestId('home-summary')).toBeNull();
+    expect(screen.queryByLabelText('Decision summary')).toBeNull();
+  });
+
+  it('offers a retry on failed calls', async () => {
+    renderApp(offlineAdapter(), '/projects');
+    expect(await screen.findByRole('button', { name: /Retry/ })).toBeInTheDocument();
+  });
+
+  it('explains an expired session', async () => {
+    const { adapter } = fakeHttp({ '/tasks': () => new Response('{}', { status: 401, headers: { 'content-type': 'application/json' } }) });
+    renderApp(adapter, '/tasks');
+    expect(await screen.findByText('Session expired or missing')).toBeInTheDocument();
+  });
+});
+
+describe('approvals', () => {
+  it('disables decisions in demo mode and explains why', async () => {
+    renderApp(new DemoRuntimeAdapter(), '/approvals?id=apr-c4d811');
+    const panel = await screen.findByTestId('approval-decision');
+    expect(within(panel).getByTestId('decision-unavailable')).toHaveTextContent(/Demo mode/);
+    expect(within(panel).getByRole('button', { name: 'Approve' })).toBeDisabled();
+    expect(within(panel).getByRole('button', { name: 'Reject' })).toBeDisabled();
+    expect(within(panel).getByRole('textbox')).toBeDisabled();
+  });
+
+  it('keeps decisions disabled on a live backend without the approval capability', async () => {
+    const { adapter } = fakeHttp({
+      '/runtime/status': { available: true, version: '2.1.0', capabilities: { approvalDecisions: false } },
+      '/session': { authenticated: true, principal: 'operator' },
+      '/approvals': [{ id: 'apr-1', status: 'PENDING', action: 'git.push', class: 'EXTERNAL', target: 'origin/main', environment: 'p', scope: 's', requestedBy: 'senior-engineer', requestedAt: '2026-12-12T08:00:00Z' }],
+    });
+    renderApp(adapter, '/approvals?id=apr-1');
+    const panel = await screen.findByTestId('approval-decision');
+    await waitFor(() => expect(within(panel).getByTestId('decision-unavailable')).toHaveTextContent(/does not offer/));
+    expect(within(panel).getByRole('button', { name: 'Approve' })).toBeDisabled();
+  });
+
+  it('shows the full context of a pending request', async () => {
+    renderApp(new DemoRuntimeAdapter(), '/approvals?id=apr-7f3c21');
+    const details = await screen.findByRole('dialog');
+    for (const text of ['origin/feature/invoice-export', 'billing-api', 'single push of the current branch', 'senior-engineer', 'audit#1842']) {
+      expect(within(details).getAllByText(text, { exact: false }).length).toBeGreaterThan(0);
+    }
+  });
+});
+
+describe('security center', () => {
+  it('keeps the overall state UNKNOWN or FAIL when not everything is verified', async () => {
+    renderApp(new DemoRuntimeAdapter(), '/security');
+    const overall = await screen.findByRole('region', { name: 'Overall security status' });
+    expect(overall.dataset.overall).toBe('FAIL');
+  });
+
+  it('shows UNKNOWN, not PASS, for unverified capabilities from a live backend', async () => {
+    const { adapter } = fakeHttp({ '/security/report': { capabilities: [{ id: 'sandbox', name: 'Sandbox', area: 'Sandbox', status: 'PASS' }, { id: 'egress', name: 'Egress proxy', area: 'Network', status: 'probably fine' }] } });
+    renderApp(adapter, '/security');
+    const overall = await screen.findByRole('region', { name: 'Overall security status' });
+    expect(overall.dataset.overall).toBe('UNKNOWN');
+    const row = document.querySelector('[data-capability="egress"]') as HTMLElement;
+    expect(within(row).getByText('UNKNOWN')).toBeInTheDocument();
+    expect(within(row).queryByText('PASS')).toBeNull();
+  });
+});
+
+describe('providers', () => {
+  it('never renders credentials received from the backend', async () => {
+    const { adapter } = fakeHttp({ '/providers': [{ id: 'anthropic', name: 'Anthropic API', kind: 'ai', apiKey: 'sk-ant-api03-LEAKED', availability: 'AVAILABLE', auth: 'AUTHENTICATED' }] });
+    renderApp(adapter, '/providers');
+    expect(await screen.findByText('Anthropic API')).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain('LEAKED');
+  });
+
+  it('separates model providers from execution providers and shows Codex as unavailable in demo', async () => {
+    renderApp(new DemoRuntimeAdapter(), '/providers');
+    expect(await screen.findByRole('heading', { name: 'AI model providers' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Agent execution providers' })).toBeInTheDocument();
+    const codex = document.querySelector('[data-provider="codex"]') as HTMLElement;
+    expect(within(codex).getAllByText('Unavailable').length).toBeGreaterThan(0);
+  });
+});
+
+describe('tasks interactions', () => {
+  it('filters by status, searches, and opens details', async () => {
+    const user = userEvent.setup();
+    renderApp(new DemoRuntimeAdapter(), '/tasks');
+    await screen.findByRole('region', { name: 'Tasks' });
+    await user.click(screen.getByRole('button', { name: /^Failed 1$/ }));
+    const rows = () => document.querySelectorAll('[data-ticket-row]');
+    expect(rows()).toHaveLength(1);
+    expect(screen.getByText('Independent review of policy update')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /^All / }));
+    await user.type(screen.getByRole('searchbox', { name: 'Search tasks' }), 'runbook');
+    expect(rows()).toHaveLength(1);
+
+    await user.click(screen.getByText('Draft incident runbook'));
+    expect(await screen.findByRole('dialog')).toHaveTextContent('operations-manager');
+  });
+
+  it('sorts a column when its header is clicked', async () => {
+    const user = userEvent.setup();
+    renderApp(new DemoRuntimeAdapter(), '/projects');
+    const table = await screen.findByRole('table', { name: 'Projects' });
+    await user.click(within(table).getByRole('button', { name: /Project/ }));
+    const names = within(table).getAllByRole('row').slice(1).map((r) => r.querySelector('td p')?.textContent);
+    expect(names).toEqual([...names].sort((a, b) => String(a).localeCompare(String(b))));
+    expect(within(table).getByRole('columnheader', { name: /Project/ })).toHaveAttribute('aria-sort', 'ascending');
+  });
+
+  it('shows an informative empty state when filters match nothing', async () => {
+    const user = userEvent.setup();
+    renderApp(new DemoRuntimeAdapter(), '/agents');
+    await user.type(await screen.findByRole('searchbox', { name: 'Search agents' }), 'zzzz');
+    expect(screen.getByText('No agent matches these filters')).toBeInTheDocument();
+  });
+});
+
+describe('untrusted content', () => {
+  it('renders backend text as text, not HTML', async () => {
+    const { adapter } = fakeHttp({ '/activity': [{ id: 'e1', type: 'agent.completed', category: 'agent', message: '<img src=x onerror="window.__pwned=1">done', at: '2026-12-12T08:00:00Z' }] });
+    renderApp(adapter, '/activity');
+    expect(await screen.findByText(/<img src=x/)).toBeInTheDocument();
+    expect(document.querySelector('img')).toBeNull();
+  });
+});

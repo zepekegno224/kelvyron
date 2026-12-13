@@ -1,0 +1,499 @@
+{
+  "id": "startup-launch",
+  "name": "Startup creation and launch",
+  "mode": "STARTUP_MODE",
+  "description": "From initial idea to launch and post-launch evaluation, with traceable deliverables and human decision gates.",
+  "inputs": [
+    "objective"
+  ],
+  "outputs": [
+    "Startup Brief",
+    "Problem Statement",
+    "Customer Personas",
+    "Target Market",
+    "Market Research Report",
+    "Competitor Analysis",
+    "Value Proposition",
+    "Business Model",
+    "Revenue Model",
+    "Pricing Strategy",
+    "Product Vision",
+    "MVP Specification",
+    "Product Requirements",
+    "Product Roadmap",
+    "Technical Feasibility Report",
+    "Go-To-Market Plan",
+    "Risk Register",
+    "Launch Checklist",
+    "Execution Roadmap",
+    "Post-Launch Evaluation"
+  ],
+  "requiredAgents": [
+    "business-developer",
+    "ceo",
+    "cto",
+    "customer-success-manager",
+    "finance-manager",
+    "growth-manager",
+    "operations-manager",
+    "product-owner",
+    "project-manager"
+  ],
+  "requiredCapabilities": [],
+  "validationRules": [
+    "evidence levels",
+    "no fabricated research"
+  ],
+  "approvalGates": [
+    {
+      "gate": "business-idea-validation",
+      "action": "decision.approve"
+    },
+    {
+      "gate": "target-market-validation",
+      "action": "decision.approve"
+    },
+    {
+      "gate": "pricing-approval",
+      "action": "decision.approve"
+    },
+    {
+      "gate": "mvp-scope-approval",
+      "action": "decision.approve"
+    },
+    {
+      "gate": "budget-approval",
+      "action": "decision.approve"
+    },
+    {
+      "gate": "go-to-market-approval",
+      "action": "decision.approve"
+    },
+    {
+      "gate": "launch-approval",
+      "action": "decision.approve"
+    }
+  ],
+  "completionCriteria": [
+    "All deliverables produced and validated",
+    "All decision gates approved by a human"
+  ],
+  "tasks": [
+    {
+      "key": "idea",
+      "title": "Assess the initial idea",
+      "type": "deliverable",
+      "deliverable": "Startup Brief",
+      "agent": "ceo",
+      "dependsOn": [],
+      "acceptanceCriteria": [
+        "Startup Brief produced",
+        "Every claim carries an evidence level",
+        "No fabricated figures or sources"
+      ]
+    },
+    {
+      "key": "problem",
+      "title": "Identify the problem and who has it",
+      "type": "deliverable",
+      "deliverable": "Problem Statement",
+      "agent": "product-owner",
+      "dependsOn": [
+        "idea"
+      ],
+      "acceptanceCriteria": [
+        "Problem Statement produced",
+        "Every claim carries an evidence level",
+        "No fabricated figures or sources"
+      ]
+    },
+    {
+      "key": "gate-idea",
+      "title": "Business idea validation",
+      "type": "gate",
+      "gate": "business-idea-validation",
+      "dependsOn": [
+        "problem"
+      ]
+    },
+    {
+      "key": "customers",
+      "title": "Plan and synthesize customer discovery",
+      "type": "research",
+      "deliverable": "Customer Personas",
+      "agent": "product-owner",
+      "dependsOn": [
+        "gate-idea"
+      ],
+      "acceptanceCriteria": [
+        "Customer Personas produced",
+        "Every claim carries an evidence level",
+        "No fabricated figures or sources"
+      ]
+    },
+    {
+      "key": "market",
+      "title": "Define target market",
+      "type": "deliverable",
+      "deliverable": "Target Market",
+      "agent": "growth-manager",
+      "dependsOn": [
+        "gate-idea"
+      ],
+      "acceptanceCriteria": [
+        "Target Market produced",
+        "Every claim carries an evidence level",
+        "No fabricated figures or sources"
+      ]
+    },
+    {
+      "key": "research",
+      "title": "Market research",
+      "type": "research",
+      "deliverable": "Market Research Report",
+      "agent": "growth-manager",
+      "dependsOn": [
+        "market"
+      ],
+      "acceptanceCriteria": [
+        "Market Research Report produced",
+        "Every claim carries an evidence level",
+        "No fabricated figures or sources"
+      ]
+    },
+    {
+      "key": "competitors",
+      "title": "Competitor analysis",
+      "type": "research",
+      "deliverable": "Competitor Analysis",
+      "agent": "business-developer",
+      "dependsOn": [
+        "market"
+      ],
+      "acceptanceCriteria": [
+        "Competitor Analysis produced",
+        "Every claim carries an evidence level",
+        "No fabricated figures or sources"
+      ]
+    },
+    {
+      "key": "gate-market",
+      "title": "Target market validation",
+      "type": "gate",
+      "gate": "target-market-validation",
+      "dependsOn": [
+        "customers",
+        "research",
+        "competitors"
+      ]
+    },
+    {
+      "key": "value",
+      "title": "Value proposition",
+      "type": "deliverable",
+      "deliverable": "Value Proposition",
+      "agent": "product-owner",
+      "dependsOn": [
+        "gate-market"
+      ],
+      "acceptanceCriteria": [
+        "Value Proposition produced",
+        "Every claim carries an evidence level",
+        "No fabricated figures or sources"
+      ]
+    },
+    {
+      "key": "business-model",
+      "title": "Business model",
+      "type": "deliverable",
+      "deliverable": "Business Model",
+      "agent": "ceo",
+      "dependsOn": [
+        "value"
+      ],
+      "acceptanceCriteria": [
+        "Business Model produced",
+        "Every claim carries an evidence level",
+        "No fabricated figures or sources"
+      ]
+    },
+    {
+      "key": "revenue",
+      "title": "Revenue model",
+      "type": "deliverable",
+      "deliverable": "Revenue Model",
+      "agent": "finance-manager",
+      "dependsOn": [
+        "business-model"
+      ],
+      "acceptanceCriteria": [
+        "Revenue Model produced",
+        "Every claim carries an evidence level",
+        "No fabricated figures or sources"
+      ]
+    },
+    {
+      "key": "pricing",
+      "title": "Pricing strategy",
+      "type": "deliverable",
+      "deliverable": "Pricing Strategy",
+      "agent": "finance-manager",
+      "dependsOn": [
+        "revenue"
+      ],
+      "acceptanceCriteria": [
+        "Pricing Strategy produced",
+        "Every claim carries an evidence level",
+        "No fabricated figures or sources"
+      ]
+    },
+    {
+      "key": "gate-pricing",
+      "title": "Pricing approval",
+      "type": "gate",
+      "gate": "pricing-approval",
+      "dependsOn": [
+        "pricing"
+      ]
+    },
+    {
+      "key": "vision",
+      "title": "Product vision",
+      "type": "deliverable",
+      "deliverable": "Product Vision",
+      "agent": "product-owner",
+      "dependsOn": [
+        "value"
+      ],
+      "acceptanceCriteria": [
+        "Product Vision produced",
+        "Every claim carries an evidence level",
+        "No fabricated figures or sources"
+      ]
+    },
+    {
+      "key": "mvp",
+      "title": "MVP definition",
+      "type": "deliverable",
+      "deliverable": "MVP Specification",
+      "agent": "product-owner",
+      "dependsOn": [
+        "vision"
+      ],
+      "acceptanceCriteria": [
+        "MVP Specification produced",
+        "Every claim carries an evidence level",
+        "No fabricated figures or sources"
+      ]
+    },
+    {
+      "key": "gate-mvp",
+      "title": "MVP scope approval",
+      "type": "gate",
+      "gate": "mvp-scope-approval",
+      "dependsOn": [
+        "mvp"
+      ]
+    },
+    {
+      "key": "requirements",
+      "title": "Product requirements",
+      "type": "deliverable",
+      "deliverable": "Product Requirements",
+      "agent": "product-owner",
+      "dependsOn": [
+        "gate-mvp"
+      ],
+      "acceptanceCriteria": [
+        "Product Requirements produced",
+        "Every claim carries an evidence level",
+        "No fabricated figures or sources"
+      ]
+    },
+    {
+      "key": "roadmap",
+      "title": "Product roadmap",
+      "type": "deliverable",
+      "deliverable": "Product Roadmap",
+      "agent": "project-manager",
+      "dependsOn": [
+        "requirements"
+      ],
+      "acceptanceCriteria": [
+        "Product Roadmap produced",
+        "Every claim carries an evidence level",
+        "No fabricated figures or sources"
+      ]
+    },
+    {
+      "key": "feasibility",
+      "title": "Technical feasibility",
+      "type": "deliverable",
+      "deliverable": "Technical Feasibility Report",
+      "agent": "cto",
+      "dependsOn": [
+        "requirements"
+      ],
+      "acceptanceCriteria": [
+        "Technical Feasibility Report produced",
+        "Every claim carries an evidence level",
+        "No fabricated figures or sources"
+      ]
+    },
+    {
+      "key": "finance",
+      "title": "Financial projections and budget",
+      "type": "workflow",
+      "subWorkflow": "financial-planning",
+      "dependsOn": [
+        "gate-pricing",
+        "roadmap"
+      ]
+    },
+    {
+      "key": "gate-budget",
+      "title": "Budget approval",
+      "type": "gate",
+      "gate": "budget-approval",
+      "dependsOn": [
+        "finance"
+      ]
+    },
+    {
+      "key": "gtm",
+      "title": "Go-To-Market strategy",
+      "type": "deliverable",
+      "deliverable": "Go-To-Market Plan",
+      "agent": "growth-manager",
+      "dependsOn": [
+        "gate-budget",
+        "gate-pricing"
+      ],
+      "acceptanceCriteria": [
+        "Go-To-Market Plan produced",
+        "Every claim carries an evidence level",
+        "No fabricated figures or sources"
+      ]
+    },
+    {
+      "key": "marketing",
+      "title": "Marketing strategy",
+      "type": "workflow",
+      "subWorkflow": "marketing-strategy",
+      "dependsOn": [
+        "gtm"
+      ]
+    },
+    {
+      "key": "sales",
+      "title": "Sales strategy and partnerships",
+      "type": "workflow",
+      "subWorkflow": "sales-strategy",
+      "dependsOn": [
+        "gtm"
+      ]
+    },
+    {
+      "key": "gate-gtm",
+      "title": "Go-To-Market approval",
+      "type": "gate",
+      "gate": "go-to-market-approval",
+      "dependsOn": [
+        "marketing",
+        "sales"
+      ]
+    },
+    {
+      "key": "operations",
+      "title": "Operations",
+      "type": "workflow",
+      "subWorkflow": "operations-setup",
+      "dependsOn": [
+        "gate-gtm"
+      ]
+    },
+    {
+      "key": "customer-success",
+      "title": "Customer success",
+      "type": "workflow",
+      "subWorkflow": "customer-success-setup",
+      "dependsOn": [
+        "gate-gtm"
+      ]
+    },
+    {
+      "key": "risks",
+      "title": "Risk assessment",
+      "type": "deliverable",
+      "deliverable": "Risk Register",
+      "agent": "ceo",
+      "dependsOn": [
+        "operations",
+        "feasibility"
+      ],
+      "acceptanceCriteria": [
+        "Risk Register produced",
+        "Every claim carries an evidence level",
+        "No fabricated figures or sources"
+      ]
+    },
+    {
+      "key": "launch-prep",
+      "title": "Launch preparation",
+      "type": "deliverable",
+      "deliverable": "Launch Checklist",
+      "agent": "project-manager",
+      "dependsOn": [
+        "risks",
+        "customer-success"
+      ],
+      "acceptanceCriteria": [
+        "Launch Checklist produced",
+        "Every claim carries an evidence level",
+        "No fabricated figures or sources"
+      ]
+    },
+    {
+      "key": "gate-launch",
+      "title": "Launch approval",
+      "type": "gate",
+      "gate": "launch-approval",
+      "dependsOn": [
+        "launch-prep"
+      ]
+    },
+    {
+      "key": "execution-roadmap",
+      "title": "Execution roadmap",
+      "type": "deliverable",
+      "deliverable": "Execution Roadmap",
+      "agent": "project-manager",
+      "dependsOn": [
+        "gate-launch"
+      ],
+      "acceptanceCriteria": [
+        "Execution Roadmap produced",
+        "Every claim carries an evidence level",
+        "No fabricated figures or sources"
+      ]
+    },
+    {
+      "key": "post-launch",
+      "title": "Post-launch evaluation plan",
+      "type": "deliverable",
+      "deliverable": "Post-Launch Evaluation",
+      "agent": "ceo",
+      "dependsOn": [
+        "execution-roadmap"
+      ],
+      "acceptanceCriteria": [
+        "Post-Launch Evaluation produced",
+        "Every claim carries an evidence level",
+        "No fabricated figures or sources"
+      ]
+    }
+  ],
+  "version": "1.0.0",
+  "trigger": "manual",
+  "failurePolicy": "STOP"
+}
