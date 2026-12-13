@@ -210,10 +210,16 @@ export class HttpRuntimeAdapter implements RuntimeAdapter {
     return mapSession(session);
   }
 
-  signInWithPasskey = async (): Promise<Session> => {
+  signInWithPasskey = async (options: { passphrase?: string } = {}): Promise<Session> => {
     const o = obj(await this.write('/auth/login/options', {}, 'auth', { session: false }));
     const credential = await this.passkeys.get(obj(o.publicKey));
-    return this.signedIn(await this.write('/auth/login', { loginId: o.loginId, credential }, 'auth', { session: false, timeoutMs: 30000 }));
+    const passphrase = typeof options.passphrase === 'string' && options.passphrase ? { passphrase: options.passphrase } : {};
+    return this.signedIn(await this.write('/auth/login', { loginId: o.loginId, credential, ...passphrase }, 'auth', { session: false, timeoutMs: 30000 }));
+  };
+
+  unlockPasskeyStore = async (passphrase: string): Promise<void> => {
+    if (typeof passphrase !== 'string' || !passphrase || passphrase.length > 1024) throw new OperationUnavailableError('The approver passphrase is required.');
+    await this.write('/auth/unlock', { passphrase }, 'auth', { timeoutMs: 30000 });
   };
 
   enrollPasskey = async ({ code, passphrase, label }: EnrollRequest): Promise<Session> => {

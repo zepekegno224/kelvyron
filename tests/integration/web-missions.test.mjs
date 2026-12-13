@@ -38,7 +38,7 @@ before(async () => {
   initRepo(t.dir, { 'README.md': '# app\n', 'src/.keep': '' });
   logDir = `${t.dir}.log`; mkdirSync(logDir, { recursive: true });
   env = scriptedEnv(t.dir, [], { FAKE_ARGS_LOG: join(logDir, 'args.log') });
-  overrides = { providers: { agents: { order: ['claude-code'], default: 'claude-code', 'claude-code': { command: process.execPath, commandArgs: [FAKE, 'claude'] } } }, security: { sandboxExtraWritable: [logDir], agentEnvPassthrough: TEST_ENV_PASSTHROUGH } };
+  overrides = { providers: { agents: { order: ['claude-code'], default: 'claude-code', 'claude-code': { command: process.execPath, commandArgs: [FAKE, 'claude'] } } }, security: { sandboxExtraWritable: [logDir], agentEnvPassthrough: TEST_ENV_PASSTHROUGH, web: { allowInProcessDecisions: true } } };
   await rt().orchestrator.init({ mode: 'PROJECT_MODE' });
   setApproverPassphrase(env, PASS);
   srv = createApiServer({ root: t.dir, env, token: TOKEN, overrides, web: { origins: [ORIGIN] } });
@@ -135,7 +135,8 @@ test('mission routes validate ids and refuse unknown missions and AGENT_FIRST st
   try {
     const c2 = new WebClient({ port: s2.address().port, origin: ORIGIN });
     const o = await c2.post('/api/v1/auth/login/options', {}, 'auth');
-    assert.equal((await c2.post('/api/v1/auth/login', { loginId: o.json.loginId, credential: auth.get({ challenge: o.json.publicKey.challenge }) }, 'auth')).status, 200);
+    // Cycle 2.16: a new server process opens the sealed passkey store with the approver passphrase.
+    assert.equal((await c2.post('/api/v1/auth/login', { loginId: o.json.loginId, passphrase: PASS, credential: auth.get({ challenge: o.json.publicKey.challenge }) }, 'auth')).status, 200);
     const r = await c2.post(`/api/v1/tasks/${task.id}/run`, {}, 'mission');
     assert.equal(r.status, 409); assert.equal(r.json.error.code, 'AGENT_FIRST');
   } finally { s2.closeAllConnections?.(); await new Promise((r) => s2.close(r)); }

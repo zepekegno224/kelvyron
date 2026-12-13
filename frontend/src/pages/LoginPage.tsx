@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { useState, type FormEvent, type ReactNode } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Fingerprint, KeyRound, LogOut, ShieldCheck } from 'lucide-react';
 import { useRuntime } from '../app/providers';
@@ -7,7 +7,8 @@ import { describeError } from '../services/api/errors';
 import { Card, Mono } from '../components/shared/Card';
 import { PageIntro } from '../components/shared/PageHeader';
 import { visibleText } from '../utils/visible';
-import type { WebAuthState } from '../types/domain';
+import { useAuthState } from '../hooks/useAuthState';
+import { ApproverIdentityNotice } from '../components/security/ApproverIdentityNotice';
 
 /** Only same-app paths are followed after sign-in (no scheme, no protocol-relative URL). */
 export function safeNext(next: string | null): string {
@@ -16,17 +17,6 @@ export function safeNext(next: string | null): string {
 
 const INPUT = 'mt-1 h-9 w-full rounded-md border border-border bg-surface-2 px-2.5 text-[13px] text-text focus:border-primary focus:outline-none disabled:opacity-50';
 const PRIMARY = 'flex h-9 items-center justify-center gap-2 rounded-md bg-primary-strong px-4 text-[13px] font-medium text-on-primary disabled:cursor-not-allowed disabled:opacity-50';
-
-function useAuthState() {
-  const { adapter, revision } = useRuntime();
-  const [state, setState] = useState<{ data: WebAuthState | null; error: unknown }>({ data: null, error: null });
-  useEffect(() => {
-    let cancelled = false;
-    adapter.getAuthState().then((data) => !cancelled && setState({ data, error: null }), (error: unknown) => !cancelled && setState({ data: null, error }));
-    return () => { cancelled = true; };
-  }, [adapter, revision]);
-  return state;
-}
 
 function Section({ title, icon, children }: { title: string; icon: ReactNode; children: ReactNode }) {
   return <Card title={<span className="flex items-center gap-2">{icon}{title}</span>}>{children}</Card>;
@@ -48,14 +38,17 @@ export function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [enroll, setEnroll] = useState({ code: '', passphrase: '', label: '' });
   const [totp, setTotp] = useState({ code: '', passphrase: '' });
+  const [unlock, setUnlock] = useState('');
 
   const run = async (what: string, fn: () => Promise<unknown>) => {
     setBusy(what); setError(null);
     try {
       await fn();
-      setEnroll({ code: '', passphrase: '', label: '' }); setTotp({ code: '', passphrase: '' });
+      setEnroll({ code: '', passphrase: '', label: '' }); setTotp({ code: '', passphrase: '' }); setUnlock('');
       refresh();
-      navigate(next, { replace: true });
+      // After signing out, stay on this page: the served UI reads through the session, so going back
+      // to the previous page would only show "session missing" (found by the e2e run, cycle 2.16).
+      if (what !== 'logout') navigate(next, { replace: true });
     } catch (e) {
       const info = describeError(e); setError(`${info.title}: ${info.message}`);
     } finally { setBusy(null); }
@@ -68,9 +61,14 @@ export function LoginPage() {
   const a = auth.data;
   const submitEnroll = (e: FormEvent) => { e.preventDefault(); void run('enroll', () => adapter.enrollPasskey(enroll)); };
   const submitTotp = (e: FormEvent) => { e.preventDefault(); void run('totp', () => adapter.signInWithTotp(totp)); };
+  // In-process mode, first sign-in after a server start: the sealed passkey store is opened with the
+  // approver passphrase (cycle 2.16).
+  const locked = a?.storeLocked === true;
+  const submitPasskey = (e: FormEvent) => { e.preventDefault(); void run('passkey', () => adapter.signInWithPasskey(locked ? { passphrase: unlock } : {})); };
 
   return (
     <>
+      <ApproverIdentityNotice auth={a} what="web approval decisions and provider key changes" />
       <PageIntro>Sign in to decide approvals and drive missions from this browser. Reading works with the local token; every action needs a signed-in person, and every approval decision a fresh passkey confirmation.</PageIntro>
       {error && <p role="alert" className="mb-4 rounded-md border border-danger/40 bg-danger/[0.06] p-3 text-[13px] text-danger">{error}</p>}
       {auth.error !== null && <p role="alert" className="mb-4 text-[13px] text-danger">{describeError(auth.error).message}</p>}
@@ -85,12 +83,20 @@ export function LoginPage() {
           {a && !a.enrolled ? (
             <p className="text-[13px] text-muted">No passkey is enrolled yet. Enroll one below first.</p>
           ) : (
-            <div className="space-y-3">
+            <form onSubmit={submitPasskey} className="space-y-3" aria-label="Sign in with a passkey">
               <p className="text-[13px] text-muted">Your authenticator asks for your fingerprint, face or PIN (user verification is required).</p>
-              <button type="button" className={PRIMARY} disabled={!!busy || !a} onClick={() => void run('passkey', () => adapter.signInWithPasskey())}>
+              {locked && (
+                <label className="block text-xs text-muted" data-testid="unlock-passphrase">Approver passphrase (first sign-in since the server started: it unlocks the passkey store)
+                  <input className={INPUT} type="password" value={unlock} onChange={(e) => setUnlock(e.target.value)} autoComplete="current-password" maxLength={1024} required disabled={!!busy} />
+                </label>
+              )}
+              {(a?.storeIntegrity === 'TAMPERED' || a?.storeIntegrity === 'UNSEALED') && (
+                <p role="alert" className="text-[13px] text-danger">The passkey store fails its integrity check: passkeys are refused. In your terminal, review <Mono>bootstrap web credentials list</Mono>, revoke what you do not recognise, then run <Mono>bootstrap web credentials seal</Mono>.</p>
+              )}
+              <button type="submit" className={PRIMARY} disabled={!!busy || !a || (locked && !unlock)}>
                 <Fingerprint aria-hidden className="size-4" />{busy === 'passkey' ? 'Waiting for the passkey...' : 'Sign in with a passkey'}
               </button>
-            </div>
+            </form>
           )}
         </Section>
         <Section title="Enroll a passkey" icon={<KeyRound aria-hidden className="size-4" />}>

@@ -15,6 +15,8 @@ import { EmptyState } from '../components/shared/states';
 import { PageIntro } from '../components/shared/PageHeader';
 import { ApprovalDecision } from '../components/approvals/ApprovalDecision';
 import { ApprovalCard, CLASS_HELP, RiskTag, isHighRisk } from '../components/approvals/ApprovalCard';
+import { ApproverIdentityNotice } from '../components/security/ApproverIdentityNotice';
+import { useAuthState } from '../hooks/useAuthState';
 import { dateTime, humanize, matches, relativeTime } from '../utils/format';
 
 const columns: Column<Approval>[] = [
@@ -40,9 +42,11 @@ export function ApprovalsPage() {
   const history = useMemo(() => paged.items.filter((a) => a.status !== 'PENDING' && (cls === 'ALL' || a.class === cls)
     && matches(query, a.action, a.target, a.requestedBy, a.environment, a.id)), [paged.items, cls, query]);
   const current = pending.find((a) => a.id === selected) ?? paged.items.find((a) => a.id === selected) ?? null;
+  const auth = useAuthState();
 
   return (
     <>
+      <ApproverIdentityNotice auth={auth.data} what="web approval decisions" />
       <PageIntro>Operations that need a human decision. Approvals are signed and bound to task, target and action by the runtime approval broker. This interface never changes an approval locally.</PageIntro>
       <section aria-labelledby="pending-heading" className="mb-6">
         <h2 id="pending-heading" className="mb-3 flex items-center gap-2 text-[14px] font-semibold">

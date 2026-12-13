@@ -38,7 +38,7 @@ import { WebResearch } from '../adapters/research/web-research.mjs';
 import { KnowledgeStore } from '../../company/knowledge/knowledge-store.mjs';
 import { DeliverableStore } from '../../company/deliverables/deliverable-store.mjs';
 import { Orchestrator } from './orchestrator/orchestrator.mjs';
-import { providerEnv } from '../security/provider-secrets.mjs';
+import { createSecretSource, migrateProviderSecrets, localSecretCount, LOCAL_SECRETS_IGNORED } from '../security/provider-secrets.mjs';
 
 export const VERSION = '2.1.0';
 
@@ -69,8 +69,11 @@ export function createRuntime(root, { env = process.env, overrides = {} } = {}) 
   if (approverCfg.mode !== undefined && !['in-process', 'daemon'].includes(approverCfg.mode)) throw new BootstrapError('VALIDATION', `security.approver.mode must be "in-process" or "daemon", not ${JSON.stringify(approverCfg.mode)}`);
   const remote = approverCfg.mode === 'daemon' ? new RemoteApprover(approverCfg) : null;
   // Cycle 2.15: the web approval channel (passkey step-up per decision) is trusted unless the human
-  // turned it off in the global config (security.web.decisions = false).
-  const trustedChannels = [...(config.security.trustedApprovalChannels ?? ['cli-tty']), ...(config.security.web?.decisions === false ? [] : [WEB_CHANNEL])];
+  // turned it off in the global config (security.web.decisions = false). Cycle 2.16: in in-process
+  // mode it is trusted only when the human accepted that risk (security.web.allowInProcessDecisions):
+  // by default web decisions need the separate approver identity.
+  const webChannel = config.security.web?.decisions !== false && (remote !== null || config.security.web?.allowInProcessDecisions === true);
+  const trustedChannels = [...(config.security.trustedApprovalChannels ?? ['cli-tty']), ...(webChannel ? [WEB_CHANNEL] : [])];
   const approvals = new ApprovalEngine({ store, audit, trustedChannels, remote });
   const guard = new ExecutionGuard({ approvals, audit, preAuthorized: config.security.preAuthorized });
   const tasks = new TaskEngine({ state, audit, config });
@@ -85,24 +88,30 @@ export function createRuntime(root, { env = process.env, overrides = {} } = {}) 
   const bus = new MessageBus({ state, audit });
   const delegation = new DelegationEngine({ state, tasks, agents, bus, audit });
   // Keys stored from the web UI reach the AI providers and web research only (never agent CLIs or
-  // workspace commands); an environment variable wins. Not read inside an agent sandbox.
-  const keyed = insideSandbox ? { env, warning: null } : providerEnv(env, config);
-  if (keyed.warning) warnings.push(keyed.warning);
-  const aiEnv = keyed.env;
-  const aiProviders = createAIProviders(config, aiEnv);
+  // workspace commands), fetched when a call needs them; an environment variable wins. Daemon mode:
+  // the approval daemon holds them and releases one per call (audited, rate limited). In-process:
+  // encrypted at rest with a keyring-held key; clear-text entries are migrated when the keyring works.
+  // No source inside an agent sandbox.
+  const secrets = insideSandbox ? null : createSecretSource({ env, remote });
+  if (!insideSandbox) {
+    if (remote) { if (localSecretCount(env)) warnings.push(LOCAL_SECRETS_IGNORED); }
+    else { const m = migrateProviderSecrets(env); if (m.warning) warnings.push(m.warning); if (m.migrated) audit.record('provider.keys.encrypted', { migrated: m.migrated }, 'system'); }
+  }
+  const aiEnv = env;
+  const aiProviders = createAIProviders(config, aiEnv, { secrets });
   const models = new ModelRegistry({ providers: aiProviders, config, state });
-  const ai = new AIService({ providers: aiProviders, registry: models, guard, audit, resources, config, logger, env: aiEnv });
+  const ai = new AIService({ providers: aiProviders, registry: models, guard, audit, resources, config, logger, env: aiEnv, secrets });
   const agentProviders = createAgentProviders(config, env);
   const git = new GitAdapter({ root: paths.root, guard, audit });
   const gitGuard = new GitGuard({ git, guard, audit, config });
   const missions = new MissionService({ state, paths, providers: agentProviders, guard, audit, git, config, resources });
   const sourcesStore = new SourceStore({ state, audit });
-  const webResearch = new WebResearch({ config, env: aiEnv, guard, audit, sources: sourcesStore });
+  const webResearch = new WebResearch({ config, env: aiEnv, guard, audit, sources: sourcesStore, secrets });
   const knowledge = new KnowledgeStore({ state, audit, approvals });
   const deliverables = new DeliverableStore({ state, paths, audit });
   const rt = {
     version: VERSION, root: paths.root, paths, env, config, configWarnings: warnings, configSources: sources, home,
-    audit, logger, state, approvals, guard, tasks, workflows, validation, resources, context, recovery, idempotency,
+    audit, logger, state, approvals, guard, secrets, tasks, workflows, validation, resources, context, recovery, idempotency,
     agents, bus, delegation, aiProviders, models, ai, agentProviders, git, gitGuard, missions, sources: sourcesStore, webResearch, knowledge, deliverables,
     initialized: () => Boolean(state.getSingleton('project')),
   };

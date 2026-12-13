@@ -10,11 +10,11 @@ Status: IMPLEMENTED. `bootstrap serve` (`runtime/api/server.mjs`, node:http, no 
 | All read endpoints listed below | Implemented |
 | GET /session | Implemented: a signed-in human session (`kind: "human"`, `method`, `canDecide`, expiries, `csrfToken`), else the bearer token context (`principal: "local-token"`, `kind: "token"`, `canDecide: false`) |
 | Web sign-in (`/auth/*`) | Implemented (cycle 2.15): passkeys (WebAuthn, user verification required), first passkey enrolled with a one-time CLI code plus the approver passphrase, opt-in TOTP plus passphrase |
-| POST /approvals/{id}/decision | Implemented (cycle 2.15): human session plus a passkey assertion over the exact decision (`/decision/options` first). The bearer token gets 401 `SESSION_REQUIRED`. `capabilities.approvalDecisions` is false when `security.web.decisions` is false (403 `DECISIONS_DISABLED`) |
+| POST /approvals/{id}/decision | Implemented (cycle 2.15): human session plus a passkey assertion over the exact decision (`/decision/options` first). The bearer token gets 401 `SESSION_REQUIRED`. `capabilities.approvalDecisions` is false when `security.web.decisions` is false (403 `DECISIONS_DISABLED`), and, since cycle 2.16, in the in-process approver mode unless `security.web.allowInProcessDecisions` is true (403 `APPROVER_DAEMON_REQUIRED`, `capabilities.approverDaemonRequired: true`) |
 | POST /tasks/{id}/run, /missions/{id}/messages, /missions/{id}/cancel, GET /missions/{id} | Implemented (cycle 2.15), human session only for the POSTs |
 | GET /events (SSE) | Implemented (cycle 2.15): bearer or session, bounded, redacted |
 | GET /usage | Implemented (cycle 2.15): tokens and money per day, provider, project, task, mission or model, with budgets and alerts. `capabilities.usage` |
-| GET /providers/settings, POST /providers/config[/options] | Implemented (cycle 2.15): provider key state (never a key) and editable settings; changes need a human session plus a passkey per change. `capabilities.providerConfig` |
+| GET /providers/settings, POST /providers/config[/options] | Implemented (cycle 2.15): provider key state (never a key) and editable settings; changes need a human session plus a passkey per change. `capabilities.providerConfig`; key changes are refused with 403 `APPROVER_DAEMON_REQUIRED` in the in-process mode without the opt-in (cycle 2.16) |
 | Answering a question asked by a running agent | Not supported by the runtime (missions run non-interactively): `capabilities.agentQuestions` is false |
 | Built web UI | Served by `bootstrap serve` from `frontend/dist` when it exists (strict CSP header, SPA fallback, no token in the browser) |
 
@@ -146,12 +146,14 @@ Deliverables model: the runtime stores one record per version (`DeliverableStore
 ```ts
 RuntimeStatus { version; available: boolean; storage: 'sqlite'|'file'|'unknown';
   interactionModel: 'CLI_FIRST'|'AGENT_FIRST'|null;
-  capabilities: { events: boolean; approvalDecisions: boolean; missions: boolean; webAuth: boolean; agentQuestions: boolean; usage: boolean; providerConfig: boolean };
+  capabilities: { events: boolean; approvalDecisions: boolean; missions: boolean; webAuth: boolean; agentQuestions: boolean; usage: boolean; providerConfig: boolean; approverDaemonRequired: boolean };
   warnings: string[]; checkedAt }
 Session { authenticated: boolean; principal: string|null; expiresAt: string|null;
   kind: 'human'|'token'; method: 'webauthn'|'totp'|'bearer'; canDecide: boolean;
   createdAt?; idleExpiresAt?; csrfToken? }   (human sessions only for the last three)
-WebAuthState { mode: 'in-process'|'daemon'; rpId; enrolled; credentials: number; enrollmentOpen; totp; passphraseConfigured; decisions; signedIn }
+WebAuthState { mode: 'in-process'|'daemon'; rpId; enrolled; credentials: number; enrollmentOpen; totp; passphraseConfigured; decisions; signedIn;
+               storeIntegrity: 'VALID'|'LOCKED'|'TAMPERED'|'UNSEALED'|'EMPTY'|'DAEMON'; storeLocked: boolean;   (cycle 2.16)
+               approverDaemonRequired: boolean; readOnlyReason: string|null; installSteps: string[] }
 DecisionBinding { v: 1; kind: 'bootstrap.web.decision'; rpId; nonce; issuedAt; notAfter; decision: 'APPROVE'|'REJECT'|'REVOKE';
   approval: { id; action; target; environment; scope; class; context: { taskId?, missionId? }|null };
   grant: { expiresInMinutes; maxUses }|null; reason }
@@ -194,8 +196,9 @@ All POST bodies are JSON objects (at most 16 KiB); WebAuthn fields are base64url
 | POST /auth/enroll/options | `{ code }` (from `bootstrap web enroll`) | `{ enrollId, publicKey }` (PublicKeyCredentialCreationOptions JSON: ES256, EdDSA, RS256; `attestation: "none"`; `userVerification: "required"`) |
 | POST /auth/enroll | `{ enrollId, code, passphrase, label, credential: { id, response: { clientDataJSON, attestationObject } } }` | `{ credential, session }`; the code is consumed only on success; 5 wrong codes burn it |
 | POST /auth/login/options | `{}` | `{ loginId, publicKey }` (request options: `allowCredentials`, `userVerification: "required"`) |
-| POST /auth/login | `{ loginId, credential: { id, response: { clientDataJSON, authenticatorData, signature } } }` | `{ session }` and new cookies |
+| POST /auth/login | `{ loginId, credential: { id, response: { clientDataJSON, authenticatorData, signature } }, passphrase? }` | `{ session }` and new cookies. In-process mode with a LOCKED store (first sign-in since the server started, cycle 2.16): `passphrase` (the approver passphrase) is required, else 423 `PASSKEY_STORE_LOCKED`; a store that fails its seal gives 409 `INTEGRITY` |
 | POST /auth/totp/login | `{ code, passphrase }` | `{ session }` (only when TOTP was enabled with `bootstrap web totp enable`) |
+| POST /auth/unlock (session, in-process mode) | `{ passphrase }` | `{ storeIntegrity: 'VALID' }`: unlocks the sealed passkey store for a session restored after a restart (cycle 2.16); 401 on a wrong passphrase (counts as a sign-in failure) |
 | POST /auth/logout (session) | `{}` | `{ authenticated: false }`, cookies cleared |
 
 The server verifies: challenge (single use, 5 minutes), `type`, exact origin, no cross-origin or `topOrigin`, RP id hash, flags UP and UV, the signature (ES256 DER, Ed25519, RS256 2048 to 4096 bits) over `authenticatorData || SHA-256(clientDataJSON)`, a strictly increasing signature counter when either side is non-zero, and attestation format `none` with an empty statement at registration.
@@ -242,9 +245,12 @@ GET  /missions/{id}                 (read: bearer or session)
 GET  /providers/settings                     (read: bearer or session)
 200: ProviderSettings {
   providers: [{ id; kind: 'ai'|'agent'|'research'; detected: boolean|null; authenticated: boolean|null; method; lastCheckAt;
-                key: { provider; variable; stored; last4: string|null; updatedAt; environmentSet; source: 'environment'|'store'|'none' } | null }];
+                key: { provider; variable; stored; last4: string|null; updatedAt; environmentSet; source: 'environment'|'store'|'none';
+                       protection: 'daemon'|'keyring'|'file'|null } | null }];   (protection: cycle 2.16)
   settings: [{ path; label; kind: 'order'|'choice'|'int'|'usd'|'model'|'loopbackUrl'; options; min; max; nullable; value }];
-  writable: boolean; notWritableReason; storeError; note }
+  writable: boolean; notWritableReason; storeError; note;
+  storeWarning: string|null (keys kept unencrypted: no usable keyring); keyStorage: string (where keys are kept);
+  warning?: string|null (POST result only: the change was stored unencrypted) }
 
 POST /providers/config/options               X-Bootstrap-Intent: provider-config
 Body: { "change": Change }

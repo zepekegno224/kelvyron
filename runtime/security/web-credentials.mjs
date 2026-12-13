@@ -3,15 +3,24 @@
 //
 // <BOOTSTRAP_HOME>/web/credentials.json, mode 0600, directory 0700 owned by the user, never a link,
 // read with the bounded regular-file reader and changed under a cross-process lock. Sandboxed
-// agents cannot see BOOTSTRAP_HOME. A process running unconfined as the same user (AGENT_FIRST)
-// can edit this file, add its own public key and sign in: the same residual as the in-process
-// passphrase hash and signing keys (docs/security.md). The approval daemon mode keeps the passkey
-// public keys in the daemon's own home instead, out of reach of the user account.
+// agents cannot see BOOTSTRAP_HOME.
+//
+// Seal (cycle 2.16). The passkey public keys and the TOTP secret are covered by an HMAC whose key is
+// derived from the approver passphrase (scrypt, salt in the store). The key is never written to
+// disk: the serve process learns it when the human types the passphrase (enrollment, or the first
+// passkey sign-in after a start) and keeps it in memory. Adding a passkey, or a TOTP secret, to the
+// file without the passphrase breaks the seal and every passkey is refused. Limits, documented in
+// docs/security.md: a process running as the same user that captures the passphrase (terminal,
+// browser, process memory) or replaces the passphrase hash and re-seals with its own passphrase
+// still wins; the second is visible because the human's own passphrase stops working. Rolling the
+// whole file back to an earlier sealed copy is not detected. The approval daemon mode keeps the
+// passkey public keys in the daemon's own home instead, out of reach of the user account.
 import { mkdirSync, lstatSync, chmodSync } from 'node:fs';
 import { join } from 'node:path';
-import { randomBytes, createHash, timingSafeEqual } from 'node:crypto';
+import { randomBytes, createHash, createHmac, scryptSync, timingSafeEqual } from 'node:crypto';
 import { globalHome } from '../core/paths.mjs';
 import { atomicWriteJson, readRegularFile, withLock } from '../core/util/fs.mjs';
+import { canonical } from '../core/util/ids.mjs';
 import { BootstrapError } from '../core/util/errors.mjs';
 
 export const WEB_LIMITS = Object.freeze({ maxCredentials: 10, enrollTtlMin: 10, enrollMaxTtlMin: 60, enrollMaxAttempts: 5, labelChars: 64 });
@@ -51,6 +60,90 @@ export function mutateWebStore(env, fn) {
     chmodSync(fileOf(env), 0o600);
     return out;
   }, { timeoutMs: 5000 });
+}
+
+// ------------------------------------------------------------------ seal (integrity of the passkey list)
+
+const SEAL_SCRYPT = { N: 2 ** 15, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
+const SEAL_DOMAIN = 'bootstrap-web-store-seal/1';
+
+/** What the seal covers: every field that grants sign-in. Counters and timestamps of use are not covered. */
+export function sealedContent(s) {
+  return canonical({
+    v: 1, userHandle: String(s.userHandle ?? ''),
+    credentials: (s.credentials ?? []).map((c) => ({ id: c.id, alg: c.alg, publicKeyJwk: c.publicKeyJwk, label: c.label, createdAt: c.createdAt, aaguid: c.aaguid ?? null, backupEligible: c.backupEligible === true })),
+    totp: s.totp?.secret ?? null,
+  });
+}
+/** The seal key (32 bytes) for a passphrase and the store salt. Never stored. */
+export function deriveSealKey(passphrase, saltHex) {
+  if (typeof passphrase !== 'string' || !/^[0-9a-f]{32}$/.test(String(saltHex))) throw new BootstrapError('INTEGRITY', 'the web credential store seal is malformed; refused');
+  return scryptSync(`${SEAL_DOMAIN}\u0000${passphrase.normalize('NFKC')}`, Buffer.from(saltHex, 'hex'), 32, SEAL_SCRYPT);
+}
+const macOf = (s, key) => createHmac('sha256', key).update(sealedContent(s)).digest();
+const needsSeal = (s) => (s.credentials?.length ?? 0) > 0 || Boolean(s.totp?.secret);
+
+/**
+ * Integrity of the store: EMPTY (nothing that grants sign-in), UNSEALED (passkeys or TOTP but no seal:
+ * a store from before cycle 2.16, or a seal removed by someone), LOCKED (sealed, key not known in this
+ * process), VALID or TAMPERED.
+ */
+export function storeIntegrity(s, key = null) {
+  if (!s.seal) return needsSeal(s) ? 'UNSEALED' : 'EMPTY';
+  const seal = s.seal;
+  if (!seal || seal.v !== 1 || !/^[0-9a-f]{32}$/.test(String(seal.salt)) || !/^[0-9a-f]{64}$/.test(String(seal.mac))) return 'TAMPERED';
+  if (!key) return 'LOCKED';
+  return timingSafeEqual(macOf(s, key), Buffer.from(seal.mac, 'hex')) ? 'VALID' : 'TAMPERED';
+}
+/** Seals s in place with the passphrase (new salt when none). Returns the seal key. */
+export function sealStore(s, passphrase, { newSalt = false } = {}) {
+  const salt = !newSalt && s.seal && /^[0-9a-f]{32}$/.test(String(s.seal.salt)) ? s.seal.salt : randomBytes(16).toString('hex');
+  const key = deriveSealKey(passphrase, salt);
+  s.seal = { v: 1, salt, mac: macOf(s, key).toString('hex') };
+  return key;
+}
+/** Seal key for passphrase when it opens the current seal, else null (also null when not sealed). */
+export function openSeal(s, passphrase) {
+  if (!s.seal || !/^[0-9a-f]{32}$/.test(String(s.seal.salt))) return null;
+  const key = deriveSealKey(passphrase, s.seal.salt);
+  return storeIntegrity(s, key) === 'VALID' ? key : null;
+}
+/** Error for a store that cannot be used to verify a passkey (or TOTP) right now. */
+export function sealError(state) {
+  if (state === 'LOCKED') return new BootstrapError('LOCKED', 'The passkey store is locked since the server started: sign in again with a passkey and your approver passphrase to unlock it.');
+  if (state === 'UNSEALED') return new BootstrapError('INTEGRITY', 'The passkey store is not sealed (created before cycle 2.16, or its seal was removed). Review the passkeys with "bootstrap web credentials list", then run "bootstrap web credentials seal" in your terminal.');
+  return new BootstrapError('INTEGRITY', 'The passkey store fails its seal check: a passkey or the TOTP secret was added or changed without the approver passphrase. Every passkey is refused. Review "bootstrap web credentials list", revoke what you do not recognise, then run "bootstrap web credentials seal".');
+}
+
+/**
+ * Changes the sealed part of the store from a human terminal command that verified the passphrase:
+ * fn(s) edits it, then the store is sealed again. Refused when the current seal does not open with
+ * this passphrase (a tampered store is re-sealed only by "bootstrap web credentials seal", after
+ * review), unless allowBroken is set (revocation: removing a passkey never needs a valid seal).
+ */
+export function mutateSealed(env, passphrase, fn, { allowBroken = false } = {}) {
+  return mutateWebStore(env, (s) => {
+    const state = s.seal ? (openSeal(s, passphrase) ? 'VALID' : 'TAMPERED') : storeIntegrity(s);
+    if (!['VALID', 'EMPTY'].includes(state) && !allowBroken) throw sealError(state);
+    const out = fn(s);
+    if (['VALID', 'EMPTY'].includes(state)) { if (needsSeal(s)) sealStore(s, passphrase); else delete s.seal; }
+    return { out, state };
+  });
+}
+
+/**
+ * Moves the seal from the old passphrase to the new one (approval passphrase change). Returns
+ * 'resealed', 'EMPTY' (nothing sealed) or the state that prevented it (UNSEALED, TAMPERED).
+ */
+export function resealWebStore(env, oldPassphrase, newPassphrase) {
+  try {
+    return mutateWebStore(env, (s) => {
+      if (!s.seal) { const st = storeIntegrity(s); return st; }
+      if (typeof oldPassphrase !== 'string' || !openSeal(s, oldPassphrase)) return 'TAMPERED';
+      sealStore(s, newPassphrase, { newSalt: true });
+      return 'resealed';
+    });
+  } catch { return 'TAMPERED'; }
 }
 
 export const publicCredential = (c) => ({ id: c.id, label: c.label, alg: c.alg, createdAt: c.createdAt, lastUsedAt: c.lastUsedAt ?? null, signCount: c.signCount ?? 0, backupEligible: c.backupEligible === true });

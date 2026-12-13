@@ -101,7 +101,9 @@ export function extractJson(text) {
 }
 
 export class AIProvider {
-  constructor({ id, config = {}, env = process.env }) { this.id = id; this.config = config; this.env = env; this.version = '1.0.0'; }
+  // secrets: the runtime's SecretSource (provider-secrets.mjs) for keys stored from the web UI; read
+  // only when a call needs the key. An environment variable always wins.
+  constructor({ id, config = {}, env = process.env, secrets = null }) { this.id = id; this.config = config; this.env = env; this.secrets = secrets; this.version = '1.0.0'; }
   get kind() { return 'ai'; }
   get remote() { return true; }
   isConfigured() { return false; }
@@ -130,5 +132,14 @@ export class AIProvider {
     const name = this.config.apiKeyEnv ?? defaultName;
     return /^[A-Z][A-Z0-9_]{0,63}$/.test(name) ? name : defaultName;
   }
+  /** The API key: the environment variable, else the stored key (fetched now, at call time). */
+  credential(defaultName) {
+    const v = this.env[this.credentialEnv(defaultName)];
+    if (v) return v;
+    if (!this.secrets?.has(this.id)) return undefined;
+    try { return this.secrets.value(this.id, `ai:${this.id}`); } catch (e) { throw new ProviderError('NOT_CONFIGURED', `${this.id}: the stored API key is unavailable (${e.message})`, { provider: this.id }); }
+  }
+  /** Whether a key is available, without reading a stored value. */
+  hasCredential(defaultName) { return Boolean(this.env[this.credentialEnv(defaultName)]) || Boolean(this.secrets?.has(this.id)); }
   requireConfigured() { if (!this.isConfigured()) throw new ProviderError('NOT_CONFIGURED', `${this.id} is not configured`, { provider: this.id }); }
 }

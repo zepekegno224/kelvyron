@@ -2,8 +2,8 @@ import { AIProvider, httpJson, streamLines, ProviderError } from './base.mjs';
 
 export class GeminiProvider extends AIProvider {
   constructor(opts) { super({ id: 'gemini', ...opts }); }
-  key() { return this.env[this.credentialEnv('GEMINI_API_KEY')]; }
-  isConfigured() { return Boolean(this.key()); }
+  key() { return this.credential('GEMINI_API_KEY'); }
+  isConfigured() { return this.hasCredential('GEMINI_API_KEY'); }
   capabilities() { return { textGeneration: true, structuredOutput: 'json-schema', streaming: true, toolCalling: true, modelDiscovery: true, usageReporting: true, cancellation: true }; }
   headers() { return { 'x-goog-api-key': this.key() }; }
   base() { return this.trustedBase('https://generativelanguage.googleapis.com'); }

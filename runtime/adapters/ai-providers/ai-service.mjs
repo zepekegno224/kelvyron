@@ -10,8 +10,8 @@ import { BootstrapError } from '../../core/util/errors.mjs';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export class AIService {
-  constructor({ providers, registry, guard, audit, resources, config, logger, env = process.env }) {
-    Object.assign(this, { providers, registry, guard, audit, resources, config, logger, env });
+  constructor({ providers, registry, guard, audit, resources, config, logger, env = process.env, secrets = null }) {
+    Object.assign(this, { providers, registry, guard, audit, resources, config, logger, env, secrets });
   }
 
   async refresh() { await Promise.all([...this.providers.keys()].map((id) => this.registry.discover(id))); }
@@ -23,6 +23,13 @@ export class AIService {
     });
   }
 
+  redactionEnv(chain = []) {
+    if (!this.secrets) return this.env;
+    for (const m of chain) { try { if (this.providers.get(m.provider)?.remote) this.providers.get(m.provider).key?.(); } catch { /* reported by the call itself */ } }
+    const extra = Object.fromEntries(this.secrets.knownValues().map((v, i) => [`BOOTSTRAP_STORED_API_KEY_${i}`, v]));
+    return { ...this.env, ...extra };
+  }
+
   async invoke({ purpose, taskId, requirements = {}, system, messages, schema, maxTokens, temperature, validateOutput, escalate = true, maxRetries = 2, timeoutMs, signal, actor = 'orchestrator' }) {
     if (!this.registry.discovered.size) await this.refresh();
     const sel = this.plan({ ...requirements, needsStructured: Boolean(schema) || requirements.needsStructured });
@@ -30,8 +37,11 @@ export class AIService {
       throw new ProviderError('NOT_CONFIGURED', 'No configured and available AI provider satisfies the request. Configure an API key (ANTHROPIC_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY) or start Ollama with a pulled model.', { provider: 'none' });
     }
     const chain = [{ ...sel.primary, role: 'primary' }, ...(escalate ? sel.escalation.map((m) => ({ ...m, role: 'escalation' })) : []), ...sel.fallbacks.map((m) => ({ ...m, role: 'fallback' }))].filter((m, i, a) => a.findIndex((x) => x.provider === m.provider && x.id === m.id) === i).slice(0, 4);
-    const safeMessages = messages.map((m) => ({ role: m.role, content: redactString(m.content, { env: this.env }) }));
-    const safeSystem = system ? redactString(system, { env: this.env }) : undefined;
+    // Stored keys are not in the environment (they are fetched at call time): the keys of the
+    // providers about to be called are fetched now so that a prompt can never carry one of them.
+    const redactEnv = this.redactionEnv(chain);
+    const safeMessages = messages.map((m) => ({ role: m.role, content: redactString(m.content, { env: redactEnv }) }));
+    const safeSystem = system ? redactString(system, { env: redactEnv }) : undefined;
     const attempts = [];
     for (const model of chain) {
       const provider = this.providers.get(model.provider);

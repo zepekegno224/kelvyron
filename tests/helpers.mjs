@@ -10,6 +10,10 @@ export const CLI = join(REPO, 'runtime', 'cli', 'index.mjs');
 // Tests never touch the real ~/.bootstrap: code that runs in-process (or a child that inherits
 // process.env) without an explicit BOOTSTRAP_HOME gets a disposable per-process home.
 if (!process.env.BOOTSTRAP_HOME) process.env.BOOTSTRAP_HOME = mkdtempSync(join(tmpdir(), 'bs-test-home-'));
+// Tests never touch the real desktop keyring (cycle 2.16): every environment derived from
+// process.env uses the fake secret-tool, with a disposable per-process keyring file.
+process.env.BOOTSTRAP_SECRET_TOOL = join(REPO, 'tests', 'fixtures', 'fake-bin', 'secret-tool');
+if (!process.env.FAKE_SECRET_TOOL_STORE) process.env.FAKE_SECRET_TOOL_STORE = join(mkdtempSync(join(tmpdir(), 'bs-test-keyring-')), 'keyring.json');
 
 export function tempDir(prefix = 'bs-') {
   const dir = mkdtempSync(join(tmpdir(), prefix));

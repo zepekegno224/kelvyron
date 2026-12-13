@@ -90,7 +90,10 @@ export interface RuntimeAdapter {
   // Web sign-in (cycle 2.15). Passkeys are created and used through the browser authenticator; the
   // adapter never stores a credential, and keeps the CSRF token of the session in memory only.
   getAuthState(): Promise<WebAuthState>;
-  signInWithPasskey(): Promise<Session>;
+  /** passphrase: the approver passphrase, needed for the first sign-in after a start when the in-process passkey store is locked. */
+  signInWithPasskey(options?: { passphrase?: string }): Promise<Session>;
+  /** In-process mode, signed in: opens the locked passkey store with the approver passphrase (cycle 2.16). */
+  unlockPasskeyStore(passphrase: string): Promise<void>;
   enrollPasskey(request: EnrollRequest): Promise<Session>;
   signInWithTotp(request: TotpRequest): Promise<Session>;
   signOut(): Promise<void>;

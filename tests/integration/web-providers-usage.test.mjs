@@ -17,6 +17,7 @@ import { SoftAuthenticator } from '../fixtures/soft-authenticator.mjs';
 import { WebClient } from '../fixtures/web-client.mjs';
 
 const PASS = 'correct horse battery staple';
+const IN_PROCESS = { security: { web: { allowInProcessDecisions: true } } };
 const ORIGIN = 'http://localhost:7879';
 const TOKEN = 'test-token-usage-0123456789abcdefghijklm';
 // Shaped like no real provider key so the generic patterns do not mask a leak in the assertions.
@@ -61,7 +62,8 @@ before(async () => {
   writeTree(ws.dir, { 'README.md': '# usage fixture\n' });
   assert.equal(cli(['init', '--name', 'usage-fixture', '--objective', 'measure'], { cwd: ws.dir, env }).code, 0);
   setApproverPassphrase(env, PASS);
-  srv = createApiServer({ root: ws.dir, env, token: TOKEN, clock, web: { origins: [ORIGIN] }, log: (l) => logs.push(l) });
+  // Cycle 2.16: in-process provider changes are opt-in (security.web.allowInProcessDecisions).
+  srv = createApiServer({ root: ws.dir, env, token: TOKEN, clock, web: { origins: [ORIGIN] }, log: (l) => logs.push(l), overrides: IN_PROCESS });
   await new Promise((r) => srv.listen(0, '127.0.0.1', r));
   port = srv.address().port;
 });
@@ -159,7 +161,11 @@ test('setting a key: session, CSRF, intent and a passkey per change; stored 0600
   // Stored under BOOTSTRAP_HOME, 0600 in a 0700 directory; not in the project, not in any config file.
   const file = join(secretsDir(env), 'providers.json');
   assert.equal(statSync(file).mode & 0o777, 0o600); assert.equal(statSync(secretsDir(env)).mode & 0o777, 0o700);
-  assert.ok(readFileSync(file, 'utf8').includes(SECRET));
+  // Cycle 2.16 (behaviour change): the key is encrypted at rest under a keyring-held key (fake
+  // secret-tool in tests), so the file no longer contains it.
+  assert.ok(!readFileSync(file, 'utf8').includes(SECRET));
+  assert.equal(JSON.parse(readFileSync(file, 'utf8')).secrets.anthropic.protection, 'keyring');
+  assert.equal(k.protection, 'keyring');
   assert.ok(!existsSync(join(env.BOOTSTRAP_HOME, 'config.json')) || !readFileSync(join(env.BOOTSTRAP_HOME, 'config.json'), 'utf8').includes(SECRET));
   // The key reaches the AI provider only: not rt.env, not the agent CLI environment.
   const r2 = rt();
@@ -292,7 +298,7 @@ test('removing a key; an environment variable takes precedence; an unsafe store 
 });
 
 test('AGENT_FIRST and a server running inside an agent session refuse provider changes', async () => {
-  for (const [opts, code] of [[{ overrides: { interaction: 'AGENT_FIRST' } }, 'AGENT_FIRST'], [{ env: { ...env, CLAUDECODE: '1' } }, 'AGENT_SESSION']]) {
+  for (const [opts, code] of [[{ overrides: { ...IN_PROCESS, interaction: 'AGENT_FIRST' } }, 'AGENT_FIRST'], [{ env: { ...env, CLAUDECODE: '1' }, overrides: IN_PROCESS }, 'AGENT_SESSION']]) {
     const s2 = createApiServer({ root: ws.dir, env, token: TOKEN, clock, web: { origins: [ORIGIN] }, ...opts });
     await new Promise((r) => s2.listen(0, '127.0.0.1', r));
     try {
@@ -300,7 +306,8 @@ test('AGENT_FIRST and a server running inside an agent session refuse provider c
       const c = new WebClient({ port: p2, origin: ORIGIN });
       s2.bootstrapWeb.limiter.failures = [];
       const lo = await c.post('/api/v1/auth/login/options', {}, 'auth');
-      const li = await c.post('/api/v1/auth/login', { loginId: lo.json.loginId, credential: auth.get({ challenge: lo.json.publicKey.challenge }) }, 'auth');
+      // Cycle 2.16: a new server process opens the sealed passkey store with the approver passphrase.
+      const li = await c.post('/api/v1/auth/login', { loginId: lo.json.loginId, passphrase: PASS, credential: auth.get({ challenge: lo.json.publicKey.challenge }) }, 'auth');
       assert.equal(li.status, 200, li.text);
       const r = await c.post('/api/v1/providers/config/options', { change: keyChange('openai', SECRET2) }, 'provider-config');
       seen.push(r.text);

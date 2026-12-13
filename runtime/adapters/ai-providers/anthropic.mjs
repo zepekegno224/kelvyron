@@ -4,8 +4,8 @@ const VERSION_HEADER = '2023-06-01';
 
 export class AnthropicProvider extends AIProvider {
   constructor(opts) { super({ id: 'anthropic', ...opts }); }
-  key() { return this.env[this.credentialEnv('ANTHROPIC_API_KEY')]; }
-  isConfigured() { return Boolean(this.key()); }
+  key() { return this.credential('ANTHROPIC_API_KEY'); }
+  isConfigured() { return this.hasCredential('ANTHROPIC_API_KEY'); }
   capabilities() { return { textGeneration: true, structuredOutput: 'tool-forced', streaming: true, toolCalling: true, modelDiscovery: true, usageReporting: true, cancellation: true }; }
   headers() { return { 'x-api-key': this.key(), 'anthropic-version': VERSION_HEADER }; }
   base() { return this.trustedBase('https://api.anthropic.com'); }

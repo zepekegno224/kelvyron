@@ -272,8 +272,8 @@ export const demoUsageGroups: UsageGroup[] = [
 ];
 export const demoProviderSettings: ProviderSettings = {
   providers: [
-    { id: 'anthropic', kind: 'ai', detected: true, authenticated: true, method: 'API key (environment variable ANTHROPIC_API_KEY)', lastCheckAt: null, key: { provider: 'anthropic', variable: 'ANTHROPIC_API_KEY', stored: false, last4: null, updatedAt: null, environmentSet: true, source: 'environment' } },
-    { id: 'openai', kind: 'ai', detected: false, authenticated: null, method: 'none', lastCheckAt: null, key: { provider: 'openai', variable: 'OPENAI_API_KEY', stored: false, last4: null, updatedAt: null, environmentSet: false, source: 'none' } },
+    { id: 'anthropic', kind: 'ai', detected: true, authenticated: true, method: 'API key (environment variable ANTHROPIC_API_KEY)', lastCheckAt: null, key: { provider: 'anthropic', variable: 'ANTHROPIC_API_KEY', stored: false, last4: null, updatedAt: null, environmentSet: true, source: 'environment', protection: null } },
+    { id: 'openai', kind: 'ai', detected: false, authenticated: null, method: 'none', lastCheckAt: null, key: { provider: 'openai', variable: 'OPENAI_API_KEY', stored: false, last4: null, updatedAt: null, environmentSet: false, source: 'none', protection: null } },
     { id: 'ollama', kind: 'ai', detected: null, authenticated: null, method: 'local (no key)', lastCheckAt: null, key: null },
     { id: 'claude-code', kind: 'agent', detected: true, authenticated: true, method: 'CLI login, managed by the agent CLI itself (not from the web UI)', lastCheckAt: null, key: null },
   ],
@@ -282,6 +282,6 @@ export const demoProviderSettings: ProviderSettings = {
     { path: 'resources.maxConcurrency', label: 'Maximum concurrent tasks', kind: 'int', options: [], min: 1, max: 16, nullable: false, value: 5 },
     { path: 'resources.budgetUsd', label: 'Project budget (USD, estimated cost)', kind: 'usd', options: [], min: 0, max: 100000, nullable: true, value: null },
   ],
-  writable: false, notWritableReason: 'Demo mode: provider keys and settings cannot be changed.', storeError: null,
+  writable: false, notWritableReason: 'Demo mode: provider keys and settings cannot be changed.', storeError: null, storeWarning: null, keyStorage: null,
   note: 'Keys are write-only: only whether one is set, at most its last 4 characters and when it changed are ever shown.',
 };

@@ -21,7 +21,18 @@ import { decisionBinding, configBinding, bindingChallenge, DECISIONS, STEP_UP_MS
 import { setProviderSecret, removeProviderSecret } from '../security/provider-secrets.mjs';
 import { normalizeChange, keyMatches, applySettings, providerSettingsView } from './provider-settings.mjs';
 import { checkEnrollmentCode, enrollmentOpen } from '../security/web-credentials.mjs';
-import { SessionManager, LoginLimiter, LocalWebAuthority, DaemonWebAuthority, RateLimitedError, parseCookies } from './web-auth.mjs';
+import { SessionManager, LoginLimiter, LocalWebAuthority, DaemonWebAuthority, RateLimitedError, parseCookies, WebStatePersistence } from './web-auth.mjs';
+
+// Shown by the API and the web UI when web decisions need the separate approver identity
+// (security.web.allowInProcessDecisions false, the default, in in-process mode).
+export const APPROVER_INSTALL_STEPS = Object.freeze([
+  'scripts/install-approver-identity.sh --dry-run --client-user "$USER"',
+  'sudo scripts/install-approver-identity.sh --client-user "$USER"',
+  'sudo -u bootstrap-approver /opt/bootstrap-approver/bin/node /opt/bootstrap-approver/runtime/cli/approverd.mjs set-passphrase --home /var/lib/bootstrap-approver',
+  'log out and back in (group bootstrap-approval), then add to ~/.bootstrap/config.json: "security": { "approver": { "mode": "daemon" } }',
+  'restart "bootstrap serve" and enroll a passkey again (the daemon holds the passkeys)',
+]);
+const DAEMON_REQUIRED = 'Web approval decisions and provider key changes need the separate approver identity (security.approver.mode = "daemon"): in the default in-process mode any program running as your account could add its own passkey. Install the approver identity (docs/security.md, "Separate approver identity"), or decide in your terminal with "bootstrap approval grant ID". To accept the in-process risk instead, set security.web.allowInProcessDecisions to true in the global config.';
 
 export const WEB = Object.freeze({
   maxBodyBytes: 16 * 1024, maxMessageChars: 4000, minReasonChars: 3, maxReasonChars: 500,
@@ -41,6 +52,7 @@ export class HttpError extends Error {
   constructor(status, code, message, headers = {}) { super(message); this.status = status; this.code = code; this.headers = headers; }
 }
 const http = (status, code, message, headers) => new HttpError(status, code, message, headers);
+const configBindingProof = (binding, assertion) => ({ nonce: binding.nonce, binding, assertion });
 
 /** Plain text a person typed: bounded, no control or invisible characters (newline and tab allowed). */
 export function cleanText(v, { min = 1, max, what }) {
@@ -121,10 +133,15 @@ export function createWebLayer({ root, env = process.env, overrides = {}, clock 
   let cfgRt = null;
   try { cfgRt = runtime(); } catch (e) { log(`web authentication unavailable: ${e?.code ?? 'ERROR'}`); }
   const webCfg = cfgRt?.config.security?.web ?? {};
-  const decisionsEnabled = webCfg.decisions !== false;
-  const sessions = new SessionManager({ clock, env, secure: options.secureCookies ?? webCfg.secureCookies === true });
-  const limiter = new LoginLimiter({ clock });
   const remote = cfgRt?.approvals?.remote ?? null;
+  // Cycle 2.16: in in-process mode, web decisions and provider key changes are off unless the human
+  // accepted the in-process risk (security.web.allowInProcessDecisions, global config, default false).
+  const daemonRequired = !remote && webCfg.allowInProcessDecisions !== true;
+  const decisionsEnabled = webCfg.decisions !== false && !daemonRequired;
+  let persistence = null;
+  if (options.persistSessions !== false) { try { persistence = new WebStatePersistence({ env, log }); } catch (e) { log(`web sessions are not persisted: ${e?.code ?? 'ERROR'}`); } }
+  const sessions = new SessionManager({ clock, env, secure: options.secureCookies ?? webCfg.secureCookies === true, persistence });
+  const limiter = new LoginLimiter({ clock, persistence });
   let port = null;
   const localOrigins = () => {
     const list = options.origins ?? (Array.isArray(webCfg.origins) && webCfg.origins.length ? webCfg.origins : null);
@@ -133,7 +150,7 @@ export function createWebLayer({ root, env = process.env, overrides = {}, clock 
   };
   const authority = remote
     ? new DaemonWebAuthority({ remote, env, clock })
-    : new LocalWebAuthority({ env, clock, rpId: String(options.rpId ?? webCfg.rpId ?? 'localhost'), origins: [] });
+    : new LocalWebAuthority({ env, clock, log, rpId: String(options.rpId ?? webCfg.rpId ?? 'localhost'), origins: [] });
   // The default origins depend on the bound port, known only after listen().
   if (!remote) Object.defineProperty(authority, 'origins', { get: localOrigins, configurable: true });
   const principal = (() => { try { return userInfo().username.replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 64) || 'owner'; } catch { return 'owner'; } })();
@@ -147,6 +164,7 @@ export function createWebLayer({ root, env = process.env, overrides = {}, clock 
     return list;
   };
   const audit = (type, data, actor = `web:${principal}`) => { try { runtime().audit.record(type, data, actor); } catch (e) { log(`audit ${type} failed: ${e?.code ?? 'ERROR'}`); } };
+  if (persistence?.rejected) audit('web.sessions.tampered', { file: 'web/sessions.json' }, 'system');
 
   // ---------------------------------------------------------------- request checks
 
@@ -186,10 +204,16 @@ export function createWebLayer({ root, env = process.env, overrides = {}, clock 
     try { list = credentials(); } catch (e) { error = safeMessage(e, env); }
     const raw = sessions.rawFrom(req);
     const rec = raw ? sessions.lookup(raw, { touch: false }) : null;
+    const integrity = authority.integrity();
     return {
       mode: authority.mode, rpId: (() => { try { return authority.rpId; } catch { return null; } })(), enrolled: list.length > 0, credentials: list.length,
       enrollmentOpen: enrollmentOpen(env, clock()), totp: authority.totpEnabled(), passphraseConfigured: authority.passphraseConfigured(),
-      decisions: decisionsEnabled, signedIn: Boolean(rec), ...(error ? { error } : {}),
+      decisions: decisionsEnabled, signedIn: Boolean(rec),
+      // Cycle 2.16: the in-process passkey store is sealed with a key derived from the approver
+      // passphrase; LOCKED means the first passkey sign-in after a start also needs the passphrase.
+      storeIntegrity: integrity, storeLocked: integrity === 'LOCKED',
+      approverDaemonRequired: daemonRequired, readOnlyReason: daemonRequired ? DAEMON_REQUIRED : null, installSteps: daemonRequired ? [...APPROVER_INSTALL_STEPS] : [],
+      ...(error ? { error } : {}),
     };
   }
   const regOptions = (nonce) => {
@@ -247,7 +271,15 @@ export function createWebLayer({ root, env = process.env, overrides = {}, clock 
   async function login(req, res, body) {
     return guardCeremony(async () => {
       let r;
-      try { r = authority.assert({ purpose: 'login', nonce: body.loginId, credential: body.credential }); } catch (e) {
+      try {
+        // In-process mode: a sealed store whose key this process does not know yet is opened with the
+        // approver passphrase sent with the first sign-in after a start.
+        if (authority.mode === 'in-process' && authority.integrity() === 'LOCKED') {
+          if (typeof body.passphrase !== 'string' || !body.passphrase || body.passphrase.length > 1024) throw http(423, 'PASSKEY_STORE_LOCKED', 'The passkey store is locked since the server started: sign in with your passkey and your approver passphrase.');
+          authority.verifyPassphrase(body.passphrase);
+        }
+        r = authority.assert({ purpose: 'login', nonce: body.loginId, credential: body.credential });
+      } catch (e) {
         audit('web.login.failed', { method: 'webauthn', reason: String(e.message).slice(0, 200) });
         throw e;
       }
@@ -259,10 +291,11 @@ export function createWebLayer({ root, env = process.env, overrides = {}, clock 
   async function totpLogin(req, res, body) {
     return guardCeremony(async () => {
       if (!authority.totpEnabled()) throw http(409, 'TOTP_DISABLED', 'TOTP sign-in is not enabled (bootstrap web totp enable).');
+      if (typeof body.passphrase !== 'string' || !body.passphrase || body.passphrase.length > 1024) throw http(422, 'VALIDATION', 'The approver passphrase is required.');
+      // The passphrase first: in in-process mode it also opens the seal that covers the TOTP secret.
+      try { authority.verifyPassphrase(body.passphrase); } catch (e) { audit('web.login.failed', { method: 'totp', reason: 'passphrase refused' }); throw e; }
       const okCode = authority.verifyTotp(String(body.code ?? ''));
       if (!okCode) { audit('web.login.failed', { method: 'totp', reason: 'wrong or reused code' }); throw http(401, 'TOTP_REFUSED', 'Wrong or already used code.'); }
-      if (typeof body.passphrase !== 'string' || !body.passphrase || body.passphrase.length > 1024) throw http(422, 'VALIDATION', 'The approver passphrase is required.');
-      try { authority.verifyPassphrase(body.passphrase); } catch (e) { audit('web.login.failed', { method: 'totp', reason: 'passphrase refused' }); throw e; }
       audit('web.login', { method: 'totp' });
       return { session: newSession(req, res, { method: 'totp' }) };
     }, { signIn: true });
@@ -287,8 +320,11 @@ export function createWebLayer({ root, env = process.env, overrides = {}, clock 
   }
   const getApproval = (rt, id) => { try { return rt.approvals.store.get(id); } catch (e) { if (e?.code === 'NOT_FOUND') throw http(404, 'NOT_FOUND', 'Approval not found.'); throw e; } };
 
+  const decisionsOff = () => (daemonRequired
+    ? http(403, 'APPROVER_DAEMON_REQUIRED', DAEMON_REQUIRED)
+    : http(403, 'DECISIONS_DISABLED', 'Web approval decisions are turned off (security.web.decisions is false). Use the CLI.'));
   function decisionOptions(s, id, body) {
-    if (!decisionsEnabled) throw http(403, 'DECISIONS_DISABLED', 'Web approval decisions are turned off (security.web.decisions is false). Use the CLI.');
+    if (!decisionsEnabled) throw decisionsOff();
     const d = parseDecision(body);
     const rt = runtime();
     const rec = getApproval(rt, id);
@@ -306,7 +342,7 @@ export function createWebLayer({ root, env = process.env, overrides = {}, clock 
   }
 
   function decide(s, id, body) {
-    if (!decisionsEnabled) throw http(403, 'DECISIONS_DISABLED', 'Web approval decisions are turned off (security.web.decisions is false). Use the CLI.');
+    if (!decisionsEnabled) throw decisionsOff();
     const d = parseDecision(body);
     const stepUpId = typeof body.stepUpId === 'string' ? body.stepUpId : '';
     const p = stepUps.get(stepUpId);
@@ -528,13 +564,14 @@ export function createWebLayer({ root, env = process.env, overrides = {}, clock 
     const marker = AGENT_ENV.find((k) => env[k]);
     if (marker) return { ok: false, code: 'AGENT_SESSION', reason: `This server runs inside an agent session (${marker} is set): provider configuration cannot be changed from it.` };
     if (rt.config.interaction === 'AGENT_FIRST') return { ok: false, code: 'AGENT_FIRST', reason: 'AGENT_FIRST mode: provider keys and settings are not changed from the web UI (an unconfined agent shares this account). Use the global config and environment variables.' };
+    if (daemonRequired) return { ok: false, code: 'APPROVER_DAEMON_REQUIRED', reason: DAEMON_REQUIRED };
     let n = 0; try { n = credentials().length; } catch { /* unreadable: none */ }
     if (!n) return { ok: false, code: 'NOT_ENROLLED', reason: 'A passkey is required to confirm provider changes; none is enrolled.' };
     return { ok: true, code: null, reason: null };
   }
   function requireWritable(rt) {
     const w = providerWritable(rt);
-    if (!w.ok) throw http(w.code === 'AGENT_SESSION' ? 403 : 409, w.code, w.reason);
+    if (!w.ok) throw http(['AGENT_SESSION', 'APPROVER_DAEMON_REQUIRED'].includes(w.code) ? 403 : 409, w.code, w.reason);
   }
   const changeOf = (rt, body) => { try { return normalizeChange(rt, body.change); } catch (e) { if (e?.code === 'VALIDATION') throw http(422, 'VALIDATION', e.message); throw e; } };
   const changeAudit = (c) => (c.type === 'SETTINGS' ? { type: c.type, paths: Object.keys(c.values) } : { type: c.type, provider: c.provider, variable: c.variable });
@@ -578,20 +615,32 @@ export function createWebLayer({ root, env = process.env, overrides = {}, clock 
         throw http(409, 'BINDING_CHANGED', 'The key does not match the one confirmed with the passkey (digest, length or last characters). Nothing was changed.');
       }
     }
-    let proof;
-    try { proof = authority.assert({ purpose: 'config', nonce: p.binding.nonce, binding: p.binding, credential: body.assertion }); } catch (e) {
+    // Daemon mode: provider keys live in the approval daemon's home. The daemon verifies the passkey
+    // assertion over this exact change, checks the key against the confirmed digest and stores it;
+    // nothing is written to the user's disk.
+    const daemonKeys = authority.mode === 'daemon' && change.type !== 'SETTINGS';
+    let proof; let stored = null;
+    try {
+      const assertion = readAssertionBody(body.assertion);
+      if (daemonKeys) stored = change.type === 'SET_KEY'
+        ? remote.secretSet({ provider: change.provider, value, ...configBindingProof(p.binding, assertion) })
+        : remote.secretRemove({ provider: change.provider, ...configBindingProof(p.binding, assertion) });
+      else proof = authority.assert({ purpose: 'config', nonce: p.binding.nonce, binding: p.binding, credential: body.assertion });
+    } catch (e) {
       audit('web.step_up.failed', { purpose: 'provider-config', ...changeAudit(change), reason: String(e.message).slice(0, 200) });
       if (e instanceof WebAuthnError || /passkey refused/i.test(String(e?.message))) throw http(401, 'STEP_UP_REFUSED', `Passkey confirmation refused: ${e.message}. Nothing was changed.`);
       throw e;
     }
     credCache = null;
-    const keyRef = String(proof?.credentialId ?? '').slice(0, 16);
+    const keyRef = daemonKeys ? 'verified-by-daemon' : String(proof?.credentialId ?? '').slice(0, 16);
+    let warning = null;
     if (change.type === 'SET_KEY') {
-      const r = setProviderSecret(env, change.provider, value, { now: new Date(clock()).toISOString() });
+      const r = daemonKeys ? stored : setProviderSecret(env, change.provider, value, { now: new Date(clock()).toISOString() });
       value = null;
-      audit('web.provider.key.set', { provider: change.provider, variable: change.variable, replaced: r.replaced, keyRef });
+      warning = r.warning ?? null;
+      audit('web.provider.key.set', { provider: change.provider, variable: change.variable, replaced: r.replaced, keyRef, protection: r.protection ?? 'daemon' });
     } else if (change.type === 'REMOVE_KEY') {
-      const r = removeProviderSecret(env, change.provider);
+      const r = daemonKeys ? stored : removeProviderSecret(env, change.provider);
       audit('web.provider.key.removed', { provider: change.provider, variable: change.variable, existed: r.existed, keyRef });
     } else {
       let r;
@@ -599,7 +648,9 @@ export function createWebLayer({ root, env = process.env, overrides = {}, clock 
       audit('web.provider.settings', { paths: Object.keys(change.values), before: r.before, after: change.values, keyRef });
     }
     const fresh = runtime();
-    return redact(providerSettingsView(fresh, { writable: providerWritable(fresh) }), { env });
+    const out = redact(providerSettingsView(fresh, { writable: providerWritable(fresh) }), { env });
+    if (warning) out.warning = warning;
+    return out;
   }
 
   // ---------------------------------------------------------------- routing
@@ -610,6 +661,7 @@ export function createWebLayer({ root, env = process.env, overrides = {}, clock 
     const pre = { '/auth/enroll/options': 'enrollOptions', '/auth/enroll': 'enroll', '/auth/login/options': 'loginOptions', '/auth/login': 'login', '/auth/totp/login': 'totpLogin' }[path];
     if (pre) return { kind: 'pre', name: pre };
     if (path === '/auth/logout') return { kind: 'session', name: 'logout', intents: ['auth'] };
+    if (path === '/auth/unlock') return { kind: 'session', name: 'unlock', intents: ['auth'] };
     let m = /^\/approvals\/([^/]+)\/decision(\/options)?$/.exec(path);
     if (m) return { kind: 'session', name: m[2] ? 'decisionOptions' : 'decide', rawId: m[1], idRe: APPROVAL_ID, intents: ['approval-decision'] };
     m = /^\/tasks\/([^/]+)\/run$/.exec(path);
@@ -659,6 +711,17 @@ export function createWebLayer({ root, env = process.env, overrides = {}, clock 
       audit('web.logout', { method: s.rec.method });
       return send(200, { authenticated: false });
     }
+    if (r.name === 'unlock') {
+      // In-process mode, after a restart with a persisted session: opens the passkey store seal with
+      // the approver passphrase so that step-ups can be verified again.
+      if (authority.mode !== 'in-process') throw http(409, 'NOT_APPLICABLE', 'Only the in-process passkey store is unlocked with the passphrase.');
+      if (typeof body.passphrase !== 'string' || !body.passphrase || body.passphrase.length > 1024) throw http(422, 'VALIDATION', 'The approver passphrase is required.');
+      await guardCeremony(async () => {
+        try { authority.verifyPassphrase(body.passphrase); } catch (e) { audit('web.unlock.failed', { reason: String(e.message).slice(0, 200) }); throw e; }
+      });
+      audit('web.unlock', {});
+      return send(200, { storeIntegrity: authority.integrity() });
+    }
     if (r.name === 'decisionOptions') return send(200, decisionOptions(s, id, body));
     if (r.name === 'decide') return send(200, decide(s, id, body));
     if (r.name === 'providerConfigOptions') return send(200, providerConfigOptions(s, body));
@@ -684,8 +747,8 @@ export function createWebLayer({ root, env = process.env, overrides = {}, clock 
   return {
     route, dispatch, readSession, close, sessions, limiter, authority, streams, runs, providerWritable,
     setPort(p) { port = p; },
-    report() { let n = 0; try { n = credentials().length; } catch { /* unreadable: reported as none */ } return { decisions: decisionsEnabled, credentials: n, mode: authority.mode }; },
-    capabilities: () => ({ events: true, approvalDecisions: decisionsEnabled, missions: true, webAuth: true, agentQuestions: false, usage: true, providerConfig: true }),
+    report() { let n = 0; try { n = credentials().length; } catch { /* unreadable: reported as none */ } return { decisions: decisionsEnabled, credentials: n, mode: authority.mode, approverDaemonRequired: daemonRequired, storeIntegrity: authority.integrity() }; },
+    capabilities: () => ({ events: true, approvalDecisions: decisionsEnabled, missions: true, webAuth: true, agentQuestions: false, usage: true, providerConfig: true, approverDaemonRequired: daemonRequired }),
     errorStatus(e) {
       if (e instanceof HttpError) return e;
       if (e instanceof RateLimitedError) return http(429, 'RATE_LIMITED', e.message, { 'Retry-After': String(e.retryAfter) });
@@ -695,7 +758,8 @@ export function createWebLayer({ root, env = process.env, overrides = {}, clock 
       if (!status) return null;
       // A refused passphrase or a daemon refusal of a passkey is an authentication failure.
       const authFail = e.code === 'UNAUTHORIZED' && /passphrase|passkey refused/i.test(String(e.message));
-      return http(authFail ? 401 : status, authFail ? 'AUTH_REFUSED' : e.code, safeMessage(e, env));
+      const storeLocked = e.code === 'LOCKED' && /passkey store/i.test(String(e.message));
+      return http(authFail ? 401 : status, authFail ? 'AUTH_REFUSED' : storeLocked ? 'PASSKEY_STORE_LOCKED' : e.code, safeMessage(e, env));
     },
   };
 }

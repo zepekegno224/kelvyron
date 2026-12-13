@@ -606,11 +606,11 @@ Show the web UI authentication state (passkeys, enrollment, TOTP, mode)
 
 ### bootstrap web credentials
 
-List passkeys, or revoke one (revoke: human, interactive terminal, approver passphrase)
+List passkeys, revoke one, or seal the passkey store (revoke and seal: human, interactive terminal, approver passphrase)
 
-- Usage: `bootstrap web credentials list | bootstrap web credentials revoke CREDENTIAL_ID`
+- Usage: `bootstrap web credentials list | bootstrap web credentials revoke CREDENTIAL_ID | bootstrap web credentials seal`
 - Security class: SENSITIVE
-- Revoking a passkey also ends every web session. In daemon mode the approval daemon holds the passkeys and checks the passphrase itself.
+- Revoking a passkey also ends every web session. In daemon mode the approval daemon holds the passkeys and checks the passphrase itself. In-process mode: the passkey store is sealed with a key derived from the approver passphrase; "seal" re-seals it after you reviewed the listed passkeys (a store from before cycle 2.16, or one that fails its seal check).
 
 ### bootstrap web totp
 

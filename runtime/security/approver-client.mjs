@@ -91,6 +91,14 @@ export class RemoteApprover {
   webauthnAssert({ purpose, nonce, binding, assertion }) { const r = this.#call({ op: 'webauthn-assert', purpose, nonce, binding, assertion }); return { credentialId: String(r.credentialId), label: String(r.label ?? '') }; }
   webauthnRevokeCredential(credentialId, passphrase) { return this.#call({ op: 'webauthn-revoke-credential', credentialId, passphrase }).revoked; }
 
+  // Provider keys held by the daemon (cycle 2.16). Changes carry a passkey proof over exactly that
+  // change (verified by the daemon); a release hands one key to this process for one provider call
+  // and is logged and rate limited by the daemon.
+  secretDescribe() { const r = this.#call({ op: 'secret-describe' }); return r.secrets && typeof r.secrets === 'object' ? r.secrets : {}; }
+  secretSet({ provider, value, nonce, binding, assertion }) { const r = this.#call({ op: 'secret-set', provider, value, nonce, binding, assertion }); return { replaced: r.replaced === true, last4: r.last4 ?? null, updatedAt: String(r.updatedAt ?? ''), protection: 'daemon', warning: null }; }
+  secretRemove({ provider, nonce, binding, assertion }) { return { existed: this.#call({ op: 'secret-remove', provider, nonce, binding, assertion }).existed === true }; }
+  secretRelease(provider, purpose) { const r = this.#call({ op: 'secret-release', provider, purpose }); if (typeof r.value !== 'string') this.#fail('the daemon returned no key'); return r.value; }
+
   // Returns the grant payload when token is a valid daemon grant for exactly this record, else null.
   verifyGrant(record) {
     if (!this.publicKey || !record?.daemonGrant) return null;

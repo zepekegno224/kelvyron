@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, statSync, chmodSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { setProviderSecret, removeProviderSecret, readSecretStore, describeSecrets, providerEnv, checkSecretValue, last4Of, credentialVariable, secretsDir } from '../../runtime/security/provider-secrets.mjs';
+import { setProviderSecret, removeProviderSecret, readSecretStore, describeSecrets, createSecretSource, checkSecretValue, last4Of, credentialVariable, secretsDir } from '../../runtime/security/provider-secrets.mjs';
 import { totals, parseUsageQuery, UsageQueryError } from '../../runtime/api/usage.mjs';
 import { checkSetting } from '../../runtime/api/provider-settings.mjs';
 
@@ -46,7 +46,10 @@ test('store: a link, a group-readable file or a foreign format is refused', () =
   assert.throws(() => readSecretStore(env), /not a readable regular file/);
 }));
 
-test('describe never returns a value; providerEnv adds stored keys only where the environment has none', () => withHome((env) => {
+// Cycle 2.16 (behaviour change): stored keys are no longer copied into an environment at start
+// (providerEnv is gone); a secret source hands a key out at call time, and providers prefer the
+// environment variable (tests/integration/web-providers-usage.test.mjs checks the provider side).
+test('describe never returns a value; the secret source hands out stored keys at call time only', () => withHome((env) => {
   setProviderSecret(env, 'anthropic', KEY);
   setProviderSecret(env, 'openai', 'sk0123456789'); // short: no last 4
   const cfg = { providers: { ai: { anthropic: { apiKeyEnv: 'MY_ANTHROPIC' } } } };
@@ -56,8 +59,11 @@ test('describe never returns a value; providerEnv adds stored keys only where th
   assert.deepEqual({ v: a.variable, src: a.source, l4: a.last4 }, { v: 'MY_ANTHROPIC', src: 'store', l4: 'LAST' });
   const o = d.slots.find((s) => s.provider === 'openai');
   assert.deepEqual({ src: o.source, l4: o.last4 }, { src: 'environment', l4: null });
-  const pe = providerEnv({ ...env, OPENAI_API_KEY: 'from-env-123456', ANTHROPIC_API_KEY: '' }, cfg);
-  assert.equal(pe.env.MY_ANTHROPIC, KEY); assert.equal(pe.env.OPENAI_API_KEY, 'from-env-123456'); assert.equal(pe.warning, null);
+  const src = createSecretSource({ env });
+  assert.equal(src.has('anthropic'), true); assert.equal(src.has('gemini'), false); assert.equal(src.has('claude-code'), false);
+  assert.deepEqual(src.knownValues(), [], 'nothing is read before a call needs it');
+  assert.equal(src.value('anthropic'), KEY); assert.equal(src.value('gemini'), undefined);
+  assert.deepEqual(src.knownValues(), [KEY]);
   assert.equal(credentialVariable({ providers: { ai: { anthropic: { apiKeyEnv: 'bad name' } } } }, 'anthropic'), 'ANTHROPIC_API_KEY');
 }));
 

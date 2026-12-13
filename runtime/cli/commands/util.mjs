@@ -60,6 +60,11 @@ export async function humanApprover(ctx, _confirmToken, prompt, { remote } = {})
   // The prompt shows requester- or agent-written text (task titles, config content, approval
   // fields): it goes through the terminal filter like every other CLI output (audit A411-01).
   process.stdout.write(`${terminalText(text)}\n`);
-  verifyApproverPassphrase(ctx.env, readSecretFromTty('Approver passphrase (not echoed): '));
-  return { name: userInfo().username, channel: 'cli-tty', kind: 'human' };
+  const passphrase = readSecretFromTty('Approver passphrase (not echoed): ');
+  verifyApproverPassphrase(ctx.env, passphrase);
+  // Kept on the approver (not enumerable, never stored) so that a command can re-seal the web
+  // passkey store (cycle 2.16).
+  const approver = { name: userInfo().username, channel: 'cli-tty', kind: 'human' };
+  Object.defineProperty(approver, 'passphrase', { value: passphrase, enumerable: false });
+  return approver;
 }

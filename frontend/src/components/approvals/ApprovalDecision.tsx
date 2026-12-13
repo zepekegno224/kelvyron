@@ -21,6 +21,7 @@ function useDecisionGate(approval: Approval): { why: string | null; signIn: bool
   const session = useResource(selectors.session);
   if (adapter.mode === 'demo') return { why: 'Demo mode: approval decisions are disabled. Nothing can be approved or rejected here.', signIn: false };
   if (status.status !== 'success') return { why: 'The runtime API is unavailable, so decisions cannot be sent.', signIn: false };
+  if (status.data.capabilities.approverDaemonRequired) return { why: 'Read-only: web decisions need the separate approver identity (see the notice at the top of this page). Decide in your terminal meanwhile.', signIn: false };
   if (!status.data.capabilities.approvalDecisions) return { why: 'The runtime does not offer web approval decisions (turned off, or an older runtime). Decide on the CLI.', signIn: false };
   if (session.status !== 'success' || session.data.kind !== 'human') return { why: 'Sign in with a passkey to decide. The read-only access used for viewing can never decide.', signIn: true };
   if (!session.data.canDecide) return { why: 'No passkey is enrolled, so a decision cannot be confirmed. Enroll one first (bootstrap web enroll in a terminal).', signIn: false };
@@ -61,8 +62,14 @@ export function ApprovalDecision({ approval, onDecided }: { approval: Approval; 
   const [busy, setBusy] = useState<'prepare' | 'confirm' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
+  const [storeLocked, setStoreLocked] = useState(false);
+  const [unlockPass, setUnlockPass] = useState('');
 
   const enabled = gate.why === null;
+  const unlock = async () => {
+    setBusy('confirm'); setError(null);
+    try { await adapter.unlockPasskeyStore(unlockPass); setStoreLocked(false); setDone('Passkey store unlocked: prepare the decision again.'); } catch (e) { const info = describeError(e); setError(`${info.title}: ${info.message}`); } finally { setUnlockPass(''); setBusy(null); }
+  };
   const reasonOk = reason.trim().length >= 3 && reason.trim().length <= 500;
   const choices: ApprovalDecisionKind[] = approval.status === 'APPROVED' ? ['REVOKE'] : ['APPROVE', 'REJECT'];
 
@@ -84,6 +91,7 @@ export function ApprovalDecision({ approval, onDecided }: { approval: Approval; 
       onDecided();
     } catch (e) {
       const info = describeError(e); setError(`${info.title}: ${info.message}`);
+      if ((e as { code?: string })?.code === 'PASSKEY_STORE_LOCKED') setStoreLocked(true);
       setPrepared(null); // a confirmation is single use: prepare again
     } finally { setBusy(null); }
   };
@@ -143,6 +151,15 @@ export function ApprovalDecision({ approval, onDecided }: { approval: Approval; 
               className={`${BUTTON} ${d === 'APPROVE' ? 'bg-primary-strong text-on-primary' : 'border border-danger/40 text-danger'}`}>{LABEL[d]}</button>
           ))}
         </div>
+      )}
+      {storeLocked && (
+        <form className="space-y-2 rounded-md border border-border p-2.5" aria-label="Unlock the passkey store" onSubmit={(e) => { e.preventDefault(); void unlock(); }}>
+          <label className="block text-xs text-muted">Approver passphrase (the server restarted: it unlocks the passkey store)
+            <input type="password" value={unlockPass} onChange={(e) => setUnlockPass(e.target.value)} autoComplete="current-password" maxLength={1024} required disabled={!!busy}
+              className="mt-1 h-8 w-full rounded-md border border-border bg-surface-2 px-2 text-[13px] text-text focus:border-primary focus:outline-none" />
+          </label>
+          <button type="submit" disabled={!!busy || !unlockPass} className={`${BUTTON} border border-border-strong`}>Unlock</button>
+        </form>
       )}
       {error && <p role="alert" className="text-[13px] text-danger">{error}</p>}
       {done && <p role="status" className="text-[13px] text-success">{done}</p>}

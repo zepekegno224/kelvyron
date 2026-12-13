@@ -14,7 +14,7 @@ import { assertValid } from '../core/util/schema.mjs';
 import { loadSchema } from '../core/util/schemas.mjs';
 import { CONFIG_VERSION } from '../core/config/config.mjs';
 import { BootstrapError } from '../core/util/errors.mjs';
-import { SECRET_SLOTS, describeSecrets, checkSecretValue, last4Of } from '../security/provider-secrets.mjs';
+import { SECRET_SLOTS, describeSecrets, checkSecretValue, last4Of, credentialVariable } from '../security/provider-secrets.mjs';
 
 const MODEL = /^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,99}$/;
 const ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
@@ -109,7 +109,7 @@ export function normalizeChange(rt, change) {
   if (type === 'SET_KEY' || type === 'REMOVE_KEY') {
     const provider = String(change.provider ?? '');
     if (!Object.hasOwn(SECRET_SLOTS, provider)) throw new BootstrapError('VALIDATION', `provider must be one of ${Object.keys(SECRET_SLOTS).join(', ')}.`);
-    const variable = describeSecrets(rt.env, rt.config).slots.find((s) => s.provider === provider).variable;
+    const variable = credentialVariable(rt.config, provider);
     if (type === 'REMOVE_KEY') return { type, provider, variable };
     const sha = String(change.valueSha256 ?? '');
     if (!SHA256_HEX.test(sha)) throw new BootstrapError('VALIDATION', 'valueSha256 must be the hex SHA-256 of the key.');
@@ -190,12 +190,16 @@ function providerRows(rt, secrets) {
 
 /** GET /providers/settings: providers, key state (never a key), editable settings and their values. */
 export function providerSettingsView(rt, { writable }) {
-  const { slots, error } = describeSecrets(rt.env, rt.config);
+  const { slots, error, warning, storage } = describeSecrets(rt.env, rt.config, { remote: rt.approvals?.remote ?? null });
   const specs = settingSpecs(rt);
   return {
     providers: providerRows(rt, slots),
     settings: specs.map((s) => ({ ...s, value: get(rt.config, s.path) ?? null })),
     writable: writable.ok, notWritableReason: writable.ok ? null : writable.reason,
-    storeError: error, note: 'Keys are write-only: only whether one is set, at most its last 4 characters and when it changed are ever shown. An environment variable takes precedence over a stored key. Agent CLIs (Claude Code, Codex) keep their own login. Security settings are not editable here.',
+    storeError: error, storeWarning: warning ?? null,
+    keyStorage: storage === 'daemon'
+      ? 'Stored keys are held by the approval daemon (separate system user) and fetched for each provider call; the daemon records every release. Never written to your disk.'
+      : 'Stored keys are encrypted (AES-256-GCM) in BOOTSTRAP_HOME/secrets with a key kept in your desktop keyring. This protects copies of the file (backups, disk access, other accounts), not a program running as you while you are logged in.',
+    note: 'Keys are write-only: only whether one is set, at most its last 4 characters and when it changed are ever shown. An environment variable takes precedence over a stored key. Agent CLIs (Claude Code, Codex) keep their own login. Security settings are not editable here.',
   };
 }

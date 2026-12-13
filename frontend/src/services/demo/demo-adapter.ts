@@ -68,9 +68,10 @@ export class DemoRuntimeAdapter implements RuntimeAdapter {
   getTaskGraph = async (q: { focus?: string | null; depth?: number } = {}) => clone(buildTaskGraph(tasks, q));
 
   // Demo mode never signs anyone in and never changes anything.
-  getAuthState = async (): Promise<WebAuthState> => ({ mode: 'demo', rpId: null, enrolled: false, enrollmentOpen: false, totp: false, decisions: false, signedIn: false });
+  getAuthState = async (): Promise<WebAuthState> => ({ mode: 'demo', rpId: null, enrolled: false, enrollmentOpen: false, totp: false, decisions: false, signedIn: false, storeIntegrity: 'UNKNOWN', storeLocked: false, approverDaemonRequired: false, readOnlyReason: null, installSteps: [] });
   private refuse(what: string): never { throw new OperationUnavailableError(`Demo mode cannot ${what}. Nothing was changed.`); }
-  signInWithPasskey = async (): Promise<never> => this.refuse('sign in');
+  signInWithPasskey = async (_o?: unknown): Promise<never> => this.refuse('sign in');
+  unlockPasskeyStore = async (_p?: unknown): Promise<never> => this.refuse('unlock the passkey store');
   enrollPasskey = async (_r?: unknown): Promise<never> => this.refuse('enroll a passkey');
   signInWithTotp = async (_r?: unknown): Promise<never> => this.refuse('sign in');
   signOut = async (): Promise<void> => undefined;

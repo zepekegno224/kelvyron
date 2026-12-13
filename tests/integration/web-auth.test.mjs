@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { tempDir, bareEnv, cli, makeRuntime, writeTree } from '../helpers.mjs';
 import { createApiServer } from '../../runtime/api/server.mjs';
 import { setApproverPassphrase } from '../../runtime/security/approver-secret.mjs';
-import { createEnrollmentCode, mutateWebStore, readWebStore, bumpSessionEpoch, webDir } from '../../runtime/security/web-credentials.mjs';
+import { createEnrollmentCode, mutateSealed, readWebStore, bumpSessionEpoch, webDir } from '../../runtime/security/web-credentials.mjs';
 import { bindingChallenge } from '../../runtime/security/web-binding.mjs';
 import { newTotpSecret, totpAt } from '../../runtime/security/totp.mjs';
 import { SESSION } from '../../runtime/api/web-auth.mjs';
@@ -17,6 +17,7 @@ import { SoftAuthenticator, FLAG } from '../fixtures/soft-authenticator.mjs';
 import { WebClient } from '../fixtures/web-client.mjs';
 
 const PASS = 'correct horse battery staple';
+const IN_PROCESS = { security: { web: { allowInProcessDecisions: true } } };
 const ORIGIN = 'http://localhost:7878';
 const TOKEN = 'test-token-web-0123456789abcdefghijklmn';
 let ws; let env; let srv; let port; let now = Date.now();
@@ -58,7 +59,8 @@ before(async () => {
   writeTree(ws.dir, { 'README.md': '# web fixture\n' });
   assert.equal(cli(['init', '--name', 'web-fixture', '--objective', 'decide'], { cwd: ws.dir, env }).code, 0);
   setApproverPassphrase(env, PASS);
-  srv = createApiServer({ root: ws.dir, env, token: TOKEN, clock, web: { origins: [ORIGIN] } });
+  // Cycle 2.16: in-process web decisions are opt-in (security.web.allowInProcessDecisions).
+  srv = createApiServer({ root: ws.dir, env, token: TOKEN, clock, web: { origins: [ORIGIN] }, overrides: IN_PROCESS });
   await new Promise((r) => srv.listen(0, '127.0.0.1', r));
   port = srv.address().port;
 });
@@ -374,7 +376,9 @@ test('TOTP fallback: opt-in, code plus passphrase, single-use code; a TOTP sessi
   const off = await c.post('/api/v1/auth/totp/login', { code: '123456', passphrase: PASS }, 'auth');
   assert.equal(off.status, 409); assert.equal(off.json.error.code, 'TOTP_DISABLED');
   const secret = newTotpSecret();
-  mutateWebStore(env, (s) => { s.totp = { secret, lastCounter: -1 }; });
+  // Cycle 2.16: the TOTP secret is covered by the passkey store seal; enabled as the CLI does it
+  // (bootstrap web totp enable: passphrase, then the store is sealed again).
+  mutateSealed(env, PASS, (s) => { s.totp = { secret, lastCounter: -1 }; });
   const code = totpAt(secret, now);
   const wrongPass = await c.post('/api/v1/auth/totp/login', { code, passphrase: 'wrong passphrase here' }, 'auth');
   assert.equal(wrongPass.status, 401);
@@ -390,7 +394,7 @@ test('TOTP fallback: opt-in, code plus passphrase, single-use code; a TOTP sessi
   const id = request('deploy', 'totp-target');
   const { res } = await decide(c, id, { decision: 'REJECT', reason: 'totp session' });
   assert.equal(res.status, 200, res.text);
-  mutateWebStore(env, (s) => { s.totp = null; });
+  mutateSealed(env, PASS, (s) => { s.totp = null; });
 });
 
 test('Ed25519 passkeys are accepted too', async () => {
@@ -420,14 +424,15 @@ test('status, security report and activity reflect the web channel', async () =>
 });
 
 test('security.web.decisions = false turns web decisions off (capability false, 403)', async () => {
-  const s2 = createApiServer({ root: ws.dir, env, token: TOKEN, clock, web: { origins: [ORIGIN] }, overrides: { security: { web: { decisions: false } } } });
+  const s2 = createApiServer({ root: ws.dir, env, token: TOKEN, clock, web: { origins: [ORIGIN] }, overrides: { security: { web: { decisions: false, allowInProcessDecisions: true } } } });
   await new Promise((r) => s2.listen(0, '127.0.0.1', r));
   try {
     const c = new WebClient({ port: s2.address().port, origin: ORIGIN, token: TOKEN });
     assert.equal((await c.call('/api/v1/runtime/status')).json.capabilities.approvalDecisions, false);
     c.token = null;
     const o = await c.post('/api/v1/auth/login/options', {}, 'auth');
-    const r = await c.post('/api/v1/auth/login', { loginId: o.json.loginId, credential: auth.get({ challenge: o.json.publicKey.challenge }) }, 'auth');
+    // Cycle 2.16: a new server process opens the sealed passkey store with the approver passphrase.
+    const r = await c.post('/api/v1/auth/login', { loginId: o.json.loginId, passphrase: PASS, credential: auth.get({ challenge: o.json.publicKey.challenge }) }, 'auth');
     assert.equal(r.status, 200, r.text); assert.equal(r.json.session.canDecide, false);
     const id = request('deploy', 'off-target');
     const d = await c.post(`/api/v1/approvals/${id}/decision/options`, { decision: 'REJECT', reason: 'off' }, 'approval-decision');
@@ -436,12 +441,12 @@ test('security.web.decisions = false turns web decisions off (capability false, 
 });
 
 test('AGENT_FIRST: high-risk grants are refused from the web as on the CLI', async () => {
-  const s2 = createApiServer({ root: ws.dir, env, token: TOKEN, clock, web: { origins: [ORIGIN] }, overrides: { interaction: 'AGENT_FIRST' } });
+  const s2 = createApiServer({ root: ws.dir, env, token: TOKEN, clock, web: { origins: [ORIGIN] }, overrides: { ...IN_PROCESS, interaction: 'AGENT_FIRST' } });
   await new Promise((r) => s2.listen(0, '127.0.0.1', r));
   try {
     const c = new WebClient({ port: s2.address().port, origin: ORIGIN });
     const o = await c.post('/api/v1/auth/login/options', {}, 'auth');
-    assert.equal((await c.post('/api/v1/auth/login', { loginId: o.json.loginId, credential: auth.get({ challenge: o.json.publicKey.challenge }) }, 'auth')).status, 200);
+    assert.equal((await c.post('/api/v1/auth/login', { loginId: o.json.loginId, passphrase: PASS, credential: auth.get({ challenge: o.json.publicKey.challenge }) }, 'auth')).status, 200);
     const id = request('deploy', 'agent-first-target');
     const d = await c.post(`/api/v1/approvals/${id}/decision/options`, { decision: 'APPROVE', reason: 'agent first', expiresInMinutes: 5, maxUses: 1 }, 'approval-decision');
     assert.equal(d.status, 403); assert.equal(d.json.error.code, 'POLICY_REFUSED'); assert.match(d.json.error.message, /AGENT_FIRST/);

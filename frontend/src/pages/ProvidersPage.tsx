@@ -6,6 +6,8 @@ import { StatusBadge } from '../components/shared/StatusBadge';
 import { EmptyState } from '../components/shared/states';
 import { PageIntro } from '../components/shared/PageHeader';
 import { ProviderConfig } from '../components/providers/ProviderConfig';
+import { ApproverIdentityNotice } from '../components/security/ApproverIdentityNotice';
+import { useAuthState } from '../hooks/useAuthState';
 
 function ProviderCard({ p }: { p: Provider }) {
   return (
@@ -39,8 +41,10 @@ function ProviderCard({ p }: { p: Provider }) {
 
 export function ProvidersPage() {
   const providers = useResource(selectors.providers);
+  const auth = useAuthState();
   return (
     <>
+      <ApproverIdentityNotice auth={auth.data} what="provider key and settings changes" />
       <PageIntro>
         Two separate kinds of providers. AI model providers answer direct API calls. Agent execution providers run missions through their CLI inside the Bootstrap sandbox. Keys are never shown here, only whether one is set; check providers with <Mono>bootstrap provider check</Mono>. Signed in with a passkey, you can set or remove AI provider keys and change provider settings below, each change confirmed with your passkey.
       </PageIntro>

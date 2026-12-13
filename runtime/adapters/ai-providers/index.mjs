@@ -12,9 +12,9 @@ const FACTORIES = new Map([
 ]);
 export const registerAIProvider = (id, factory) => FACTORIES.set(id, factory);
 
-export function createAIProviders(config, env = process.env) {
+export function createAIProviders(config, env = process.env, { secrets = null } = {}) {
   const providers = new Map();
-  for (const [id, f] of FACTORIES) providers.set(id, f({ config: config.providers?.ai?.[id] ?? {}, env }));
+  for (const [id, f] of FACTORIES) providers.set(id, f({ config: config.providers?.ai?.[id] ?? {}, env, secrets }));
   if (env.BOOTSTRAP_ENABLE_SCRIPTED_PROVIDER === '1') providers.set('scripted', new ScriptedProvider({ env }));
   return providers;
 }

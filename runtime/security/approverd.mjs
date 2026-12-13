@@ -4,6 +4,8 @@
 //   <home>/keys/approver-ed25519.pem   Ed25519 private key that signs grants and use receipts (0600)
 //   <home>/keys/passphrase.json        scrypt hash of the human approver passphrase (0600)
 //   <home>/state/ledger.json           every grant it issued, its uses and revocations (0600)
+//   <home>/state/provider-secrets.json provider API keys entered from the web UI (0600, cycle 2.16)
+//   <home>/state/secret-releases.jsonl one line per key handed to the runtime (0600, append only)
 // <home> itself must be 0700 and owned by the daemon user; the daemon refuses to start otherwise.
 // The public key (<home>/keys/approver.pub) is not secret; the install script copies it to a
 // root-owned place where the runtime pins it.
@@ -15,8 +17,9 @@
 // says: every grant needs the approver passphrase, which it verifies itself and throttles, and every
 // use of a grant is counted in its own ledger. Uid claims a client sends are logged, never trusted.
 import { createServer } from 'node:net';
-import { generateKeyPairSync, createPrivateKey, createPublicKey, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
-import { mkdirSync, existsSync, lstatSync, chmodSync, readFileSync, writeFileSync, linkSync, unlinkSync, rmSync, openSync, fstatSync, closeSync, constants as fsConstants } from 'node:fs';
+import { generateKeyPairSync, createPrivateKey, createPublicKey, randomBytes, scryptSync, timingSafeEqual, createHash } from 'node:crypto';
+import { mkdirSync, existsSync, lstatSync, chmodSync, readFileSync, writeFileSync, writeSync, linkSync, unlinkSync, rmSync, openSync, fstatSync, closeSync, constants as fsConstants } from 'node:fs';
+import { SECRET_SLOTS, checkSecretValue, last4Of } from './provider-secrets.mjs';
 import { join } from 'node:path';
 import { atomicWriteJson, assertSocketPath } from '../core/util/fs.mjs';
 import { checkFields } from './approval-engine.mjs';
@@ -38,7 +41,12 @@ const files = (home) => ({
   priv: join(home, 'keys', 'approver-ed25519.pem'), pub: join(home, 'keys', 'approver.pub'),
   pass: join(home, 'keys', 'passphrase.json'), ledger: join(home, 'state', 'ledger.json'),
   webauthn: join(home, 'state', 'webauthn.json'),
+  secrets: join(home, 'state', 'provider-secrets.json'), releases: join(home, 'state', 'secret-releases.jsonl'),
 });
+// Releases of provider keys to the runtime (cycle 2.16): per provider at most this many per minute
+// and per hour. A process in the client group can ask for a key without any human step (the runtime
+// needs keys for unattended provider calls): the limit bounds the rate and every release is logged.
+export const SECRET_RELEASE_LIMITS = Object.freeze({ perMinute: 30, perHour: 300 });
 // Web UI passkeys (docs/security.md, "Web authentication and decisions"). The daemon owns the passkey
 // public keys: the user account can neither add nor change one, so a process running as the user
 // cannot enroll its own software authenticator without the daemon passphrase.
@@ -176,6 +184,33 @@ export async function startApproverDaemon({ home, socket, socketMode = 0o660, cl
     if (expect.grant !== undefined && canonical(binding.grant) !== canonical(expect.grant)) throw new WebAuthnError('decision binding does not match the grant expiry or uses');
     return checkAssertion(assertion, bindingChallenge(binding));
   };
+  // A provider configuration proof: a config binding this daemon issued (single use, not expired)
+  // whose change is exactly expectChange, signed by an enrolled passkey with user verification.
+  const checkConfigProof = (m, expectChange) => {
+    takeChallenge(m.nonce, 'config');
+    const b = m.binding; const now = clock();
+    if (!isConfigBinding(b) || b.nonce !== m.nonce || b.rpId !== rpId) throw new WebAuthnError('config binding is invalid');
+    const issued = Date.parse(b.issuedAt); const notAfter = Date.parse(b.notAfter);
+    if (!(notAfter > now) || !(notAfter - issued <= CHALLENGE_TTL_MS)) throw new WebAuthnError('config binding expired');
+    if (expectChange) for (const [k, v] of Object.entries(expectChange)) if (b.change[k] !== v) throw new WebAuthnError(`config binding does not match the change (${k})`);
+    return checkAssertion(m.assertion, bindingChallenge(b));
+  };
+
+  // ---- provider keys (cycle 2.16)
+  const loadSecrets = () => { const t = readPrivate(f.secrets, 64 * 1024); const j = t ? JSON.parse(t) : null; return j && j.version === 1 && j.secrets && typeof j.secrets === 'object' ? j : { version: 1, secrets: {} }; };
+  const saveSecrets = (s) => atomicWriteJson(f.secrets, s, 0o600);
+  const releases = new Map(); // provider -> [timestamps]
+  const appendRelease = (line) => {
+    let fd;
+    try {
+      fd = openSync(f.releases, fsConstants.O_WRONLY | fsConstants.O_APPEND | fsConstants.O_CREAT | fsConstants.O_NOFOLLOW, 0o600);
+      const st = fstatSync(fd);
+      if (!st.isFile() || st.nlink !== 1 || (uid !== null && st.uid !== uid) || (st.mode & 0o077)) throw new Error('release log is not a private regular file');
+      writeSync(fd, `${JSON.stringify(line)}\n`);
+    } finally { if (fd !== undefined) closeSync(fd); }
+  };
+  const providerOf = (m) => { const p = String(m.provider ?? ''); return Object.hasOwn(SECRET_SLOTS, p) ? p : null; };
+
   const webauthnOp = (fn) => (m) => { try { return fn(m); } catch (e) { if (e instanceof WebAuthnError) return { ok: false, error: `passkey refused: ${e.message}` }; throw e; } };
 
   const ops = {
@@ -210,15 +245,11 @@ export async function startApproverDaemon({ home, socket, socketMode = 0o660, cl
         return { ok: true, ...checkDecisionProof({ nonce: m.nonce, binding: m.binding, assertion: m.assertion }, { decision: d, approvalId: String(m.binding?.approval?.id ?? '') }) };
       }
       if (m.purpose === 'config') {
-        // A provider configuration change from the web UI (API key or settings). The daemon only
-        // proves that the user confirmed exactly this change on an enrolled passkey; the serve
-        // process applies it (provider keys are the user's own, not approval authority).
-        takeChallenge(m.nonce, 'config');
-        const b = m.binding; const now = clock();
-        if (!isConfigBinding(b) || b.nonce !== m.nonce || b.rpId !== rpId) throw new WebAuthnError('config binding is invalid');
-        const issued = Date.parse(b.issuedAt); const notAfter = Date.parse(b.notAfter);
-        if (!(notAfter > now) || !(notAfter - issued <= CHALLENGE_TTL_MS)) throw new WebAuthnError('config binding expired');
-        return { ok: true, ...checkAssertion(m.assertion, bindingChallenge(b)) };
+        // A provider settings change from the web UI. The daemon only proves that the user confirmed
+        // exactly this change on an enrolled passkey; the serve process applies it. Key changes go
+        // through secret-set and secret-remove (the daemon stores the key itself, cycle 2.16).
+        if (m.binding?.change?.type !== 'SETTINGS') return { ok: false, error: 'only SETTINGS proofs are checked here; a provider key goes through secret-set or secret-remove' };
+        return { ok: true, ...checkConfigProof(m) };
       }
       return { ok: false, error: 'invalid request: purpose' };
     }),
@@ -230,6 +261,57 @@ export async function startApproverDaemon({ home, socket, socketMode = 0o660, cl
       store.credentials = store.credentials.filter((x) => x.id !== String(m.credentialId ?? ''));
       savePasskeys(store);
       return { ok: true, revoked: before - store.credentials.length };
+    },
+    'secret-describe': () => {
+      const s = loadSecrets();
+      return { ok: true, secrets: Object.fromEntries(Object.entries(s.secrets).filter(([id]) => Object.hasOwn(SECRET_SLOTS, id)).map(([id, v]) => [id, { updatedAt: v.updatedAt ?? null, last4: last4Of(v.value) }])) };
+    },
+    'secret-set': webauthnOp((m) => {
+      const provider = providerOf(m);
+      if (!provider) return { ok: false, error: 'invalid request: provider' };
+      let value; try { value = checkSecretValue(m.value); } catch (e) { return { ok: false, error: `invalid request: ${e.message}` }; }
+      if (value !== m.value) return { ok: false, error: 'invalid request: the key must be sent exactly as confirmed' };
+      const sha = createHash('sha256').update(value, 'utf8').digest('hex');
+      const proof = checkConfigProof(m, { type: 'SET_KEY', provider, valueSha256: sha, length: value.length, last4: last4Of(value) });
+      const s = loadSecrets();
+      const replaced = Boolean(s.secrets[provider]);
+      const updatedAt = new Date(clock()).toISOString();
+      s.secrets[provider] = { value, updatedAt };
+      saveSecrets(s);
+      appendRelease({ at: updatedAt, op: 'set', provider, keyRef: proof.credentialId.slice(0, 12) });
+      log(`provider key set ${provider} (passkey ${proof.credentialId.slice(0, 12)})`);
+      return { ok: true, replaced, last4: last4Of(value), updatedAt, protection: 'daemon' };
+    }),
+    'secret-remove': webauthnOp((m) => {
+      const provider = providerOf(m);
+      if (!provider) return { ok: false, error: 'invalid request: provider' };
+      const proof = checkConfigProof(m, { type: 'REMOVE_KEY', provider });
+      const s = loadSecrets();
+      const existed = Boolean(s.secrets[provider]);
+      delete s.secrets[provider];
+      saveSecrets(s);
+      appendRelease({ at: new Date(clock()).toISOString(), op: 'remove', provider, keyRef: proof.credentialId.slice(0, 12) });
+      log(`provider key removed ${provider}`);
+      return { ok: true, existed };
+    }),
+    'secret-release': (m) => {
+      const provider = providerOf(m);
+      if (!provider) return { ok: false, error: 'invalid request: provider' };
+      const purpose = typeof m.purpose === 'string' && /^[A-Za-z0-9:._-]{1,40}$/.test(m.purpose) ? m.purpose : 'unspecified';
+      const s = loadSecrets();
+      const e = s.secrets[provider];
+      if (!e) return { ok: false, error: `no ${provider} key is stored in the approval daemon` };
+      const now = clock();
+      const recent = (releases.get(provider) ?? []).filter((t) => now - t < 3600_000);
+      if (recent.filter((t) => now - t < 60_000).length >= SECRET_RELEASE_LIMITS.perMinute || recent.length >= SECRET_RELEASE_LIMITS.perHour) {
+        appendRelease({ at: new Date(now).toISOString(), op: 'release-refused', provider, purpose, reason: 'rate limit' });
+        log(`provider key release refused (rate limit) ${provider} ${purpose}`);
+        return { ok: false, error: `provider key release rate limit reached for ${provider} (${SECRET_RELEASE_LIMITS.perMinute} per minute, ${SECRET_RELEASE_LIMITS.perHour} per hour)` };
+      }
+      recent.push(now); releases.set(provider, recent);
+      appendRelease({ at: new Date(now).toISOString(), op: 'release', provider, purpose, count: recent.length });
+      log(`provider key released ${provider} ${purpose} (${recent.length} in the last hour)`);
+      return { ok: true, value: e.value };
     },
     pubkey: () => ({ ok: true, keyId: kid, publicKey: publicKey.export({ type: 'spki', format: 'pem' }) }),
     authenticate: (m) => { const c = checkPassphrase(m.passphrase); return c.ok ? { ok: true } : c; },

@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { runtime, requireArg, intFlag, table, humanApprover } from './util.mjs';
 import { isApproverConfigured, verifyApproverPassphrase, setApproverPassphrase, readSecretFromTty, MIN_LENGTH } from '../../security/approver-secret.mjs';
 import { grantRefusal } from '../../security/decision-policy.mjs';
+import { resealWebStore } from '../../security/web-credentials.mjs';
 import { BootstrapError } from '../../core/util/errors.mjs';
 import { classify } from '../../security/classification.mjs';
 import { checkCommitMessage } from '../../adapters/git/git-guard.mjs';
@@ -91,13 +92,19 @@ export const governanceCommands = {
       const inAgent = ['BOOTSTRAP_SANDBOX', 'BOOTSTRAP_BROKER_SOCKET', 'CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'BOOTSTRAP_MISSION_ID', 'BOOTSTRAP_AGENT_SESSION', 'CODEX_SANDBOX', 'CODEX_THREAD_ID'].find((k) => ctx.env[k]);
       if (inAgent || !process.stdin.isTTY || !process.stdout.isTTY) throw new BootstrapError('UNAUTHORIZED', 'The approver passphrase can only be set by you, in an interactive terminal outside any agent session');
       if (runtime(ctx).approvals.remote) throw new BootstrapError('USAGE', 'In daemon mode the approver passphrase belongs to the approval daemon: run "sudo -u bootstrap-approver bootstrap-approverd set-passphrase" instead');
-      if (isApproverConfigured(ctx.env)) verifyApproverPassphrase(ctx.env, readSecretFromTty('Current approver passphrase: '));
+      let current = null;
+      if (isApproverConfigured(ctx.env)) { current = readSecretFromTty('Current approver passphrase: '); verifyApproverPassphrase(ctx.env, current); }
       const p1 = readSecretFromTty(`New approver passphrase (at least ${MIN_LENGTH} characters): `);
       const p2 = readSecretFromTty('Repeat: ');
       if (p1 !== p2) throw new BootstrapError('INVALID_INPUT', 'The two entries differ; nothing was changed');
       setApproverPassphrase(ctx.env, p1);
-      runtime(ctx).audit.record('approver.passphrase.set', {}, 'human');
-      return { data: { configured: true }, text: 'Approver passphrase set' };
+      // Cycle 2.16: the web passkey store is sealed with a key derived from this passphrase. A seal
+      // that opens with the current passphrase is moved to the new one; any other state is left as it
+      // is and reported (it is re-sealed only by "bootstrap web credentials seal", after review).
+      const web = resealWebStore(ctx.env, current, p1);
+      runtime(ctx).audit.record('approver.passphrase.set', { webStoreSeal: web }, 'human');
+      const note = web === 'resealed' ? ' The web passkey store was re-sealed with it.' : ['TAMPERED', 'UNSEALED'].includes(web) ? ` WARNING: the web passkey store seal is ${web}; review "bootstrap web credentials list", then run "bootstrap web credentials seal".` : '';
+      return { data: { configured: true, webStoreSeal: web }, text: `Approver passphrase set.${note}` };
     },
   },
   'approval reject': {

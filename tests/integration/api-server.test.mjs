@@ -54,10 +54,13 @@ test('runtime status and session shapes', async () => {
   assert.equal(s.storage, 'file'); assert.equal(s.interactionModel, 'CLI_FIRST');
   // Cycle 2.15 (converted from the read-only shape): events, web decisions and missions are offered;
   // agent questions are not supported by the runtime.
-  assert.deepEqual(s.capabilities, { events: true, approvalDecisions: true, missions: true, webAuth: true, agentQuestions: false, usage: true, providerConfig: true });
+  // Cycle 2.16 (behaviour change, converted): in the default in-process approver mode web decisions
+  // are read-only until the separate approver identity is installed (or the risk is accepted with
+  // security.web.allowInProcessDecisions).
+  assert.deepEqual(s.capabilities, { events: true, approvalDecisions: false, missions: true, webAuth: true, agentQuestions: false, usage: true, providerConfig: true, approverDaemonRequired: true });
   assert.deepEqual(CAPABILITIES, { events: true, approvalDecisions: true, missions: true, webAuth: true, agentQuestions: false, usage: true, providerConfig: true });
   assert.ok(Array.isArray(s.warnings)); assert.ok(!Number.isNaN(Date.parse(s.checkedAt)));
-  assert.ok(s.warnings.some((w) => /bearer token is read-only/.test(w)));
+  assert.ok(s.warnings.some((w) => /need the separate approver identity/.test(w)));
   // The bearer token is a read-only, non-human principal: it can never decide.
   assert.deepEqual((await call('/api/v1/session')).json, { authenticated: true, principal: 'local-token', kind: 'token', method: 'bearer', canDecide: false, expiresAt: null });
 });

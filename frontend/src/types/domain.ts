@@ -37,6 +37,8 @@ export interface RuntimeCapabilities {
   events: boolean;
   /** Approval decisions are accepted through the authenticated approval service. */
   approvalDecisions: boolean;
+  /** Cycle 2.16: in-process mode without the opt-in, web decisions and key changes need the separate approver identity. */
+  approverDaemonRequired?: boolean;
   /** Missions can be started, messaged and cancelled from a signed-in web session. */
   missions: boolean;
   /** The runtime serves web sign-in (passkeys, optional TOTP). */
@@ -80,6 +82,18 @@ export interface WebAuthState {
   totp: boolean;
   decisions: boolean;
   signedIn: boolean;
+  /**
+   * Cycle 2.16, in-process mode: integrity of the local passkey store, sealed with a key derived from
+   * the approver passphrase. LOCKED: the first passkey sign-in after a server start also needs the
+   * passphrase. 'DAEMON' in daemon mode, 'UNKNOWN' from older runtimes.
+   */
+  storeIntegrity: 'EMPTY' | 'UNSEALED' | 'LOCKED' | 'VALID' | 'TAMPERED' | 'DAEMON' | 'UNKNOWN';
+  storeLocked: boolean;
+  /** In-process mode without security.web.allowInProcessDecisions: decisions and key changes are read-only. */
+  approverDaemonRequired: boolean;
+  readOnlyReason: string | null;
+  /** Exact commands to install the separate approver identity (shown when approverDaemonRequired). */
+  installSteps: string[];
 }
 
 export type ApprovalDecisionKind = 'APPROVE' | 'REJECT' | 'REVOKE';
@@ -446,6 +460,8 @@ export interface UsageReport {
 export interface ProviderKeyState {
   provider: string; variable: string; stored: boolean; last4: string | null; updatedAt: string | null;
   environmentSet: boolean; source: 'environment' | 'store' | 'none';
+  /** Where a stored key is kept: 'daemon' (approval daemon), 'keyring' (encrypted at rest), 'file' (clear text, 0600). */
+  protection: 'daemon' | 'keyring' | 'file' | null;
 }
 export interface ProviderConfigRow {
   id: string; kind: 'ai' | 'agent' | 'research'; detected: boolean | null; authenticated: boolean | null;
@@ -459,6 +475,12 @@ export interface ProviderSetting {
 export interface ProviderSettings {
   providers: ProviderConfigRow[]; settings: ProviderSetting[]; writable: boolean; notWritableReason: string | null;
   storeError: string | null; note: string;
+  /** Warning about the key store (clear-text fallback without a keyring, ignored local keys in daemon mode). */
+  storeWarning: string | null;
+  /** How stored keys are protected, in one sentence from the runtime. */
+  keyStorage: string | null;
+  /** Warning returned by the last change (for example: stored without encryption). */
+  warning?: string | null;
 }
 /** What a provider change step-up signs (the key itself never appears: only its digest, length and last 4). */
 export interface ProviderConfigBinding {

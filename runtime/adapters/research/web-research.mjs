@@ -82,18 +82,25 @@ export function selectExcerpt(text, query, size = 1200) {
 }
 
 export class WebResearch {
-  constructor({ config, env, guard, audit, sources, fetchImpl = null }) {
-    this.config = config; this.env = env; this.guard = guard; this.audit = audit; this.sources = sources;
+  constructor({ config, env, guard, audit, sources, fetchImpl = null, secrets = null }) {
+    this.config = config; this.env = env; this.guard = guard; this.audit = audit; this.sources = sources; this.secrets = secrets;
     this.cfg = config.research ?? {};
     this.allowPrivate = config.security?.allowPrivateResearchHosts === true;
     this.fetch = fetchImpl ?? guardedFetch(this.allowPrivate);
+  }
+
+  // The environment variable, else the key stored from the web UI, fetched now (at call time).
+  braveKey() {
+    const v = this.env[this.cfg.braveApiKeyEnv ?? 'BRAVE_API_KEY'];
+    if (v) return v;
+    return this.secrets?.has('brave') ? this.secrets.value('brave', 'research:brave') : undefined;
   }
 
   searchProvider() {
     const p = this.cfg.searchProvider ?? 'none';
     if (p === 'searxng' && this.cfg.searxngUrl) return { id: 'searxng', available: true, detail: `SearXNG at ${this.cfg.searxngUrl}` };
     if (p === 'brave') {
-      const key = this.env[this.cfg.braveApiKeyEnv ?? 'BRAVE_API_KEY'];
+      const key = this.env[this.cfg.braveApiKeyEnv ?? 'BRAVE_API_KEY'] || this.secrets?.has('brave');
       return key ? { id: 'brave', available: true, detail: 'Brave Search API' } : { id: 'brave', available: false, detail: `Brave selected but ${this.cfg.braveApiKeyEnv ?? 'BRAVE_API_KEY'} is not set` };
     }
     return { id: 'none', available: false, detail: 'No search provider configured (research.searchProvider = searxng | brave). Direct URL fetch is still available.' };
@@ -165,7 +172,7 @@ export class WebResearch {
       results = (JSON.parse(r.body).results ?? []).map((x) => ({ title: x.title, url: x.url, snippet: x.content ?? '' }));
     } else {
       const u = new URL('https://api.search.brave.com/res/v1/web/search'); u.searchParams.set('q', query); u.searchParams.set('count', String(limit));
-      const r = await this.request(u.href, { actor, accept: 'application/json', headers: { 'x-subscription-token': this.env[this.cfg.braveApiKeyEnv ?? 'BRAVE_API_KEY'] } });
+      const r = await this.request(u.href, { actor, accept: 'application/json', headers: { 'x-subscription-token': this.braveKey() } });
       results = (JSON.parse(r.body).web?.results ?? []).map((x) => ({ title: x.title, url: x.url, snippet: x.description ?? '' }));
     }
     results = results.filter((x) => x.url && /^https?:\/\//.test(x.url)).slice(0, limit).map((x) => ({ ...x, snippet: redact(htmlToText(x.snippet).text) }));

@@ -51,7 +51,7 @@ export function mapRuntimeStatus(raw: unknown): RuntimeStatus {
     capabilities: {
       events: caps.events === true, approvalDecisions: caps.approvalDecisions === true,
       missions: caps.missions === true, webAuth: caps.webAuth === true, agentQuestions: caps.agentQuestions === true,
-      usage: caps.usage === true, providerConfig: caps.providerConfig === true,
+      usage: caps.usage === true, providerConfig: caps.providerConfig === true, ...(caps.approverDaemonRequired === true ? { approverDaemonRequired: true } : {}),
     },
     warnings: strList(r.warnings),
     checkedAt: str(r.checkedAt, new Date().toISOString()),
@@ -79,6 +79,10 @@ export function mapWebAuthState(raw: unknown): WebAuthState {
   return {
     mode: r.mode === 'daemon' ? 'daemon' : 'in-process', rpId: strOrNull(r.rpId), enrolled: r.enrolled === true,
     enrollmentOpen: r.enrollmentOpen === true, totp: r.totp === true, decisions: r.decisions !== false, signedIn: r.signedIn === true,
+    storeIntegrity: oneOf<WebAuthState['storeIntegrity']>(['EMPTY', 'UNSEALED', 'LOCKED', 'VALID', 'TAMPERED', 'DAEMON'], r.storeIntegrity, 'UNKNOWN'),
+    storeLocked: r.storeLocked === true, approverDaemonRequired: r.approverDaemonRequired === true,
+    readOnlyReason: typeof r.readOnlyReason === 'string' ? visibleText(r.readOnlyReason).slice(0, 800) : null,
+    installSteps: Array.isArray(r.installSteps) ? r.installSteps.filter((x): x is string => typeof x === 'string').slice(0, 10).map((x) => visibleText(x).slice(0, 300)) : [],
   };
 }
 
@@ -490,6 +494,7 @@ export function mapProviderSettings(raw: unknown): ProviderSettings {
           // At most 4 characters are ever shown, whatever the runtime sends.
           last4: typeof k.last4 === 'string' && k.last4.length === 4 ? visibleText(k.last4) : null,
           updatedAt: strOrNull(k.updatedAt), environmentSet: k.environmentSet === true, source: oneOf(['environment', 'store', 'none'] as const, k.source, 'none'),
+          protection: k.protection === 'daemon' || k.protection === 'keyring' || k.protection === 'file' ? k.protection : null,
         } : null,
       };
     }),
@@ -498,6 +503,7 @@ export function mapProviderSettings(raw: unknown): ProviderSettings {
       min: numOrNull(s.min), max: numOrNull(s.max), nullable: s.nullable === true, value: settingValue(s.value),
     })),
     writable: r.writable === true, notWritableReason: shownOrNull(r.notWritableReason), storeError: shownOrNull(r.storeError), note: shown(r.note).slice(0, 600),
+    storeWarning: shownOrNull(r.storeWarning), keyStorage: shownOrNull(r.keyStorage), warning: shownOrNull(r.warning),
   };
 }
 

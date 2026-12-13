@@ -27,7 +27,8 @@ function keyState(p: ProviderConfigRow): string {
   const k = p.key;
   if (!k) return p.kind === 'agent' ? 'managed by the agent CLI' : 'no key needed';
   if (k.source === 'environment') return `set in the environment (${k.variable})${k.stored ? '; a stored key is ignored while it is set' : ''}`;
-  if (k.stored) return `stored${k.last4 ? `, ending in ${k.last4}` : ''}${k.updatedAt ? `, changed ${dateTime(k.updatedAt)}` : ''}`;
+  const where = k.protection === 'daemon' ? ' (held by the approval daemon)' : k.protection === 'keyring' ? ' (encrypted, keyring)' : k.protection === 'file' ? ' (NOT encrypted: no usable keyring)' : '';
+  if (k.stored) return `stored${where}${k.last4 ? `, ending in ${k.last4}` : ''}${k.updatedAt ? `, changed ${dateTime(k.updatedAt)}` : ''}`;
   return 'not set';
 }
 
@@ -103,9 +104,9 @@ function Editor({ view, onSaved, why, signIn }: { view: ProviderSettings; onSave
     if (!prepared) return;
     setBusy('confirm'); setError(null);
     try {
-      await adapter.confirmProviderChange(prepared);
+      const saved = await adapter.confirmProviderChange(prepared);
       const c = prepared.binding.change;
-      setDone(c.type === 'SETTINGS' ? 'The runtime saved the settings.' : c.type === 'SET_KEY' ? `The runtime stored the ${c.provider} key.` : `The runtime removed the stored ${c.provider} key.`);
+      setDone(c.type === 'SETTINGS' ? 'The runtime saved the settings.' : c.type === 'SET_KEY' ? `The runtime stored the ${c.provider} key.${saved.warning ? ` Warning: ${saved.warning}` : ''}` : `The runtime removed the stored ${c.provider} key.`);
       if (c.type === 'SETTINGS') setEdits({});
       onSaved();
     } catch (e) { const i = describeError(e); setError(`${i.title}: ${i.message}`); } finally { setPrepared(null); clearKeys(); setBusy(null); }
@@ -211,6 +212,8 @@ export function ProviderConfig() {
               </table>
             </div>
             {q.data.storeError && <p role="alert" className="text-[13px] text-danger">Stored keys are ignored: {q.data.storeError}</p>}
+            {q.data.storeWarning && <p role="alert" className="text-[13px] text-warning" data-testid="key-store-warning">{q.data.storeWarning}</p>}
+            {q.data.keyStorage && <p className="text-xs text-muted" data-testid="key-storage">{q.data.keyStorage}</p>}
             <p className="text-xs text-muted">{q.data.note} Detection and authentication come from the last <Mono>bootstrap provider check</Mono>; this page never runs a provider.</p>
             <Editor view={q.data} onSaved={q.reload} why={why} signIn={signIn} />
           </>

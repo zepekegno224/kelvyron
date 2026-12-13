@@ -35,6 +35,7 @@
           "type": "object",
           "properties": {
             "decisions": { "type": "boolean" },
+            "allowInProcessDecisions": { "type": "boolean" },
             "rpId": { "type": "string" },
             "origins": { "type": "array", "items": { "type": "string" } },
             "secureCookies": { "type": "boolean" }

@@ -79,7 +79,9 @@ function status(rt, capabilities = CAPABILITIES) {
   if (!project) warnings.push('Workspace not initialized: run "bootstrap init".');
   warnings.push(capabilities.approvalDecisions
     ? 'The bearer token is read-only. Approval decisions and mission actions need a signed-in human web session, and every decision a passkey confirmation.'
-    : 'Web approval decisions are turned off (security.web.decisions is false): decide on the CLI.');
+    : capabilities.approverDaemonRequired
+      ? 'Web approval decisions and provider key changes need the separate approver identity (in-process web decisions are off by default): decide on the CLI, or install the approver identity.'
+      : 'Web approval decisions are turned off (security.web.decisions is false): decide on the CLI.');
   return {
     version: VERSION, available: true, storage: rt.state.storage.kind === 'sqlite' ? 'sqlite' : 'file',
     interactionModel: rt.config.interaction === 'AGENT_FIRST' ? 'AGENT_FIRST' : rt.config.interaction === 'CLI_FIRST' ? 'CLI_FIRST' : null,
@@ -216,8 +218,14 @@ function securityReport(rt, web = null) {
   const list = rt.approvals.list();
   const tampered = list.filter((x) => x.integrity === 'TAMPERED');
   add('approval-signatures', 'Approval record signatures', 'approvals', tampered.length ? 'FAIL' : 'PASS', tampered.length ? `${tampered.length} tampered record(s)` : `${list.length} record(s) verified`);
-  const configured = isApproverConfigured(rt.env);
-  add('approval-identity', 'Approver passphrase', 'approvals', configured ? 'PASS' : 'FAIL', configured ? 'configured (secret not exposed)' : 'not configured: run "bootstrap approval passphrase" in a terminal');
+  // Daemon mode: the passphrase lives with the approval daemon, not in BOOTSTRAP_HOME, so the local
+  // check would report a false failure (found by the browser e2e run, cycle 2.16).
+  const remote = rt.approvals.remote;
+  const daemon = remote ? remote.status() : null;
+  const configured = remote ? daemon.ok : isApproverConfigured(rt.env);
+  add('approval-identity', 'Approver passphrase', 'approvals', configured ? 'PASS' : 'FAIL',
+    remote ? (daemon.ok ? 'held by the separate approval daemon (reachable, key matches the pinned public key)' : `approval daemon unavailable: ${String(daemon.error).slice(0, 200)}; approvals fail closed`)
+      : configured ? 'configured (secret not exposed)' : 'not configured: run "bootstrap approval passphrase" in a terminal');
   const integ = rt.state.verifyIntegrity();
   const bad = integ.filter((r) => r.status !== 'PASS');
   add('state-integrity', 'State integrity', 'state', bad.length ? 'FAIL' : 'PASS', bad.length ? `invalid collections: ${bad.map((r) => r.collection).join(', ')}` : `${integ.length} collection(s) valid`);
@@ -225,7 +233,8 @@ function securityReport(rt, web = null) {
     add(id, name, area, 'UNKNOWN', 'Not verified by the read-only API. Run "bootstrap doctor" in a terminal.');
   }
   const webInfo = web?.report() ?? null;
-  if (!webInfo || !webInfo.decisions) add('web-approval-channel', 'Web approval channel', 'approvals', 'SKIP', 'Disabled: approval decisions are only accepted on the trusted CLI channel.');
+  if (webInfo?.approverDaemonRequired) add('web-approval-channel', 'Web approval channel', 'approvals', 'SKIP', 'Read-only: web decisions and provider key changes need the separate approver identity (security.approver.mode = "daemon"); in-process web decisions are off by default (security.web.allowInProcessDecisions). Decide on the CLI meanwhile.');
+  else if (!webInfo || !webInfo.decisions) add('web-approval-channel', 'Web approval channel', 'approvals', 'SKIP', 'Disabled: approval decisions are only accepted on the trusted CLI channel.');
   else if (!webInfo.credentials) add('web-approval-channel', 'Web approval channel', 'approvals', 'SKIP', 'Enabled, but no passkey is enrolled, so no web decision can be confirmed ("bootstrap web enroll").');
   else add('web-approval-channel', 'Web approval channel', 'approvals', 'PASS', `Enabled: a human session plus a passkey assertion with user verification per decision, bound to the approval (${webInfo.credentials} passkey(s), verified ${webInfo.mode === 'daemon' ? 'by the approval daemon' : 'in this process'}).`);
   return {

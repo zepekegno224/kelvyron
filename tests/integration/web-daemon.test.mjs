@@ -155,8 +155,10 @@ test('daemon mode: a provider key change is confirmed by a daemon-verified passk
   assert.equal(r.status, 200, r.text);
   assert.ok(!r.text.includes(KEY) && !bad.text.includes(KEY));
   assert.equal(r.json.providers.find((p) => p.id === 'openai').key.stored, true);
-  // The daemon only checks config bindings for the config purpose.
+  // The daemon only checks config bindings for the config purpose. Cycle 2.16: a key change never
+  // goes through webauthn-assert (the daemon stores the key itself through secret-set).
   const remote = rt().approvals.remote;
   const ch = remote.webauthnChallenge('config');
-  assert.throws(() => remote.webauthnAssert({ purpose: 'config', nonce: ch.nonce, binding: { kind: 'bootstrap.web.decision' }, assertion: {} }), /passkey refused: config binding is invalid/);
+  assert.throws(() => remote.webauthnAssert({ purpose: 'config', nonce: ch.nonce, binding: { kind: 'bootstrap.web.decision', change: { type: 'SETTINGS' } }, assertion: {} }), /passkey refused: config binding is invalid/);
+  assert.throws(() => remote.webauthnAssert({ purpose: 'config', nonce: remote.webauthnChallenge('config').nonce, binding: { change: { type: 'SET_KEY' } }, assertion: {} }), /only SETTINGS proofs/);
 });
