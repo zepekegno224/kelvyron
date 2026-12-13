@@ -1,11 +1,11 @@
 import {
-  Activity, Bot, FolderKanban, GitBranch, Home, ListChecks, Radar, Server, Settings, ShieldCheck, Stamp,
+  Activity, Bot, Coins, FolderKanban, GitBranch, Home, ListChecks, LogIn, Radar, Server, Settings, ShieldCheck, Stamp, TerminalSquare,
   type LucideIcon,
 } from 'lucide-react';
 
 export type NavGroup = 'Pilot' | 'Manage' | 'Govern' | 'System';
 /** `hidden` pages keep a route and a title but no sidebar entry (reached from links and search). */
-export interface NavItem { path: string; label: string; icon: LucideIcon; description: string; group: NavGroup; hidden?: boolean; /** The page draws its own h1 (inside its header row). */ ownTitle?: boolean; /** `room`: full-bleed focus layout (control room). */ layout?: 'room' }
+export interface NavItem { path: string; label: string; icon: LucideIcon; description: string; group: NavGroup; hidden?: boolean; /** Needs an id in the path: no search entry. */ parameterized?: boolean; /** The page draws its own h1 (inside its header row). */ ownTitle?: boolean; /** `room`: full-bleed focus layout (control room). */ layout?: 'room' }
 
 export const NAV_GROUPS: NavGroup[] = ['Pilot', 'Manage', 'Govern', 'System'];
 
@@ -20,7 +20,10 @@ export const NAV_ITEMS: NavItem[] = [
   { path: '/security', label: 'Security', icon: ShieldCheck, description: 'Verified security capabilities', group: 'Govern' },
   { path: '/activity', label: 'Activity', icon: Activity, description: 'Chronological event timeline', group: 'Govern' },
   { path: '/providers', label: 'Providers', icon: Server, description: 'AI model and agent execution providers', group: 'System' },
+  { path: '/usage', label: 'Usage', icon: Coins, description: 'Tokens and money per provider, task, mission and day, with budgets and alerts', group: 'System' },
   { path: '/settings', label: 'Settings', icon: Settings, description: 'Runtime and interface settings', group: 'System' },
+  { path: '/login', label: 'Sign in', icon: LogIn, description: 'Sign in with a passkey to decide approvals and drive missions', group: 'System', hidden: true },
+  { path: '/missions', label: 'Mission', icon: TerminalSquare, description: 'Live output, follow-up messages and cancel for one mission', group: 'Manage', hidden: true, parameterized: true },
 ];
 
 /** Entries shown in the sidebar. */

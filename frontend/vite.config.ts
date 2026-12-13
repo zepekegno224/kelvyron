@@ -4,8 +4,11 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 
 // Live mode: point the dev proxy at a running `bootstrap serve` with BOOTSTRAP_API_TARGET.
-// The read-only API requires a bearer token (BOOTSTRAP_HOME/api/token). The proxy adds it from
+// Reads accept the bearer token (BOOTSTRAP_HOME/api/token). The proxy adds it from
 // BOOTSTRAP_API_TOKEN on the server side: the token never reaches the browser bundle or storage.
+// The token is read-only: decisions and mission actions need a passkey sign-in on this page
+// (open it at http://localhost:5173, the default allowed origin; passkeys refuse IP addresses).
+// `bootstrap serve` also serves the built UI itself (npm run build), with no token in the browser.
 const env = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
 const apiTarget = env.BOOTSTRAP_API_TARGET;
 const apiToken = env.BOOTSTRAP_API_TOKEN?.trim();

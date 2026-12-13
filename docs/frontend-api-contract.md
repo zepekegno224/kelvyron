@@ -1,6 +1,6 @@
 # Frontend API contract (proposed)
 
-Status: READ ENDPOINTS IMPLEMENTED (read-only). `bootstrap serve` (`runtime/api/server.mjs`, node:http, no dependencies) serves every read endpoint below. Approval decisions over HTTP, web sessions and real-time events remain NOT implemented; they need a separately audited channel. Tests: `tests/integration/api-server.test.mjs`, `tests/integration/api-pagination.test.mjs`, `tests/integration/api-tasks.test.mjs`.
+Status: IMPLEMENTED. `bootstrap serve` (`runtime/api/server.mjs`, node:http, no dependencies) serves every read endpoint below and, since cycle 2.15, a small write side (`runtime/api/web-layer.mjs`): web sign-in (passkeys, optional TOTP), approval decisions confirmed by a passkey per decision, mission start, follow-up and cancel, provider keys and settings confirmed by a passkey per change, the usage report (`GET /usage`) and the authenticated SSE stream. The bearer token stays read-only. Security design: docs/security.md, "Web authentication and decisions". Tests: `tests/integration/api-server.test.mjs`, `api-pagination.test.mjs`, `api-tasks.test.mjs`, `web-auth.test.mjs`, `web-daemon.test.mjs`, `web-events.test.mjs`, `web-missions.test.mjs`, `web-providers-usage.test.mjs`, `tests/unit/webauthn.test.mjs`, `tests/unit/provider-secrets.test.mjs`.
 
 ## Implementation status
 
@@ -8,22 +8,27 @@ Status: READ ENDPOINTS IMPLEMENTED (read-only). `bootstrap serve` (`runtime/api/
 | --- | --- |
 | GET /health (no auth, returns only `{"status":"ok"}`) | Implemented (addition to the contract) |
 | All read endpoints listed below | Implemented |
-| GET /session | Implemented: reports the bearer token context (`authenticated: true`, `principal: "local-token"`, `expiresAt: null`) |
-| POST /approvals/{id}/decision | Refused: 501 `APPROVAL_DECISIONS_DISABLED` with the equivalent CLI command (`bootstrap approval grant ID` or `reject`). `capabilities.approvalDecisions` is false |
-| GET /events (SSE) | Not implemented: 501, `capabilities.events` is false |
-| Cookie session (`bootstrap ui login`) | Not implemented: replaced by a bearer token, see below |
+| GET /session | Implemented: a signed-in human session (`kind: "human"`, `method`, `canDecide`, expiries, `csrfToken`), else the bearer token context (`principal: "local-token"`, `kind: "token"`, `canDecide: false`) |
+| Web sign-in (`/auth/*`) | Implemented (cycle 2.15): passkeys (WebAuthn, user verification required), first passkey enrolled with a one-time CLI code plus the approver passphrase, opt-in TOTP plus passphrase |
+| POST /approvals/{id}/decision | Implemented (cycle 2.15): human session plus a passkey assertion over the exact decision (`/decision/options` first). The bearer token gets 401 `SESSION_REQUIRED`. `capabilities.approvalDecisions` is false when `security.web.decisions` is false (403 `DECISIONS_DISABLED`) |
+| POST /tasks/{id}/run, /missions/{id}/messages, /missions/{id}/cancel, GET /missions/{id} | Implemented (cycle 2.15), human session only for the POSTs |
+| GET /events (SSE) | Implemented (cycle 2.15): bearer or session, bounded, redacted |
+| GET /usage | Implemented (cycle 2.15): tokens and money per day, provider, project, task, mission or model, with budgets and alerts. `capabilities.usage` |
+| GET /providers/settings, POST /providers/config[/options] | Implemented (cycle 2.15): provider key state (never a key) and editable settings; changes need a human session plus a passkey per change. `capabilities.providerConfig` |
+| Answering a question asked by a running agent | Not supported by the runtime (missions run non-interactively): `capabilities.agentQuestions` is false |
+| Built web UI | Served by `bootstrap serve` from `frontend/dist` when it exists (strict CSP header, SPA fallback, no token in the browser) |
 
 ### Security measures of the implemented server
 
 - Binds to a loopback address only (127.0.0.1 by default). There is no remote mode: non-loopback addresses are always refused. Refused inside an agent session.
-- Bearer token: 32 random bytes generated at each start, written to `$BOOTSTRAP_HOME/api/token` (0600, directory 0700, refused if the directory is a link or owned by another user), never printed or logged, removed on shutdown. Compared in constant time (SHA-256 of both sides, then `timingSafeEqual`). Every endpoint except `/health` requires it (401 otherwise).
+- Bearer token: 32 random bytes generated at each start, written to `$BOOTSTRAP_HOME/api/token` (0600, directory 0700, refused if the directory is a link or owned by another user), never printed or logged, removed on shutdown. Compared in constant time (SHA-256 of both sides, then `timingSafeEqual`). Every read endpoint except `/health` and `/auth/status` requires it or a signed-in web session (401 otherwise); it never authorizes a write.
 - In live mode the Vite dev proxy adds the header from `BOOTSTRAP_API_TOKEN` server side, so the browser never sees the token (same goal as the HttpOnly cookie of the original proposal).
 - DNS rebinding: the `Host` header must be `localhost`, `127.0.0.1` or `[::1]` (any port), otherwise 421. A browser `Origin`, when present, must be loopback too (403). No CORS headers are ever sent.
-- GET and HEAD only (405 with `Allow`); request bodies refused (413); headers capped at 8 KiB; request timeout 10 s, header timeout 3 s, idle sockets closed after 5 s; 4 requests processed at once (503 beyond). Connections: only a client that has presented the token keeps a connection alive (every unauthenticated response carries `Connection: close`); past 64 open connections the oldest one without the token is evicted (hard cap 256).
+- Read endpoints: GET and HEAD only (405 with `Allow`); request bodies refused (413). Write endpoints: see "Command endpoints" (POST, JSON body at most 16 KiB); headers capped at 8 KiB; request timeout 10 s, header timeout 3 s, idle sockets closed after 5 s; 4 requests processed at once (503 beyond). Connections: only a client that has presented the token keeps a connection alive (every unauthenticated response carries `Connection: close`); past 64 open connections the oldest one without the token is evicted (hard cap 256).
 - Headers: `Content-Type: application/json`, `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`, `Referrer-Policy: no-referrer`, CORP and COOP same-origin.
 - Errors are JSON `{ "error": { "code", "message" } }`, with no stack trace; messages are redacted and the Bootstrap home path is replaced by `$BOOTSTRAP_HOME`.
 - Read models copy whitelisted fields only (no task inputs or results, no approval signatures, no audit hashes or MACs, no key material, approver hash or salt, tokens or environment values), and every response goes through the CLI redaction (`redact`). Workspace text is returned as data.
-- The server never writes project state, never runs a provider check, network probe or provider binary, and never approves or executes anything. Workflow run status is recomputed without persisting it. Provider availability comes from configuration presence and the result stored by the last `bootstrap provider check`; `auth` is `AUTHENTICATED` only when that check succeeded for a remote provider.
+- Read endpoints never write project state, never run a provider check, network probe or provider binary, and never approve or execute anything; only the write side does, through the same runtime services and audit as the CLI. Workflow run status is recomputed without persisting it. Provider availability comes from configuration presence and the result stored by the last `bootstrap provider check`; `auth` is `AUTHENTICATED` only when that check succeeded for a remote provider.
 - Hostile state files (FIFO, invalid JSON) produce a JSON error through the bounded readers, never a hang.
 
 Typed source of truth on the frontend side: `frontend/src/types/domain.ts`, `frontend/src/types/events.ts`, `frontend/src/services/api/adapter.ts`, `frontend/src/services/api/mappers.ts`.
@@ -38,13 +43,13 @@ Typed source of truth on the frontend side: `frontend/src/types/domain.ts`, `fro
 
 ## Authentication model
 
-Implemented today: a bearer token (see Implementation status). The cookie model below remains the target for a future web session service.
+Two principals (cycle 2.15):
 
-- Session cookie set by the server: `HttpOnly`, `Secure` (outside localhost), `SameSite=Strict`, short lifetime. The browser never sees or stores a token. No `Authorization` header, nothing in `localStorage`.
-- Session creation is out of scope for the browser for now. A suggested flow: `bootstrap ui login` on the trusted CLI prints a one time link bound to localhost.
-- `401` means missing or expired session, `403` means the session lacks permission. The frontend shows both explicitly.
-- Mutating requests require the header `X-Bootstrap-Intent` (CSRF defense in addition to SameSite) and must be rejected without it.
-- Agent sessions must never be able to obtain a web session (same rule as approvals today: agent sessions cannot approve).
+- **Bearer token** (read-only, programmatic and dev proxy): `Authorization: Bearer` with the token from `$BOOTSTRAP_HOME/api/token`. Authorizes every GET, never a write.
+- **Human web session**: created by a passkey sign-in (or the opt-in TOTP fallback). Cookie `bootstrap_session` (`__Host-bootstrap_session` with `security.web.secureCookies` behind HTTPS): 256 random bits, only its SHA-256 kept server side, `HttpOnly`, `SameSite=Strict`, `Path=/`, idle timeout 15 minutes, absolute lifetime 8 hours, a new id at every sign-in (no fixation), at most 8 sessions, ended by sign-out, by `bootstrap web sessions revoke`, by revoking a passkey or disabling TOTP, and when the server stops. Two copies of the cookie in one request count as none.
+- **CSRF**: the session view carries `csrfToken` (HMAC of the session id under a per-process key); it is also set as the readable cookie `bootstrap_csrf`. Every session POST must send `X-CSRF-Token` equal to both. Plus an exact `Origin` from the allowed list (default `http://localhost:PORT` and `http://localhost:5173`; `security.web.origins` or `serve --origin`), `Sec-Fetch-Site: same-origin` when the browser sends it, the `X-Bootstrap-Intent` header (`auth`, `approval-decision` or `mission`) and `Content-Type: application/json`.
+- `401` means missing or expired session (`SESSION_REQUIRED`) or a refused sign-in or step-up; `403` a refused origin, intent, CSRF token or policy; `429` the sign-in limiter (5 failures in 15 minutes lock sign-in for 15 minutes; 20 attempts per minute), with `Retry-After`.
+- Agent sessions cannot obtain a web session: `bootstrap web enroll` refuses agent sessions and non-interactive terminals, enrollment also needs the approver passphrase, and mission sandboxes have no network route to the serve port (separate network namespace).
 
 ## Read endpoints
 
@@ -72,6 +77,9 @@ List endpoints (`/projects`, `/tasks`, `/workflow-runs`, `/agents`, `/approvals`
 | GET /deliverables | DeliverableRecord[] (paged) | deliverable store, versions grouped by slug |
 | GET /deliverables/{id} | DeliverableRecord | deliverable store |
 | GET /deliverables/{id}/versions/{n}/content | DeliverableContent | rendered Markdown of one version in the workspace store |
+| GET /missions/{id} | MissionDetail | mission records (cycle 2.15) |
+| GET /usage | UsageReport | usage ledger of the ResourceManager (cycle 2.15), see "Usage" |
+| GET /providers/settings | ProviderSettings | provider registry, last provider check, provider key store (state only), global config (cycle 2.15) |
 
 ## Pagination
 
@@ -138,9 +146,17 @@ Deliverables model: the runtime stores one record per version (`DeliverableStore
 ```ts
 RuntimeStatus { version; available: boolean; storage: 'sqlite'|'file'|'unknown';
   interactionModel: 'CLI_FIRST'|'AGENT_FIRST'|null;
-  capabilities: { events: boolean; approvalDecisions: boolean };
+  capabilities: { events: boolean; approvalDecisions: boolean; missions: boolean; webAuth: boolean; agentQuestions: boolean; usage: boolean; providerConfig: boolean };
   warnings: string[]; checkedAt }
-Session { authenticated: boolean; principal: string|null; expiresAt: string|null }
+Session { authenticated: boolean; principal: string|null; expiresAt: string|null;
+  kind: 'human'|'token'; method: 'webauthn'|'totp'|'bearer'; canDecide: boolean;
+  createdAt?; idleExpiresAt?; csrfToken? }   (human sessions only for the last three)
+WebAuthState { mode: 'in-process'|'daemon'; rpId; enrolled; credentials: number; enrollmentOpen; totp; passphraseConfigured; decisions; signedIn }
+DecisionBinding { v: 1; kind: 'bootstrap.web.decision'; rpId; nonce; issuedAt; notAfter; decision: 'APPROVE'|'REJECT'|'REVOKE';
+  approval: { id; action; target; environment; scope; class; context: { taskId?, missionId? }|null };
+  grant: { expiresInMinutes; maxUses }|null; reason }
+MissionActionResult { status: 'APPROVAL_REQUIRED'|'RUNNING'|'COMPLETED'|'REVIEW'|'FAILED'|'BLOCKED'|'COLLECTED'|...; taskId?; missionId; approvalId?; parentMissionId?; reason }
+MissionDetail { (Mission list item fields); parentMissionId; active; resumable; finishedAt; interactive }
 Project { id; name; root; mode: OperatingMode; type: ProjectType; classificationConfidence: number|null;
   status: 'ACTIVE'|'IDLE'|'ARCHIVED'; objective; activeWorkflowRun; lastActivityAt }
 Task { id; title; objective; projectId; type; mode; status: TaskStatus; priority: { score } | number;
@@ -168,41 +184,125 @@ ActivityEvent { id; type; category; severity: 'info'|'warning'|'error'|'critical
 
 `auth` must be `AUTHENTICATED` only when the server actually verified it (for example a successful provider check), otherwise `UNKNOWN`. Security capability ids expected by the UI: `sandbox`, `egress-proxy`, `filesystem-isolation`, `env-allowlist`, `workspace-manifest`, `approval-broker`, `approval-identity`, `keyed-audit`, plus any provider specific checks.
 
-## Command endpoint: approval decision
+## Sign-in endpoints (cycle 2.15)
+
+All POST bodies are JSON objects (at most 16 KiB); WebAuthn fields are base64url strings. Pre-session ceremonies need the browser checks (Origin, Sec-Fetch-Site, `X-Bootstrap-Intent: auth`) but no session.
+
+| Endpoint | Body | Result |
+| --- | --- | --- |
+| GET /auth/status (public) | | WebAuthState (no secret) |
+| POST /auth/enroll/options | `{ code }` (from `bootstrap web enroll`) | `{ enrollId, publicKey }` (PublicKeyCredentialCreationOptions JSON: ES256, EdDSA, RS256; `attestation: "none"`; `userVerification: "required"`) |
+| POST /auth/enroll | `{ enrollId, code, passphrase, label, credential: { id, response: { clientDataJSON, attestationObject } } }` | `{ credential, session }`; the code is consumed only on success; 5 wrong codes burn it |
+| POST /auth/login/options | `{}` | `{ loginId, publicKey }` (request options: `allowCredentials`, `userVerification: "required"`) |
+| POST /auth/login | `{ loginId, credential: { id, response: { clientDataJSON, authenticatorData, signature } } }` | `{ session }` and new cookies |
+| POST /auth/totp/login | `{ code, passphrase }` | `{ session }` (only when TOTP was enabled with `bootstrap web totp enable`) |
+| POST /auth/logout (session) | `{}` | `{ authenticated: false }`, cookies cleared |
+
+The server verifies: challenge (single use, 5 minutes), `type`, exact origin, no cross-origin or `topOrigin`, RP id hash, flags UP and UV, the signature (ES256 DER, Ed25519, RS256 2048 to 4096 bits) over `authenticatorData || SHA-256(clientDataJSON)`, a strictly increasing signature counter when either side is non-zero, and attestation format `none` with an empty statement at registration.
+
+## Command endpoints (cycle 2.15)
+
+Session POSTs: human session cookie first (else 401 `SESSION_REQUIRED`, even with a valid bearer token), then CSRF, Origin, Sec-Fetch-Site, intent and content type.
+
+### Approval decisions
 
 ```
-POST /approvals/{id}/decision
-Headers: X-Bootstrap-Intent: approval-decision
-Body: { "decision": "APPROVE" | "REJECT", "reason": string (3..500) }
+POST /approvals/{id}/decision/options          X-Bootstrap-Intent: approval-decision
+Body: { "decision": "APPROVE"|"REJECT"|"REVOKE", "reason": string (3..500, no control or invisible characters),
+        "expiresInMinutes": 1..1440 (APPROVE, default 60), "maxUses": 1..10 (APPROVE, default 1) }
+200: { stepUpId, binding: DecisionBinding, publicKey: { challenge, rpId, allowCredentials, userVerification: "required", timeout } }
+
+POST /approvals/{id}/decision                  X-Bootstrap-Intent: approval-decision
+Body: the same fields plus { "stepUpId", "assertion": { id, response: { clientDataJSON, authenticatorData, signature } } }
 200: Approval (the state after the decision, as stored)
-401, 403, 404, 409 (already decided or expired), 422 (validation)
+401 STEP_UP_REQUIRED (missing, expired, reused, foreign session or approval), 401 STEP_UP_REFUSED (assertion refused),
+403 POLICY_REFUSED (AGENT_FIRST or untrusted config for SENSITIVE, DESTRUCTIVE, EXTERNAL grants), 403 DECISIONS_DISABLED,
+404, 409 CONFLICT (already decided), 409 INTEGRITY (TAMPERED record), 409 BINDING_CHANGED, 422 VALIDATION
 ```
 
-Requirements before `capabilities.approvalDecisions` may be advertised as true:
+`publicKey.challenge` is `base64url(SHA-256(canonical(binding)))` (JSON with sorted keys, as `runtime/core/util/ids.mjs`). The browser recomputes it before calling `navigator.credentials.get` and shows every binding field; it refuses to continue on a mismatch. The step-up is valid 2 minutes, single use, bound to the session and the approval. At decision time the server rebuilds the binding from the current record and the submitted fields and requires it to be identical, so a confirmation obtained for one approval, decision, expiry, number of uses or reason is useless for any other. REJECT and REVOKE remain possible in AGENT_FIRST (they remove authority). A decision is recorded with `approver.channel = "web-webauthn"`, audited as `web.decision`; refusals as `web.step_up.failed`.
 
-1. The web channel is registered as a trusted approval channel in the approval broker, with its own signing path, so the signature and audit entry are identical in strength to the CLI.
-2. The authenticated principal is a human operator, never an agent session; enforced server side.
-3. Decisions are bound to the approval's task, target, action and expiry exactly as today.
-4. Re-authentication or a second factor for `DESTRUCTIVE` and `EXTERNAL` classes (recommended).
+### Missions
 
-The frontend sends nothing unless both `capabilities.approvalDecisions` and `session.authenticated` are true, and it displays only the state returned by the server.
+```
+POST /tasks/{id}/run                X-Bootstrap-Intent: mission   Body: {}
+POST /missions/{id}/messages        X-Bootstrap-Intent: mission   Body: { "text": string (1..4000, no control or invisible characters) }
+POST /missions/{id}/cancel          X-Bootstrap-Intent: mission   Body: {}
+GET  /missions/{id}                 (read: bearer or session)
+```
+
+- `run` goes through `orchestrator.runTask` exactly like `bootstrap run`: an unapproved task answers `{ status: "APPROVAL_REQUIRED", approvalId }` (the agent.execute request is created and the task blocked), an approved one starts in the background and answers 202 `{ status: "RUNNING", missionId }` once running (or the final outcome if it ends within 3 s). Agent-executed tasks only; AGENT_FIRST answers 409. At most 2 web-started missions at once (429).
+- `messages` continues a finished mission's agent session (`missions.continue`, same as `bootstrap mission continue`). The agent.execute check comes first: without a usable approval the request is created and the answer is `APPROVAL_REQUIRED` (no mission is created). The text is not copied into the audit (only its length).
+- `cancel` stops the agent process (SIGTERM to its process tree), as `bootstrap mission cancel`.
+- Audited as `web.mission.start`, `web.mission.message`, `web.mission.cancel`.
+
+### Provider configuration
+
+```
+GET  /providers/settings                     (read: bearer or session)
+200: ProviderSettings {
+  providers: [{ id; kind: 'ai'|'agent'|'research'; detected: boolean|null; authenticated: boolean|null; method; lastCheckAt;
+                key: { provider; variable; stored; last4: string|null; updatedAt; environmentSet; source: 'environment'|'store'|'none' } | null }];
+  settings: [{ path; label; kind: 'order'|'choice'|'int'|'usd'|'model'|'loopbackUrl'; options; min; max; nullable; value }];
+  writable: boolean; notWritableReason; storeError; note }
+
+POST /providers/config/options               X-Bootstrap-Intent: provider-config
+Body: { "change": Change }
+200: { stepUpId, binding: ProviderConfigBinding, publicKey: { challenge, rpId, allowCredentials, userVerification: "required", timeout } }
+
+POST /providers/config                       X-Bootstrap-Intent: provider-config
+Body: { "change": Change, "stepUpId", "assertion", "value"? (SET_KEY only: the key itself) }
+200: ProviderSettings (after the change)
+
+Change = { type: 'SET_KEY', provider: 'anthropic'|'openai'|'gemini'|'brave', valueSha256: hex SHA-256 of the key, length: 8..512, last4: last 4 characters when length >= 20, else null }
+       | { type: 'REMOVE_KEY', provider }
+       | { type: 'SETTINGS', values: { [path]: value } }   (1 to 12 paths from settings[].path; null = none or default)
+ProviderConfigBinding { v: 1; kind: 'bootstrap.web.provider-config'; rpId; nonce; issuedAt; notAfter; change: Change (+ variable for keys, values normalized) }
+```
+
+- A key is never returned by any endpoint: only `stored`, at most `last4` (keys of 20 characters or more) and `updatedAt`. The binding signed by the passkey holds the key's SHA-256, length and last 4, never the key. The key is sent once, in the confirmation, and must match the confirmed digest, length and ending (else 409 `BINDING_CHANGED`, nothing stored). Key charset: letters, digits and `. _ ~ + / = : -`.
+- Editable settings (closed list, written to `$BOOTSTRAP_HOME/config.json`, never to the project config): `providers.ai.order`, `providers.agents.order`, `providers.agents.default`, `resources.maxConcurrency` (1 to 16), `resources.maxAgentSessions` (1 to 5), `resources.budgetUsd` (0 to 100000 or null), `providers.ai.ollama.baseUrl` (https, or http to loopback; no credentials, query or fragment), and per agent provider `providers.agents.<id>.model` and, for providers that report a cost, `providers.agents.<id>.maxBudgetUsd` (0.01 to 1000). Anything else (security settings, sandbox, approver mode, `bwrapPath`, commands, `apiKeyEnv`, remote base URLs) is 422.
+- Refusals: 401 `SESSION_REQUIRED`, 403 `CSRF_REFUSED`/`ORIGIN_REFUSED`/`INTENT_REQUIRED`, 409 `AGENT_FIRST` (AGENT_FIRST mode), 403 `AGENT_SESSION` (the server runs inside an agent session), 409 `NOT_ENROLLED`, 401 `STEP_UP_REQUIRED` (missing, expired, reused or foreign step-up), 401 `STEP_UP_REFUSED`, 409 `BINDING_CHANGED`, 422 `VALIDATION` (messages never echo a key), 413 over 16 KiB.
+- Audited without values: `web.provider.key.set`, `web.provider.key.removed` (provider, variable, passkey reference), `web.provider.settings` (paths, before and after values, which are not secrets), `web.step_up.failed`.
+
+## Usage
+
+```
+GET /usage?from=YYYY-MM-DD&to=YYYY-MM-DD&groupBy=day|provider|project|task|mission|model   (read: bearer or session)
+200: UsageReport { from; to; groupBy; currency: 'USD'; totals: UsageTotals; groups: (UsageTotals & { key: string|null; label })[]; truncated;
+  budgets: [{ scope: 'project'|'mission'; subject; capUsd; actualUsd; basis: 'estimated'|'reported'; reportedUsd; level: 'none'|'ok'|'warning'|'exceeded'; enforcement }];
+  alerts: [{ level: 'warning'|'exceeded'; scope; subject; provider?; capUsd; actualUsd; basis; message }]; notes: string[] }
+UsageTotals { calls; failures; usageReportedCalls; usageUnreportedCalls; inputTokens; outputTokens; cacheReadTokens; cacheWriteTokens;
+  reportedCostUsd; reportedCostCalls; estimatedCostUsd; estimatedCostCalls }   (each token or money total: number, or null = not reported)
+```
+
+- Defaults: the last 30 days, `groupBy=day`. Days are UTC and inclusive. At most 366 days; `from` after `to`, invalid dates, unknown or repeated parameters: 400 `VALIDATION` with a fixed message. At most 200 groups (`truncated`); at most 200000 ledger rows scanned.
+- Never invented: a total is null when no call in the group reported it. `reportedCostUsd` is what the provider reported (Claude Code's `total_cost_usd`; on a subscription the CLI calls it an estimate, not a charge); `estimatedCostUsd` is Bootstrap's estimate from reported tokens and configured pricing. Ledger rows recorded before cycle 2.15 carry no mission id, cache tokens or reported cost.
+- Budgets: the project budget (`resources.budgetUsd`) against the all-time estimated cost (what the runtime enforces); per agent provider, the per-mission cap (`maxBudgetUsd`) against the highest reported mission cost in the range. An alert is raised at 80 % of a cap and when it is reached.
+- One project: the one the server serves (`groupBy=project` has one group).
+- Not passed through the generic `redact` (its field-name rule would mask every `*Tokens` number); task titles and ids are redacted value by value.
 
 ## Real-time events
 
 ```
-GET /events  (text/event-stream, same session cookie)
+GET /events[?mission=ID[&after=SEQ]]   (text/event-stream; bearer token or session cookie)
+id: <id>
 data: { "id": string, "type": RuntimeEventType, "at": ISO date, "subject": string|null, "data": object }
 ```
 
-Event types: `runtime.status.changed`, `agent.started`, `agent.completed`, `agent.failed`, `task.created`, `task.status.changed`, `workflow.started`, `workflow.progress.changed`, `workflow.completed`, `approval.requested`, `approval.resolved`, `security.alert.created`, `provider.status.changed`.
+Event types: `runtime.status.changed`, `agent.started`, `agent.completed`, `agent.failed`, `task.created`, `task.status.changed`, `workflow.started`, `workflow.progress.changed`, `workflow.completed`, `approval.requested`, `approval.resolved`, `security.alert.created`, `provider.status.changed`, and `mission.output` (only on a stream opened with `?mission=ID`; `data` is a mission log line `{ missionId, seq, at, stream, level, text }`, resumable with `after` = the last `seq` read).
 
-The frontend opens the stream only when `capabilities.events` is true, ignores unknown types, reconnects with exponential backoff (capped at 30 s), and refetches read models on each event. Event payloads are treated as untrusted text.
+Source: the keyed audit log, tailed once a second by one shared poller (at most 256 KiB per tick) and mapped to the types above; `data` carries a fixed whitelist of fields, terminal-filtered and redacted. Limits: 8 concurrent streams (429), 30 minutes per stream (the client reconnects; `retry: 5000`), heartbeat comment every 15 s, events over 8 KiB dropped, a slow client (over 256 KiB buffered) is disconnected. No `Last-Event-ID` replay of audit events.
+
+The frontend opens the stream only when `capabilities.events` is true, ignores unknown types, reconnects with exponential backoff (capped at 30 s), and refetches read models on each event (not on `mission.output`). Event payloads are treated as untrusted text.
 
 ## Missing backend contracts (to implement in the runtime, with authorization)
 
 1. An HTTP server bound to localhost, serving the endpoints above. DONE for the read endpoints (`bootstrap serve`).
-2. A web session and authentication service (no secrets in the browser).
-3. A trusted web approval channel in the approval broker.
-4. An event bus in the runtime core feeding the SSE stream (the core has no event emitter today; the audit log is the closest source).
+2. A web session and authentication service (no secrets in the browser). DONE (cycle 2.15): passkeys, optional TOTP.
+3. A trusted web approval channel in the approval broker. DONE (cycle 2.15): `web-webauthn`, a passkey assertion per decision; in daemon mode the daemon verifies it.
+4. An event bus in the runtime core feeding the SSE stream. DONE in the API layer (cycle 2.15) by tailing the keyed audit log; the core still has no event emitter.
 5. Read model additions: `projectId` on tasks, per-run stage status, agent status and workload, provider availability and auth status, a structured security report. DONE in the API layer (derived at read time, nothing persisted). Isolation capabilities (`sandbox`, `egress-proxy`, `filesystem-isolation`, `env-allowlist`, `workspace-manifest`, `approval-broker`) are reported `UNKNOWN` because the read-only server does not run the sandbox self-test.
-6. A settings API, if web editing of settings is ever wanted (not proposed now).
+6. A settings API. PARTLY DONE (cycle 2.15): provider keys and a closed list of provider and resource settings (`POST /providers/config`); every other setting, and all security settings, stay CLI and config-file only.
+7. Usage endpoint: DONE (cycle 2.15), `GET /usage`.
+8. Answering a question asked by a running agent: NOT DONE. Missions run non-interactively (stream-json, no stdin channel); a follow-up message continues the session after the mission ends.

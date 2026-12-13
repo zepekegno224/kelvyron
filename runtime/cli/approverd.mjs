@@ -6,8 +6,9 @@
 //   bootstrap-approverd pubkey          print the public key (PEM)
 //   bootstrap-approverd serve           listen on the Unix socket
 // Options: --home DIR (default /var/lib/bootstrap-approver), --socket PATH
-// (default /run/bootstrap-approver/approverd.sock), --socket-mode OCTAL (default 660).
-import { initApproverHome, setDaemonPassphrase, startApproverDaemon, MIN_PASSPHRASE } from '../security/approverd.mjs';
+// (default /run/bootstrap-approver/approverd.sock), --socket-mode OCTAL (default 660),
+// --rp-id ID and --origin URL[,URL] (web UI passkeys; default localhost and http://localhost:7878).
+import { initApproverHome, setDaemonPassphrase, startApproverDaemon, MIN_PASSPHRASE, WEBAUTHN_DEFAULTS } from '../security/approverd.mjs';
 import { readSync, writeSync } from 'node:fs';
 import { isatty } from 'node:tty';
 import { spawnSync } from 'node:child_process';
@@ -48,12 +49,13 @@ try {
     process.stdout.write('approver passphrase set\n');
   } else if (cmd === 'serve') {
     process.umask(0o077);
-    const d = await startApproverDaemon({ home, socket, socketMode: parseInt(opt('socket-mode', '660'), 8), log });
+    const webauthn = { rpId: opt('rp-id', WEBAUTHN_DEFAULTS.rpId), origins: opt('origin', WEBAUTHN_DEFAULTS.origins.join(',')).split(',').map((o) => o.trim()).filter(Boolean) };
+    const d = await startApproverDaemon({ home, socket, socketMode: parseInt(opt('socket-mode', '660'), 8), log, webauthn });
     log(`listening on ${d.socket} (key ${d.keyId})`);
     const stop = () => { d.close().then(() => process.exit(0)); };
     process.on('SIGTERM', stop); process.on('SIGINT', stop);
   } else {
-    process.stderr.write('usage: bootstrap-approverd init|set-passphrase|pubkey|serve [--home DIR] [--socket PATH] [--socket-mode OCTAL]\n');
+    process.stderr.write('usage: bootstrap-approverd init|set-passphrase|pubkey|serve [--home DIR] [--socket PATH] [--socket-mode OCTAL] [--rp-id ID] [--origin URL[,URL]]\n');
     process.exit(2);
   }
 } catch (e) { log(e.message); process.exit(1); }

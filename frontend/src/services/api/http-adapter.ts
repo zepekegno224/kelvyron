@@ -1,33 +1,88 @@
-import type { ApprovalDecisionRequest, ConnectionState, EventSubscription, RuntimeAdapter } from './adapter';
+import type { ApprovalDecisionRequest, ConnectionState, EnrollRequest, EventSubscription, PreparedDecision, PreparedProviderChange, ProviderChangeRequest, RuntimeAdapter, TotpRequest, UsageQuery } from './adapter';
 import { ApiAuthError, ApiResponseError, ApiUnavailableError, BackendGapError, OperationUnavailableError } from './errors';
 import {
   DELIVERABLE_ID_RE, MAX_PAGE_LIMIT, MISSION_ID_RE, TASK_ID_RE, WORKFLOW_ID_RE, mapActivity, mapDeliverableContent, mapDeliverableRecord, mapExecutionLog, mapWorkflowDefinition, mapTaskDetail, mapTaskGraph, mapTaskHistoryItem, mapAgent, mapApproval, mapAttention, mapList, mapPage, mapProject, mapProvider, mapRuntimeStatus,
-  mapSecurityReport, mapSession, mapTask, mapWorkflowRun,
+  mapSecurityReport, mapSession, mapTask, mapWorkflowRun, csrfFrom, mapWebAuthState, mapDecisionBinding, mapMissionAction, mapMissionDetail,
+  mapUsageReport, mapProviderSettings, mapProviderConfigBinding,
 } from './mappers';
-import type { Approval, AttentionSummary, Page, PageQuery, RuntimeStatus, Session } from '../../types/domain';
+import type { Approval, AttentionSummary, MissionActionResult, MissionDetail, Page, PageQuery, ProviderSettings, RuntimeStatus, Session, UsageReport, WebAuthState } from '../../types/domain';
 import type { RuntimeEvent } from '../../types/events';
 import { connectEventStream } from '../events/event-stream';
+import { bindingDigest, browserPasskeys, canonical, sha256Hex, type PasskeyClient } from '../auth/webauthn';
+import { visibleText } from '../../utils/visible';
+
+type Intent = 'auth' | 'approval-decision' | 'mission' | 'provider-config';
+const APPROVAL_ID_RE = /^apr-[A-Za-z0-9-]{1,80}$/;
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+const KEY_VALUE_RE = /^[A-Za-z0-9._~+/=:-]{8,512}$/;
+const KEY_PROVIDERS = ['anthropic', 'openai', 'gemini', 'brave'];
+// Same refusal as the runtime (web-layer cleanText): control and invisible formatting characters.
+const UNSAFE_INPUT = /(?![\t\n\r])[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Zl}\p{Zp}]/u;
+const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 
 export interface HttpAdapterOptions {
   baseUrl: string;
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
   eventSourceFactory?: (url: string) => EventSource;
+  /** Authenticator boundary (navigator.credentials by default; tests inject a fake). */
+  passkeys?: PasskeyClient;
 }
 
 /**
  * Real HTTP adapter for the contract in docs/frontend-api-contract.md.
- * Authentication relies on an HttpOnly session cookie set by the backend; this adapter
- * never reads, stores or sends credentials itself.
+ * Authentication relies on an HttpOnly session cookie set by the backend; this adapter never reads,
+ * stores or sends credentials itself. Write requests carry the session's CSRF token (kept in memory
+ * only, read from the session response) and the X-Bootstrap-Intent header.
  */
 export class HttpRuntimeAdapter implements RuntimeAdapter {
   readonly mode = 'live' as const;
   private readonly fetchImpl: typeof fetch;
   private readonly timeoutMs: number;
+  private readonly passkeys: PasskeyClient;
+  private csrf: string | null = null;
 
   constructor(private readonly options: HttpAdapterOptions) {
     this.fetchImpl = options.fetchImpl ?? ((...args) => globalThis.fetch(...args));
     this.timeoutMs = options.timeoutMs ?? 8000;
+    this.passkeys = options.passkeys ?? browserPasskeys;
+  }
+
+  /**
+   * POST with the browser write headers. Errors carry the runtime's message (shown as text) and code.
+   * `session` routes need the CSRF token: read from GET /session when not known yet.
+   */
+  private async write(path: string, body: unknown, intent: Intent, { session = true, timeoutMs }: { session?: boolean; timeoutMs?: number } = {}): Promise<unknown> {
+    if (session && !this.csrf) await this.getSession();
+    // No human session (only the read-only token, or none): nothing is sent.
+    if (session && !this.csrf) throw new ApiAuthError('Sign in with a passkey first: the read-only access used for viewing cannot act.', 401, 'SESSION_REQUIRED');
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs ?? Math.max(this.timeoutMs, 15000));
+    let response: Response;
+    try {
+      response = await this.fetchImpl(this.url(path), {
+        method: 'POST', credentials: 'same-origin', signal: controller.signal, body: JSON.stringify(body ?? {}),
+        headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-Bootstrap-Intent': intent, ...(session && this.csrf ? { 'X-CSRF-Token': this.csrf } : {}) },
+      });
+    } catch {
+      throw new ApiUnavailableError('The runtime did not answer. Nothing was changed.', path);
+    } finally {
+      clearTimeout(timer);
+    }
+    let raw: unknown = null;
+    try { raw = await response.json(); } catch { /* not JSON */ }
+    if (!response.ok) {
+      const err = obj(obj(raw).error);
+      const code = typeof err.code === 'string' && /^[A-Z_]{1,40}$/.test(err.code) ? err.code : undefined;
+      const message = typeof err.message === 'string' ? visibleText(err.message).slice(0, 400) : `The runtime answered with HTTP ${response.status}.`;
+      if (response.status === 401 || response.status === 403) {
+        if (code === 'SESSION_REQUIRED' || code === 'CSRF_REFUSED') this.csrf = null;
+        throw new ApiAuthError(message, response.status, code);
+      }
+      if (response.status === 404 && !code) throw new ApiUnavailableError(`The runtime does not provide ${path} yet.`, path);
+      throw new ApiResponseError(message, response.status, code);
+    }
+    return raw;
   }
 
   private url(path: string): string {
@@ -101,7 +156,11 @@ export class HttpRuntimeAdapter implements RuntimeAdapter {
   }
 
   getRuntimeStatus = async (): Promise<RuntimeStatus> => mapRuntimeStatus(await this.request('/runtime/status'));
-  getSession = async (): Promise<Session> => mapSession(await this.request('/session'));
+  getSession = async (): Promise<Session> => {
+    const raw = await this.request('/session');
+    this.csrf = csrfFrom(raw);
+    return mapSession(raw);
+  };
   // First page only, at the largest page size (see RuntimeAdapter).
   listProjects = () => this.list(`/projects?limit=${MAX_PAGE_LIMIT}`, mapProject);
   listAgents = () => this.list(`/agents?limit=${MAX_PAGE_LIMIT}`, mapAgent);
@@ -141,23 +200,153 @@ export class HttpRuntimeAdapter implements RuntimeAdapter {
     try { return mapTaskGraph(raw); } catch { throw new ApiResponseError('Unexpected payload shape from /tasks/graph.'); }
   };
 
-  async decideApproval(req: ApprovalDecisionRequest): Promise<Approval> {
-    const [status, session] = await Promise.all([this.getRuntimeStatus(), this.getSession()]);
-    if (!status.capabilities.approvalDecisions) {
-      throw new OperationUnavailableError('The runtime does not accept approval decisions over HTTP. Use the trusted CLI channel.');
-    }
-    if (!session.authenticated) throw new ApiAuthError('An authenticated session is required to decide approvals.', 401);
-    const reason = req.reason.trim();
+  // ---------------------------------------------------------------- web sign-in
+
+  getAuthState = async (): Promise<WebAuthState> => mapWebAuthState(await this.request('/auth/status'));
+
+  private signedIn(raw: unknown): Session {
+    const session = obj(raw).session;
+    this.csrf = csrfFrom(session);
+    return mapSession(session);
+  }
+
+  signInWithPasskey = async (): Promise<Session> => {
+    const o = obj(await this.write('/auth/login/options', {}, 'auth', { session: false }));
+    const credential = await this.passkeys.get(obj(o.publicKey));
+    return this.signedIn(await this.write('/auth/login', { loginId: o.loginId, credential }, 'auth', { session: false, timeoutMs: 30000 }));
+  };
+
+  enrollPasskey = async ({ code, passphrase, label }: EnrollRequest): Promise<Session> => {
+    const o = obj(await this.write('/auth/enroll/options', { code: code.trim() }, 'auth', { session: false }));
+    const credential = await this.passkeys.create(obj(o.publicKey));
+    return this.signedIn(await this.write('/auth/enroll', { enrollId: o.enrollId, code: code.trim(), passphrase, label: label.trim() || 'passkey', credential }, 'auth', { session: false, timeoutMs: 30000 }));
+  };
+
+  signInWithTotp = async ({ code, passphrase }: TotpRequest): Promise<Session> =>
+    this.signedIn(await this.write('/auth/totp/login', { code: code.trim(), passphrase }, 'auth', { session: false, timeoutMs: 30000 }));
+
+  signOut = async (): Promise<void> => {
+    try { await this.write('/auth/logout', {}, 'auth'); } finally { this.csrf = null; }
+  };
+
+  // ---------------------------------------------------------------- approval decisions
+
+  private decisionBody(req: ApprovalDecisionRequest) {
+    const reason = req.reason.replace(/\r\n?/g, '\n').trim();
     if (reason.length < 3 || reason.length > 500) throw new OperationUnavailableError('A reason between 3 and 500 characters is required.');
-    if (!/^apr-[A-Za-z0-9-]+$/.test(req.approvalId)) throw new OperationUnavailableError('Invalid approval id.');
-    const raw = await this.request(`/approvals/${encodeURIComponent(req.approvalId)}/decision`, {
-      method: 'POST',
-      headers: { 'X-Bootstrap-Intent': 'approval-decision' },
-      body: JSON.stringify({ decision: req.decision, reason }),
-    });
+    if (UNSAFE_INPUT.test(reason)) throw new OperationUnavailableError('The reason contains control or invisible formatting characters.');
+    if (!APPROVAL_ID_RE.test(req.approvalId)) throw new OperationUnavailableError('Invalid approval id.');
+    if (req.decision !== 'APPROVE') return { decision: req.decision, reason };
+    const expiresInMinutes = req.expiresInMinutes ?? 60; const maxUses = req.maxUses ?? 1;
+    if (!Number.isInteger(expiresInMinutes) || expiresInMinutes < 1 || expiresInMinutes > 1440) throw new OperationUnavailableError('The grant lifetime must be 1 to 1440 minutes.');
+    if (!Number.isInteger(maxUses) || maxUses < 1 || maxUses > 10) throw new OperationUnavailableError('The number of uses must be 1 to 10.');
+    return { decision: req.decision, reason, expiresInMinutes, maxUses };
+  }
+
+  prepareDecision = async (req: ApprovalDecisionRequest): Promise<PreparedDecision> => {
+    const body = this.decisionBody(req);
+    const status = await this.getRuntimeStatus();
+    if (!status.capabilities.approvalDecisions) throw new OperationUnavailableError('The runtime does not accept approval decisions over HTTP. Use the trusted CLI channel.');
+    const raw = obj(await this.write(`/approvals/${encodeURIComponent(req.approvalId)}/decision/options`, body, 'approval-decision'));
+    let binding;
+    try { binding = mapDecisionBinding(raw.binding); } catch { throw new ApiResponseError('The runtime returned an invalid decision confirmation.'); }
+    const publicKey = obj(raw.publicKey);
+    // The page checks, before any passkey prompt, that what will be signed is what was asked for.
+    const g = binding.grant;
+    const same = binding.approval.id === req.approvalId && binding.decision === body.decision && binding.reason === body.reason
+      && (body.decision === 'APPROVE' ? !!g && g.expiresInMinutes === body.expiresInMinutes && g.maxUses === body.maxUses : g === null);
+    const digestVerified = same && typeof publicKey.challenge === 'string' && (await bindingDigest(binding)) === publicKey.challenge;
+    return { request: { ...req, reason: body.reason }, stepUpId: String(raw.stepUpId ?? ''), binding, publicKey, digestVerified };
+  };
+
+  confirmDecision = async (p: PreparedDecision): Promise<Approval> => {
+    if (!p.digestVerified) throw new OperationUnavailableError('The confirmation prepared by the runtime does not match your decision. Nothing was signed or sent.');
+    const assertion = await this.passkeys.get(p.publicKey);
+    const raw = await this.write(`/approvals/${encodeURIComponent(p.request.approvalId)}/decision`, { ...this.decisionBody(p.request), stepUpId: p.stepUpId, assertion }, 'approval-decision', { timeoutMs: 30000 });
     // The UI only reflects the state the backend returns; nothing is updated optimistically.
     return mapApproval(raw);
+  };
+
+  // ---------------------------------------------------------------- missions
+
+  private checkMission(id: string): string {
+    if (!MISSION_ID_RE.test(id)) throw new OperationUnavailableError('Invalid mission id.');
+    return encodeURIComponent(id);
   }
+
+  startTaskMission = async (taskId: string): Promise<MissionActionResult> =>
+    mapMissionAction(await this.write(`/tasks/${this.checkId(taskId)}/run`, {}, 'mission', { timeoutMs: 20000 }));
+
+  sendMissionMessage = async (missionId: string, text: string): Promise<MissionActionResult> => {
+    const t = text.replace(/\r\n?/g, '\n').trim();
+    if (t.length < 1 || t.length > 4000) throw new OperationUnavailableError('A message of 1 to 4000 characters is required.');
+    if (UNSAFE_INPUT.test(t)) throw new OperationUnavailableError('The message contains control or invisible formatting characters.');
+    return mapMissionAction(await this.write(`/missions/${this.checkMission(missionId)}/messages`, { text: t }, 'mission', { timeoutMs: 20000 }));
+  };
+
+  cancelMission = async (missionId: string): Promise<MissionDetail> =>
+    mapMissionDetail(await this.write(`/missions/${this.checkMission(missionId)}/cancel`, {}, 'mission'));
+
+  getMission = async (missionId: string): Promise<MissionDetail> =>
+    this.control(`/missions/${this.checkMission(missionId)}`, ['Mission detail', 'GET /missions/{id}'], mapMissionDetail);
+
+  subscribeMission(missionId: string, after: number | null, onEvent: (event: RuntimeEvent) => void, onState: (state: ConnectionState) => void): EventSubscription {
+    const id = this.checkMission(missionId);
+    const q = `?mission=${id}${after !== null && Number.isInteger(after) && after >= 0 ? `&after=${after}` : ''}`;
+    return this.stream(q, onEvent, onState);
+  }
+
+  // ---------------------------------------------------------------- usage and provider configuration
+
+  getUsage = async (q: UsageQuery = {}): Promise<UsageReport> => {
+    const p = new URLSearchParams();
+    for (const k of ['from', 'to'] as const) { const v = q[k]; if (v) { if (!DAY_RE.test(v)) throw new OperationUnavailableError('Dates are YYYY-MM-DD.'); p.set(k, v); } }
+    if (q.groupBy) p.set('groupBy', q.groupBy);
+    const qs = p.toString();
+    return this.control(`/usage${qs ? `?${qs}` : ''}`, ['Usage', 'GET /usage'], mapUsageReport);
+  };
+
+  getProviderSettings = async (): Promise<ProviderSettings> => this.control('/providers/settings', ['Provider configuration', 'GET /providers/settings'], mapProviderSettings);
+
+  /** The change as the runtime receives it: a key is replaced by its SHA-256, length and last 4 characters. */
+  private async providerChangeBody(req: ProviderChangeRequest): Promise<Record<string, unknown>> {
+    if (req.type === 'SETTINGS') {
+      const n = Object.keys(req.values).length;
+      if (n < 1 || n > 12) throw new OperationUnavailableError('Change 1 to 12 settings at a time.');
+      return { type: 'SETTINGS', values: req.values };
+    }
+    if (!KEY_PROVIDERS.includes(req.provider)) throw new OperationUnavailableError('This provider has no key managed from the web UI.');
+    if (req.type === 'REMOVE_KEY') return { type: 'REMOVE_KEY', provider: req.provider };
+    const v = req.value.trim();
+    if (!KEY_VALUE_RE.test(v)) throw new OperationUnavailableError('A key is 8 to 512 characters: letters, digits and . _ ~ + / = : - only.');
+    return { type: 'SET_KEY', provider: req.provider, valueSha256: await sha256Hex(v), length: v.length, last4: v.length >= 20 ? v.slice(-4) : null };
+  }
+
+  prepareProviderChange = async (req: ProviderChangeRequest): Promise<PreparedProviderChange> => {
+    const change = await this.providerChangeBody(req);
+    const status = await this.getRuntimeStatus();
+    if (!status.capabilities.providerConfig) throw new OperationUnavailableError('The runtime does not accept provider changes over HTTP. Use the global config and environment variables.');
+    const raw = obj(await this.write('/providers/config/options', { change }, 'provider-config'));
+    let binding;
+    try { binding = mapProviderConfigBinding(raw.binding); } catch { throw new ApiResponseError('The runtime returned an invalid change confirmation.'); }
+    const publicKey = obj(raw.publicKey);
+    const got = binding.change as Record<string, unknown>;
+    // Before any passkey prompt: what will be signed is exactly what was asked for (the runtime adds
+    // the variable name; settings may come back normalized, which the dialog shows).
+    let same = got.type === change.type;
+    if (same && change.type !== 'SETTINGS') same = got.provider === change.provider && (change.type === 'REMOVE_KEY' || (got.valueSha256 === change.valueSha256 && got.length === change.length && got.last4 === change.last4));
+    if (same && change.type === 'SETTINGS') same = canonical(Object.keys(obj(got.values)).sort()) === canonical(Object.keys(req.type === 'SETTINGS' ? req.values : {}).sort());
+    const digestVerified = same && typeof publicKey.challenge === 'string' && (await bindingDigest(binding)) === publicKey.challenge;
+    return { request: req, stepUpId: String(raw.stepUpId ?? ''), binding, publicKey, digestVerified };
+  };
+
+  confirmProviderChange = async (p: PreparedProviderChange): Promise<ProviderSettings> => {
+    if (!p.digestVerified) throw new OperationUnavailableError('The confirmation prepared by the runtime does not match your change. Nothing was signed or sent.');
+    const assertion = await this.passkeys.get(p.publicKey);
+    const change = await this.providerChangeBody(p.request);
+    const body = { change: p.binding.change.type === 'SETTINGS' ? p.binding.change : change, stepUpId: p.stepUpId, assertion, ...(p.request.type === 'SET_KEY' ? { value: p.request.value.trim() } : {}) };
+    return mapProviderSettings(await this.write('/providers/config', body, 'provider-config', { timeoutMs: 30000 }));
+  };
 
   // Control center read models. Ids are checked before any request; a runtime that predates these
   // endpoints answers 404 "Unknown endpoint.", reported as a BackendGapError (docs/frontend.md).
@@ -193,13 +382,17 @@ export class HttpRuntimeAdapter implements RuntimeAdapter {
   };
 
   subscribe(onEvent: (event: RuntimeEvent) => void, onState: (state: ConnectionState) => void): EventSubscription {
+    return this.stream('', onEvent, onState);
+  }
+
+  private stream(query: string, onEvent: (event: RuntimeEvent) => void, onState: (state: ConnectionState) => void): EventSubscription {
     let inner: EventSubscription | null = null;
     let closed = false;
     this.getRuntimeStatus()
       .then((status) => {
         if (closed) return;
         if (!status.capabilities.events) return onState('unsupported');
-        inner = connectEventStream(this.url('/events'), onEvent, onState, this.options.eventSourceFactory);
+        inner = connectEventStream(this.url(`/events${query}`), onEvent, onState, this.options.eventSourceFactory);
       })
       .catch(() => !closed && onState('unsupported'));
     return { close: () => { closed = true; inner?.close(); onState('closed'); } };

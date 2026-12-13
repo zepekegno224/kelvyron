@@ -25,7 +25,8 @@ export const isBackendGap = (e: unknown): e is BackendGapError => e instanceof B
 /** The session is missing, expired or lacks permission. */
 export class ApiAuthError extends Error {
   readonly kind = 'auth' as const;
-  constructor(message: string, readonly status: 401 | 403) {
+  /** `code`: the runtime error code of a write request (SESSION_REQUIRED, CSRF_REFUSED, STEP_UP_REFUSED...). */
+  constructor(message: string, readonly status: 401 | 403, readonly code?: string) {
     super(message);
     this.name = 'ApiAuthError';
   }
@@ -34,7 +35,7 @@ export class ApiAuthError extends Error {
 /** The server answered with an error or an invalid payload. */
 export class ApiResponseError extends Error {
   readonly kind = 'response' as const;
-  constructor(message: string, readonly status?: number) {
+  constructor(message: string, readonly status?: number, readonly code?: string) {
     super(message);
     this.name = 'ApiResponseError';
   }

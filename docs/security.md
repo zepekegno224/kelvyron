@@ -443,6 +443,74 @@ Then request a test approval and grant it with `bootstrap approve APPROVAL_ID`.
 
 Tests run the daemon as the same user with a temporary home (`tests/security/approver-identity.test.mjs`). The install and uninstall scripts are covered by `bash -n` and a `--dry-run` run only; they have not been executed as root by the test suite.
 
+## Web authentication and decisions
+
+Cycle 2.15. `bootstrap serve` (loopback only) lets the human sign in from the browser, decide approvals, start, follow up and cancel missions, change provider keys and a closed list of provider settings, and read token and cost usage. Code: `runtime/api/web-layer.mjs` (routes and checks), `runtime/api/web-auth.mjs` (sessions, limiter, authorities), `runtime/security/webauthn.mjs` (verification, no dependency), `runtime/security/web-binding.mjs` (what a step-up signs), `runtime/security/web-credentials.mjs` (local passkey store), `runtime/security/totp.mjs`, `runtime/security/provider-secrets.mjs`, `runtime/api/provider-settings.mjs`, `runtime/api/usage.mjs`. Contract: docs/frontend-api-contract.md.
+
+### Design
+
+- Two principals. The bearer token (`$BOOTSTRAP_HOME/api/token`) stays read-only: it authorizes reads, never a write. A human web session authorizes writes, and each approval decision and each provider change additionally needs its own passkey assertion.
+- Passkeys (WebAuthn) are the primary sign-in, verified without dependency: ES256 (P-256, DER signature), EdDSA (Ed25519) and RS256 (2048 to 4096 bits), attestation `none` only, flags UP and UV required, exact RP id hash, exact origin from an allowlist, no cross-origin or `topOrigin`, single-use challenges valid 5 minutes, and a signature counter that must strictly increase whenever either side is non-zero. The stored key type must match its algorithm.
+- First enrollment: `bootstrap web enroll` (refused inside an agent session and outside an interactive terminal) prints a one-time code (100 bits, 10 minutes by default, at most 60, burned after 5 wrong tries) on the terminal only. The browser page needs that code plus the approver passphrase, then creates the passkey with user verification. Passkeys are listed and revoked only from the CLI (`bootstrap web credentials list|revoke`, revoke needs the passphrase and ends every session). At most 10 passkeys.
+- TOTP fallback (opt-in, `bootstrap web totp enable`, passphrase required, otpauth URI printed once): code plus approver passphrase, each code accepted once. A TOTP session can view and drive missions but still needs a passkey to confirm a decision or a provider change.
+- Sessions: 256 random bits in an `HttpOnly`, `SameSite=Strict`, `Path=/` cookie (`__Host-` prefix and `Secure` with `security.web.secureCookies` behind HTTPS); only the SHA-256 of the id is kept, in memory. Idle timeout 15 minutes, absolute lifetime 8 hours, a new id at every sign-in (no fixation), at most 8 sessions, ended by sign-out, by `bootstrap web sessions revoke` (epoch in the store), by revoking a passkey or disabling TOTP, and by a server restart.
+- Every write: an exact allowed `Origin` (default `http://localhost:PORT` and `http://localhost:5173`; `security.web.origins` or `serve --origin`, loopback only), `Sec-Fetch-Site: same-origin` when sent, an `X-Bootstrap-Intent` header naming the operation, `Content-Type: application/json`, a body of at most 16 KiB, and the CSRF token (HMAC of the session id under a per-process key) both as a header and as the readable cookie. The session is checked first, so a bearer-only request gets 401 `SESSION_REQUIRED`.
+- Sign-in limiter: 20 attempts per minute, and 5 failures within 15 minutes lock every sign-in for 15 minutes (429 with `Retry-After`). Only a completed sign-in clears the failures. Every sign-in, sign-out, enrollment and failure is audited (`web.login`, `web.login.failed`, `web.logout`, `web.enrolled`, `web.enroll.failed`).
+- Approval decisions (`POST /approvals/{id}/decision`, after `/decision/options`): the server builds a binding `{ v, kind, rpId, nonce, issuedAt, notAfter, decision, approval: { id, action, target, environment, scope, class, context }, grant: { expiresInMinutes, maxUses } | null, reason }`; the WebAuthn challenge is base64url(SHA-256(canonical binding)). The page shows every field and recomputes the digest before calling the authenticator, and refuses to continue on a mismatch. The step-up is single use, valid 2 minutes, bound to the session and the approval; at decision time the binding is rebuilt from the current record and must be identical. The usual rules still apply: one decision only, expiry, TAMPERED records refused, AGENT_FIRST refuses high-risk grants (REJECT and REVOKE stay possible). Web grants are limited to 24 hours and 10 uses. Decisions are recorded with `approver.channel = "web-webauthn"` (a trusted channel unless `security.web.decisions = false`) and audited as `web.decision`; failures as `web.step_up.failed`.
+- Missions: start (`orchestrator.runTask`, same approvals as `bootstrap run`), follow-up (a new mission continuing the session, which needs its own `agent.execute` approval; the text, at most 4000 characters without control or invisible characters, is not copied into the audit) and cancel. At most 2 web-started missions at once. Answering a question asked by a running agent is not supported: missions run non-interactively (no stdin channel), so a follow-up can only continue a finished session.
+- Live events (`GET /events`, bearer or session): the keyed audit log and mission event logs tailed by one shared poller, mapped to a whitelist of fields, terminal-filtered and redacted. 8 concurrent streams, 30 minutes per stream, events over 8 KiB dropped, slow clients disconnected.
+
+### Daemon mode: the daemon owns the passkeys
+
+With `security.approver.mode = "daemon"` the approval daemon (`bootstrap-approverd`, separate system user) keeps the passkey public keys in its own home (`state/webauthn.json`), issues every challenge and verifies every assertion. Enrollment goes to the daemon with the daemon's passphrase. A grant carries the passkey proof (nonce, binding, assertion) into the daemon's `grant` operation: the daemon recomputes the binding from the grant it is asked to sign (same approval identity, class, expiry and uses) and signs only if the assertion verifies. REJECT and REVOKE of a pending request and provider changes are verified through `webauthn-assert` (decision bindings only for REJECT and REVOKE; a grant can never be obtained there).
+
+Why: in daemon mode the user account must not be able to mint a grant. If the serve process (running as the user) verified passkeys itself and then asked the daemon to sign, any process running as the user could skip the passkey, or add its own public key to a store it can write. With the keys and the verification inside the daemon, a grant needs a real assertion from an enrolled authenticator, and only the daemon's passphrase can enroll a new one.
+
+### Provider keys and settings from the web UI
+
+- Keys for `anthropic`, `openai`, `gemini` and `brave` are stored in `$BOOTSTRAP_HOME/secrets/providers.json` (directory 0700, file 0600, owner checked, never a link, bounded read, cross-process lock, atomic write). Never in a project directory, never in a config file, never in git. Not encrypted at rest: a key kept next to the file would add nothing against the same user; the file mode keeps other accounts out (same model as the agent CLIs' own credential files). A store with group or other permissions, another owner or an unknown format is refused and ignored (runtime warning).
+- Write-only: no endpoint returns a key. The read model gives `stored`, at most the last 4 characters (keys of 20 characters or more) and the update time. The step-up binding holds the key's SHA-256, length and last 4, never the key; the key is sent once, in the confirmation, and must match what was confirmed.
+- Injection: a stored key is added to the environment given to the AI providers, the AI service (so its prompt redaction covers the value) and web research, only when that variable is not already set (an environment variable wins). It is not given to agent CLIs (they keep their own login: a stored Anthropic key never switches Claude Code from a subscription to API billing), to workspace commands, or to anything inside an agent sandbox, which cannot see `BOOTSTRAP_HOME` (tested).
+- Each change (set, replace or remove a key, or settings) needs a human session, CSRF and the browser checks, and a passkey assertion over that exact change. Refused in AGENT_FIRST and when the server process carries an agent-session marker. Audited without values (`web.provider.key.set`, `web.provider.key.removed`, `web.provider.settings` with paths and non-secret before and after values).
+- Settings: a closed list written to the global config (`$BOOTSTRAP_HOME/config.json`, rewritten 0600), validated against the config schema: provider order, default agent provider, concurrency limits, project budget, Ollama host (https, or http to loopback), agent model and per-mission budget. Security settings (sandbox, approver mode, `bwrapPath`, trusted channels), commands, `apiKeyEnv` and remote base URLs are not editable from the web UI.
+
+### Usage
+
+`GET /usage` reports tokens (input, output, cache read and write) and money from the ResourceManager usage ledger, per day, provider, project, task, mission or model, with the project budget and per-mission caps against actuals and alerts at 80 % and 100 %. Money is split into the cost a provider reported and Bootstrap's estimate from reported tokens and configured pricing; anything not reported is null, never zero. Read-only, bearer or session.
+
+### Threat model
+
+In scope: another web page in the user's browser (CSRF, cross-origin reads, DNS rebinding), another local account, a stolen or replayed session cookie or step-up, a tampered approval record, an agent running in a Bootstrap mission sandbox, an agent session trying to obtain web authority, and a browser page that shows one decision while signing another.
+
+What it protects:
+- A sandboxed agent cannot reach the serve port (own network namespace, tested), cannot read the token, the web store or stored provider keys, and cannot obtain an enrollment code (CLI refuses agent sessions).
+- Nothing is decided, started or changed without a human session; nothing is approved, and no provider key or setting changes, without user verification on an enrolled authenticator over exactly that change.
+- A confirmation for one approval, decision, expiry, number of uses, reason, provider, key or setting is useless for any other; it is single use and expires in 2 minutes.
+- Cross-site requests fail on the exact Origin, `Sec-Fetch-Site`, the intent header, `SameSite=Strict` and the CSRF token; DNS rebinding fails on the Host check.
+- The read-only token never writes, even if leaked.
+- In daemon mode, the user account cannot mint a grant without an enrolled passkey and cannot enroll one without the daemon's passphrase.
+
+### Residual risks
+
+- In-process mode: the local web store is writable by any process running unconfined as the user (an AGENT_FIRST session, malware). Such a process can add its own public key and sign in, as it can already read the approval keys. Only daemon mode moves the passkeys out of reach.
+- Provider keys are plaintext in a 0600 file readable by any process running as the user, like environment variables or the agent CLIs' credential files. The passkey step-up on provider changes protects against a hijacked browser session or a forged request, not against same-user malware, which can edit the file directly, in daemon mode too (the daemon does not hold provider keys).
+- Sessions, step-ups and the sign-in limiter are in memory: a restart ends every session and also resets the limiter.
+- On plain `http://localhost` the cookies are not `Secure` (browsers treat localhost as a secure context, but the flag is only set with `secureCookies` behind HTTPS).
+- The TOTP secret stays in the user's local web store even in daemon mode; a TOTP session cannot decide or change providers, but it can start, message and cancel missions.
+- Daemon calls are synchronous: a slow daemon briefly blocks the serve process (bounded by the client timeout).
+- `GET /auth/status` is public: it reveals whether passkeys are enrolled, how many, the mode and whether TOTP is on.
+- No `Last-Event-ID` replay of audit events; mission output resumes with `after=` only.
+- A compromised browser, terminal or account defeats the scheme: a passkey with user verification stops silent use, but a page the user trusts can still ask for a confirmation the user approves without reading.
+- The Vite dev proxy is a development convenience: the browser talks to the dev origin, which must stay in the allowed origins and run on loopback.
+- Usage figures are only as complete as providers report them; ledger rows from before cycle 2.15 carry no mission id, cache tokens or reported cost. Settings written to the global config can be overridden by a trusted project config (the page shows the effective value).
+- Agent questions are not supported (see Design); a follow-up runs as a new mission after the previous one ended.
+
+### Configuration and CLI
+
+- Global config only: `security.web.decisions` (default true; false turns web decisions off and removes the `web-webauthn` channel), `security.web.rpId` (default `localhost`), `security.web.origins` (loopback origins), `security.web.secureCookies`.
+- `bootstrap serve [--origin URL[,URL]]`, `bootstrap web enroll [--ttl MINUTES]`, `bootstrap web status`, `bootstrap web credentials list|revoke ID`, `bootstrap web totp enable|disable`, `bootstrap web sessions revoke`. Daemon mode: `bootstrap-approverd serve --rp-id ID --origin URL`.
+- Tests: `tests/integration/web-auth.test.mjs`, `web-daemon.test.mjs`, `web-events.test.mjs`, `web-missions.test.mjs`, `web-providers-usage.test.mjs`, `tests/unit/webauthn.test.mjs`, `tests/unit/provider-secrets.test.mjs` (software authenticator, `tests/fixtures/soft-authenticator.mjs`; no browser, no live provider).
+
 ## Security configuration reference
 
 All keys are read from the global configuration (`~/.bootstrap/config.json`) only; a project file cannot set them.
@@ -473,6 +541,7 @@ All keys are read from the global configuration (`~/.bootstrap/config.json`) onl
 - Secret files (.env, keys, credentials, .npmrc, .netrc) are excluded from AI context by the context manager.
 - A `secrets` validation check fails any task output containing secret patterns.
 - Pattern-based detection cannot catch every secret format.
+- Provider API keys entered in the web UI are stored write-only in `$BOOTSTRAP_HOME/secrets/providers.json` (0600); see "Provider keys and settings from the web UI".
 
 ## Defaults
 

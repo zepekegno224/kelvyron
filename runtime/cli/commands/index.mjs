@@ -4,5 +4,6 @@ import { governanceCommands } from './governance.mjs';
 import { providerCommands } from './providers.mjs';
 import { installCommands } from './install.mjs';
 import { apiCommands } from './api.mjs';
+import { webCommands } from './web.mjs';
 
-export const COMMANDS = { ...coreCommands, ...workCommands, ...governanceCommands, ...providerCommands, ...installCommands, ...apiCommands };
+export const COMMANDS = { ...coreCommands, ...workCommands, ...governanceCommands, ...providerCommands, ...installCommands, ...apiCommands, ...webCommands };

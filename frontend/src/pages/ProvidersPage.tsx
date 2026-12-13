@@ -5,6 +5,7 @@ import { Resource } from '../components/shared/Resource';
 import { StatusBadge } from '../components/shared/StatusBadge';
 import { EmptyState } from '../components/shared/states';
 import { PageIntro } from '../components/shared/PageHeader';
+import { ProviderConfig } from '../components/providers/ProviderConfig';
 
 function ProviderCard({ p }: { p: Provider }) {
   return (
@@ -41,7 +42,7 @@ export function ProvidersPage() {
   return (
     <>
       <PageIntro>
-        Two separate kinds of providers. AI model providers answer direct API calls. Agent execution providers run missions through their CLI inside the Bootstrap sandbox. Credentials are never shown here; check them with <Mono>bootstrap provider check</Mono>.
+        Two separate kinds of providers. AI model providers answer direct API calls. Agent execution providers run missions through their CLI inside the Bootstrap sandbox. Keys are never shown here, only whether one is set; check providers with <Mono>bootstrap provider check</Mono>. Signed in with a passkey, you can set or remove AI provider keys and change provider settings below, each change confirmed with your passkey.
       </PageIntro>
       <Resource state={providers} label="Loading providers">
         {(list) => (
@@ -56,6 +57,7 @@ export function ProvidersPage() {
                 </section>
               );
             })}
+            <ProviderConfig />
           </div>
         )}
       </Resource>

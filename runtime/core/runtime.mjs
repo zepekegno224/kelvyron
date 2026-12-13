@@ -12,7 +12,7 @@ import { BootstrapError } from './util/errors.mjs';
 import { SqliteStorage, sqliteAvailable } from './state-manager/sqlite-storage.mjs';
 import { AuditLog } from '../security/audit-log.mjs';
 import { AuthorizationStore, loadSigningKey } from '../security/authorization-store.mjs';
-import { ApprovalEngine } from '../security/approval-engine.mjs';
+import { ApprovalEngine, WEB_CHANNEL } from '../security/approval-engine.mjs';
 import { RemoteApprover } from '../security/approver-client.mjs';
 import { ExecutionGuard } from '../security/execution-guard.mjs';
 import { TaskEngine } from './task-engine/task-engine.mjs';
@@ -38,6 +38,7 @@ import { WebResearch } from '../adapters/research/web-research.mjs';
 import { KnowledgeStore } from '../../company/knowledge/knowledge-store.mjs';
 import { DeliverableStore } from '../../company/deliverables/deliverable-store.mjs';
 import { Orchestrator } from './orchestrator/orchestrator.mjs';
+import { providerEnv } from '../security/provider-secrets.mjs';
 
 export const VERSION = '2.1.0';
 
@@ -67,7 +68,10 @@ export function createRuntime(root, { env = process.env, overrides = {} } = {}) 
   const approverCfg = config.security.approver ?? {};
   if (approverCfg.mode !== undefined && !['in-process', 'daemon'].includes(approverCfg.mode)) throw new BootstrapError('VALIDATION', `security.approver.mode must be "in-process" or "daemon", not ${JSON.stringify(approverCfg.mode)}`);
   const remote = approverCfg.mode === 'daemon' ? new RemoteApprover(approverCfg) : null;
-  const approvals = new ApprovalEngine({ store, audit, trustedChannels: config.security.trustedApprovalChannels, remote });
+  // Cycle 2.15: the web approval channel (passkey step-up per decision) is trusted unless the human
+  // turned it off in the global config (security.web.decisions = false).
+  const trustedChannels = [...(config.security.trustedApprovalChannels ?? ['cli-tty']), ...(config.security.web?.decisions === false ? [] : [WEB_CHANNEL])];
+  const approvals = new ApprovalEngine({ store, audit, trustedChannels, remote });
   const guard = new ExecutionGuard({ approvals, audit, preAuthorized: config.security.preAuthorized });
   const tasks = new TaskEngine({ state, audit, config });
   const workflows = new WorkflowEngine({ state, tasks, audit, extraDirs: [join(paths.base, 'workflows')], companyOs: config.companyOs });
@@ -80,15 +84,20 @@ export function createRuntime(root, { env = process.env, overrides = {} } = {}) 
   const agents = new AgentRegistry({ state, audit, customDir: join(paths.base, 'agents') });
   const bus = new MessageBus({ state, audit });
   const delegation = new DelegationEngine({ state, tasks, agents, bus, audit });
-  const aiProviders = createAIProviders(config, env);
+  // Keys stored from the web UI reach the AI providers and web research only (never agent CLIs or
+  // workspace commands); an environment variable wins. Not read inside an agent sandbox.
+  const keyed = insideSandbox ? { env, warning: null } : providerEnv(env, config);
+  if (keyed.warning) warnings.push(keyed.warning);
+  const aiEnv = keyed.env;
+  const aiProviders = createAIProviders(config, aiEnv);
   const models = new ModelRegistry({ providers: aiProviders, config, state });
-  const ai = new AIService({ providers: aiProviders, registry: models, guard, audit, resources, config, logger, env });
+  const ai = new AIService({ providers: aiProviders, registry: models, guard, audit, resources, config, logger, env: aiEnv });
   const agentProviders = createAgentProviders(config, env);
   const git = new GitAdapter({ root: paths.root, guard, audit });
   const gitGuard = new GitGuard({ git, guard, audit, config });
   const missions = new MissionService({ state, paths, providers: agentProviders, guard, audit, git, config, resources });
   const sourcesStore = new SourceStore({ state, audit });
-  const webResearch = new WebResearch({ config, env, guard, audit, sources: sourcesStore });
+  const webResearch = new WebResearch({ config, env: aiEnv, guard, audit, sources: sourcesStore });
   const knowledge = new KnowledgeStore({ state, audit, approvals });
   const deliverables = new DeliverableStore({ state, paths, audit });
   const rt = {

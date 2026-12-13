@@ -9,9 +9,14 @@ describe('DemoRuntimeAdapter', () => {
 
   it('identifies itself as demo', () => expect(demo.mode).toBe('demo'));
 
-  it('refuses approval decisions and never changes approval state', async () => {
+  it('refuses approval decisions, sign-in and mission actions, and never changes approval state', async () => {
     const before = await demo.listApprovals();
-    await expect(demo.decideApproval({ approvalId: before[0].id, decision: 'APPROVE', reason: 'test' })).rejects.toBeInstanceOf(OperationUnavailableError);
+    // Cycle 2.15: decideApproval became prepareDecision + confirmDecision.
+    await expect(demo.prepareDecision({ approvalId: before[0].id, decision: 'APPROVE', reason: 'test' })).rejects.toBeInstanceOf(OperationUnavailableError);
+    await expect(demo.signInWithPasskey()).rejects.toBeInstanceOf(OperationUnavailableError);
+    await expect(demo.startTaskMission('task-sd-implement')).rejects.toBeInstanceOf(OperationUnavailableError);
+    await expect(demo.cancelMission('msn-sd-impl-1')).rejects.toBeInstanceOf(OperationUnavailableError);
+    expect((await demo.getSession()).kind).toBe('none');
     expect(await demo.listApprovals()).toEqual(before);
   });
 

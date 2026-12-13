@@ -13,6 +13,9 @@ import { SecurityPage } from '../pages/SecurityPage';
 import { ActivityPage } from '../pages/ActivityPage';
 import { SettingsPage } from '../pages/SettingsPage';
 import { NotFoundPage } from '../pages/NotFoundPage';
+import { LoginPage } from '../pages/LoginPage';
+import { MissionConsolePage } from '../pages/MissionConsolePage';
+import { UsagePage } from '../pages/UsagePage';
 import { RouteErrorBoundary } from '../components/shared/ErrorBoundary';
 
 /**
@@ -56,6 +59,9 @@ export const routes: RouteObject[] = [
       { path: 'security', element: <SecurityPage /> },
       { path: 'activity', element: <ActivityPage /> },
       { path: 'settings', element: <SettingsPage /> },
+      { path: 'usage', element: <UsagePage /> },
+      { path: 'login', element: <LoginPage /> },
+      { path: 'missions/:missionId', element: <RouteErrorBoundary label="Mission"><MissionConsolePage /></RouteErrorBoundary> },
       ...REDIRECTS.map(({ from, to, set }) => ({ path: from, element: <Moved to={to} set={set} /> })),
       { path: '*', element: <NotFoundPage /> },
     ],

@@ -80,7 +80,16 @@ export class RemoteApprover {
     try { const r = this.#call({ op: 'hello' }); if (r.keyId !== this.keyId) return { ok: false, error: 'the daemon key does not match the pinned public key' }; return { ok: true, keyId: r.keyId, daemonUid: r.uid, socket: this.socket, publicKeyFile: this.publicKeyFile }; } catch (e) { return { ok: false, error: e.message }; }
   }
   authenticate(passphrase) { this.#call({ op: 'authenticate', passphrase }); return true; }
-  revoke(approvalId, passphrase) { return this.#call({ op: 'revoke', approvalId, passphrase }).revoked; }
+  // Revocation proven by the passphrase (terminal) or by a passkey proof (web UI, see web-binding.mjs).
+  revoke(approvalId, passphrase, webauthn) { return this.#call({ op: 'revoke', approvalId, ...(webauthn ? { webauthn } : { passphrase }) }).revoked; }
+
+  // Web UI passkeys: the daemon owns the public keys and verifies every assertion itself.
+  webauthnConfig() { const r = this.#call({ op: 'hello' }); return { rpId: String(r.webauthn?.rpId ?? ''), origins: Array.isArray(r.webauthn?.origins) ? r.webauthn.origins.map(String) : [] }; }
+  webauthnChallenge(purpose) { const r = this.#call({ op: 'webauthn-challenge', purpose }); return { nonce: String(r.nonce), expiresAt: String(r.expiresAt), rpId: String(r.rpId ?? '') }; }
+  webauthnCredentials() { const r = this.#call({ op: 'webauthn-credentials' }); return Array.isArray(r.credentials) ? r.credentials : []; }
+  webauthnRegister({ passphrase, nonce, credential, label }) { return this.#call({ op: 'webauthn-register', passphrase, nonce, credential, label }).credential; }
+  webauthnAssert({ purpose, nonce, binding, assertion }) { const r = this.#call({ op: 'webauthn-assert', purpose, nonce, binding, assertion }); return { credentialId: String(r.credentialId), label: String(r.label ?? '') }; }
+  webauthnRevokeCredential(credentialId, passphrase) { return this.#call({ op: 'webauthn-revoke-credential', credentialId, passphrase }).revoked; }
 
   // Returns the grant payload when token is a valid daemon grant for exactly this record, else null.
   verifyGrant(record) {
@@ -90,9 +99,9 @@ export class RemoteApprover {
     return g;
   }
 
-  grant(record, { expiresInMinutes, maxUses, approverName, passphrase }) {
+  grant(record, { expiresInMinutes, maxUses, approverName, passphrase, webauthn }) {
     const approval = { id: record.id, action: record.action, target: record.target, environment: record.environment, scope: record.scope, context: record.context ?? null };
-    const r = this.#call({ op: 'grant', approval, expiresInMinutes, maxUses, approver: approverName, passphrase });
+    const r = this.#call({ op: 'grant', approval, expiresInMinutes, maxUses, approver: approverName, ...(webauthn ? { webauthn } : { passphrase }) });
     const g = this.verifyGrant({ ...record, daemonGrant: r.grant });
     if (!g) this.#fail('the daemon returned a grant that does not verify against the pinned key and the request');
     return { token: r.grant, payload: g };

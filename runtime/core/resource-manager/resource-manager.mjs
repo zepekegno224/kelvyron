@@ -32,10 +32,16 @@ export class ResourceManager {
     return { usd: Math.round(usd * 1e6) / 1e6, basis: 'estimate from reported tokens and configured pricing' };
   }
 
-  record({ provider, model, taskId, purpose, usage, pricing, durationMs, outcome, kind = 'ai' }) {
+  record({ provider, model, taskId, missionId, purpose, usage, pricing, durationMs, outcome, kind = 'ai' }) {
     const cost = this.estimateCost(usage, pricing);
-    const entry = { id: newId('use'), at: now(), kind, provider, model, taskId: taskId ?? null, purpose: purpose ?? null, durationMs, outcome,
-      inputTokens: usage?.inputTokens ?? null, outputTokens: usage?.outputTokens ?? null, usageReported: Boolean(usage?.reported), estimatedCostUsd: cost.usd, costBasis: cost.basis };
+    // Cache tokens and a cost reported by the provider itself are kept as reported (null when not
+    // reported; never derived). Recorded since cycle 2.15, with the mission id of agent runs.
+    const num = (v) => (Number.isFinite(v) && v >= 0 ? v : null);
+    const entry = { id: newId('use'), at: now(), kind, provider, model, taskId: taskId ?? null, missionId: missionId ?? null, purpose: purpose ?? null, durationMs, outcome,
+      inputTokens: usage?.inputTokens ?? null, outputTokens: usage?.outputTokens ?? null,
+      cacheReadTokens: usage?.reported ? num(usage.cacheReadTokens ?? usage.cachedInputTokens) : null, cacheWriteTokens: usage?.reported ? num(usage.cacheWriteTokens) : null,
+      reportedCostUsd: usage?.reported ? num(usage.costUsdReportedByProvider) : null,
+      usageReported: Boolean(usage?.reported), estimatedCostUsd: cost.usd, costBasis: cost.basis };
     this.state.put('usage', entry);
     return entry;
   }

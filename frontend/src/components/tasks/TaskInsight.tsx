@@ -11,6 +11,7 @@ import { Mono } from '../shared/Card';
 import { StatusIcon } from './TicketList';
 import { ticketKey } from './ticket';
 import { visibleText } from '../../utils/visible';
+import { StartMission } from '../missions/ActionOutcome';
 
 const LINK = 'text-primary hover:underline';
 // Only shown when connected to an older runtime that still reports these gaps.
@@ -198,10 +199,11 @@ export function TaskInsight({ taskId, onSelect }: { taskId: string; onSelect: (i
         {detail.missions.length === 0 ? <p className="text-[13px] text-muted">No mission was run for this task.</p> : (
           <ul aria-label="Missions" className="space-y-1">
             {detail.missions.map((m) => (
-              <li key={m.id} className="text-[13px]"><Mono>{m.id}</Mono> <StatusBadge status={m.status} /> {m.provider && <span className="text-muted">{m.provider}</span>}{m.reason && <span className="block text-xs text-muted">{m.reason}</span>}</li>
+              <li key={m.id} className="text-[13px]"><Link to={`/missions/${encodeURIComponent(m.id)}`} className={`font-mono text-[12.5px] ${LINK}`}>{m.id}</Link> <StatusBadge status={m.status} /> {m.provider && <span className="text-muted">{m.provider}</span>}{m.reason && <span className="block text-xs text-muted">{m.reason}</span>}</li>
             ))}
           </ul>
         )}
+        {(t.status === 'READY' || t.status === 'BLOCKED') && <StartMission taskId={t.id} />}
       </Block>
 
       <Block title="Deliverables" id="dlv-h">

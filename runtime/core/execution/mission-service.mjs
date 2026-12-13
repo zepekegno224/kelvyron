@@ -249,7 +249,7 @@ export class MissionService {
     save(true);
     const current = this.state.get('missions', mission.id);
     if (current.status === 'CANCELLED') return { mission: current, status: 'CANCELLED', raw };
-    this.resources?.record({ kind: 'agent', provider: provider.id, model: provider.config.model ?? 'provider-default', taskId: mission.taskId, purpose: mission.kind, usage: raw.usage, pricing: null, durationMs: Date.now() - started, outcome: raw.error || raw.exitCode !== 0 ? 'error' : 'success' });
+    this.resources?.record({ kind: 'agent', provider: provider.id, model: provider.config.model ?? 'provider-default', taskId: mission.taskId, missionId: mission.id, purpose: mission.kind, usage: raw.usage, pricing: null, durationMs: Date.now() - started, outcome: raw.error || raw.exitCode !== 0 ? 'error' : 'success' });
     const errorInfo = raw.errorInfo ?? null;
     if (raw.cancelled) { this.setStatus(mission.id, 'CANCELLED', { reason: 'cancelled', sessionId: raw.sessionId, errorClass: 'CANCELLED' }); return { mission: this.state.get('missions', mission.id), status: 'CANCELLED', raw }; }
     if (raw.timedOut) {

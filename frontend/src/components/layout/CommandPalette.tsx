@@ -31,7 +31,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
   const approvals = useResource(selectors.approvals);
 
   const commands = useMemo(() => {
-    const pages: Command[] = NAV_ITEMS.map((n) => ({ id: `page:${n.path}`, group: 'Pages', label: n.label, hint: n.description, to: n.path, icon: n.icon }));
+    const pages: Command[] = NAV_ITEMS.filter((n) => !n.parameterized).map((n) => ({ id: `page:${n.path}`, group: 'Pages', label: n.label, hint: n.description, to: n.path, icon: n.icon }));
     const entities: Command[] = [
       ...(workflows.data ?? []).map((r) => ({ id: `wf:${r.id}`, group: 'Workflow runs', label: r.name, hint: r.id, to: runHref(r.id), icon: GitBranch })),
       ...(tasks.data ?? []).map((t) => ({ id: `task:${t.id}`, group: 'Tasks', label: t.title, hint: t.id, to: `/tasks?id=${encodeURIComponent(t.id)}`, icon: ListChecks })),

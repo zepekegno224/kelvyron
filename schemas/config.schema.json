@@ -30,7 +30,16 @@
         "preAuthorized": { "type": "array", "items": { "type": "string" } },
         "protectedBranches": { "type": "array", "items": { "type": "string" } },
         "trustedApprovalChannels": { "type": "array", "items": { "type": "string" } },
-        "sandbox": { "type": "object", "properties": { "bwrapPath": { "type": ["string", "null"] } } }
+        "sandbox": { "type": "object", "properties": { "bwrapPath": { "type": ["string", "null"] } } },
+        "web": {
+          "type": "object",
+          "properties": {
+            "decisions": { "type": "boolean" },
+            "rpId": { "type": "string" },
+            "origins": { "type": "array", "items": { "type": "string" } },
+            "secureCookies": { "type": "boolean" }
+          }
+        }
       }
     },
     "storage": { "type": "object", "properties": { "backend": { "enum": ["auto", "file", "sqlite"] } } },

@@ -8,6 +8,9 @@ import { TERMINAL_UNSAFE } from '../core/util/terminal.mjs';
 
 export const APPROVAL_STATUS = Object.freeze({ PENDING: 'PENDING', APPROVED: 'APPROVED', REJECTED: 'REJECTED', REVOKED: 'REVOKED', CONSUMED: 'CONSUMED' });
 export const TRUSTED_CHANNELS = Object.freeze(['cli-tty']);
+// The web channel (cycle 2.15): set only by the API server after a passkey step-up over the exact
+// decision (runtime/api/server.mjs). Trusted unless security.web.decisions is false (global config).
+export const WEB_CHANNEL = 'web-webauthn';
 const MAX_EXPIRY_MIN = 7 * 24 * 60;
 const VAGUE_TARGETS = new Set(['*', 'all', 'any', 'everything', 'go ahead', 'yes', 'ok', '']);
 
@@ -63,7 +66,7 @@ export class ApprovalEngine {
       const pending = this.store.get(id);
       if (pending.status !== 'PENDING') throw new BootstrapError('CONFLICT', `Approval ${id} is ${pending.status}, not PENDING`);
       if (pending.integrity !== 'VALID') throw new BootstrapError('INTEGRITY', `Approval ${id} failed signature verification`);
-      remoteGrant = this.remote.grant(pending, { expiresInMinutes, maxUses, approverName: approver.name, passphrase: approver.passphrase });
+      remoteGrant = this.remote.grant(pending, { expiresInMinutes, maxUses, approverName: approver.name, passphrase: approver.passphrase, webauthn: approver.webauthn });
     }
     const rec = this.store.mutate((records) => {
       const r = records.find((x) => x.id === id);
@@ -89,7 +92,7 @@ export class ApprovalEngine {
     this.assertTrusted(approver);
     // Daemon mode: a revocation is also recorded by the daemon, so the grant cannot be used again
     // even if the local record were restored from a copy.
-    if (this.remote && status === 'REVOKED' && this.store.get(id).daemonGrant) this.remote.revoke(id, approver.passphrase);
+    if (this.remote && status === 'REVOKED' && this.store.get(id).daemonGrant) this.remote.revoke(id, approver.passphrase, approver.webauthn);
     const rec = this.store.mutate((records) => {
       const r = records.find((x) => x.id === id);
       if (!r) throw new BootstrapError('NOT_FOUND', `Approval ${id} not found`);

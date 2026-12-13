@@ -1,11 +1,14 @@
-// Read-only local HTTP API for the web frontend (docs/frontend-api-contract.md).
-// node:http only, no dependencies. The server is a thin read model over the same runtime the CLI
-// builds: it never authorizes, approves, executes missions, runs provider checks or writes project
-// state. Approval decisions over HTTP are disabled (they stay on the trusted CLI channel).
+// Local HTTP API for the web frontend (docs/frontend-api-contract.md).
+// node:http only, no dependencies. Reads are a thin read model over the same runtime the CLI builds,
+// authorized by the bearer token or a signed-in human session. Since cycle 2.15 a small write side
+// (runtime/api/web-layer.mjs) accepts approval decisions, mission start, follow-up and cancel, only
+// from a human web session (passkey or TOTP sign-in) with CSRF protection, and every approval
+// decision needs its own passkey assertion with user verification bound to that decision. The bearer
+// token never authorizes a write. docs/security.md, "Web authentication and decisions".
 import { createServer } from 'node:http';
 import { randomBytes, timingSafeEqual, createHash, createHmac } from 'node:crypto';
 import { lstatSync, mkdirSync, chmodSync, unlinkSync, openSync, fstatSync, readSync, closeSync, realpathSync, constants as fsConstants } from 'node:fs';
-import { join, basename, sep } from 'node:path';
+import { join, basename, sep, extname } from 'node:path';
 import { createRuntime, VERSION } from '../core/runtime.mjs';
 import { globalHome } from '../core/paths.mjs';
 import { atomicWrite, confinedPath } from '../core/util/fs.mjs';
@@ -13,6 +16,9 @@ import { terminalText } from '../core/util/terminal.mjs';
 import { redact, redactString } from '../security/secret-redaction.mjs';
 import { isApproverConfigured } from '../security/approver-secret.mjs';
 import { criteriaStatus, storedComments, interventionApprovalId } from '../core/task-engine/task-annotations.mjs';
+import { createWebLayer } from './web-layer.mjs';
+import { parseUsageQuery, usageReport, UsageQueryError } from './usage.mjs';
+import { providerSettingsView } from './provider-settings.mjs';
 
 export const API_BASE = '/api/v1';
 export const DEFAULT_PORT = 7878;
@@ -28,7 +34,8 @@ export const LIMITS = Object.freeze({
 export const PAGING = Object.freeze({
   defaultLimit: 100, maxLimit: 500, maxCursorChars: 512, maxCursorKeyChars: 200, maxActivityScan: 50_000, maxAttention: 1000,
 });
-export const CAPABILITIES = Object.freeze({ events: false, approvalDecisions: false });
+// Defaults; the live values come from the web layer (security.web.decisions can turn decisions off).
+export const CAPABILITIES = Object.freeze({ events: true, approvalDecisions: true, missions: true, webAuth: true, agentQuestions: false, usage: true, providerConfig: true });
 
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
 export const isLoopbackAddress = (h) => LOOPBACK_HOSTS.has(String(h).toLowerCase()) || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(String(h));
@@ -66,15 +73,17 @@ const strs = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string') :
 const RUN_STATUS = { RUNNING: 'RUNNING', COMPLETED: 'COMPLETED', FAILED: 'FAILED', CANCELLED: 'CANCELLED', WAITING_APPROVAL: 'BLOCKED', BLOCKED: 'BLOCKED', PENDING: 'PENDING' };
 const AGENT_STATUS = { CREATED: 'INACTIVE', REGISTERED: 'INACTIVE', DISABLED: 'INACTIVE', AVAILABLE: 'IDLE', COMPLETED: 'IDLE', FAILED: 'IDLE', ASSIGNED: 'ACTIVE', RUNNING: 'ACTIVE', WAITING: 'ACTIVE', REVIEW: 'ACTIVE' };
 
-function status(rt) {
+function status(rt, capabilities = CAPABILITIES) {
   const project = rt.state.getSingleton('project');
   const warnings = [...(rt.configWarnings ?? []).map(String)];
   if (!project) warnings.push('Workspace not initialized: run "bootstrap init".');
-  warnings.push('Read-only API: approval decisions and all actions stay on the CLI.');
+  warnings.push(capabilities.approvalDecisions
+    ? 'The bearer token is read-only. Approval decisions and mission actions need a signed-in human web session, and every decision a passkey confirmation.'
+    : 'Web approval decisions are turned off (security.web.decisions is false): decide on the CLI.');
   return {
     version: VERSION, available: true, storage: rt.state.storage.kind === 'sqlite' ? 'sqlite' : 'file',
     interactionModel: rt.config.interaction === 'AGENT_FIRST' ? 'AGENT_FIRST' : rt.config.interaction === 'CLI_FIRST' ? 'CLI_FIRST' : null,
-    capabilities: { ...CAPABILITIES }, warnings, checkedAt: new Date().toISOString(),
+    capabilities: { ...capabilities }, warnings, checkedAt: new Date().toISOString(),
   };
 }
 
@@ -198,7 +207,7 @@ function approvalView(auditRefs, a) {
   };
 }
 
-function securityReport(rt) {
+function securityReport(rt, web = null) {
   const now = new Date().toISOString();
   const caps = [];
   const add = (id, name, area, st, detail) => caps.push({ id, name, area, status: st, detail, verifiedAt: st === 'UNKNOWN' ? null : now });
@@ -215,19 +224,24 @@ function securityReport(rt) {
   for (const [id, name, area] of [['sandbox', 'Agent sandbox', 'isolation'], ['egress-proxy', 'Egress proxy', 'network'], ['filesystem-isolation', 'Filesystem isolation', 'isolation'], ['env-allowlist', 'Environment allowlist', 'isolation'], ['workspace-manifest', 'Workspace manifest', 'workspace'], ['approval-broker', 'Sandbox approval broker', 'approvals']]) {
     add(id, name, area, 'UNKNOWN', 'Not verified by the read-only API. Run "bootstrap doctor" in a terminal.');
   }
-  add('web-approval-channel', 'Web approval channel', 'approvals', 'SKIP', 'Disabled: approval decisions are only accepted on the trusted CLI channel.');
+  const webInfo = web?.report() ?? null;
+  if (!webInfo || !webInfo.decisions) add('web-approval-channel', 'Web approval channel', 'approvals', 'SKIP', 'Disabled: approval decisions are only accepted on the trusted CLI channel.');
+  else if (!webInfo.credentials) add('web-approval-channel', 'Web approval channel', 'approvals', 'SKIP', 'Enabled, but no passkey is enrolled, so no web decision can be confirmed ("bootstrap web enroll").');
+  else add('web-approval-channel', 'Web approval channel', 'approvals', 'PASS', `Enabled: a human session plus a passkey assertion with user verification per decision, bound to the approval (${webInfo.credentials} passkey(s), verified ${webInfo.mode === 'daemon' ? 'by the approval daemon' : 'in this process'}).`);
   return {
     capabilities: caps, knownVulnerabilities: [],
     residualRisks: [
       'The API token file is readable by any process running as the same OS user.',
       'Provider status reflects the last "bootstrap provider check", not a live probe.',
       'Isolation capabilities are reported UNKNOWN until verified on the CLI.',
+      'Web sessions live in server memory; the session cookie is not marked Secure on plain http://localhost.',
+      ...(webInfo?.mode === 'in-process' ? ['In-process mode: the passkey store is a file of this OS user; a same-user process could add a key. The approver daemon mode keeps passkeys under a separate identity.'] : []),
     ],
     selfTestAt: null,
   };
 }
 
-const CATEGORY = [[/^(task|delegation|mission)\./, 'task'], [/^workflow\./, 'workflow'], [/^agent\./, 'agent'], [/^approval\./, 'approval'], [/^(provider|ai|model)\./, 'provider'], [/^(security|guard|sandbox|audit|integrity|egress|authority)\./, 'security']];
+const CATEGORY = [[/^(task|delegation|mission)\./, 'task'], [/^workflow\./, 'workflow'], [/^agent\./, 'agent'], [/^approval\./, 'approval'], [/^(provider|ai|model)\./, 'provider'], [/^(security|guard|sandbox|audit|integrity|egress|authority|web)\./, 'security']];
 const SUBJECT_KEYS = ['id', 'taskId', 'runId', 'missionId', 'approvalId'];
 const SAFE_KEYS = ['id', 'taskId', 'runId', 'missionId', 'workflowId', 'action', 'target', 'status', 'from', 'to', 'class', 'environment', 'provider'];
 function activityView(e) {
@@ -624,6 +638,17 @@ const missionView = (m) => ({
   createdAt: iso(m.createdAt), startedAt: iso(m.startedAt), updatedAt: iso(m.updatedAt),
 });
 
+const ACTIVE_MISSION = new Set(['CREATED', 'VALIDATED', 'AUTHORIZED', 'RUNNING']);
+function missionDetail(rt, id) {
+  const m = rt.state.get('missions', id);
+  if (!m) throw new NotFoundError('Mission not found.');
+  return {
+    ...missionView(m), parentMissionId: typeof m.parentMissionId === 'string' ? m.parentMissionId : null,
+    active: ACTIVE_MISSION.has(m.status), resumable: m.resumable === true && Boolean(m.sessionId),
+    finishedAt: iso(m.finishedAt), interactive: m.interactive === true,
+  };
+}
+
 // Reads [start, end) of a file opened without following links; regular files only, bounded. With
 // `tail`, start is end - tail (end defaults to the file size).
 function readRange(file, start, end, tail = null) {
@@ -801,6 +826,7 @@ export const ROUTES = {
   '/runtime/status': status,
   '/session': () => null, // answered from the request context, see handle()
   '/providers': providers, '/security/report': securityReport, '/attention': attention,
+  '/usage': null, '/providers/settings': null, // answered in handle() (query validation, web layer state)
   // List endpoints are served through LISTS (paged); they are listed here for discovery only.
   ...Object.fromEntries(Object.keys(LISTS).map((k) => [k, null])),
 };
@@ -813,7 +839,6 @@ const SECURITY_HEADERS = {
   'Cross-Origin-Resource-Policy': 'same-origin', 'Cross-Origin-Opener-Policy': 'same-origin', 'Permissions-Policy': 'interest-cohort=()',
 };
 const HOST_RE = /^(?<name>\[[0-9a-f:]+\]|[a-z0-9.-]+)(?::(?<port>\d{1,5}))?$/i;
-const APPROVAL_ID = /^apr-[A-Za-z0-9-]{1,80}$/;
 
 export function hostAllowed(hostHeader, allowedNames) {
   if (typeof hostHeader !== 'string') return false;
@@ -829,11 +854,20 @@ function safeMessage(e, env) {
   return msg.slice(0, 300);
 }
 
-export function createApiServer({ root, env = process.env, token, allowedHosts = [], overrides = {}, log = () => {} } = {}) {
+// web: { enabled = true, origins, rpId, secureCookies } (cycle 2.15); uiDir: built frontend to serve
+// (startApiServer passes frontend/dist when it exists); clock: injectable for session expiry tests.
+export function createApiServer({ root, env = process.env, token, allowedHosts = [], overrides = {}, log = () => {}, web: webOptions = {}, uiDir = null, clock = () => Date.now() } = {}) {
   if (!token || typeof token !== 'string') throw new Error('createApiServer requires a token');
   const allowed = new Set(['localhost', '127.0.0.1', '[::1]', ...allowedHosts.map((h) => String(h).toLowerCase())]);
   let inFlight = 0;
   const codec = createCursorCodec();
+  const viewRuntime = () => createRuntime(root, { env, overrides });
+  const web = webOptions.enabled === false ? null : createWebLayer({
+    root, env, overrides, clock, log, logLine, safeMessage, options: webOptions,
+    approvalView: (a) => redact(approvalView(approvalAuditRefs(viewRuntime()), a), { env }),
+    missionView: (m) => redact(missionView(m), { env }),
+  });
+  const ui = uiDir ? createStaticUi(uiDir) : null;
 
   // Open sockets, oldest first, and whether each has presented the token (audit A49-02).
   const sockets = new Map();
@@ -861,24 +895,54 @@ export function createApiServer({ root, env = process.env, token, allowedHosts =
       if (req.method !== 'GET' && req.method !== 'HEAD') return fail(res, 405, 'METHOD_NOT_ALLOWED', 'Only GET and HEAD are allowed.', { Allow: 'GET, HEAD' });
       return send(res, 200, { status: 'ok' });
     }
-    if (!url.pathname.startsWith(`${API_BASE}/`)) return fail(res, 404, 'NOT_FOUND', 'Unknown endpoint.');
-    if (!tokenMatches(req.headers.authorization, token)) return fail(res, 401, 'UNAUTHORIZED', 'A valid bearer token is required.', { 'WWW-Authenticate': 'Bearer realm="bootstrap"' });
-    const meta = sockets.get(req.socket); if (meta) meta.authed = true;
-    const path = url.pathname.slice(API_BASE.length);
-
-    const decision = /^\/approvals\/([^/]+)\/decision$/.exec(path);
-    if (decision) {
-      const id = APPROVAL_ID.test(decision[1]) ? decision[1] : 'APPROVAL_ID';
-      return fail(res, 501, 'APPROVAL_DECISIONS_DISABLED', `Approval decisions over HTTP are disabled. Decide in your own interactive terminal: bootstrap approval grant ${id} (or: bootstrap approval reject ${id}).`, { Connection: 'close' });
+    if (!url.pathname.startsWith(`${API_BASE}/`)) {
+      if (ui && (req.method === 'GET' || req.method === 'HEAD') && url.pathname !== API_BASE) return ui(req, res, url.pathname);
+      return fail(res, 404, 'NOT_FOUND', 'Unknown endpoint.');
     }
-    if (req.method !== 'GET' && req.method !== 'HEAD') return fail(res, 405, 'METHOD_NOT_ALLOWED', 'This API is read-only: only GET and HEAD are allowed.', { Allow: 'GET, HEAD' });
+    const meta = sockets.get(req.socket);
+    const markAuthed = () => { if (meta) meta.authed = true; };
+    const path = url.pathname.slice(API_BASE.length);
+    const tokenOk = tokenMatches(req.headers.authorization, token);
+
+    // Write side and sign-in ceremonies (web-layer.mjs). The bearer token never authorizes a write.
+    const webRoute = web?.route(req.method, path) ?? null;
+    if (webRoute) {
+      const ctx = { tokenOk, markAuthed, send: (code, body, extra) => send(res, code, body, extra) };
+      return web.dispatch(webRoute, req, res, url, ctx).catch((e) => {
+        if (res.headersSent) { res.destroy(); return; }
+        const h = web.errorStatus(e);
+        const close = req.method === 'POST' && !req.complete ? { Connection: 'close' } : {};
+        if (h) return fail(res, h.status, h.code, h.message, { ...h.headers, ...close });
+        log(`web request failed: ${e?.code ?? 'ERROR'}`);
+        return fail(res, 500, e?.code && /^[A-Z_]+$/.test(e.code) ? e.code : 'ERROR', safeMessage(e, env), close);
+      });
+    }
+    if (!web && /^\/approvals\/[^/]+\/decision$/.test(path) && tokenOk) return fail(res, 403, 'DECISIONS_DISABLED', 'Web approval decisions are disabled on this server; decide in your own terminal: bootstrap approval grant ID.', { Connection: 'close' });
+    // Reads: the bearer token or a signed-in human session cookie.
+    const session = tokenOk ? null : web?.readSession(req) ?? null;
+    if (!tokenOk && !session) return fail(res, 401, 'UNAUTHORIZED', 'A valid bearer token or a signed-in session is required.', { 'WWW-Authenticate': 'Bearer realm="bootstrap"' });
+    markAuthed();
+    if (req.method !== 'GET' && req.method !== 'HEAD') return fail(res, 405, 'METHOD_NOT_ALLOWED', 'Only GET and HEAD are allowed on this endpoint.', { Allow: 'GET, HEAD' });
     if (Number(req.headers['content-length'] ?? 0) > 0 || req.headers['transfer-encoding']) return fail(res, 413, 'BODY_NOT_ALLOWED', 'Request bodies are not accepted.', { Connection: 'close' });
-    if (path === '/events') return fail(res, 501, 'NOT_IMPLEMENTED', 'Real-time events are not implemented; capabilities.events is false.');
-    if (path === '/session') return send(res, 200, { authenticated: true, principal: 'local-token', expiresAt: null });
+    if (path === '/session') {
+      // A browser behind the dev proxy sends both; the human session wins (it is what can act).
+      const human = session ?? web?.readSession(req) ?? null;
+      if (human) return send(res, 200, human.view());
+      return send(res, 200, { authenticated: true, principal: 'local-token', kind: 'token', method: 'bearer', canDecide: false, expiresAt: null });
+    }
     // Task detail, history and graph. The id is validated before anything is read and never echoed.
     const taskPath = /^\/tasks\/([^/]+)(\/history)?$/.exec(path);
     let list = Object.hasOwn(LISTS, path) ? LISTS[path] : null;
     let route = list ? null : Object.hasOwn(ROUTES, path) ? ROUTES[path] : null;
+    let usageQuery = null;
+    if (path === '/usage') {
+      try { usageQuery = parseUsageQuery(url.searchParams, clock()); } catch (e) { return fail(res, 400, 'VALIDATION', e instanceof UsageQueryError ? e.message : 'Invalid query.'); }
+      route = (r) => usageReport(r, usageQuery, env);
+    }
+    if (path === '/providers/settings') {
+      if ([...url.searchParams.keys()].length) return fail(res, 400, 'VALIDATION', 'This endpoint takes no query parameters.');
+      route = (r) => providerSettingsView(r, { writable: web ? web.providerWritable(r) : { ok: false, reason: 'The web layer is disabled on this server.' } });
+    }
     if (taskPath) {
       if (taskPath[1] === 'graph' && !taskPath[2]) {
         let gq; try { gq = parseGraphQuery(url.searchParams); } catch (e) { return fail(res, 400, 'VALIDATION', e.message); }
@@ -903,6 +967,9 @@ export function createApiServer({ root, env = process.env, token, allowedHosts =
         if (!id || !MISSION_ID.test(id)) return fail(res, 400, 'VALIDATION', 'Invalid mission id.');
         try { logQuery = parseLogQuery(url.searchParams); } catch (e) { return fail(res, 400, 'VALIDATION', e instanceof PagingError ? e.message : 'Invalid query.'); }
         route = (rt) => missionLog(rt, id, logQuery, codec, env);
+      } else if (kind === 'missions' && !sub) {
+        if (!id || !MISSION_ID.test(id)) return fail(res, 400, 'VALIDATION', 'Invalid mission id.');
+        route = (rt) => missionDetail(rt, id);
       } else if (kind === 'deliverables' && !sub) {
         if (!id || !DELIVERABLE_ID.test(id)) return fail(res, 400, 'VALIDATION', 'Invalid deliverable id.');
         route = (rt) => deliverableDetail(rt, id);
@@ -924,6 +991,9 @@ export function createApiServer({ root, env = process.env, token, allowedHosts =
     inFlight++;
     try {
       const rt = createRuntime(root, { env, overrides });
+      if (path === '/runtime/status') route = (r) => status(r, web?.capabilities() ?? { ...CAPABILITIES, events: false, approvalDecisions: false, missions: false, webAuth: false, providerConfig: false });
+      if (path === '/security/report') route = (r) => securityReport(r, web);
+      if (usageQuery) return send(res, 200, route(rt));
       // Untrusted workspace content is returned as data; values that look like secrets are redacted as the CLI does.
       if (logQuery) {
         let body;
@@ -950,9 +1020,12 @@ export function createApiServer({ root, env = process.env, token, allowedHosts =
   // every connection slot for long.
   const server = createServer({ maxHeaderSize: LIMITS.maxHeaderBytes, requestTimeout: LIMITS.requestTimeoutMs, headersTimeout: LIMITS.headersTimeoutMs, keepAliveTimeout: LIMITS.keepAliveTimeoutMs, connectionsCheckingInterval: LIMITS.connectionsCheckMs }, (req, res) => {
     req.on('error', () => {});
-    // Bodies are never read: drain nothing, close the connection if a body was sent.
+    // Read endpoints never read a body (a request carrying one is refused and the connection closed);
+    // only the web write routes read a bounded JSON body.
     try { handle(req, res); } catch { if (!res.headersSent) fail(res, 500, 'ERROR', 'Internal error.'); else res.destroy(); }
   });
+  server.bootstrapWeb = web;
+  server.on('close', () => web?.close());
   // Connection slots (audit A49-02): past maxConnections, a new connection evicts the oldest one
   // that has not presented the token, instead of being refused. A local client without the token
   // can no longer lock out the token holder by keeping every slot busy; the hard cap only bounds
@@ -980,13 +1053,68 @@ export function createApiServer({ root, env = process.env, token, allowedHosts =
 // Starts the server, on a loopback address only (audit A48-07: there is no remote mode; the API
 // is plain HTTP with a bearer token and is meant for this machine). The token file is written
 // only once the port is bound (A48-06: a failed start leaves no token behind).
-export async function startApiServer({ root, env = process.env, host = '127.0.0.1', port = DEFAULT_PORT, overrides, log = () => {} } = {}) {
+export async function startApiServer({ root, env = process.env, host = '127.0.0.1', port = DEFAULT_PORT, overrides, log = () => {}, web, uiDir = defaultUiDir() } = {}) {
   if (!isLoopbackAddress(host)) throw Object.assign(new Error(`refusing to bind to non-loopback address ${host}; the API is local only`), { code: 'USAGE' });
   const token = randomBytes(32).toString('base64url');
-  const server = createApiServer({ root, env, token, allowedHosts: [], overrides, log });
+  const server = createApiServer({ root, env, token, allowedHosts: [], overrides, log, web, uiDir });
   await new Promise((ok, ko) => { server.once('error', ko); server.listen(port, host, () => { server.off('error', ko); ok(); }); });
+  server.bootstrapWeb?.setPort(server.address().port);
   let file;
   try { ({ file } = createToken(env, token)); } catch (e) { server.close(); throw e; }
   const close = () => new Promise((ok) => { server.close(() => ok()); server.closeAllConnections?.(); try { unlinkSync(file); } catch { /* gone */ } });
-  return { server, port: server.address().port, host, tokenFile: file, token, close };
+  return { server, port: server.address().port, host, tokenFile: file, token, close, uiDir: uiDir ?? null };
+}
+
+// ---------------------------------------------------------------- built web UI
+
+const UI_TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json; charset=utf-8', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8', '.webmanifest': 'application/manifest+json' };
+// Same policy as the page's meta CSP, plus framing and form restrictions only a header can carry.
+export const UI_CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+const UI_MAX_BYTES = 8 * 1024 * 1024;
+
+export function defaultUiDir() {
+  const dir = new URL('../../frontend/dist/', import.meta.url).pathname;
+  try { return lstatSync(join(dir, 'index.html')).isFile() ? dir : null; } catch { return null; }
+}
+
+// Serves files from the built frontend, confined to its directory (no links out, no dot files),
+// with a strict CSP; unknown paths without an extension get index.html (client-side routes).
+function createStaticUi(dir) {
+  let base;
+  try { base = realpathSync(dir); } catch { return null; }
+  const read = (file) => {
+    let fd;
+    try { fd = openSync(file, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW); } catch { return null; }
+    try {
+      const st = fstatSync(fd);
+      if (!st.isFile() || st.size > UI_MAX_BYTES) return null;
+      const buf = Buffer.alloc(st.size); let n = 0;
+      while (n < st.size) { const r = readSync(fd, buf, n, st.size - n, n); if (r === 0) break; n += r; }
+      return buf.subarray(0, n);
+    } catch { return null; } finally { closeSync(fd); }
+  };
+  const resolve = (rel) => {
+    if (!/^[A-Za-z0-9._\/-]{0,300}$/.test(rel) || rel.split('/').some((p) => p.startsWith('.'))) return null;
+    let real; try { real = realpathSync(join(base, rel)); } catch { return null; }
+    return real === base || real.startsWith(base + sep) ? real : null;
+  };
+  return (req, res, pathname) => {
+    let rel; try { rel = decodeURIComponent(pathname).replace(/^\/+/, ''); } catch { rel = null; }
+    let file = rel === null ? null : rel === '' ? resolve('index.html') : resolve(rel);
+    let type = file ? UI_TYPES[extname(file).toLowerCase()] : null;
+    if ((!file || !type) && rel !== null && !extname(rel)) { file = resolve('index.html'); type = UI_TYPES['.html']; }
+    const body = file && type ? read(file) : null;
+    if (!body) {
+      const msg = JSON.stringify({ error: { code: 'NOT_FOUND', message: 'Unknown endpoint.' } });
+      res.writeHead(404, { ...SECURITY_HEADERS, 'Content-Length': Buffer.byteLength(msg), Connection: 'close' });
+      return res.end(req.method === 'HEAD' ? undefined : msg);
+    }
+    const html = type.startsWith('text/html');
+    res.writeHead(200, {
+      ...SECURITY_HEADERS, 'Content-Type': type, 'Content-Length': body.length, 'Content-Security-Policy': UI_CSP,
+      'Cache-Control': html ? 'no-store' : /\/assets\//.test(file) ? 'public, max-age=31536000, immutable' : 'no-cache',
+      'Cross-Origin-Resource-Policy': 'same-origin', Connection: 'close',
+    });
+    res.end(req.method === 'HEAD' ? undefined : body);
+  };
 }

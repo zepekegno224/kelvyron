@@ -192,11 +192,11 @@ Regenerate ACTIVE.md from canonical state
 
 ### bootstrap serve
 
-Serve the read-only local HTTP API used by the web frontend (127.0.0.1 only by default)
+Serve the local HTTP API and the built web UI (127.0.0.1 only by default)
 
-- Usage: `bootstrap serve [--port N] [--host LOOPBACK_ADDR]`
+- Usage: `bootstrap serve [--port N] [--host LOOPBACK_ADDR] [--origin URL[,URL]]`
 - Security class: READ_ONLY
-- Read-only: GET and HEAD only, approval decisions stay on the CLI. A new random bearer token is written to BOOTSTRAP_HOME/api/token (mode 0600) at each start and is never printed. Only loopback addresses are accepted: there is no remote mode.
+- Reads use a bearer token (written to BOOTSTRAP_HOME/api/token, mode 0600, new at each start, never printed) or a signed-in web session. Writes (approval decisions, mission start, follow-up, cancel) need a human web session signed in with a passkey (or the opt-in TOTP fallback) plus a CSRF token, and each approval decision needs its own passkey confirmation; the bearer token never writes. Allowed browser origins default to http://localhost:PORT and http://localhost:5173 (security.web.origins or --origin to change). Only loopback addresses are accepted: there is no remote mode.
 
 ## Governance
 
@@ -585,4 +585,44 @@ Inspect, preview or apply a non-destructive installation of integrations
 Detect version and preview or apply the v2 to v2.1 migration (explicit approval required to apply)
 
 - Usage: `bootstrap update [--apply] [--rollback BACKUP_ID]`
+- Security class: SENSITIVE
+
+## Web UI
+
+### bootstrap web enroll
+
+Print a one-time code to enroll a passkey for the web UI (human, interactive terminal only)
+
+- Usage: `bootstrap web enroll [--ttl MINUTES]`
+- Security class: SENSITIVE
+- The code (100 bits, single use, 10 minutes by default, at most 60, burned after 5 wrong tries) is typed on the web sign-in page together with the approver passphrase, then the browser creates the passkey (user verification required). A new code replaces any previous one.
+
+### bootstrap web status
+
+Show the web UI authentication state (passkeys, enrollment, TOTP, mode)
+
+- Usage: `bootstrap web status`
+- Security class: READ_ONLY
+
+### bootstrap web credentials
+
+List passkeys, or revoke one (revoke: human, interactive terminal, approver passphrase)
+
+- Usage: `bootstrap web credentials list | bootstrap web credentials revoke CREDENTIAL_ID`
+- Security class: SENSITIVE
+- Revoking a passkey also ends every web session. In daemon mode the approval daemon holds the passkeys and checks the passphrase itself.
+
+### bootstrap web totp
+
+Enable or disable the TOTP sign-in fallback (human, interactive terminal, approver passphrase)
+
+- Usage: `bootstrap web totp enable | bootstrap web totp disable`
+- Security class: SENSITIVE
+- Opt-in. TOTP sign-in also asks for the approver passphrase. A TOTP session can read and start or message missions, but every approval decision still needs a passkey confirmation. The secret is shown once on this terminal and kept in BOOTSTRAP_HOME/web (0600).
+
+### bootstrap web sessions
+
+End every web UI session at once
+
+- Usage: `bootstrap web sessions revoke`
 - Security class: SENSITIVE

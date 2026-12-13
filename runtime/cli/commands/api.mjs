@@ -7,28 +7,37 @@ const AGENT_ENV = ['BOOTSTRAP_SANDBOX', 'CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 
 
 export const apiCommands = {
   serve: {
-    group: 'Reporting', class: 'READ_ONLY', summary: 'Serve the read-only local HTTP API used by the web frontend (127.0.0.1 only by default)',
-    usage: 'bootstrap serve [--port N] [--host LOOPBACK_ADDR]',
-    details: 'Read-only: GET and HEAD only, approval decisions stay on the CLI. A new random bearer token is written to BOOTSTRAP_HOME/api/token (mode 0600) at each start and is never printed. Only loopback addresses are accepted: there is no remote mode.',
+    group: 'Reporting', class: 'READ_ONLY', summary: 'Serve the local HTTP API and the built web UI (127.0.0.1 only by default)',
+    usage: 'bootstrap serve [--port N] [--host LOOPBACK_ADDR] [--origin URL[,URL]]',
+    details: 'Reads use a bearer token (written to BOOTSTRAP_HOME/api/token, mode 0600, new at each start, never printed) or a signed-in web session. Writes (approval decisions, mission start, follow-up, cancel) need a human web session signed in with a passkey (or the opt-in TOTP fallback) plus a CSRF token, and each approval decision needs its own passkey confirmation; the bearer token never writes. Allowed browser origins default to http://localhost:PORT and http://localhost:5173 (security.web.origins or --origin to change). Only loopback addresses are accepted: there is no remote mode.',
     async run(ctx) {
       const inAgent = AGENT_ENV.find((k) => ctx.env[k]);
       if (inAgent) throw new BootstrapError('UNAUTHORIZED', `"bootstrap serve" is not available inside an agent session (${inAgent} is set).`);
       // Unknown options are refused rather than ignored (audit A49-08: "--allow-remote" used to be
       // accepted silently, which could make an operator believe a remote mode was on).
-      const unknown = Object.keys(ctx.flags).filter((k) => !['port', 'host', 'help', 'json'].includes(k));
-      if (unknown.length) throw new BootstrapError('USAGE', `Unknown option${unknown.length > 1 ? 's' : ''} for serve: ${unknown.map((k) => `--${k}`).join(', ')}. Usage: bootstrap serve [--port N] [--host LOOPBACK_ADDR]. There is no remote mode.`);
+      const unknown = Object.keys(ctx.flags).filter((k) => !['port', 'host', 'origin', 'help', 'json'].includes(k));
+      if (unknown.length) throw new BootstrapError('USAGE', `Unknown option${unknown.length > 1 ? 's' : ''} for serve: ${unknown.map((k) => `--${k}`).join(', ')}. Usage: ${this.usage}. There is no remote mode.`);
+      let origins;
+      if (ctx.flags.origin !== undefined) {
+        origins = String(ctx.flags.origin).split(',').map((o) => o.trim()).filter(Boolean);
+        for (const o of origins) {
+          let u = null; try { u = new URL(o); } catch { /* invalid */ }
+          if (!u || u.origin !== o || !['http:', 'https:'].includes(u.protocol) || !isLoopbackAddress(u.hostname.replace(/^\[|\]$/g, ''))) throw new BootstrapError('USAGE', `--origin must be loopback origins such as http://localhost:5173 (got ${terminalText(o)})`);
+        }
+      }
       const port = ctx.flags.port === undefined ? DEFAULT_PORT : intFlag(ctx.flags.port, 'port', { min: 0, max: 65535 });
       const host = typeof ctx.flags.host === 'string' ? ctx.flags.host : '127.0.0.1';
       if (!isLoopbackAddress(host)) throw new BootstrapError('USAGE', `Refusing to bind to non-loopback address ${host}. The API is local only (plain HTTP with a bearer token).`);
       let srv;
-      try { srv = await startApiServer({ root: ctx.cwd, env: ctx.env, host, port, log: (m) => ctx.io.err(terminalText(m)) }); }
+      try { srv = await startApiServer({ root: ctx.cwd, env: ctx.env, host, port, web: origins ? { origins } : {}, log: (m) => ctx.io.err(terminalText(m)) }); }
       catch (e) { throw new BootstrapError(e.code === 'EADDRINUSE' ? 'CONFLICT' : 'ERROR', e.code === 'EADDRINUSE' ? `Port ${port} is already in use` : e.message); }
       const shown = host.includes(':') ? `[${host}]` : host;
       ctx.io.out([
-        `Bootstrap read-only API listening on http://${shown}:${srv.port}${API_BASE}`,
-        `Bearer token file (0600, regenerated at each start): ${srv.tokenFile}`,
-        'Approval decisions are disabled over HTTP. Press Ctrl+C to stop.',
-        `Frontend: BOOTSTRAP_API_TARGET=http://${shown}:${srv.port} BOOTSTRAP_API_TOKEN="$(cat ${srv.tokenFile})" npm run dev`,
+        `Bootstrap API listening on http://${shown}:${srv.port}${API_BASE}`,
+        `Read-only bearer token file (0600, regenerated at each start): ${srv.tokenFile}`,
+        srv.uiDir ? `Web UI: http://localhost:${srv.port}/ (sign in with a passkey; first time: "bootstrap web enroll")` : 'Web UI not built (npm --prefix frontend run build); API only.',
+        'Approval decisions need a passkey-confirmed web session or the CLI. Press Ctrl+C to stop.',
+        `Frontend dev server: BOOTSTRAP_API_TARGET=http://${shown}:${srv.port} BOOTSTRAP_API_TOKEN="$(cat ${srv.tokenFile})" npm run dev`,
       ].join('\n'));
       await new Promise((done) => {
         const stop = () => { process.off('SIGINT', stop); process.off('SIGTERM', stop); srv.close().then(done); };

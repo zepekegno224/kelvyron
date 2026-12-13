@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { runtime, requireArg, intFlag, table, humanApprover } from './util.mjs';
 import { isApproverConfigured, verifyApproverPassphrase, setApproverPassphrase, readSecretFromTty, MIN_LENGTH } from '../../security/approver-secret.mjs';
-import { isProjectConfigTrusted } from '../../core/config/config.mjs';
+import { grantRefusal } from '../../security/decision-policy.mjs';
 import { BootstrapError } from '../../core/util/errors.mjs';
 import { classify } from '../../security/classification.mjs';
 import { checkCommitMessage } from '../../adapters/git/git-guard.mjs';
@@ -56,12 +56,10 @@ export const governanceCommands = {
       const id = requireArg(ctx.args[0], 'APPROVAL_ID', this.usage);
       const rt = runtime(ctx); let a;
       a = rt.approvals.store.get(id);
-      // AGENT_FIRST (audit N-05): the agent runs unconfined as the same user, so no channel on this
-      // machine can prove a human decision for high-risk classes. Also refused when the project
-      // config is untrusted, since an agent could have changed the interaction mode.
-      if (a && ['SENSITIVE', 'DESTRUCTIVE', 'EXTERNAL'].includes(a.class) && (rt.config.interaction === 'AGENT_FIRST' || !isProjectConfigTrusted(rt.root, ctx.env))) {
-        throw new BootstrapError('UNAUTHORIZED', `${a.class} approvals are disabled ${rt.config.interaction === 'AGENT_FIRST' ? 'in AGENT_FIRST mode (the agent is not confined)' : 'while the project config is untrusted (run "bootstrap config trust" after reviewing it)'}. Use CLI_FIRST with managed missions.`);
-      }
+      // AGENT_FIRST (audit N-05) and untrusted project config: one policy for every channel
+      // (runtime/security/decision-policy.mjs, also enforced by the web decision endpoint).
+      const refusal = grantRefusal(rt, a, ctx.env);
+      if (refusal) throw new BootstrapError('UNAUTHORIZED', refusal);
       const approver = await humanApprover(ctx, id.slice(-6), () => approvalPrompt(a), { remote: rt.approvals.remote });
       const r = rt.approvals.grant(id, { approver, expiresInMinutes: intFlag(ctx.flags.expires, 'expires') ?? 60, maxUses: intFlag(ctx.flags.uses, 'uses', { max: 100 }) ?? 1 });
       rt.orchestrator.refreshActive();

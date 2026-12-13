@@ -1,7 +1,7 @@
 // DEMONSTRATION DATA. Not produced by a Bootstrap Runtime.
 // Shapes follow schemas/*.schema.json; agent ids, workflow ids, provider ids and security
 // capability names mirror the real runtime. Values (counts, times, outcomes) are illustrative.
-import type {
+import type { UsageGroup, ProviderSettings,
   ActivityEvent, Agent, Approval, CriterionStatusValue, Deliverable, Mission, Project, Provider, RuntimeStatus, SecurityReport, Task, TaskComment, TaskStatus, WorkflowRun,
 } from '../../types/domain';
 
@@ -17,7 +17,7 @@ export const demoRuntimeStatus: RuntimeStatus = {
   available: true,
   storage: 'sqlite',
   interactionModel: 'CLI_FIRST',
-  capabilities: { events: false, approvalDecisions: false },
+  capabilities: { events: false, approvalDecisions: false, missions: false, webAuth: false, agentQuestions: false, usage: true, providerConfig: false },
   warnings: [
     'Codex missions fail closed on this host: nested sandbox blocked (see the Security page).',
     'Separate system identity for the approval service is not configured.',
@@ -260,3 +260,28 @@ export const demoDeliverables: (Deliverable & { taskId: string })[] = [
   { id: 'dlv-plan-2', taskId: 'task-sd-plan', name: 'Implementation plan', version: 2, status: 'VALIDATED', producedBy: 'tech-lead', createdAt: at(150) },
   { id: 'dlv-idea-1', taskId: 'task-sl-idea', name: 'Idea brief', version: 1, status: 'DRAFT', producedBy: 'ceo', createdAt: at(30) },
 ];
+
+// Usage (cycle 2.15). Demonstration figures, fictional like every demo record; "not reported" (null)
+// is shown where a real provider of that kind reports nothing (Codex reports no cost, Ollama no usage).
+const zeroTotals = { calls: 0, failures: 0, usageReportedCalls: 0, usageUnreportedCalls: 0, inputTokens: null, outputTokens: null, cacheReadTokens: null, cacheWriteTokens: null, reportedCostUsd: null, reportedCostCalls: 0, estimatedCostUsd: null, estimatedCostCalls: 0 };
+export const demoUsageGroups: UsageGroup[] = [
+  { ...zeroTotals, key: 'claude-code', label: 'claude-code', calls: 6, usageReportedCalls: 6, inputTokens: 184_000, outputTokens: 22_400, cacheReadTokens: 910_000, cacheWriteTokens: 41_000, reportedCostUsd: 3.84, reportedCostCalls: 6 },
+  { ...zeroTotals, key: 'codex', label: 'codex', calls: 3, failures: 1, usageReportedCalls: 3, inputTokens: 96_000, outputTokens: 8_100, cacheReadTokens: 12_000 },
+  { ...zeroTotals, key: 'anthropic', label: 'anthropic', calls: 11, usageReportedCalls: 11, inputTokens: 42_000, outputTokens: 9_800, estimatedCostUsd: 0.27, estimatedCostCalls: 11 },
+  { ...zeroTotals, key: 'ollama', label: 'ollama', calls: 4, usageUnreportedCalls: 4 },
+];
+export const demoProviderSettings: ProviderSettings = {
+  providers: [
+    { id: 'anthropic', kind: 'ai', detected: true, authenticated: true, method: 'API key (environment variable ANTHROPIC_API_KEY)', lastCheckAt: null, key: { provider: 'anthropic', variable: 'ANTHROPIC_API_KEY', stored: false, last4: null, updatedAt: null, environmentSet: true, source: 'environment' } },
+    { id: 'openai', kind: 'ai', detected: false, authenticated: null, method: 'none', lastCheckAt: null, key: { provider: 'openai', variable: 'OPENAI_API_KEY', stored: false, last4: null, updatedAt: null, environmentSet: false, source: 'none' } },
+    { id: 'ollama', kind: 'ai', detected: null, authenticated: null, method: 'local (no key)', lastCheckAt: null, key: null },
+    { id: 'claude-code', kind: 'agent', detected: true, authenticated: true, method: 'CLI login, managed by the agent CLI itself (not from the web UI)', lastCheckAt: null, key: null },
+  ],
+  settings: [
+    { path: 'providers.ai.order', label: 'AI provider order', kind: 'order', options: ['anthropic', 'openai', 'gemini', 'ollama'], min: null, max: null, nullable: false, value: ['anthropic', 'openai', 'gemini', 'ollama'] },
+    { path: 'resources.maxConcurrency', label: 'Maximum concurrent tasks', kind: 'int', options: [], min: 1, max: 16, nullable: false, value: 5 },
+    { path: 'resources.budgetUsd', label: 'Project budget (USD, estimated cost)', kind: 'usd', options: [], min: 0, max: 100000, nullable: true, value: null },
+  ],
+  writable: false, notWritableReason: 'Demo mode: provider keys and settings cannot be changed.', storeError: null,
+  note: 'Keys are write-only: only whether one is set, at most its last 4 characters and when it changed are ever shown.',
+};

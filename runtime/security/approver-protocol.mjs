@@ -12,7 +12,7 @@ export const PROTOCOL = 'bootstrap-approver/1';
 export const MAX_LINE = 16 * 1024;
 export const GRANT_KIND = 'bootstrap.grant';
 export const USE_KIND = 'bootstrap.use';
-export const OPS = Object.freeze(['hello', 'pubkey', 'authenticate', 'grant', 'consume', 'revoke']);
+export const OPS = Object.freeze(['hello', 'pubkey', 'authenticate', 'grant', 'consume', 'revoke', 'webauthn-challenge', 'webauthn-credentials', 'webauthn-register', 'webauthn-assert', 'webauthn-revoke-credential']);
 
 const B64U = /^[A-Za-z0-9_-]{1,8192}$/;
 

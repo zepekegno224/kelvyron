@@ -5,10 +5,12 @@ import {
   APPROVAL_CLASSES, APPROVAL_STATUSES, PROJECT_TYPES, TASK_STATUSES, VERIFICATION_STATUSES,
   type ActivityEvent, type Agent, type Approval, type ApprovalClass, type AuthStatus, type Availability,
   type EventCategory, type OperatingMode, type Project, type Provider, type RuntimeStatus, type SecurityCapability,
-  type AttentionSummary, type CriterionStatus, type TaskComment, type TaskIntervention, CRITERION_STATUSES, type Deliverable, type Mission, type Page, type TaskDetail, type TaskGraph, type TaskHistoryItem, type TaskRef, type SecurityReport, type Session, type Severity, type Task, type TaskStatus, type VerificationStatus, type WorkflowRun,
+  type AttentionSummary, type CriterionStatus, type TaskComment, type TaskIntervention, CRITERION_STATUSES, type Deliverable, type Mission, type Page, type TaskDetail, type TaskGraph, type TaskHistoryItem, type TaskRef, type SecurityReport, type Session, type WebAuthState, type DecisionBinding, type MissionActionResult, type MissionDetail, type Severity, type Task, type TaskStatus, type VerificationStatus, type WorkflowRun,
   type WorkflowRunStatus, type WorkflowStage,
+  type UsageGroupBy, type UsageTotals, type UsageReport, type BudgetLevel, type ProviderSettings, type ProviderSettingKind, type ProviderConfigBinding,
 } from '../../types/domain';
-import type { DeliverableContent, DeliverableRecord, DeliverableVersion, ExecutionLog, WorkflowDefinition } from '../../types/control';
+import type {
+  DeliverableContent, DeliverableRecord, DeliverableVersion, ExecutionLog, WorkflowDefinition } from '../../types/control';
 import { visibleText } from '../../utils/visible';
 
 type Json = Record<string, unknown>;
@@ -46,7 +48,11 @@ export function mapRuntimeStatus(raw: unknown): RuntimeStatus {
     available: r.available === true,
     storage: oneOf(['sqlite', 'file', 'unknown'] as const, r.storage, 'unknown'),
     interactionModel: r.interactionModel === 'CLI_FIRST' || r.interactionModel === 'AGENT_FIRST' ? r.interactionModel : null,
-    capabilities: { events: caps.events === true, approvalDecisions: caps.approvalDecisions === true },
+    capabilities: {
+      events: caps.events === true, approvalDecisions: caps.approvalDecisions === true,
+      missions: caps.missions === true, webAuth: caps.webAuth === true, agentQuestions: caps.agentQuestions === true,
+      usage: caps.usage === true, providerConfig: caps.providerConfig === true,
+    },
     warnings: strList(r.warnings),
     checkedAt: str(r.checkedAt, new Date().toISOString()),
   };
@@ -54,7 +60,58 @@ export function mapRuntimeStatus(raw: unknown): RuntimeStatus {
 
 export function mapSession(raw: unknown): Session {
   const r = obj(raw);
-  return { authenticated: r.authenticated === true, principal: strOrNull(r.principal), expiresAt: strOrNull(r.expiresAt) };
+  const kind = r.kind === 'human' ? 'human' : r.kind === 'token' || r.principal === 'local-token' ? 'token' : 'none';
+  return {
+    authenticated: r.authenticated === true, principal: shownOrNull(r.principal), expiresAt: strOrNull(r.expiresAt),
+    kind, method: oneOf(['webauthn', 'totp', 'bearer'] as const, r.method, kind === 'token' ? 'bearer' : 'webauthn') as Session['method'],
+    canDecide: kind === 'human' && r.canDecide === true, idleExpiresAt: strOrNull(r.idleExpiresAt),
+  };
+}
+
+/** The CSRF token of a human session (kept in memory by the HTTP adapter, never stored). */
+export const csrfFrom = (raw: unknown): string | null => {
+  const t = obj(raw).csrfToken;
+  return typeof t === 'string' && /^[A-Za-z0-9_-]{20,100}$/.test(t) ? t : null;
+};
+
+export function mapWebAuthState(raw: unknown): WebAuthState {
+  const r = obj(raw);
+  return {
+    mode: r.mode === 'daemon' ? 'daemon' : 'in-process', rpId: strOrNull(r.rpId), enrolled: r.enrolled === true,
+    enrollmentOpen: r.enrollmentOpen === true, totp: r.totp === true, decisions: r.decisions !== false, signedIn: r.signedIn === true,
+  };
+}
+
+/**
+ * The binding a decision step-up signs. Kept byte for byte as the server sent it (its digest is
+ * the challenge); only its shape is checked here. Fields are shown through visibleText.
+ */
+export function mapDecisionBinding(raw: unknown): DecisionBinding {
+  const r = obj(raw); const a = obj(r.approval);
+  const strings = [r.kind, r.rpId, r.nonce, r.issuedAt, r.notAfter, r.reason, a.id, a.action, a.target, a.environment, a.scope, a.class];
+  if (r.v !== 1 || !['APPROVE', 'REJECT', 'REVOKE'].includes(r.decision as string) || strings.some((x) => typeof x !== 'string')) throw new TypeError('expected a decision binding');
+  if (r.grant !== null && !(typeof obj(r.grant).expiresInMinutes === 'number' && typeof obj(r.grant).maxUses === 'number')) throw new TypeError('expected a grant or null');
+  return raw as DecisionBinding;
+}
+
+export function mapMissionAction(raw: unknown): MissionActionResult {
+  const r = obj(raw);
+  return {
+    status: str(r.status, 'UNKNOWN'), missionId: typeof r.missionId === 'string' && MISSION_ID_RE.test(r.missionId) ? r.missionId : null,
+    approvalId: typeof r.approvalId === 'string' && /^apr-[A-Za-z0-9-]{1,80}$/.test(r.approvalId) ? r.approvalId : null,
+    taskId: typeof r.taskId === 'string' && TASK_ID_RE.test(r.taskId) ? r.taskId : null, reason: shownOrNull(r.reason),
+  };
+}
+
+export function mapMissionDetail(raw: unknown): MissionDetail {
+  const r = obj(raw);
+  if (typeof r.id !== 'string' || !MISSION_ID_RE.test(r.id)) throw new TypeError('expected a mission');
+  return {
+    id: r.id, taskId: typeof r.taskId === 'string' && TASK_ID_RE.test(r.taskId) ? r.taskId : null, title: shownOrNull(r.title),
+    status: str(r.status, 'UNKNOWN'), provider: shownOrNull(r.provider), kind: shownOrNull(r.kind), reason: shownOrNull(r.reason),
+    errorClass: strOrNull(r.errorClass), parentMissionId: typeof r.parentMissionId === 'string' && MISSION_ID_RE.test(r.parentMissionId) ? r.parentMissionId : null,
+    active: r.active === true, resumable: r.resumable === true, createdAt: strOrNull(r.createdAt), updatedAt: strOrNull(r.updatedAt), finishedAt: strOrNull(r.finishedAt),
+  };
 }
 
 export function mapProject(raw: unknown): Project {
@@ -376,4 +433,78 @@ export function mapDeliverableContent(raw: unknown): DeliverableContent {
   const contentType = str(r.contentType);
   if (typeof r.deliverableId !== 'string' || typeof r.text !== 'string' || !['text/plain', 'text/markdown'].includes(contentType)) throw new TypeError('expected text content');
   return { deliverableId: r.deliverableId, version: num(r.version), contentType, text: visibleText(r.text), truncated: r.truncated === true };
+}
+
+// ---------------------------------------------------------------- usage and provider configuration (cycle 2.15)
+
+const GROUP_BY: readonly UsageGroupBy[] = ['day', 'provider', 'project', 'task', 'mission', 'model'];
+// Counts and money: a finite non-negative number, else null ("not reported"); never defaulted to 0.
+const amount = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null);
+function mapTotals(r: Json): UsageTotals {
+  return {
+    calls: whole(r.calls), failures: whole(r.failures), usageReportedCalls: whole(r.usageReportedCalls), usageUnreportedCalls: whole(r.usageUnreportedCalls),
+    inputTokens: amount(r.inputTokens), outputTokens: amount(r.outputTokens), cacheReadTokens: amount(r.cacheReadTokens), cacheWriteTokens: amount(r.cacheWriteTokens),
+    reportedCostUsd: amount(r.reportedCostUsd), reportedCostCalls: whole(r.reportedCostCalls),
+    estimatedCostUsd: amount(r.estimatedCostUsd), estimatedCostCalls: whole(r.estimatedCostCalls),
+  };
+}
+const LEVELS: readonly BudgetLevel[] = ['none', 'ok', 'warning', 'exceeded'];
+export function mapUsageReport(raw: unknown): UsageReport {
+  const r = obj(raw);
+  if (!r.totals || !Array.isArray(r.groups)) throw new Error('not a usage report');
+  return {
+    from: text(r.from, 10), to: text(r.to, 10), groupBy: oneOf(GROUP_BY, r.groupBy, 'day'), totals: mapTotals(obj(r.totals)),
+    groups: list(r.groups).slice(0, 500).map((g) => ({ ...mapTotals(g), key: shownOrNull(g.key), label: shown(g.label).slice(0, 160) })),
+    truncated: r.truncated === true,
+    budgets: list(r.budgets).slice(0, 50).map((b) => ({
+      scope: b.scope === 'mission' ? 'mission' : 'project', subject: shown(b.subject).slice(0, 120), capUsd: amount(b.capUsd), actualUsd: amount(b.actualUsd),
+      basis: b.basis === 'reported' ? 'reported' : 'estimated', reportedUsd: amount(b.reportedUsd), level: oneOf(LEVELS, b.level, 'none'), enforcement: shown(b.enforcement).slice(0, 300),
+    })),
+    alerts: list(r.alerts).slice(0, 50).map((a) => ({
+      level: a.level === 'exceeded' ? 'exceeded' : 'warning', scope: a.scope === 'mission' ? 'mission' : 'project', subject: shown(a.subject).slice(0, 120),
+      provider: shownOrNull(a.provider), capUsd: amount(a.capUsd), actualUsd: amount(a.actualUsd), basis: a.basis === 'reported' ? 'reported' : 'estimated', message: shown(a.message).slice(0, 300),
+    })),
+    notes: strList(r.notes).slice(0, 10).map((n) => visibleText(n)),
+  };
+}
+
+const KINDS: readonly ProviderSettingKind[] = ['order', 'choice', 'int', 'usd', 'model', 'loopbackUrl'];
+const boolOrNull = (v: unknown): boolean | null => (typeof v === 'boolean' ? v : null);
+function settingValue(v: unknown): string | number | string[] | null {
+  if (typeof v === 'string') return visibleText(v).slice(0, 200);
+  if (typeof v === 'number' && Number.isFinite(v)) return v;
+  if (Array.isArray(v)) return strList(v).map((x) => visibleText(x));
+  return null;
+}
+export function mapProviderSettings(raw: unknown): ProviderSettings {
+  const r = obj(raw);
+  if (!Array.isArray(r.providers) || !Array.isArray(r.settings)) throw new Error('not provider settings');
+  return {
+    providers: list(r.providers).slice(0, 50).map((p) => {
+      const k = obj(p.key);
+      return {
+        id: shown(p.id).slice(0, 60), kind: oneOf(['ai', 'agent', 'research'] as const, p.kind, 'ai'), detected: boolOrNull(p.detected), authenticated: boolOrNull(p.authenticated),
+        method: shown(p.method).slice(0, 200), lastCheckAt: strOrNull(p.lastCheckAt),
+        key: p.key && typeof p.key === 'object' ? {
+          provider: shown(k.provider).slice(0, 60), variable: shown(k.variable).slice(0, 64), stored: k.stored === true,
+          // At most 4 characters are ever shown, whatever the runtime sends.
+          last4: typeof k.last4 === 'string' && k.last4.length === 4 ? visibleText(k.last4) : null,
+          updatedAt: strOrNull(k.updatedAt), environmentSet: k.environmentSet === true, source: oneOf(['environment', 'store', 'none'] as const, k.source, 'none'),
+        } : null,
+      };
+    }),
+    settings: list(r.settings).slice(0, 40).filter((s) => typeof s.path === 'string' && KINDS.includes(s.kind as ProviderSettingKind)).map((s) => ({
+      path: str(s.path).slice(0, 120), label: shown(s.label).slice(0, 120), kind: s.kind as ProviderSettingKind, options: strList(s.options).slice(0, 20),
+      min: numOrNull(s.min), max: numOrNull(s.max), nullable: s.nullable === true, value: settingValue(s.value),
+    })),
+    writable: r.writable === true, notWritableReason: shownOrNull(r.notWritableReason), storeError: shownOrNull(r.storeError), note: shown(r.note).slice(0, 600),
+  };
+}
+
+export function mapProviderConfigBinding(raw: unknown): ProviderConfigBinding {
+  const b = obj(raw); const c = obj(b.change);
+  if (b.v !== 1 || b.kind !== 'bootstrap.web.provider-config' || typeof b.nonce !== 'string' || typeof b.rpId !== 'string') throw new Error('not a provider change binding');
+  if (!['SET_KEY', 'REMOVE_KEY', 'SETTINGS'].includes(String(c.type))) throw new Error('unknown change');
+  // Kept as received: the digest is computed over exactly these fields.
+  return raw as ProviderConfigBinding;
 }

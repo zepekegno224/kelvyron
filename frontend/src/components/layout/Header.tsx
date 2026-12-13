@@ -1,12 +1,13 @@
 import { attentionFromSummary } from '../../utils/attention';
-import { Bell, ChevronRight, Menu, Monitor, Moon, Search, Sun, UserCircle2 } from 'lucide-react';
+import { Bell, ChevronRight, LogIn, LogOut, Menu, Monitor, Moon, Search, Sun, UserCircle2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { navItemFor } from '../../app/navigation';
 import { useRuntime } from '../../app/providers';
 import { useTheme, type ThemePreference } from '../../app/theme';
 import { selectors, useResource } from '../../hooks/useResource';
 import { StatusBadge } from '../shared/StatusBadge';
+import { visibleText } from '../../utils/visible';
 
 function useDisclosure() {
   const [open, setOpen] = useState(false);
@@ -38,7 +39,9 @@ const POPOVER = 'anim-pop absolute right-0 top-full z-50 mt-1.5 rounded-lg borde
 export function Header({ onMenu, sidebarOpen, onSearch }: { onMenu: () => void; sidebarOpen: boolean; onSearch: () => void }) {
   const { pathname } = useLocation();
   const item = navItemFor(pathname);
-  const { adapter, connection } = useRuntime();
+  const { adapter, connection, refresh } = useRuntime();
+  const navigate = useNavigate();
+  const [signOutError, setSignOutError] = useState<string | null>(null);
   const theme = useTheme();
   const status = useResource(selectors.status);
   const session = useResource(selectors.session);
@@ -139,14 +142,26 @@ export function Header({ onMenu, sidebarOpen, onSearch }: { onMenu: () => void; 
           <div className={`${POPOVER} w-72 text-[13px]`}>
             <div className="space-y-1.5 p-3.5">
               <p className="font-medium">Session</p>
-              {session.status === 'success' && session.data.authenticated ? (
-                <p className="text-muted">Signed in as <span className="text-text">{session.data.principal}</span></p>
+              {session.status === 'success' && session.data.kind === 'human' ? (
+                <>
+                  <p className="text-muted">Signed in as <span className="text-text">{visibleText(session.data.principal ?? 'owner')}</span> with {session.data.method === 'totp' ? 'a one-time code' : 'a passkey'}.</p>
+                  <button type="button" className="flex items-center gap-1.5 text-primary hover:underline"
+                    onClick={() => { setSignOutError(null); adapter.signOut().then(() => { user.setOpen(false); refresh(); navigate('/login'); }, () => setSignOutError('Sign out failed; the session ends by itself after 15 idle minutes.')); }}>
+                    <LogOut aria-hidden className="size-3.5" />Sign out
+                  </button>
+                  {signOutError && <p role="alert" className="text-xs text-danger">{signOutError}</p>}
+                </>
               ) : (
-                <p className="text-muted">
-                  {adapter.mode === 'demo' ? 'Demo mode has no session.' : session.status === 'error' ? 'Session status unavailable: the runtime API did not answer.' : 'Not signed in.'}
-                </p>
+                <>
+                  <p className="text-muted">
+                    {adapter.mode === 'demo' ? 'Demo mode has no session.' : session.status === 'success' && session.data.kind === 'token' ? 'Viewing with the read-only local token: nothing can be decided or started.' : session.status === 'error' ? 'Not signed in, or the runtime API did not answer.' : 'Not signed in.'}
+                  </p>
+                  {adapter.mode === 'live' && (
+                    <Link to={`/login?next=${encodeURIComponent(pathname)}`} onClick={() => user.setOpen(false)} className="flex items-center gap-1.5 text-primary hover:underline"><LogIn aria-hidden className="size-3.5" />Sign in</Link>
+                  )}
+                </>
               )}
-              <p className="text-xs text-faint">Sign in is handled by the runtime authentication service, which is not available yet. The frontend never stores credentials.</p>
+              <p className="text-xs text-faint">Sign-in uses passkeys checked by the runtime. The page never stores credentials; the session cookie is HttpOnly.</p>
             </div>
             <div className="border-t border-border p-3.5">
               <p id="theme-label" className="mb-2 text-xs text-faint">Theme</p>

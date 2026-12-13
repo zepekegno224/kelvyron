@@ -1,6 +1,6 @@
 // Typed real-time event contract. See docs/frontend-api-contract.md.
-// The Bootstrap Runtime does not emit these yet; the transport is only used when the
-// backend advertises capabilities.events = true.
+// GET /api/v1/events (cycle 2.15) streams these when capabilities.events is true; mission.output
+// lines are only sent on a stream opened for one mission (?mission=ID).
 export const RUNTIME_EVENT_TYPES = [
   'runtime.status.changed',
   'agent.started',
@@ -15,6 +15,7 @@ export const RUNTIME_EVENT_TYPES = [
   'approval.resolved',
   'security.alert.created',
   'provider.status.changed',
+  'mission.output',
 ] as const;
 export type RuntimeEventType = (typeof RUNTIME_EVENT_TYPES)[number];
 

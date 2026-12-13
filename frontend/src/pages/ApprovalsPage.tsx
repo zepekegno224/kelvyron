@@ -98,7 +98,7 @@ export function ApprovalsPage() {
             <Field label="Record integrity"><span data-integrity={current.integrity} className={current.integrity === 'TAMPERED' ? 'font-semibold text-danger' : undefined}>{current.integrity === 'VALID' ? 'Signature verified' : current.integrity === 'TAMPERED' ? 'Tampered: do not grant' : 'Not verified'}</span></Field>
           </dl>
           <Field label="Context">{current.context ?? 'No context provided by the requester.'}</Field>
-          {current.status === 'PENDING' && <ApprovalDecision approval={current} onDecided={() => { approvals.reload(); paged.reload(); }} />}
+          {(current.status === 'PENDING' || current.status === 'APPROVED') && <ApprovalDecision key={`${current.id}:${current.status}`} approval={current} onDecided={() => { approvals.reload(); paged.reload(); }} />}
         </DetailPanel>
       )}
     </>

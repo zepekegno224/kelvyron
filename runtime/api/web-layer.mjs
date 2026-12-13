@@ -1,0 +1,702 @@
+// Write side of the local API (cycle 2.15): human web sessions, approval decisions with a passkey
+// step-up per decision, mission start, follow-up and cancel, and the authenticated SSE stream.
+// docs/security.md "Web authentication and decisions" and docs/frontend-api-contract.md.
+//
+// Every write endpoint requires: an allowed exact Origin, Sec-Fetch-Site same-origin when sent, the
+// X-Bootstrap-Intent header, a JSON body of at most 16 KiB, and (except the sign-in ceremonies) a
+// human session cookie plus a CSRF token bound to that session sent both as a header and a cookie.
+// The bearer token is read-only and never authorizes a write.
+import { openSync, fstatSync, readSync, closeSync, lstatSync, constants as fsConstants } from 'node:fs';
+import { join } from 'node:path';
+import { userInfo } from 'node:os';
+import { createRuntime } from '../core/runtime.mjs';
+import { projectPaths } from '../core/paths.mjs';
+import { canonical } from '../core/util/ids.mjs';
+import { TERMINAL_UNSAFE, terminalText } from '../core/util/terminal.mjs';
+import { redact } from '../security/secret-redaction.mjs';
+import { WEB_CHANNEL } from '../security/approval-engine.mjs';
+import { grantRefusal } from '../security/decision-policy.mjs';
+import { WebAuthnError, sameString, readAssertionBody } from '../security/webauthn.mjs';
+import { decisionBinding, configBinding, bindingChallenge, DECISIONS, STEP_UP_MS } from '../security/web-binding.mjs';
+import { setProviderSecret, removeProviderSecret } from '../security/provider-secrets.mjs';
+import { normalizeChange, keyMatches, applySettings, providerSettingsView } from './provider-settings.mjs';
+import { checkEnrollmentCode, enrollmentOpen } from '../security/web-credentials.mjs';
+import { SessionManager, LoginLimiter, LocalWebAuthority, DaemonWebAuthority, RateLimitedError, parseCookies } from './web-auth.mjs';
+
+export const WEB = Object.freeze({
+  maxBodyBytes: 16 * 1024, maxMessageChars: 4000, minReasonChars: 3, maxReasonChars: 500,
+  webMaxExpiryMin: 24 * 60, webMaxUses: 10, maxStepUps: 32, maxRuns: 2, startWaitMs: 3000,
+  maxStreams: 8, streamLifetimeMs: 30 * 60 * 1000, heartbeatMs: 15_000, tickMs: 1000,
+  maxEventBytes: 8 * 1024, maxLinesPerTick: 200, maxReadPerTick: 256 * 1024, maxBufferedBytes: 256 * 1024,
+});
+const TASK_ID = /^task-[A-Za-z0-9-]{1,80}$/;
+const MISSION_ID = /^msn-[A-Za-z0-9-]{1,80}$/;
+const APPROVAL_ID = /^apr-[A-Za-z0-9-]{1,80}$/;
+const UNSAFE_ONE = new RegExp(TERMINAL_UNSAFE.source, 'v');
+const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/;
+// Agent-session markers: a serve process started from inside an agent session never changes provider configuration.
+const AGENT_ENV = ['BOOTSTRAP_SANDBOX', 'BOOTSTRAP_BROKER_SOCKET', 'CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'BOOTSTRAP_MISSION_ID', 'BOOTSTRAP_AGENT_SESSION', 'CODEX_SANDBOX', 'CODEX_SANDBOX_NETWORK_DISABLED', 'CODEX_THREAD_ID'];
+
+export class HttpError extends Error {
+  constructor(status, code, message, headers = {}) { super(message); this.status = status; this.code = code; this.headers = headers; }
+}
+const http = (status, code, message, headers) => new HttpError(status, code, message, headers);
+
+/** Plain text a person typed: bounded, no control or invisible characters (newline and tab allowed). */
+export function cleanText(v, { min = 1, max, what }) {
+  if (typeof v !== 'string') throw http(422, 'VALIDATION', `${what} must be text.`);
+  const s = v.replace(/\r\n?/g, '\n').trim();
+  if (s.length < min || s.length > max) throw http(422, 'VALIDATION', `${what} must be ${min} to ${max} characters.`);
+  if (CONTROL.test(s) || UNSAFE_ONE.test(s)) throw http(422, 'VALIDATION', `${what} contains control or invisible formatting characters; refused.`);
+  return s;
+}
+
+function readBody(req, max = WEB.maxBodyBytes) {
+  const type = String(req.headers['content-type'] ?? '');
+  if (!/^application\/json(\s*;\s*charset=utf-8)?$/i.test(type)) return Promise.reject(http(415, 'UNSUPPORTED_MEDIA_TYPE', 'Write requests must be application/json.'));
+  if (Number(req.headers['content-length'] ?? 0) > max) return Promise.reject(http(413, 'BODY_TOO_LARGE', `Request bodies are limited to ${max} bytes.`, { Connection: 'close' }));
+  return new Promise((ok, ko) => {
+    const chunks = []; let n = 0; let done = false;
+    req.on('data', (c) => { if (done) return; n += c.length; if (n > max) { done = true; ko(http(413, 'BODY_TOO_LARGE', `Request bodies are limited to ${max} bytes.`, { Connection: 'close' })); req.resume(); return; } chunks.push(c); });
+    req.on('end', () => {
+      if (done) return; done = true;
+      let j; try { j = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'); } catch { ko(http(400, 'BAD_REQUEST', 'The body is not valid JSON.')); return; }
+      if (!j || typeof j !== 'object' || Array.isArray(j)) { ko(http(400, 'BAD_REQUEST', 'The body must be a JSON object.')); return; }
+      ok(j);
+    });
+    req.on('error', () => { if (!done) { done = true; ko(http(400, 'BAD_REQUEST', 'The request body could not be read.')); } });
+  });
+}
+
+// Bounded read of [start, start + max) of a file opened without following links (regular files only).
+function readFrom(file, start, max) {
+  let fd;
+  try { fd = openSync(file, fsConstants.O_RDONLY | fsConstants.O_NONBLOCK | fsConstants.O_NOFOLLOW); } catch { return null; }
+  try {
+    const st = fstatSync(fd);
+    if (!st.isFile()) return null;
+    if (start > st.size) return { size: st.size, buf: Buffer.alloc(0), reset: true };
+    const len = Math.min(max, st.size - start);
+    const buf = Buffer.alloc(len);
+    let n = 0;
+    while (n < len) { const r = readSync(fd, buf, n, len - n, start + n); if (r === 0) break; n += r; }
+    return { size: st.size, buf: buf.subarray(0, n) };
+  } catch { return null; } finally { closeSync(fd); }
+}
+const fileSize = (file) => { try { const st = lstatSync(file); return st.isFile() ? st.size : 0; } catch { return 0; } };
+
+// ------------------------------------------------------------------ audit to live events
+
+const SAFE = ['id', 'taskId', 'runId', 'missionId', 'workflowId', 'action', 'target', 'status', 'from', 'to', 'class', 'environment', 'provider', 'decision', 'exitCode', 'errorClass'];
+const SUBJECTS = ['id', 'missionId', 'taskId', 'runId']; // the record's own id first (mission, task, approval)
+function eventType(type, data) {
+  if (type === 'mission.started') return 'agent.started';
+  if (type === 'mission.finished') return ['COLLECTED', 'ENDED'].includes(data.status) || (data.interactive && data.exitCode === 0 && !data.failure) ? 'agent.completed' : 'agent.failed';
+  if (type === 'mission.cancelled' || type === 'mission.budget_exceeded') return 'agent.failed';
+  if (type === 'task.created') return 'task.created';
+  if (/^task\.(transition|claimed|failed|reviewed|sensitive_changes)$/.test(type)) return 'task.status.changed';
+  if (type === 'workflow.started') return 'workflow.started';
+  if (type === 'workflow.status' || type === 'workflow.recovered') return 'workflow.progress.changed';
+  if (type === 'workflow.stopped' || type === 'workflow.cancelled') return 'workflow.completed';
+  if (type === 'approval.requested') return 'approval.requested';
+  if (/^approval\.(granted|rejected|revoked)$/.test(type)) return 'approval.resolved';
+  if (/^(guard\.denied|egress\.denied|broker\.refused|mission\.sandbox\.refused|web\.login\.failed|web\.step_up\.failed)$/.test(type) || /integrity|violation|tamper/.test(type)) return 'security.alert.created';
+  return null;
+}
+export function auditToEvent(e, env) {
+  if (!e || typeof e !== 'object' || typeof e.type !== 'string') return null;
+  const d = e.data && typeof e.data === 'object' ? e.data : {};
+  const type = eventType(e.type, d);
+  if (!type) return null;
+  const data = { source: e.type.slice(0, 60) };
+  for (const k of SAFE) if (['string', 'number', 'boolean'].includes(typeof d[k])) data[k] = typeof d[k] === 'string' ? terminalText(d[k]).slice(0, 200) : d[k];
+  const subject = SUBJECTS.map((k) => d[k]).find((v) => typeof v === 'string') ?? null;
+  return redact({ id: String(e.id ?? '').slice(0, 80), type, at: String(e.at ?? '').slice(0, 40), subject: subject ? terminalText(subject).slice(0, 120) : null, data }, { env });
+}
+
+// ------------------------------------------------------------------ the layer
+
+export function createWebLayer({ root, env = process.env, overrides = {}, clock = () => Date.now(), log = () => {}, logLine, approvalView, missionView, safeMessage, options = {} }) {
+  const runtime = () => createRuntime(root, { env, overrides });
+  let cfgRt = null;
+  try { cfgRt = runtime(); } catch (e) { log(`web authentication unavailable: ${e?.code ?? 'ERROR'}`); }
+  const webCfg = cfgRt?.config.security?.web ?? {};
+  const decisionsEnabled = webCfg.decisions !== false;
+  const sessions = new SessionManager({ clock, env, secure: options.secureCookies ?? webCfg.secureCookies === true });
+  const limiter = new LoginLimiter({ clock });
+  const remote = cfgRt?.approvals?.remote ?? null;
+  let port = null;
+  const localOrigins = () => {
+    const list = options.origins ?? (Array.isArray(webCfg.origins) && webCfg.origins.length ? webCfg.origins : null);
+    if (list) return list.map(String);
+    return [...new Set([port ? `http://localhost:${port}` : null, 'http://localhost:5173'].filter(Boolean))];
+  };
+  const authority = remote
+    ? new DaemonWebAuthority({ remote, env, clock })
+    : new LocalWebAuthority({ env, clock, rpId: String(options.rpId ?? webCfg.rpId ?? 'localhost'), origins: [] });
+  // The default origins depend on the bound port, known only after listen().
+  if (!remote) Object.defineProperty(authority, 'origins', { get: localOrigins, configurable: true });
+  const principal = (() => { try { return userInfo().username.replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 64) || 'owner'; } catch { return 'owner'; } })();
+  const stepUps = new Map();
+  const runs = new Set();
+  let credCache = null;
+  const credentials = () => {
+    if (credCache && clock() - credCache.at < 5000) return credCache.list;
+    const list = authority.credentials();
+    credCache = { at: clock(), list };
+    return list;
+  };
+  const audit = (type, data, actor = `web:${principal}`) => { try { runtime().audit.record(type, data, actor); } catch (e) { log(`audit ${type} failed: ${e?.code ?? 'ERROR'}`); } };
+
+  // ---------------------------------------------------------------- request checks
+
+  const allowedOrigins = () => { try { return authority.origins; } catch { return []; } };
+  function browserWrite(req, intents) {
+    if (req.method !== 'POST') throw http(405, 'METHOD_NOT_ALLOWED', 'Only POST is allowed.', { Allow: 'POST' });
+    const origin = req.headers.origin;
+    if (typeof origin !== 'string' || !allowedOrigins().includes(origin)) throw http(403, 'ORIGIN_REFUSED', 'Write requests must come from the Bootstrap web UI origin.');
+    const site = req.headers['sec-fetch-site'];
+    if (site !== undefined && site !== 'same-origin') throw http(403, 'ORIGIN_REFUSED', 'Cross-site write requests are refused.');
+    if (!intents.includes(req.headers['x-bootstrap-intent'])) throw http(403, 'INTENT_REQUIRED', 'The X-Bootstrap-Intent header is missing or wrong.');
+  }
+  function humanSession(req, markAuthed) {
+    const raw = sessions.rawFrom(req);
+    const rec = raw ? sessions.lookup(raw) : null;
+    if (!rec) throw http(401, 'SESSION_REQUIRED', 'A signed-in human session is required. The bearer token is read-only and never authorizes a write.');
+    markAuthed();
+    const header = req.headers['x-csrf-token'];
+    const cookie = require1(req, sessions.names.csrf);
+    const expected = sessions.csrf(raw);
+    if (!sameString(header, expected) || !sameString(cookie, expected)) throw http(403, 'CSRF_REFUSED', 'The CSRF token is missing or does not match this session.');
+    return { raw, rec };
+  }
+  const require1 = (req, name) => { const v = parseCookies(req.headers.cookie).get(name) ?? []; return v.length === 1 ? v[0] : null; };
+
+  // ---------------------------------------------------------------- auth
+
+  const canDecide = () => { try { return decisionsEnabled && credentials().length > 0; } catch { return false; } };
+  function newSession(req, res, { method, credentialId }) {
+    sessions.destroy(sessions.rawFrom(req)); // rotation: a pre-existing id is never reused
+    const { raw, rec } = sessions.create({ principal, method, credentialId });
+    res.setHeader('Set-Cookie', sessions.setCookies(raw));
+    return sessions.view(raw, rec, { canDecide: canDecide() });
+  }
+  function authStatus(req) {
+    let list = []; let error = null;
+    try { list = credentials(); } catch (e) { error = safeMessage(e, env); }
+    const raw = sessions.rawFrom(req);
+    const rec = raw ? sessions.lookup(raw, { touch: false }) : null;
+    return {
+      mode: authority.mode, rpId: (() => { try { return authority.rpId; } catch { return null; } })(), enrolled: list.length > 0, credentials: list.length,
+      enrollmentOpen: enrollmentOpen(env, clock()), totp: authority.totpEnabled(), passphraseConfigured: authority.passphraseConfigured(),
+      decisions: decisionsEnabled, signedIn: Boolean(rec), ...(error ? { error } : {}),
+    };
+  }
+  const regOptions = (nonce) => {
+    const creds = credentials();
+    return {
+      challenge: nonce, rp: { id: authority.rpId, name: 'Bootstrap Orchestrator' },
+      user: { id: authority.userHandle(), name: 'bootstrap-owner', displayName: principal },
+      pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -8 }, { type: 'public-key', alg: -257 }],
+      authenticatorSelection: { userVerification: 'required', residentKey: 'preferred' }, attestation: 'none', timeout: 120_000,
+      excludeCredentials: creds.map((c) => ({ type: 'public-key', id: c.id })),
+    };
+  };
+  // Every ceremony step counts toward the burst limit; only a completed sign-in clears the failures.
+  const guardCeremony = async (fn, { signIn = false } = {}) => {
+    limiter.check();
+    try { const r = await fn(); if (signIn) limiter.success(); return r; } catch (e) {
+      if (e instanceof WebAuthnError || e?.code === 'UNAUTHORIZED' || (e instanceof HttpError && e.status === 401)) limiter.fail();
+      throw e;
+    }
+  };
+
+  async function enrollOptions(req, body) {
+    return guardCeremony(async () => {
+      const c = checkEnrollmentCode(env, String(body.code ?? ''), { now: clock() });
+      if (!c.ok) throw http(401, 'ENROLLMENT_REFUSED', c.reason);
+      const ch = authority.challenge('register');
+      return { enrollId: ch.nonce, publicKey: regOptions(ch.nonce) };
+    });
+  }
+  async function enroll(req, res, body) {
+    return guardCeremony(async () => {
+      const code = String(body.code ?? '');
+      const c = checkEnrollmentCode(env, code, { now: clock() });
+      if (!c.ok) throw http(401, 'ENROLLMENT_REFUSED', c.reason);
+      if (typeof body.passphrase !== 'string' || !body.passphrase || body.passphrase.length > 1024) throw http(422, 'VALIDATION', 'The approver passphrase is required.');
+      let cred;
+      try { cred = authority.register({ passphrase: body.passphrase, nonce: body.enrollId, credential: body.credential, label: body.label }); } catch (e) {
+        audit('web.enroll.failed', { reason: String(e.message).slice(0, 200) });
+        throw e;
+      }
+      checkEnrollmentCode(env, code, { consume: true, now: clock() });
+      credCache = null;
+      audit('web.enrolled', { keyRef: String(cred.id).slice(0, 16), label: cred.label, mode: authority.mode });
+      return { credential: cred, session: newSession(req, res, { method: 'webauthn', credentialId: cred.id }) };
+    }, { signIn: true });
+  }
+  async function loginOptions() {
+    return guardCeremony(async () => {
+      const creds = credentials();
+      if (!creds.length) throw http(409, 'NOT_ENROLLED', 'No passkey is enrolled. Run "bootstrap web enroll" in your terminal, then enroll on the sign-in page.');
+      const ch = authority.challenge('login');
+      return { loginId: ch.nonce, publicKey: { challenge: ch.nonce, rpId: authority.rpId, allowCredentials: creds.map((c) => ({ type: 'public-key', id: c.id })), userVerification: 'required', timeout: 120_000 } };
+    });
+  }
+  async function login(req, res, body) {
+    return guardCeremony(async () => {
+      let r;
+      try { r = authority.assert({ purpose: 'login', nonce: body.loginId, credential: body.credential }); } catch (e) {
+        audit('web.login.failed', { method: 'webauthn', reason: String(e.message).slice(0, 200) });
+        throw e;
+      }
+      credCache = null;
+      audit('web.login', { method: 'webauthn', keyRef: r.credentialId.slice(0, 16) });
+      return { session: newSession(req, res, { method: 'webauthn', credentialId: r.credentialId }) };
+    }, { signIn: true });
+  }
+  async function totpLogin(req, res, body) {
+    return guardCeremony(async () => {
+      if (!authority.totpEnabled()) throw http(409, 'TOTP_DISABLED', 'TOTP sign-in is not enabled (bootstrap web totp enable).');
+      const okCode = authority.verifyTotp(String(body.code ?? ''));
+      if (!okCode) { audit('web.login.failed', { method: 'totp', reason: 'wrong or reused code' }); throw http(401, 'TOTP_REFUSED', 'Wrong or already used code.'); }
+      if (typeof body.passphrase !== 'string' || !body.passphrase || body.passphrase.length > 1024) throw http(422, 'VALIDATION', 'The approver passphrase is required.');
+      try { authority.verifyPassphrase(body.passphrase); } catch (e) { audit('web.login.failed', { method: 'totp', reason: 'passphrase refused' }); throw e; }
+      audit('web.login', { method: 'totp' });
+      return { session: newSession(req, res, { method: 'totp' }) };
+    }, { signIn: true });
+  }
+
+  // ---------------------------------------------------------------- approval decisions
+
+  function parseDecision(body) {
+    const decision = String(body.decision ?? '');
+    if (!DECISIONS.includes(decision)) throw http(422, 'VALIDATION', 'decision must be APPROVE, REJECT or REVOKE.');
+    const reason = cleanText(body.reason, { min: WEB.minReasonChars, max: WEB.maxReasonChars, what: 'The reason' });
+    if (decision !== 'APPROVE') return { decision, reason, expiresInMinutes: null, maxUses: null };
+    const expiresInMinutes = body.expiresInMinutes ?? 60; const maxUses = body.maxUses ?? 1;
+    if (!(Number.isInteger(expiresInMinutes) && expiresInMinutes >= 1 && expiresInMinutes <= WEB.webMaxExpiryMin)) throw http(422, 'VALIDATION', `expiresInMinutes must be an integer from 1 to ${WEB.webMaxExpiryMin}.`);
+    if (!(Number.isInteger(maxUses) && maxUses >= 1 && maxUses <= WEB.webMaxUses)) throw http(422, 'VALIDATION', `maxUses must be an integer from 1 to ${WEB.webMaxUses}.`);
+    return { decision, reason, expiresInMinutes, maxUses };
+  }
+  function decidable(rt, rec, d) {
+    if (rec.integrity !== 'VALID') throw http(409, 'INTEGRITY', 'This approval record fails its signature check (TAMPERED); nothing can be decided on it.');
+    if (d.decision === 'REVOKE' ? !['APPROVED', 'PENDING'].includes(rec.status) : rec.status !== 'PENDING') throw http(409, 'CONFLICT', `This approval is ${rec.status}; ${d.decision === 'REVOKE' ? 'only a pending or approved request can be revoked' : 'it was already decided'}.`);
+    if (d.decision === 'APPROVE') { const refusal = grantRefusal(rt, rec, env); if (refusal) throw http(403, 'POLICY_REFUSED', refusal); }
+  }
+  const getApproval = (rt, id) => { try { return rt.approvals.store.get(id); } catch (e) { if (e?.code === 'NOT_FOUND') throw http(404, 'NOT_FOUND', 'Approval not found.'); throw e; } };
+
+  function decisionOptions(s, id, body) {
+    if (!decisionsEnabled) throw http(403, 'DECISIONS_DISABLED', 'Web approval decisions are turned off (security.web.decisions is false). Use the CLI.');
+    const d = parseDecision(body);
+    const rt = runtime();
+    const rec = getApproval(rt, id);
+    decidable(rt, rec, d);
+    const creds = credentials();
+    if (!creds.length) throw http(409, 'NOT_ENROLLED', 'A passkey is required to confirm decisions; none is enrolled.');
+    const ch = authority.challenge('decision');
+    const now = clock();
+    const notAfter = Math.min(now + STEP_UP_MS, Date.parse(ch.expiresAt) || now + STEP_UP_MS);
+    const binding = decisionBinding({ approval: rec, ...d, nonce: ch.nonce, rpId: authority.rpId, issuedAt: new Date(now).toISOString(), notAfter: new Date(notAfter).toISOString() });
+    for (const [k, v] of stepUps) if (v.expiresAt <= now) stepUps.delete(k);
+    while (stepUps.size >= WEB.maxStepUps) stepUps.delete(stepUps.keys().next().value);
+    stepUps.set(ch.nonce, { session: s.rec.hash, approvalId: id, binding, expiresAt: notAfter });
+    return { stepUpId: ch.nonce, binding, publicKey: { challenge: bindingChallenge(binding), rpId: authority.rpId, allowCredentials: creds.map((c) => ({ type: 'public-key', id: c.id })), userVerification: 'required', timeout: STEP_UP_MS } };
+  }
+
+  function decide(s, id, body) {
+    if (!decisionsEnabled) throw http(403, 'DECISIONS_DISABLED', 'Web approval decisions are turned off (security.web.decisions is false). Use the CLI.');
+    const d = parseDecision(body);
+    const stepUpId = typeof body.stepUpId === 'string' ? body.stepUpId : '';
+    const p = stepUps.get(stepUpId);
+    stepUps.delete(stepUpId); // single use, whatever happens next
+    if (!p || p.session !== s.rec.hash || p.approvalId !== id || p.expiresAt <= clock()) {
+      audit('web.step_up.failed', { id, decision: d.decision, reason: 'missing, expired, reused or foreign step-up' });
+      throw http(401, 'STEP_UP_REQUIRED', 'The passkey confirmation is missing, expired, already used, or belongs to another approval or session. Nothing was decided.');
+    }
+    const rt = runtime();
+    const rec = getApproval(rt, id);
+    decidable(rt, rec, d);
+    // What the user signed must still be exactly what would be decided now.
+    const binding = decisionBinding({ approval: rec, ...d, nonce: p.binding.nonce, rpId: p.binding.rpId, issuedAt: p.binding.issuedAt, notAfter: p.binding.notAfter });
+    if (canonical(binding) !== canonical(p.binding)) {
+      audit('web.step_up.failed', { id, decision: d.decision, reason: 'decision or approval changed after the confirmation was prepared' });
+      throw http(409, 'BINDING_CHANGED', 'The approval or the decision changed after the confirmation was prepared. Nothing was decided; prepare it again.');
+    }
+    let assertion;
+    try { assertion = readAssertionBody(body.assertion); } catch (e) { throw http(422, 'VALIDATION', e.message); }
+    const approver = { name: principal, channel: WEB_CHANNEL, kind: 'human' };
+    let proof = null;
+    const daemonVerifies = authority.mode === 'daemon' && (d.decision === 'APPROVE' || (d.decision === 'REVOKE' && rec.daemonGrant));
+    try {
+      if (daemonVerifies) Object.defineProperty(approver, 'webauthn', { value: { nonce: p.binding.nonce, binding, assertion }, enumerable: false });
+      else proof = authority.assert({ purpose: 'decision', nonce: p.binding.nonce, binding, credential: body.assertion });
+      if (d.decision === 'APPROVE') { rt.approvals.grant(id, { approver, expiresInMinutes: d.expiresInMinutes, maxUses: d.maxUses }); try { rt.orchestrator.refreshActive(); } catch { /* best effort, as the CLI */ } }
+      else if (d.decision === 'REJECT') rt.approvals.reject(id, { approver, reason: d.reason });
+      else rt.approvals.revoke(id, { approver, reason: d.reason });
+    } catch (e) {
+      audit('web.step_up.failed', { id, decision: d.decision, reason: String(e.message).slice(0, 200) });
+      if (e instanceof WebAuthnError) throw http(401, 'STEP_UP_REFUSED', `Passkey confirmation refused: ${e.message}. Nothing was decided.`);
+      throw e;
+    }
+    credCache = null;
+    audit('web.decision', { id, decision: d.decision, reason: d.reason, keyRef: proof?.credentialId?.slice(0, 16) ?? 'verified-by-daemon', mode: authority.mode, ...(d.decision === 'APPROVE' ? { expiresInMinutes: d.expiresInMinutes, maxUses: d.maxUses } : {}) });
+    const fresh = runtime().approvals.list().find((x) => x.id === id);
+    return approvalView(fresh);
+  }
+
+  // ---------------------------------------------------------------- missions
+
+  const latestMission = (rt, pred) => rt.missions.list().filter(pred).at(-1) ?? null;
+  async function settle(rt, promise, pred) {
+    const deadline = clock() + WEB.startWaitMs;
+    let outcome; let error; let settled = false;
+    promise.then((o) => { outcome = o; settled = true; }, (e) => { error = e; settled = true; });
+    for (;;) {
+      if (settled) break;
+      const m = latestMission(rt, pred);
+      if (m && m.status === 'RUNNING') return { running: m };
+      if (clock() > deadline || Date.now() > deadline) break;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    return settled ? { outcome, error } : { pending: true };
+  }
+  function track(rt, kind, ref, promise, ac) {
+    const entry = { rt, kind, ref, ac };
+    runs.add(entry);
+    promise.then(() => runs.delete(entry), () => runs.delete(entry));
+    return entry;
+  }
+
+  async function runTask(s, id) {
+    const rt = runtime();
+    let task; try { task = rt.tasks.get(id); } catch (e) { if (e?.code === 'NOT_FOUND') throw http(404, 'NOT_FOUND', 'Task not found.'); throw e; }
+    if (rt.config.interaction === 'AGENT_FIRST') throw http(409, 'AGENT_FIRST', 'AGENT_FIRST mode: tasks are claimed by the agent session, not started from the web UI.');
+    if (rt.orchestrator.executorFor(task) !== 'agent') throw http(409, 'NOT_AN_AGENT_TASK', 'This task is not executed by an agent; run it from the CLI.');
+    if (runs.size >= WEB.maxRuns) throw http(429, 'TOO_MANY_RUNS', `At most ${WEB.maxRuns} missions can be started from the web UI at once.`, { 'Retry-After': '30' });
+    const since = new Date(clock() - 1000).toISOString();
+    const ac = new AbortController();
+    audit('web.mission.start', { taskId: id });
+    const p = rt.orchestrator.runTask(id, { actor: `web:${principal}`, signal: ac.signal });
+    track(rt, 'run', id, p, ac);
+    const r = await settle(rt, p, (m) => m.taskId === id && m.createdAt >= since);
+    if (r.error) throw r.error;
+    if (r.outcome) {
+      if (r.outcome.status === 'BLOCKED' && r.outcome.approval) return { status: 'APPROVAL_REQUIRED', taskId: id, approvalId: r.outcome.approval, reason: 'The agent.execute approval for this task is needed first. Decide it on the Approvals page, then start again.' };
+      const m = latestMission(rt, (x) => x.taskId === id && x.createdAt >= since);
+      return { status: String(r.outcome.status), taskId: id, missionId: m?.id ?? null, reason: typeof r.outcome.reason === 'string' ? terminalText(r.outcome.reason).slice(0, 300) : null };
+    }
+    const m = r.running ?? latestMission(rt, (x) => x.taskId === id && x.createdAt >= since);
+    return { status: 'RUNNING', taskId: id, missionId: m?.id ?? null, reason: null };
+  }
+
+  async function message(s, id, body) {
+    const text = cleanText(body.text, { max: WEB.maxMessageChars, what: 'The message' });
+    const rt = runtime();
+    const prev = rt.state.get('missions', id);
+    if (!prev) throw http(404, 'NOT_FOUND', 'Mission not found.');
+    if (runs.size >= WEB.maxRuns) throw http(429, 'TOO_MANY_RUNS', `At most ${WEB.maxRuns} missions can be started from the web UI at once.`, { 'Retry-After': '30' });
+    // A continuation is a new mission and needs its own agent.execute approval. Asked for here, so a
+    // missing approval never creates a failed mission.
+    const target = `task:${prev.taskId}`;
+    if (!rt.guard.check({ action: 'agent.execute', target }).allowed) {
+      const req = rt.approvals.request({ action: 'agent.execute', target, environment: 'local', reason: `Follow-up message to mission ${id} from the web console`, requestedBy: `web:${principal}` });
+      audit('web.mission.message', { missionId: id, chars: text.length, outcome: 'approval-required', approvalId: req.id });
+      return { status: 'APPROVAL_REQUIRED', missionId: id, approvalId: req.id, reason: 'Each follow-up runs as a new mission and needs its own agent.execute approval. Decide it on the Approvals page, then send the message again.' };
+    }
+    const since = new Date(clock() - 1000).toISOString();
+    const ac = new AbortController();
+    audit('web.mission.message', { missionId: id, chars: text.length, outcome: 'started' });
+    const p = rt.missions.continue(id, text, { actor: `web:${principal}`, signal: ac.signal });
+    track(rt, 'message', id, p, ac);
+    const r = await settle(rt, p, (m) => m.parentMissionId === id && m.createdAt >= since);
+    if (r.error) throw r.error;
+    const m = r.running ?? (r.outcome?.mission ?? latestMission(rt, (x) => x.parentMissionId === id && x.createdAt >= since));
+    return { status: r.outcome ? String(r.outcome.status) : 'RUNNING', missionId: m?.id ?? null, parentMissionId: id, reason: null };
+  }
+
+  function cancel(s, id) {
+    // Prefer the runtime that launched the mission (it holds the child process handle).
+    const owner = [...runs].find((e) => e.rt.missions.children.has(id));
+    const rt = owner?.rt ?? runtime();
+    if (!rt.state.get('missions', id)) throw http(404, 'NOT_FOUND', 'Mission not found.');
+    const m = rt.missions.cancel(id, `web:${principal}`);
+    audit('web.mission.cancel', { missionId: id });
+    return missionView(m);
+  }
+
+  // ---------------------------------------------------------------- SSE
+
+  const streams = new Set();
+  const auditFile = projectPaths(root, env).audit;
+  let auditOffset = null; let timer = null;
+  const missionsDir = projectPaths(root, env).missions;
+
+  function writeEvent(st, ev) {
+    let json = JSON.stringify(ev);
+    if (Buffer.byteLength(json) > WEB.maxEventBytes) {
+      const d = { ...ev.data }; if (typeof d.text === 'string') d.text = `${d.text.slice(0, 2000)} [truncated]`;
+      json = JSON.stringify({ ...ev, data: d });
+      if (Buffer.byteLength(json) > WEB.maxEventBytes) return;
+    }
+    if (st.res.writableLength > WEB.maxBufferedBytes) { closeStream(st); return; } // slow consumer
+    st.res.write(`id: ${String(ev.id).replace(/[\r\n]/g, '')}\ndata: ${json}\n\n`);
+  }
+  function closeStream(st) {
+    if (!streams.has(st)) return;
+    streams.delete(st);
+    clearInterval(st.heartbeat); clearTimeout(st.lifetime);
+    try { st.res.end(); } catch { /* gone */ }
+    if (!streams.size && timer) { clearInterval(timer); timer = null; }
+  }
+  function tick() {
+    if (auditOffset === null) auditOffset = fileSize(auditFile);
+    const r = readFrom(auditFile, auditOffset, WEB.maxReadPerTick);
+    if (r?.reset) auditOffset = r.size;
+    else if (r && r.buf.length) {
+      const last = r.buf.lastIndexOf(0x0a);
+      if (last >= 0) {
+        const chunk = r.buf.subarray(0, last + 1);
+        auditOffset += chunk.length;
+        for (const line of chunk.toString('utf8').split('\n')) {
+          if (!line.trim()) continue;
+          let e; try { e = JSON.parse(line); } catch { continue; }
+          const ev = auditToEvent(e, env);
+          if (ev) for (const st of streams) writeEvent(st, ev);
+        }
+      }
+    }
+    for (const st of streams) {
+      if (!st.mission) continue;
+      const mr = readFrom(st.mission.file, st.mission.offset, 64 * 1024);
+      if (!mr || !mr.buf.length) continue;
+      const last = mr.buf.lastIndexOf(0x0a);
+      if (last < 0) continue;
+      let off = st.mission.offset; let count = 0;
+      for (const part of mr.buf.subarray(0, last + 1).toString('utf8').split('\n').slice(0, -1)) {
+        const seq = off; off += Buffer.byteLength(part) + 1;
+        if (st.mission.skipFirst) { st.mission.skipFirst = false; continue; }
+        if (!part.trim()) continue;
+        const line = logLine(seq, part, env);
+        writeEvent(st, { id: `${st.mission.id}:${seq}`, type: 'mission.output', at: line.at || new Date(clock()).toISOString(), subject: st.mission.id, data: { missionId: st.mission.id, ...line } });
+        if (++count >= WEB.maxLinesPerTick) break;
+      }
+      st.mission.offset = off;
+    }
+  }
+
+  function openStream(req, res, url, sendHeaders) {
+    const keys = [...url.searchParams.keys()];
+    if (keys.some((k) => !['mission', 'after'].includes(k)) || new Set(keys).size !== keys.length) throw http(400, 'VALIDATION', 'Allowed query parameters: mission, after.');
+    let mission = null;
+    const mid = url.searchParams.get('mission');
+    if (mid !== null) {
+      if (!MISSION_ID.test(mid)) throw http(400, 'VALIDATION', 'Invalid mission id.');
+      const rt = runtime();
+      if (!rt.state.get('missions', mid)) throw http(404, 'NOT_FOUND', 'Mission not found.');
+      const dir = join(missionsDir, mid);
+      let dst = null; try { dst = lstatSync(dir); } catch { /* no output yet */ }
+      if (dst && (dst.isSymbolicLink() || !dst.isDirectory())) throw http(500, 'INTEGRITY', 'The mission output directory is not a plain directory.');
+      const file = join(dir, 'events.jsonl');
+      const after = url.searchParams.get('after');
+      let offset = fileSize(file); let skipFirst = false;
+      if (after !== null) {
+        if (!/^[0-9]{1,12}$/.test(after)) throw http(400, 'VALIDATION', 'after must be a log sequence number.');
+        offset = Math.min(Number(after), offset); skipFirst = Number(after) < fileSize(file);
+      }
+      mission = { id: mid, file, offset, skipFirst };
+    } else if (url.searchParams.has('after')) throw http(400, 'VALIDATION', 'after needs mission.');
+    if (streams.size >= WEB.maxStreams) throw http(429, 'TOO_MANY_STREAMS', `At most ${WEB.maxStreams} event streams at once.`, { 'Retry-After': '10' });
+    req.socket.setTimeout(0);
+    sendHeaders();
+    const st = { res, mission };
+    streams.add(st);
+    st.heartbeat = setInterval(() => { try { res.write(': ping\n\n'); } catch { closeStream(st); } }, WEB.heartbeatMs);
+    st.lifetime = setTimeout(() => closeStream(st), WEB.streamLifetimeMs);
+    st.heartbeat.unref?.(); st.lifetime.unref?.();
+    res.write(`retry: 5000\n: bootstrap events, bounded to ${WEB.streamLifetimeMs / 60000} minutes; reconnect after\n\n`);
+    req.on('close', () => closeStream(st));
+    res.on('error', () => closeStream(st));
+    if (!timer) { if (auditOffset === null) auditOffset = fileSize(auditFile); timer = setInterval(() => { try { tick(); } catch (e) { log(`events tick failed: ${e?.code ?? 'ERROR'}`); } }, WEB.tickMs); timer.unref?.(); }
+  }
+
+  // ---------------------------------------------------------------- provider configuration
+
+  /** Whether provider keys and settings can be changed from the web UI right now, and why not. */
+  function providerWritable(rt) {
+    const marker = AGENT_ENV.find((k) => env[k]);
+    if (marker) return { ok: false, code: 'AGENT_SESSION', reason: `This server runs inside an agent session (${marker} is set): provider configuration cannot be changed from it.` };
+    if (rt.config.interaction === 'AGENT_FIRST') return { ok: false, code: 'AGENT_FIRST', reason: 'AGENT_FIRST mode: provider keys and settings are not changed from the web UI (an unconfined agent shares this account). Use the global config and environment variables.' };
+    let n = 0; try { n = credentials().length; } catch { /* unreadable: none */ }
+    if (!n) return { ok: false, code: 'NOT_ENROLLED', reason: 'A passkey is required to confirm provider changes; none is enrolled.' };
+    return { ok: true, code: null, reason: null };
+  }
+  function requireWritable(rt) {
+    const w = providerWritable(rt);
+    if (!w.ok) throw http(w.code === 'AGENT_SESSION' ? 403 : 409, w.code, w.reason);
+  }
+  const changeOf = (rt, body) => { try { return normalizeChange(rt, body.change); } catch (e) { if (e?.code === 'VALIDATION') throw http(422, 'VALIDATION', e.message); throw e; } };
+  const changeAudit = (c) => (c.type === 'SETTINGS' ? { type: c.type, paths: Object.keys(c.values) } : { type: c.type, provider: c.provider, variable: c.variable });
+
+  function providerConfigOptions(s, body) {
+    const rt = runtime();
+    requireWritable(rt);
+    const change = changeOf(rt, body);
+    const creds = credentials();
+    const ch = authority.challenge('config');
+    const now = clock();
+    const notAfter = Math.min(now + STEP_UP_MS, Date.parse(ch.expiresAt) || now + STEP_UP_MS);
+    const binding = configBinding({ change, nonce: ch.nonce, rpId: authority.rpId, issuedAt: new Date(now).toISOString(), notAfter: new Date(notAfter).toISOString() });
+    for (const [k, v] of stepUps) if (v.expiresAt <= now) stepUps.delete(k);
+    while (stepUps.size >= WEB.maxStepUps) stepUps.delete(stepUps.keys().next().value);
+    stepUps.set(ch.nonce, { session: s.rec.hash, kind: 'config', binding, expiresAt: notAfter });
+    return { stepUpId: ch.nonce, binding, publicKey: { challenge: bindingChallenge(binding), rpId: authority.rpId, allowCredentials: creds.map((c) => ({ type: 'public-key', id: c.id })), userVerification: 'required', timeout: STEP_UP_MS } };
+  }
+
+  function providerConfig(s, body) {
+    const stepUpId = typeof body.stepUpId === 'string' ? body.stepUpId : '';
+    const p = stepUps.get(stepUpId);
+    stepUps.delete(stepUpId); // single use
+    const rt = runtime();
+    requireWritable(rt);
+    const change = changeOf(rt, body);
+    if (!p || p.kind !== 'config' || p.session !== s.rec.hash || p.expiresAt <= clock()) {
+      audit('web.step_up.failed', { purpose: 'provider-config', ...changeAudit(change), reason: 'missing, expired, reused or foreign step-up' });
+      throw http(401, 'STEP_UP_REQUIRED', 'The passkey confirmation is missing, expired, already used, or belongs to another change or session. Nothing was changed.');
+    }
+    if (canonical(change) !== canonical(p.binding.change)) {
+      audit('web.step_up.failed', { purpose: 'provider-config', ...changeAudit(change), reason: 'change differs from the confirmed one' });
+      throw http(409, 'BINDING_CHANGED', 'The change differs from the one confirmed with the passkey. Nothing was changed; prepare it again.');
+    }
+    // The key itself is sent only now, and must be the one whose digest was confirmed.
+    let value = null;
+    if (change.type === 'SET_KEY') {
+      try { value = keyMatches(change, body.value); } catch (e) { if (e?.code === 'VALIDATION') throw http(422, 'VALIDATION', e.message); throw e; }
+      if (!value) {
+        audit('web.step_up.failed', { purpose: 'provider-config', ...changeAudit(change), reason: 'key does not match the confirmed digest' });
+        throw http(409, 'BINDING_CHANGED', 'The key does not match the one confirmed with the passkey (digest, length or last characters). Nothing was changed.');
+      }
+    }
+    let proof;
+    try { proof = authority.assert({ purpose: 'config', nonce: p.binding.nonce, binding: p.binding, credential: body.assertion }); } catch (e) {
+      audit('web.step_up.failed', { purpose: 'provider-config', ...changeAudit(change), reason: String(e.message).slice(0, 200) });
+      if (e instanceof WebAuthnError || /passkey refused/i.test(String(e?.message))) throw http(401, 'STEP_UP_REFUSED', `Passkey confirmation refused: ${e.message}. Nothing was changed.`);
+      throw e;
+    }
+    credCache = null;
+    const keyRef = String(proof?.credentialId ?? '').slice(0, 16);
+    if (change.type === 'SET_KEY') {
+      const r = setProviderSecret(env, change.provider, value, { now: new Date(clock()).toISOString() });
+      value = null;
+      audit('web.provider.key.set', { provider: change.provider, variable: change.variable, replaced: r.replaced, keyRef });
+    } else if (change.type === 'REMOVE_KEY') {
+      const r = removeProviderSecret(env, change.provider);
+      audit('web.provider.key.removed', { provider: change.provider, variable: change.variable, existed: r.existed, keyRef });
+    } else {
+      let r;
+      try { r = applySettings(rt, change.values); } catch (e) { if (e?.code === 'VALIDATION') throw http(422, 'VALIDATION', safeMessage(e, env)); throw e; }
+      audit('web.provider.settings', { paths: Object.keys(change.values), before: r.before, after: change.values, keyRef });
+    }
+    const fresh = runtime();
+    return redact(providerSettingsView(fresh, { writable: providerWritable(fresh) }), { env });
+  }
+
+  // ---------------------------------------------------------------- routing
+
+  /** Returns a route descriptor for a web endpoint, or null when the path is not one. */
+  function route(method, path) {
+    if (path === '/auth/status') return { kind: 'public', name: 'status' };
+    const pre = { '/auth/enroll/options': 'enrollOptions', '/auth/enroll': 'enroll', '/auth/login/options': 'loginOptions', '/auth/login': 'login', '/auth/totp/login': 'totpLogin' }[path];
+    if (pre) return { kind: 'pre', name: pre };
+    if (path === '/auth/logout') return { kind: 'session', name: 'logout', intents: ['auth'] };
+    let m = /^\/approvals\/([^/]+)\/decision(\/options)?$/.exec(path);
+    if (m) return { kind: 'session', name: m[2] ? 'decisionOptions' : 'decide', rawId: m[1], idRe: APPROVAL_ID, intents: ['approval-decision'] };
+    m = /^\/tasks\/([^/]+)\/run$/.exec(path);
+    if (m) return { kind: 'session', name: 'runTask', rawId: m[1], idRe: TASK_ID, intents: ['mission'] };
+    m = /^\/missions\/([^/]+)\/(messages|cancel)$/.exec(path);
+    if (m) return { kind: 'session', name: m[2] === 'messages' ? 'message' : 'cancel', rawId: m[1], idRe: MISSION_ID, intents: ['mission'] };
+    m = /^\/providers\/config(\/options)?$/.exec(path);
+    if (m) return { kind: 'session', name: m[1] ? 'providerConfigOptions' : 'providerConfig', intents: ['provider-config'] };
+    if (path === '/events') return { kind: 'events' };
+    return null;
+  }
+
+  async function dispatch(r, req, res, url, { send, markAuthed, tokenOk }) {
+    if (r.kind === 'public') {
+      if (req.method !== 'GET' && req.method !== 'HEAD') throw http(405, 'METHOD_NOT_ALLOWED', 'Only GET and HEAD are allowed.', { Allow: 'GET, HEAD' });
+      return send(200, authStatus(req));
+    }
+    if (r.kind === 'events') {
+      if (req.method !== 'GET') throw http(405, 'METHOD_NOT_ALLOWED', 'Only GET is allowed.', { Allow: 'GET' });
+      const raw = sessions.rawFrom(req);
+      if (!tokenOk && !(raw && sessions.lookup(raw))) throw http(401, 'UNAUTHORIZED', 'A valid bearer token or a signed-in session is required.', { 'WWW-Authenticate': 'Bearer realm="bootstrap"' });
+      markAuthed();
+      return openStream(req, res, url, () => res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store', Connection: 'keep-alive', 'X-Accel-Buffering': 'no', 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer', 'Cross-Origin-Resource-Policy': 'same-origin' }));
+    }
+    if (r.kind === 'pre') {
+      browserWrite(req, ['auth']);
+      const body = await readBody(req);
+      if (r.name === 'enrollOptions') return send(200, await enrollOptions(req, body));
+      if (r.name === 'enroll') return send(200, await enroll(req, res, body));
+      if (r.name === 'loginOptions') return send(200, await loginOptions(req, body));
+      if (r.name === 'login') return send(200, await login(req, res, body));
+      return send(200, await totpLogin(req, res, body));
+    }
+    // Session endpoints: the session comes first, so a bearer-only request gets a clear 401.
+    if (req.method !== 'POST') throw http(405, 'METHOD_NOT_ALLOWED', 'Only POST is allowed.', { Allow: 'POST' });
+    const s = humanSession(req, markAuthed);
+    browserWrite(req, r.intents);
+    let id = null;
+    if (r.rawId !== undefined) {
+      try { id = decodeURIComponent(r.rawId); } catch { /* invalid escape */ }
+      if (!id || !r.idRe.test(id)) throw http(400, 'VALIDATION', 'Invalid id.');
+    }
+    const body = await readBody(req);
+    if (r.name === 'logout') {
+      sessions.destroy(s.raw);
+      res.setHeader('Set-Cookie', sessions.clearCookies());
+      audit('web.logout', { method: s.rec.method });
+      return send(200, { authenticated: false });
+    }
+    if (r.name === 'decisionOptions') return send(200, decisionOptions(s, id, body));
+    if (r.name === 'decide') return send(200, decide(s, id, body));
+    if (r.name === 'providerConfigOptions') return send(200, providerConfigOptions(s, body));
+    if (r.name === 'providerConfig') return send(200, providerConfig(s, body));
+    if (r.name === 'runTask') { const out = await runTask(s, id); return send(out.status === 'RUNNING' ? 202 : 200, out); }
+    if (r.name === 'message') { const out = await message(s, id, body); return send(out.status === 'RUNNING' ? 202 : 200, out); }
+    return send(200, cancel(s, id));
+  }
+
+  /** Session of a read request (cookie only; never a write authorization by itself). */
+  function readSession(req) {
+    const raw = sessions.rawFrom(req);
+    const rec = raw ? sessions.lookup(raw) : null;
+    return rec ? { raw, rec, view: () => sessions.view(raw, rec, { canDecide: canDecide() }) } : null;
+  }
+
+  function close() {
+    for (const st of [...streams]) closeStream(st);
+    for (const e of runs) e.ac.abort();
+    if (timer) clearInterval(timer);
+  }
+
+  return {
+    route, dispatch, readSession, close, sessions, limiter, authority, streams, runs, providerWritable,
+    setPort(p) { port = p; },
+    report() { let n = 0; try { n = credentials().length; } catch { /* unreadable: reported as none */ } return { decisions: decisionsEnabled, credentials: n, mode: authority.mode }; },
+    capabilities: () => ({ events: true, approvalDecisions: decisionsEnabled, missions: true, webAuth: true, agentQuestions: false, usage: true, providerConfig: true }),
+    errorStatus(e) {
+      if (e instanceof HttpError) return e;
+      if (e instanceof RateLimitedError) return http(429, 'RATE_LIMITED', e.message, { 'Retry-After': String(e.retryAfter) });
+      if (e instanceof WebAuthnError) return http(401, 'WEBAUTHN_REFUSED', `Passkey refused: ${e.message}.`);
+      const map = { NOT_FOUND: 404, CONFLICT: 409, VALIDATION: 422, USAGE: 422, INVALID_INPUT: 422, UNAUTHORIZED: 403, INTEGRITY: 409, LOCKED: 423, PROVIDER: 409 };
+      const status = map[e?.code];
+      if (!status) return null;
+      // A refused passphrase or a daemon refusal of a passkey is an authentication failure.
+      const authFail = e.code === 'UNAUTHORIZED' && /passphrase|passkey refused/i.test(String(e.message));
+      return http(authFail ? 401 : status, authFail ? 'AUTH_REFUSED' : e.code, safeMessage(e, env));
+    },
+  };
+}
+

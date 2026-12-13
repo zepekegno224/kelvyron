@@ -1,11 +1,11 @@
 // DEMO ADAPTER. Isolated from production services. Serves static demonstration data,
 // never executes operations and never emits a fake live event stream.
-import type { ApprovalDecisionRequest, ConnectionState, EventSubscription, RuntimeAdapter } from '../api/adapter';
+import type { ConnectionState, EventSubscription, RuntimeAdapter, UsageQuery } from '../api/adapter';
 import { ApiUnavailableError, OperationUnavailableError } from '../api/errors';
 import { MAX_PAGE_LIMIT } from '../api/mappers';
 import { SORTS, paginate } from '../api/paging';
 import { buildTaskDetail, buildTaskGraph } from '../../utils/taskGraph';
-import type { AttentionSummary, PageQuery } from '../../types/domain';
+import type { AttentionSummary, MissionDetail, PageQuery, Session, UsageGroup, UsageReport, WebAuthState } from '../../types/domain';
 import type { RuntimeEvent } from '../../types/events';
 import * as data from './demo-data';
 import { demoContent, demoDeliverableIndex, demoExecutionLogs, demoWorkflowDefinitions } from './demo-control';
@@ -33,7 +33,7 @@ const FIRST = { limit: MAX_PAGE_LIMIT };
 export class DemoRuntimeAdapter implements RuntimeAdapter {
   readonly mode = 'demo' as const;
   getRuntimeStatus = async () => clone(data.demoRuntimeStatus);
-  getSession = async () => ({ authenticated: false, principal: null, expiresAt: null });
+  getSession = async (): Promise<Session> => ({ authenticated: false, principal: null, expiresAt: null, kind: 'none', method: null, canDecide: false, idleExpiresAt: null });
   listProjects = async () => clone(data.demoProjects);
   listAgents = async () => clone(data.demoAgents);
   listTasks = async () => clone(paginate(tasks, SORTS.tasks, FIRST).items);
@@ -67,8 +67,47 @@ export class DemoRuntimeAdapter implements RuntimeAdapter {
   };
   getTaskGraph = async (q: { focus?: string | null; depth?: number } = {}) => clone(buildTaskGraph(tasks, q));
 
-  async decideApproval(_request: ApprovalDecisionRequest): Promise<never> {
-    throw new OperationUnavailableError('Demo mode cannot decide approvals. Nothing was approved or rejected.');
+  // Demo mode never signs anyone in and never changes anything.
+  getAuthState = async (): Promise<WebAuthState> => ({ mode: 'demo', rpId: null, enrolled: false, enrollmentOpen: false, totp: false, decisions: false, signedIn: false });
+  private refuse(what: string): never { throw new OperationUnavailableError(`Demo mode cannot ${what}. Nothing was changed.`); }
+  signInWithPasskey = async (): Promise<never> => this.refuse('sign in');
+  enrollPasskey = async (_r?: unknown): Promise<never> => this.refuse('enroll a passkey');
+  signInWithTotp = async (_r?: unknown): Promise<never> => this.refuse('sign in');
+  signOut = async (): Promise<void> => undefined;
+  prepareDecision = async (_r?: unknown): Promise<never> => { throw new OperationUnavailableError('Demo mode cannot decide approvals. Nothing was approved or rejected.'); };
+  confirmDecision = async (_p?: unknown): Promise<never> => { throw new OperationUnavailableError('Demo mode cannot decide approvals. Nothing was approved or rejected.'); };
+  startTaskMission = async (_taskId?: string): Promise<never> => this.refuse('start missions');
+  sendMissionMessage = async (_missionId?: string, _text?: string): Promise<never> => this.refuse('message agents');
+  cancelMission = async (_missionId?: string): Promise<never> => this.refuse('cancel missions');
+  getUsage = async (q: UsageQuery = {}): Promise<UsageReport> => {
+    const to = q.to ?? new Date().toISOString().slice(0, 10);
+    const from = q.from ?? new Date(Date.parse(`${to}T00:00:00Z`) - 29 * 86_400_000).toISOString().slice(0, 10);
+    const groups: UsageGroup[] = q.groupBy && q.groupBy !== 'provider' ? [] : clone(data.demoUsageGroups);
+    const sum = (k: 'inputTokens' | 'outputTokens' | 'cacheReadTokens' | 'cacheWriteTokens' | 'reportedCostUsd' | 'estimatedCostUsd') => {
+      const vals = data.demoUsageGroups.map((g) => g[k]).filter((v): v is number => v !== null);
+      return vals.length ? Math.round(vals.reduce((a, b) => a + b, 0) * 1e6) / 1e6 : null;
+    };
+    const count = (k: 'calls' | 'failures' | 'usageReportedCalls' | 'usageUnreportedCalls' | 'reportedCostCalls' | 'estimatedCostCalls') => data.demoUsageGroups.reduce((a, g) => a + g[k], 0);
+    return {
+      from, to, groupBy: q.groupBy ?? 'provider', groups, truncated: false,
+      totals: { calls: count('calls'), failures: count('failures'), usageReportedCalls: count('usageReportedCalls'), usageUnreportedCalls: count('usageUnreportedCalls'), inputTokens: sum('inputTokens'), outputTokens: sum('outputTokens'), cacheReadTokens: sum('cacheReadTokens'), cacheWriteTokens: sum('cacheWriteTokens'), reportedCostUsd: sum('reportedCostUsd'), reportedCostCalls: count('reportedCostCalls'), estimatedCostUsd: sum('estimatedCostUsd'), estimatedCostCalls: count('estimatedCostCalls') },
+      budgets: [{ scope: 'mission', subject: 'claude-code', capUsd: 2, actualUsd: 1.7, basis: 'reported', reportedUsd: null, level: 'warning', enforcement: 'per-mission cap passed to the agent CLI (demonstration)' }],
+      alerts: [{ level: 'warning', scope: 'mission', subject: 'msn-demo-1', provider: 'claude-code', capUsd: 2, actualUsd: 1.7, basis: 'reported', message: 'Mission at 85% of its claude-code budget cap (demonstration).' }],
+      notes: ['Demonstration data: not measured. Only the provider grouping is available in demo mode.'],
+    };
+  };
+  getProviderSettings = async () => clone(data.demoProviderSettings);
+  prepareProviderChange = async (_r?: unknown): Promise<never> => this.refuse('change provider keys or settings');
+  confirmProviderChange = async (_p?: unknown): Promise<never> => this.refuse('change provider keys or settings');
+  getMission = async (missionId: string): Promise<MissionDetail> => {
+    const m = data.demoMissions.find((x) => x.id === missionId);
+    if (!m) throw new ApiUnavailableError('This mission is not in the demonstration data.', '/missions/{id}');
+    const active = ['CREATED', 'VALIDATED', 'AUTHORIZED', 'RUNNING'].includes(m.status);
+    return clone({ id: m.id, taskId: m.taskId, title: null, status: m.status, provider: m.provider, kind: m.kind, reason: m.reason, errorClass: null, parentMissionId: null, active, resumable: false, createdAt: m.createdAt, updatedAt: m.updatedAt, finishedAt: active ? null : m.updatedAt });
+  };
+  subscribeMission(_id: string, _after: number | null, _onEvent: (event: RuntimeEvent) => void, onState: (state: ConnectionState) => void): EventSubscription {
+    onState('unsupported');
+    return { close: () => undefined };
   }
 
   getWorkflowDefinition = async (workflowId: string) => {

@@ -9,13 +9,13 @@ Legend:
 - UNKNOWN: implemented but never exercised against the real external system.
 - MISSING: not implemented.
 
-Full suite: 413 tests, 413 pass, 0 fail (Node 24, Linux, bubblewrap 0.9.0), with forced file storage and forced SQLite. Claude Code live tests re-run during audit 4.13 (after remediation cycle 2.13, user authorized, budget cap 1 USD per mission, no remote): 3/3 pass, including the guard hook blocking `git push origin main` and the disguised `git -C . push origin main` in a real session. Claude Code managed missions: supervised, live-verified. Codex live (2026-12-13, user authorized, codex-cli 0.177.3, ChatGPT login, dedicated AppArmor profile installed): 1/1 pass after fixing the credential copy (mission, live events, session continuation, nested Codex sandbox). Final audit 4.13: ACCEPT at Level A; A413 findings were then fixed in Cycle 2.14 (pending audit 4.14). Frontend: 303 vitest tests.
+Full suite: 470 tests, 470 pass, 0 fail (Node 24, Linux, bubblewrap 0.9.0), with forced file storage and forced SQLite. Claude Code live tests re-run during audit 4.13 (after remediation cycle 2.13, user authorized, budget cap 1 USD per mission, no remote): 3/3 pass, including the guard hook blocking `git push origin main` and the disguised `git -C . push origin main` in a real session. Claude Code managed missions: supervised, live-verified. Codex live (2026-12-13, user authorized, codex-cli 0.177.3, ChatGPT login, dedicated AppArmor profile installed): 1/1 pass after fixing the credential copy (mission, live events, session continuation, nested Codex sandbox). Final audit 4.13: ACCEPT at Level A; A413 findings were then fixed in Cycle 2.14 (pending audit 4.14). Frontend: 303 vitest tests.
 
 ## Core runtime
 
 | Capability | Status | Evidence |
 | --- | --- | --- |
-| CLI (59 commands, exit codes, JSON output) | PASS | tests/acceptance/cli-scenarios.test.mjs, docs/cli-reference.md generated from the command table |
+| CLI (83 commands, exit codes, JSON output) | PASS | tests/acceptance/cli-scenarios.test.mjs, docs/cli-reference.md generated from the command table |
 | Persistent state (atomic writes, locks, revisions, checksums) | PASS | tests/unit/state-task-workflow.test.mjs, tests/recovery/recovery.test.mjs (4 concurrent processes) |
 | Task engine (dependencies, priorities, lifecycle) | PASS | unit and performance tests |
 | Workflow engine (built in and project workflows, sub workflows) | PASS | tests/integration/workflow-execution.test.mjs |
@@ -25,6 +25,11 @@ Full suite: 413 tests, 413 pass, 0 fail (Node 24, Linux, bubblewrap 0.9.0), with
 | Recovery, checkpoints, idempotency | PASS | tests/recovery/recovery.test.mjs |
 | Reports (ACTIVE.md and 9 report kinds) | PASS | acceptance tests |
 | Read-only HTTP API control center endpoints (workflow definition, mission index and log, deliverables index, detail and content) | PASS | tests/integration/api-control.test.mjs (auth, id validation, size caps, link refusal, redaction, 404s); frontend tests/control-center.test.tsx. Deliverables are derived from the existing versioned deliverable store; nothing is written over HTTP |
+| HTTP API write side (cycle 2.15): web sign-in, approval decisions, missions, SSE | PASS | tests/integration/web-auth.test.mjs, web-events.test.mjs, web-missions.test.mjs (fake agent CLIs under bubblewrap), web-daemon.test.mjs (real approverd process), tests/unit/webauthn.test.mjs; software authenticator, no browser. A real browser and hardware authenticator were not exercised |
+| Usage report `GET /usage` (cycle 2.15) | PASS | tests/integration/web-providers-usage.test.mjs, tests/unit/provider-secrets.test.mjs; frontend tests/usage-providers.test.tsx. Ledger rows now carry mission id, cache tokens and provider-reported cost |
+| Provider keys and settings from the web UI (cycle 2.15) | PASS | tests/integration/web-providers-usage.test.mjs (step-up per change, 0600 store, write-only, no key in any response, log, audit, state or config file, AGENT_FIRST and agent-session refusal), web-daemon.test.mjs (daemon-verified), web-events.test.mjs (store unreadable from a mission sandbox). No real provider was called with a stored key |
+| Web UI sign-in, decision dialog, mission console, usage page, provider configuration (cycle 2.15) | PASS | frontend tests/web-ui.test.tsx, tests/usage-providers.test.tsx, tests/http-adapter.test.ts (jsdom, fake authenticator) |
+| Answering agent questions from the web | MISSING | missions run non-interactively; not supported by the runtime (documented) |
 | Load testing | PASS | `npm run test:load` (scripts/perf.mjs): 2000 tasks created in 1.5 s, 199 dependencies in 14.3 s, ready() in 14 ms, 150 AI tasks (scripted provider) in 13.7 s (11 tasks/s), 5000 audit entries in 3.4 s, 8 processes x 100 locked updates with no lost update |
 | Endurance (soak) testing | PASS | `node --expose-gc scripts/perf.mjs soak 120`: 2 minutes, 47 workflow cycles, 517 tasks, no errors, no leftover locks, audit chain valid, heap growth 1.7 MB between halves. The 300 second `npm run test:soak` default has not been run |
 | Large state scalability | PASS on SQLite, PARTIAL on file | with 2000 tasks a dependency change takes about 1.3 ms on SQLite and about 64 ms on file storage (each file write rewrites the whole collection). Load test on SQLite: 199 dependencies in 0.56 s (14.3 s on file), 150 AI tasks in 6.6 s (22.6 tasks/s). Soak on SQLite, 2 minutes: 100 cycles, 1100 tasks, no errors, no leftover locks, audit valid, heap growth 4.2 MB between halves |

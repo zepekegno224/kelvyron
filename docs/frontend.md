@@ -1,6 +1,6 @@
 # Web frontend
 
-The web frontend in `frontend/` is a supervision interface for the Bootstrap Runtime. It is an additional interface: the CLI remains the primary and fully functional control surface. It is read only: the runtime serves a read-only local HTTP API (`bootstrap serve`, see `docs/frontend-api-contract.md`), and approval decisions stay on the CLI.
+The web frontend in `frontend/` is a supervision interface for the Bootstrap Runtime. It is an additional interface: the CLI remains the primary and fully functional control surface. The runtime serves a local HTTP API (`bootstrap serve`, see `docs/frontend-api-contract.md`). Since cycle 2.15 a human signed in with a passkey can also decide approvals (each decision confirmed with the passkey), start, follow up and cancel missions, change provider keys and a closed list of provider settings (each change confirmed with the passkey), and read token and cost usage. Everything else stays read only, and the read-only bearer token used by the dev proxy can never act. Security design: `docs/security.md`, "Web authentication and decisions".
 
 ## Stack
 
@@ -22,7 +22,7 @@ Mode is chosen at start or build time with `VITE_BOOTSTRAP_MODE` (`demo` or anyt
 
 ## Live mode
 
-1. In the workspace to supervise, start the read-only API (bound to 127.0.0.1 by default):
+1. In the workspace to supervise, start the API (bound to 127.0.0.1 by default):
 
    ```
    bootstrap serve --port 7878
@@ -39,7 +39,17 @@ Mode is chosen at start or build time with `VITE_BOOTSTRAP_MODE` (`demo` or anyt
 
    The Vite proxy adds the `Authorization` header on the server side. The token never reaches the browser bundle, `localStorage` or cookies. Requests stay same origin (`/api/v1` through the proxy); the API sends no CORS headers and accepts only loopback `Host` and `Origin` values.
 
-Live mode shows the runtime status, project, tasks, workflow runs and stages, agents, providers (as of the last `bootstrap provider check`), approvals, the security report and the audit activity. Real-time events are not served (`capabilities.events` is false): pages refresh on load and on retry. Approval decisions are refused by the API with the equivalent CLI command.
+Live mode shows the runtime status, project, tasks, workflow runs and stages, agents, providers (as of the last `bootstrap provider check`), approvals, the security report, the audit activity and usage. Real-time events come from `GET /events` (SSE) when `capabilities.events` is true.
+
+3. Or open the built UI served by the runtime itself: `npm run build` in `frontend/`, then `bootstrap serve` serves `frontend/dist` at `http://localhost:7878/` (same origin as the API, strict CSP, no token in the browser). Open it as `localhost`, not `127.0.0.1`: passkeys are bound to the RP id `localhost` and the allowed origins are `http://localhost:PORT` and `http://localhost:5173` by default.
+
+### Signing in and acting (cycle 2.15)
+
+- Sign in (`/login`, also from the header session menu): "Sign in with a passkey" (WebAuthn, user verification required). First time: run `bootstrap web enroll` in your own terminal, type the one-time code and your approver passphrase in "Enroll a passkey", then confirm on the authenticator. The TOTP form (code plus passphrase) appears only when `bootstrap web totp enable` was run. Sign out from the header. After sign-in the page follows `?next=` (same-app paths only).
+- Approvals: the decision panel (Approvals page) has Approve and Reject for a pending request and Revoke for an approved one, a reason, and for approvals a validity (15 minutes to 24 hours) and a number of uses (1 to 10). "Approve" first asks the runtime to prepare the confirmation, then shows a dialog listing exactly the fields the passkey will sign, checks in the browser that the passkey challenge is the SHA-256 of those fields, and only then offers "Confirm with passkey". Disabled states explain why: demo mode, API unavailable, decisions turned off, not signed in (with a sign-in link), no passkey enrolled, or a TAMPERED record.
+- Mission console (`/missions/:missionId`, linked from task drawers and mission ids): status, live output (`mission.output` events resuming after the last line read), a follow-up form (only when the mission is finished and resumable; each follow-up runs as a new mission and may need its own approval, shown with a link), and Cancel with a confirmation. Agent questions are not supported by the runtime and the page says so. Tasks that are ready or blocked offer "Start mission".
+- Providers (`/providers`): a Configuration card lists every provider with detected, authenticated and method (from the last `bootstrap provider check`; the page never runs a provider) and the key state (set in the environment, stored with its last 4 characters and update time, or not set; never the key). Signed in, you can save, replace or remove an AI provider key and change the editable settings; each change opens a dialog showing what the passkey signs (for a key: its length, last 4 characters and SHA-256, never the key itself) and is sent only after "Confirm with passkey". The key field is a password field, cleared after each attempt.
+- Usage (`/usage`): totals (calls, input, output and cache tokens, cost reported by providers, Bootstrap estimate), budget alerts near or at a cap, budgets against actuals with a meter, two single-measure bar charts (tokens, reported cost) and the full table, grouped by day, provider, task, mission, model or project over the last 7, 30 or 90 days. "not reported" is shown wherever the runtime sends null; reported cost and estimates are never mixed.
 
 ## Architecture
 
@@ -50,18 +60,19 @@ Live mode shows the runtime status, project, tasks, workflow runs and stages, ag
 - `src/app`: app root, routes, grouped navigation, runtime context, theme context (`theme.tsx`).
 - `src/components`: layout (shell, sidebar, header, demo banner, command palette), shared components (status badge, card, data table, filters, detail drawer, states), workflow stage graph, approval cards and decision panel.
 - `src/utils`: pure helpers. `brief.ts` derives every Brief section (`buildBrief`), its plain-text export (`briefToText`, built from data, complete lists, no button labels) and the decision order used by the Home decision queue. `attention.ts` (`needsAttention`) is the single count of what needs a person (pending approvals plus failed safety checks), used by the header bell, the sidebar and Home.
-- `src/pages`: Home, Control center, Projects, Workflows, Tasks, Agents, Approvals, Security, Activity, Providers and Settings.
+- `src/pages`: Home, Control center, Projects, Workflows, Tasks, Agents, Approvals, Security, Activity, Providers, Usage, Settings, Sign in and Mission console.
+- `src/services/auth/webauthn.ts`: base64url, canonical JSON, the binding digest and the conversion to and from `navigator.credentials` (no dependency, nothing stored).
 
 ## Navigation
 
-The sidebar has 11 entries in four groups (`src/app/navigation.ts`):
+The sidebar has 12 entries in four groups (Sign in and Mission console are routed pages without an entry) (`src/app/navigation.ts`):
 
 | Group | Entries |
 | --- | --- |
 | Pilot | Home, Control center |
 | Manage | Projects, Workflows, Tasks, Agents |
 | Govern | Approvals, Security, Activity |
-| System | Providers, Settings |
+| System | Providers, Usage, Settings |
 
 Pilot holds the two pages an operator lives in: Home says what needs a person now, the Control center shows how work moves from plan to result. Manage holds the directories (lists to search, filter and page). Workflows is the searchable list of every run, and each run has its full page (`/workflows/:runId`) with a prominent link into the Control center; Tasks stays as the ticket list and Kanban (triage by status, priority, agent) and links its dependency map into the Control center. Tasks no longer draws the dependency graph. Executions and Deliverables have no entry: they are facets of the Control center.
 
@@ -287,7 +298,8 @@ In live mode with no server, every section shows "Runtime API unavailable" with 
 ## Security notes
 
 - No credentials in source or browser storage (the only stored value is the theme preference, key `bootstrap.theme`); same-origin cookie session expected, never an Authorization header.
-- Approval decisions are sent only if the runtime advertises `capabilities.approvalDecisions` and the session is authenticated; the UI shows only the state returned by the server.
+- Approval decisions are sent only if the runtime advertises `capabilities.approvalDecisions` and a human session exists; provider changes only with `capabilities.providerConfig`. Each needs a passkey assertion over a binding the page recomputes and shows first; the UI shows only the state returned by the server.
+- The CSRF token of the session is kept in memory only; write requests carry it with `X-Bootstrap-Intent`. A provider key typed in the page is sent once, in the confirmation request, and is never stored by the page or shown back.
 - Security status is PASS only when every capability was verified PASS; any FAIL gives FAIL; anything else stays UNKNOWN.
 - Backend and agent text is rendered as React text, never as HTML. A restrictive Content Security Policy is set in `index.html`.
 - Runtime text shown to people (task titles and reasons, approval action, target, scope and context, workflow names and blockers, activity messages, graph titles, and the ids inside suggested terminal commands) goes through `visibleText` (`src/utils/visible.ts`). Controls, bidirectional overrides and isolates, zero width and other format characters and blank fillers are replaced by a visible `\u{XXXX}` marker, mirroring the backend terminal filter. Tab and newline are kept. Ids used for API calls and links are not changed.
@@ -295,6 +307,7 @@ In live mode with no server, every section shows "Runtime API unavailable" with 
 
 ## Known limitations
 
-- No HTTP API, authentication service, web approval channel or event bus exists in the runtime yet.
-- Settings are informational only.
+- The Settings page is informational; provider settings are edited on the Providers page, every other runtime setting stays CLI and config file only.
+- Answering a question a running agent asks is not possible (not supported by the runtime).
+- Usage covers the one project the server serves.
 - The demo data module is included in the live bundle (it is not loaded unless demo mode is set).

@@ -52,10 +52,14 @@ test('runtime status and session shapes', async () => {
   const s = (await call('/api/v1/runtime/status')).json;
   assert.equal(s.version, '2.1.0'); assert.equal(s.available, true);
   assert.equal(s.storage, 'file'); assert.equal(s.interactionModel, 'CLI_FIRST');
-  assert.deepEqual(s.capabilities, { events: false, approvalDecisions: false });
-  assert.deepEqual(CAPABILITIES, { events: false, approvalDecisions: false });
+  // Cycle 2.15 (converted from the read-only shape): events, web decisions and missions are offered;
+  // agent questions are not supported by the runtime.
+  assert.deepEqual(s.capabilities, { events: true, approvalDecisions: true, missions: true, webAuth: true, agentQuestions: false, usage: true, providerConfig: true });
+  assert.deepEqual(CAPABILITIES, { events: true, approvalDecisions: true, missions: true, webAuth: true, agentQuestions: false, usage: true, providerConfig: true });
   assert.ok(Array.isArray(s.warnings)); assert.ok(!Number.isNaN(Date.parse(s.checkedAt)));
-  assert.deepEqual((await call('/api/v1/session')).json, { authenticated: true, principal: 'local-token', expiresAt: null });
+  assert.ok(s.warnings.some((w) => /bearer token is read-only/.test(w)));
+  // The bearer token is a read-only, non-human principal: it can never decide.
+  assert.deepEqual((await call('/api/v1/session')).json, { authenticated: true, principal: 'local-token', kind: 'token', method: 'bearer', canDecide: false, expiresAt: null });
 });
 
 test('projects, tasks and workflow runs shapes', async () => {
@@ -125,23 +129,26 @@ test('Host header must be loopback (DNS rebinding) and foreign origins are refus
   assert.equal(r.headers['access-control-allow-origin'], undefined);
 });
 
-test('only GET and HEAD; approval decisions are disabled with the CLI command', async () => {
+test('read endpoints are GET and HEAD only; a bearer token never decides an approval', async () => {
   for (const method of ['POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']) {
     const r = await call('/api/v1/tasks', { method });
     assert.equal(r.status, 405, method); assert.equal(r.headers.allow, 'GET, HEAD');
   }
   const head = await call('/api/v1/tasks', { method: 'HEAD' });
   assert.equal(head.status, 200); assert.equal(head.text, '');
+  // Cycle 2.15 (converted from 501 APPROVAL_DECISIONS_DISABLED): decisions exist, but only for a
+  // human web session with a passkey step-up; the bearer token gets 401 SESSION_REQUIRED.
   const d = await call('/api/v1/approvals/apr-abc-123/decision', { method: 'POST', headers: { 'X-Bootstrap-Intent': 'approval-decision', 'Content-Type': 'application/json' }, body: '{"decision":"APPROVE","reason":"looks fine"}' });
-  assert.equal(d.status, 501); assert.equal(d.json.error.code, 'APPROVAL_DECISIONS_DISABLED');
-  assert.match(d.json.error.message, /bootstrap approval grant apr-abc-123/);
+  assert.equal(d.status, 401); assert.equal(d.json.error.code, 'SESSION_REQUIRED');
+  assert.match(d.json.error.message, /bearer token is read-only/);
   const odd = await call('/api/v1/approvals/%0Abad/decision', { method: 'POST' });
   assert.ok(!odd.text.includes('bad'), 'request text is not echoed');
   assert.equal((await call('/api/v1/approvals/apr-x/decision', { method: 'POST', token: null })).status, 401);
   // Nothing was approved.
   assert.equal((await call('/api/v1/approvals')).json.items[0].status, 'PENDING');
   assert.equal((await call('/api/v1/tasks', { headers: { 'Content-Length': '5' }, body: 'hello' })).status, 413);
-  assert.equal((await call('/api/v1/events')).status, 501);
+  // Cycle 2.15 (converted from 501): the event stream exists; without credentials it is refused.
+  assert.equal((await call('/api/v1/events', { token: null })).status, 401);
   assert.equal((await call('/api/v1/nope')).status, 404);
   assert.equal((await call('/api/v1/../etc/passwd')).status, 404);
 });

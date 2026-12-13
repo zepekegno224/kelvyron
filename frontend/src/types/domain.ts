@@ -37,6 +37,16 @@ export interface RuntimeCapabilities {
   events: boolean;
   /** Approval decisions are accepted through the authenticated approval service. */
   approvalDecisions: boolean;
+  /** Missions can be started, messaged and cancelled from a signed-in web session. */
+  missions: boolean;
+  /** The runtime serves web sign-in (passkeys, optional TOTP). */
+  webAuth: boolean;
+  /** Answering a question a running agent asks. Not supported by the runtime today. */
+  agentQuestions: boolean;
+  /** GET /usage: token and cost consumption from the usage ledger. */
+  usage: boolean;
+  /** Provider keys and settings can be changed from a signed-in session with a passkey per change. */
+  providerConfig: boolean;
 }
 
 export interface RuntimeStatus {
@@ -53,6 +63,66 @@ export interface Session {
   authenticated: boolean;
   principal: string | null;
   expiresAt: string | null;
+  /** human: signed in in the browser (can act); token: the read-only bearer token; none: demo or unknown. */
+  kind: 'human' | 'token' | 'none';
+  method: 'webauthn' | 'totp' | 'bearer' | null;
+  /** A passkey is enrolled and web decisions are on: decisions can be confirmed from this session. */
+  canDecide: boolean;
+  idleExpiresAt: string | null;
+}
+
+/** GET /auth/status: public sign-in state (no secret). */
+export interface WebAuthState {
+  mode: 'in-process' | 'daemon' | 'demo';
+  rpId: string | null;
+  enrolled: boolean;
+  enrollmentOpen: boolean;
+  totp: boolean;
+  decisions: boolean;
+  signedIn: boolean;
+}
+
+export type ApprovalDecisionKind = 'APPROVE' | 'REJECT' | 'REVOKE';
+
+/** Exactly what a decision step-up signs (the server binding, shown to the person before signing). */
+export interface DecisionBinding {
+  v: 1;
+  kind: string;
+  rpId: string;
+  nonce: string;
+  issuedAt: string;
+  notAfter: string;
+  decision: ApprovalDecisionKind;
+  approval: { id: string; action: string; target: string; environment: string; scope: string; class: string; context: { taskId?: string; missionId?: string } | null };
+  grant: { expiresInMinutes: number; maxUses: number } | null;
+  reason: string;
+}
+
+/** Result of POST /tasks/{id}/run and /missions/{id}/messages. */
+export interface MissionActionResult {
+  status: string;
+  missionId: string | null;
+  approvalId: string | null;
+  taskId: string | null;
+  reason: string | null;
+}
+
+/** GET /missions/{id}. */
+export interface MissionDetail {
+  id: string;
+  taskId: string | null;
+  title: string | null;
+  status: string;
+  provider: string | null;
+  kind: string | null;
+  reason: string | null;
+  errorClass: string | null;
+  parentMissionId: string | null;
+  active: boolean;
+  resumable: boolean;
+  createdAt: string | null;
+  updatedAt: string | null;
+  finishedAt: string | null;
 }
 
 export interface Project {
@@ -340,4 +410,61 @@ export interface TaskGraph {
   total: number;
   truncated: boolean;
   limit: number;
+}
+
+// ---------------------------------------------------------------- usage (GET /usage, cycle 2.15)
+
+export type UsageGroupBy = 'day' | 'provider' | 'project' | 'task' | 'mission' | 'model';
+
+/** Totals of a set of calls. null means not reported: no call in the set reported that quantity. */
+export interface UsageTotals {
+  calls: number; failures: number; usageReportedCalls: number; usageUnreportedCalls: number;
+  inputTokens: number | null; outputTokens: number | null; cacheReadTokens: number | null; cacheWriteTokens: number | null;
+  /** Cost the provider itself reported (USD). */
+  reportedCostUsd: number | null; reportedCostCalls: number;
+  /** Bootstrap's estimate from reported tokens and configured pricing (USD). */
+  estimatedCostUsd: number | null; estimatedCostCalls: number;
+}
+export interface UsageGroup extends UsageTotals { key: string | null; label: string }
+export type BudgetLevel = 'none' | 'ok' | 'warning' | 'exceeded';
+export interface UsageBudget {
+  scope: 'project' | 'mission'; subject: string; capUsd: number | null; actualUsd: number | null;
+  basis: 'estimated' | 'reported'; reportedUsd: number | null; level: BudgetLevel; enforcement: string;
+}
+export interface UsageAlert {
+  level: 'warning' | 'exceeded'; scope: 'project' | 'mission'; subject: string; provider: string | null;
+  capUsd: number | null; actualUsd: number | null; basis: 'estimated' | 'reported'; message: string;
+}
+export interface UsageReport {
+  from: string; to: string; groupBy: UsageGroupBy; totals: UsageTotals; groups: UsageGroup[]; truncated: boolean;
+  budgets: UsageBudget[]; alerts: UsageAlert[]; notes: string[];
+}
+
+// ---------------------------------------------------------------- provider configuration (cycle 2.15)
+
+/** State of a provider key. Never the key: only whether it is set, at most its last 4 characters and when it changed. */
+export interface ProviderKeyState {
+  provider: string; variable: string; stored: boolean; last4: string | null; updatedAt: string | null;
+  environmentSet: boolean; source: 'environment' | 'store' | 'none';
+}
+export interface ProviderConfigRow {
+  id: string; kind: 'ai' | 'agent' | 'research'; detected: boolean | null; authenticated: boolean | null;
+  method: string; lastCheckAt: string | null; key: ProviderKeyState | null;
+}
+export type ProviderSettingKind = 'order' | 'choice' | 'int' | 'usd' | 'model' | 'loopbackUrl';
+export interface ProviderSetting {
+  path: string; label: string; kind: ProviderSettingKind; options: string[]; min: number | null; max: number | null; nullable: boolean;
+  value: string | number | string[] | null;
+}
+export interface ProviderSettings {
+  providers: ProviderConfigRow[]; settings: ProviderSetting[]; writable: boolean; notWritableReason: string | null;
+  storeError: string | null; note: string;
+}
+/** What a provider change step-up signs (the key itself never appears: only its digest, length and last 4). */
+export interface ProviderConfigBinding {
+  v: 1; kind: 'bootstrap.web.provider-config'; rpId: string; nonce: string; issuedAt: string; notAfter: string;
+  change:
+    | { type: 'SET_KEY'; provider: string; variable: string; valueSha256: string; length: number; last4: string | null }
+    | { type: 'REMOVE_KEY'; provider: string; variable: string }
+    | { type: 'SETTINGS'; values: Record<string, string | number | string[] | null> };
 }

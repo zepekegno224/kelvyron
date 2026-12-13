@@ -20,7 +20,11 @@ import { mkdirSync, existsSync, lstatSync, chmodSync, readFileSync, writeFileSyn
 import { join } from 'node:path';
 import { atomicWriteJson, assertSocketPath } from '../core/util/fs.mjs';
 import { checkFields } from './approval-engine.mjs';
+import { classify } from './classification.mjs';
+import { canonical } from '../core/util/ids.mjs';
 import { PROTOCOL, MAX_LINE, GRANT_KIND, USE_KIND, signToken, verifyToken, keyId, bindingOf } from './approver-protocol.mjs';
+import { verifyRegistration, verifyAssertion, WebAuthnError } from './webauthn.mjs';
+import { isBinding, isConfigBinding, bindingChallenge } from './web-binding.mjs';
 
 const SCRYPT = { N: 2 ** 15, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
 export const MIN_PASSPHRASE = 12;
@@ -33,7 +37,16 @@ const files = (home) => ({
   keys: join(home, 'keys'), state: join(home, 'state'),
   priv: join(home, 'keys', 'approver-ed25519.pem'), pub: join(home, 'keys', 'approver.pub'),
   pass: join(home, 'keys', 'passphrase.json'), ledger: join(home, 'state', 'ledger.json'),
+  webauthn: join(home, 'state', 'webauthn.json'),
 });
+// Web UI passkeys (docs/security.md, "Web authentication and decisions"). The daemon owns the passkey
+// public keys: the user account can neither add nor change one, so a process running as the user
+// cannot enroll its own software authenticator without the daemon passphrase.
+export const WEBAUTHN_DEFAULTS = Object.freeze({ rpId: 'localhost', origins: ['http://localhost:7878'] });
+const WEBAUTHN_MAX_CREDENTIALS = 10;
+const CHALLENGE_TTL_MS = 5 * 60 * 1000;
+const MAX_CHALLENGES = 64;
+const normCtx = (c) => (c && (c.taskId || c.missionId) ? { ...(c.taskId ? { taskId: String(c.taskId) } : {}), ...(c.missionId ? { missionId: String(c.missionId) } : {}) } : null);
 
 // A private file of this user: regular, single link, no group or other access, never a link.
 function readPrivate(file, maxBytes = 1024 * 1024) {
@@ -80,7 +93,10 @@ export function setDaemonPassphrase(home, passphrase) {
   atomicWriteJson(files(home).pass, { version: 1, salt, hash: hashPass(passphrase, salt).toString('hex'), createdAt: new Date().toISOString(), failures: [] }, 0o600);
 }
 
-export async function startApproverDaemon({ home, socket, socketMode = 0o660, clock = () => Date.now(), log = () => {} }) {
+export async function startApproverDaemon({ home, socket, socketMode = 0o660, clock = () => Date.now(), log = () => {}, webauthn = WEBAUTHN_DEFAULTS }) {
+  const rpId = String(webauthn?.rpId ?? WEBAUTHN_DEFAULTS.rpId);
+  const origins = (Array.isArray(webauthn?.origins) && webauthn.origins.length ? webauthn.origins : WEBAUTHN_DEFAULTS.origins).map(String);
+  for (const o of origins) { let u; try { u = new URL(o); } catch { throw new Error(`invalid WebAuthn origin ${o}`); } if (u.origin !== o || !['http:', 'https:'].includes(u.protocol)) throw new Error(`invalid WebAuthn origin ${o}`); }
   const f = files(home);
   for (const d of [home, f.keys, f.state]) assertPrivateDir(d);
   const privPem = readPrivate(f.priv, 4096);
@@ -109,8 +125,112 @@ export async function startApproverDaemon({ home, socket, socketMode = 0o660, cl
     for (const [n, g] of Object.entries(ledger.grants)) if (Date.parse(g.expiresAt) + MAX_EXPIRY_MIN * 60000 < now) delete ledger.grants[n];
   }
 
+  // ---- passkeys
+  const challenges = new Map();
+  const loadPasskeys = () => { const t = readPrivate(f.webauthn); return t ? JSON.parse(t) : { version: 1, credentials: [] }; };
+  const savePasskeys = (p) => atomicWriteJson(f.webauthn, p, 0o600);
+  const publicCred = (c) => ({ id: c.id, label: c.label, alg: c.alg, createdAt: c.createdAt, lastUsedAt: c.lastUsedAt ?? null, signCount: c.signCount ?? 0 });
+  const newChallenge = (purpose) => {
+    const now = clock();
+    for (const [n, c] of challenges) if (c.expiresAt <= now) challenges.delete(n);
+    while (challenges.size >= MAX_CHALLENGES) challenges.delete(challenges.keys().next().value);
+    const nonce = randomBytes(32).toString('base64url');
+    challenges.set(nonce, { purpose, expiresAt: now + CHALLENGE_TTL_MS });
+    return { nonce, expiresAt: new Date(now + CHALLENGE_TTL_MS).toISOString() };
+  };
+  // Single use: a nonce is removed when it is presented, whatever the outcome.
+  const takeChallenge = (nonce, purpose) => {
+    const c = typeof nonce === 'string' ? challenges.get(nonce) : undefined;
+    if (typeof nonce === 'string') challenges.delete(nonce);
+    if (!c || c.purpose !== purpose || c.expiresAt <= clock()) throw new WebAuthnError('challenge unknown, expired or already used');
+  };
+  // Verifies an assertion against the stored passkeys and persists the new signature counter first.
+  const checkAssertion = (assertion, challenge) => {
+    const a = assertion && typeof assertion === 'object' ? assertion : {};
+    const store = loadPasskeys();
+    const cred = store.credentials.find((c) => c.id === a.id);
+    if (!cred) throw new WebAuthnError('unknown credential');
+    const r = verifyAssertion({ credential: cred, clientDataJSON: a.clientDataJSON, authenticatorData: a.authenticatorData, signature: a.signature, challenge, origins, rpId });
+    cred.signCount = r.signCount; cred.lastUsedAt = new Date(clock()).toISOString();
+    savePasskeys(store);
+    return { credentialId: cred.id, label: cred.label };
+  };
+  // A decision proof: the binding must name exactly what the daemon is asked to do, its nonce must be
+  // one this daemon issued (single use), and the assertion must sign SHA-256(canonical(binding)).
+  const checkDecisionProof = (w, expect) => {
+    const { nonce, binding, assertion } = w && typeof w === 'object' ? w : {};
+    takeChallenge(nonce, 'decision');
+    const now = clock();
+    if (!isBinding(binding) || binding.nonce !== nonce || binding.rpId !== rpId) throw new WebAuthnError('decision binding is invalid');
+    const issued = Date.parse(binding.issuedAt); const notAfter = Date.parse(binding.notAfter);
+    if (!(notAfter > now) || !(notAfter - issued <= CHALLENGE_TTL_MS)) throw new WebAuthnError('decision binding expired');
+    if (binding.decision !== expect.decision) throw new WebAuthnError(`decision binding is for ${binding.decision}, not ${expect.decision}`);
+    const ba = binding.approval;
+    if (expect.approval) {
+      const b = expect.approval;
+      const want = { id: b.approvalId, action: b.action, target: b.target, environment: b.environment, scope: b.scope, context: normCtx(b.context) };
+      const got = { id: ba.id, action: ba.action, target: ba.target, environment: ba.environment, scope: ba.scope, context: normCtx(ba.context) };
+      if (canonical(want) !== canonical(got) || ba.class !== classify(b.action)) throw new WebAuthnError('decision binding does not match the approval');
+    }
+    if (expect.approvalId && ba.id !== expect.approvalId) throw new WebAuthnError('decision binding does not match the approval');
+    if (expect.grant !== undefined && canonical(binding.grant) !== canonical(expect.grant)) throw new WebAuthnError('decision binding does not match the grant expiry or uses');
+    return checkAssertion(assertion, bindingChallenge(binding));
+  };
+  const webauthnOp = (fn) => (m) => { try { return fn(m); } catch (e) { if (e instanceof WebAuthnError) return { ok: false, error: `passkey refused: ${e.message}` }; throw e; } };
+
   const ops = {
-    hello: () => ({ ok: true, protocol: PROTOCOL, keyId: kid, uid }),
+    hello: () => ({ ok: true, protocol: PROTOCOL, keyId: kid, uid, webauthn: { rpId, origins } }),
+    'webauthn-challenge': (m) => {
+      if (!['register', 'login', 'decision', 'config'].includes(m.purpose)) return { ok: false, error: 'invalid request: purpose' };
+      return { ok: true, ...newChallenge(m.purpose), rpId, origins };
+    },
+    'webauthn-credentials': () => ({ ok: true, credentials: loadPasskeys().credentials.map(publicCred), rpId, origins }),
+    'webauthn-register': webauthnOp((m) => {
+      const c = checkPassphrase(m.passphrase);
+      if (!c.ok) return c;
+      takeChallenge(m.nonce, 'register');
+      const cr = m.credential && typeof m.credential === 'object' ? m.credential : {};
+      const reg = verifyRegistration({ credentialId: cr.id, clientDataJSON: cr.clientDataJSON, attestationObject: cr.attestationObject, challenge: m.nonce, origins, rpId });
+      const store = loadPasskeys();
+      if (store.credentials.length >= WEBAUTHN_MAX_CREDENTIALS) return { ok: false, error: `at most ${WEBAUTHN_MAX_CREDENTIALS} passkeys; revoke one first` };
+      if (store.credentials.some((x) => x.id === reg.credentialId)) return { ok: false, error: 'this passkey is already enrolled' };
+      const label = typeof m.label === 'string' && /^[\p{L}\p{N} ._()-]{1,64}$/u.test(m.label) ? m.label : 'passkey';
+      const rec = { id: reg.credentialId, label, alg: reg.alg, publicKeyJwk: reg.publicKeyJwk, signCount: reg.signCount, aaguid: reg.aaguid, createdAt: new Date(clock()).toISOString(), lastUsedAt: null };
+      store.credentials.push(rec); savePasskeys(store);
+      log(`passkey enrolled ${rec.id.slice(0, 12)}`);
+      return { ok: true, credential: publicCred(rec) };
+    }),
+    'webauthn-assert': webauthnOp((m) => {
+      if (m.purpose === 'login') { takeChallenge(m.nonce, 'login'); return { ok: true, ...checkAssertion(m.assertion, m.nonce) }; }
+      if (m.purpose === 'decision') {
+        // Grants go through "grant" (signed only after this daemon checked the proof); here only
+        // decisions that remove authority: a rejection, or the revocation of a pending request.
+        const d = m.binding?.decision;
+        if (d !== 'REJECT' && d !== 'REVOKE') return { ok: false, error: 'only REJECT and REVOKE proofs are checked here; a grant goes through "grant"' };
+        return { ok: true, ...checkDecisionProof({ nonce: m.nonce, binding: m.binding, assertion: m.assertion }, { decision: d, approvalId: String(m.binding?.approval?.id ?? '') }) };
+      }
+      if (m.purpose === 'config') {
+        // A provider configuration change from the web UI (API key or settings). The daemon only
+        // proves that the user confirmed exactly this change on an enrolled passkey; the serve
+        // process applies it (provider keys are the user's own, not approval authority).
+        takeChallenge(m.nonce, 'config');
+        const b = m.binding; const now = clock();
+        if (!isConfigBinding(b) || b.nonce !== m.nonce || b.rpId !== rpId) throw new WebAuthnError('config binding is invalid');
+        const issued = Date.parse(b.issuedAt); const notAfter = Date.parse(b.notAfter);
+        if (!(notAfter > now) || !(notAfter - issued <= CHALLENGE_TTL_MS)) throw new WebAuthnError('config binding expired');
+        return { ok: true, ...checkAssertion(m.assertion, bindingChallenge(b)) };
+      }
+      return { ok: false, error: 'invalid request: purpose' };
+    }),
+    'webauthn-revoke-credential': (m) => {
+      const c = checkPassphrase(m.passphrase);
+      if (!c.ok) return c;
+      const store = loadPasskeys();
+      const before = store.credentials.length;
+      store.credentials = store.credentials.filter((x) => x.id !== String(m.credentialId ?? ''));
+      savePasskeys(store);
+      return { ok: true, revoked: before - store.credentials.length };
+    },
     pubkey: () => ({ ok: true, keyId: kid, publicKey: publicKey.export({ type: 'spki', format: 'pem' }) }),
     authenticate: (m) => { const c = checkPassphrase(m.passphrase); return c.ok ? { ok: true } : c; },
     grant: (m) => {
@@ -124,15 +244,23 @@ export async function startApproverDaemon({ home, socket, socketMode = 0o660, cl
       if (!(Number.isInteger(maxUses) && maxUses >= 1 && maxUses <= 100)) return { ok: false, error: 'invalid request: maxUses must be 1 to 100' };
       const name = String(m.approver ?? '');
       if (!/^[A-Za-z0-9._-]{1,64}$/.test(name)) return { ok: false, error: 'invalid request: approver name' };
-      const c = checkPassphrase(m.passphrase);
-      if (!c.ok) return c;
       prune();
       if (Object.values(ledger.grants).some((g) => g.approvalId === b.approvalId)) return { ok: false, error: `approval ${b.approvalId} was already granted by this daemon; a new request is needed` };
+      // The human is proven by the passphrase (terminal) or by a passkey assertion over exactly this
+      // grant (web UI, user verification required).
+      let method = 'passphrase';
+      if (m.webauthn !== undefined) {
+        try { checkDecisionProof(m.webauthn, { decision: 'APPROVE', approval: b, grant: { expiresInMinutes: exp, maxUses } }); } catch (e) { if (e instanceof WebAuthnError) return { ok: false, error: `passkey refused: ${e.message}` }; throw e; }
+        method = 'webauthn';
+      } else {
+        const c = checkPassphrase(m.passphrase);
+        if (!c.ok) return c;
+      }
       const now = clock();
-      const payload = { v: 1, kind: GRANT_KIND, keyId: kid, ...b, approver: { name, channel: 'approverd', kind: 'human' }, issuedAt: new Date(now).toISOString(), expiresAt: new Date(now + exp * 60000).toISOString(), maxUses, nonce: randomBytes(16).toString('hex') };
+      const payload = { v: 1, kind: GRANT_KIND, keyId: kid, ...b, approver: { name, channel: 'approverd', kind: 'human', method }, issuedAt: new Date(now).toISOString(), expiresAt: new Date(now + exp * 60000).toISOString(), maxUses, nonce: randomBytes(16).toString('hex') };
       ledger.grants[payload.nonce] = { approvalId: b.approvalId, expiresAt: payload.expiresAt, maxUses, uses: 0, revoked: false };
       saveLedger();
-      log(`grant ${b.approvalId} ${b.action} by ${name}`);
+      log(`grant ${b.approvalId} ${b.action} by ${name} (${method})`);
       return { ok: true, grant: signToken(privateKey, payload) };
     },
     consume: (m) => {
@@ -150,8 +278,12 @@ export async function startApproverDaemon({ home, socket, socketMode = 0o660, cl
     },
     revoke: (m) => {
       const id = String(m.approvalId ?? '');
-      const c = checkPassphrase(m.passphrase);
-      if (!c.ok) return c;
+      if (m.webauthn !== undefined) {
+        try { checkDecisionProof(m.webauthn, { decision: 'REVOKE', approvalId: id }); } catch (e) { if (e instanceof WebAuthnError) return { ok: false, error: `passkey refused: ${e.message}` }; throw e; }
+      } else {
+        const c = checkPassphrase(m.passphrase);
+        if (!c.ok) return c;
+      }
       let n = 0;
       for (const g of Object.values(ledger.grants)) if (g.approvalId === id && !g.revoked) { g.revoked = true; n += 1; }
       saveLedger();

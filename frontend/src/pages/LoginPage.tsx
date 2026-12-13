@@ -1,0 +1,133 @@
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Fingerprint, KeyRound, LogOut, ShieldCheck } from 'lucide-react';
+import { useRuntime } from '../app/providers';
+import { selectors, useResource } from '../hooks/useResource';
+import { describeError } from '../services/api/errors';
+import { Card, Mono } from '../components/shared/Card';
+import { PageIntro } from '../components/shared/PageHeader';
+import { visibleText } from '../utils/visible';
+import type { WebAuthState } from '../types/domain';
+
+/** Only same-app paths are followed after sign-in (no scheme, no protocol-relative URL). */
+export function safeNext(next: string | null): string {
+  return next && /^\/(?![/\\])[A-Za-z0-9/_?=&%.-]{0,300}$/.test(next) ? next : '/';
+}
+
+const INPUT = 'mt-1 h-9 w-full rounded-md border border-border bg-surface-2 px-2.5 text-[13px] text-text focus:border-primary focus:outline-none disabled:opacity-50';
+const PRIMARY = 'flex h-9 items-center justify-center gap-2 rounded-md bg-primary-strong px-4 text-[13px] font-medium text-on-primary disabled:cursor-not-allowed disabled:opacity-50';
+
+function useAuthState() {
+  const { adapter, revision } = useRuntime();
+  const [state, setState] = useState<{ data: WebAuthState | null; error: unknown }>({ data: null, error: null });
+  useEffect(() => {
+    let cancelled = false;
+    adapter.getAuthState().then((data) => !cancelled && setState({ data, error: null }), (error: unknown) => !cancelled && setState({ data: null, error }));
+    return () => { cancelled = true; };
+  }, [adapter, revision]);
+  return state;
+}
+
+function Section({ title, icon, children }: { title: string; icon: ReactNode; children: ReactNode }) {
+  return <Card title={<span className="flex items-center gap-2">{icon}{title}</span>}>{children}</Card>;
+}
+
+/**
+ * Web sign-in (cycle 2.15). A passkey with user verification is the primary method. The first
+ * passkey is enrolled with a one-time code printed by "bootstrap web enroll" plus the approver
+ * passphrase. TOTP plus passphrase is an opt-in fallback; decisions always need a passkey.
+ */
+export function LoginPage() {
+  const { adapter, refresh } = useRuntime();
+  const session = useResource(selectors.session);
+  const auth = useAuthState();
+  const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const next = safeNext(params.get('next'));
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [enroll, setEnroll] = useState({ code: '', passphrase: '', label: '' });
+  const [totp, setTotp] = useState({ code: '', passphrase: '' });
+
+  const run = async (what: string, fn: () => Promise<unknown>) => {
+    setBusy(what); setError(null);
+    try {
+      await fn();
+      setEnroll({ code: '', passphrase: '', label: '' }); setTotp({ code: '', passphrase: '' });
+      refresh();
+      navigate(next, { replace: true });
+    } catch (e) {
+      const info = describeError(e); setError(`${info.title}: ${info.message}`);
+    } finally { setBusy(null); }
+  };
+
+  if (adapter.mode === 'demo') {
+    return (<><PageIntro>Demo mode has no sign-in: nothing can be approved or started here.</PageIntro></>);
+  }
+  const human = session.status === 'success' && session.data.kind === 'human';
+  const a = auth.data;
+  const submitEnroll = (e: FormEvent) => { e.preventDefault(); void run('enroll', () => adapter.enrollPasskey(enroll)); };
+  const submitTotp = (e: FormEvent) => { e.preventDefault(); void run('totp', () => adapter.signInWithTotp(totp)); };
+
+  return (
+    <>
+      <PageIntro>Sign in to decide approvals and drive missions from this browser. Reading works with the local token; every action needs a signed-in person, and every approval decision a fresh passkey confirmation.</PageIntro>
+      {error && <p role="alert" className="mb-4 rounded-md border border-danger/40 bg-danger/[0.06] p-3 text-[13px] text-danger">{error}</p>}
+      {auth.error !== null && <p role="alert" className="mb-4 text-[13px] text-danger">{describeError(auth.error).message}</p>}
+      {human && (
+        <p role="status" className="mb-4 flex items-center gap-2 rounded-md border border-success/40 bg-success/[0.06] p-3 text-[13px]">
+          <ShieldCheck aria-hidden className="size-4 text-success" />Signed in as {visibleText(session.data.principal ?? 'owner')} ({session.data.method === 'totp' ? 'TOTP' : 'passkey'}).
+          <button type="button" onClick={() => void run('logout', () => adapter.signOut())} className="ml-auto flex items-center gap-1 text-primary hover:underline"><LogOut aria-hidden className="size-3.5" />Sign out</button>
+        </p>
+      )}
+      <div className="grid items-start gap-5 xl:grid-cols-2">
+        <Section title="Sign in with a passkey" icon={<Fingerprint aria-hidden className="size-4" />}>
+          {a && !a.enrolled ? (
+            <p className="text-[13px] text-muted">No passkey is enrolled yet. Enroll one below first.</p>
+          ) : (
+            <div className="space-y-3">
+              <p className="text-[13px] text-muted">Your authenticator asks for your fingerprint, face or PIN (user verification is required).</p>
+              <button type="button" className={PRIMARY} disabled={!!busy || !a} onClick={() => void run('passkey', () => adapter.signInWithPasskey())}>
+                <Fingerprint aria-hidden className="size-4" />{busy === 'passkey' ? 'Waiting for the passkey...' : 'Sign in with a passkey'}
+              </button>
+            </div>
+          )}
+        </Section>
+        <Section title="Enroll a passkey" icon={<KeyRound aria-hidden className="size-4" />}>
+          <form onSubmit={submitEnroll} className="space-y-3" aria-label="Enroll a passkey">
+            <p className="text-[13px] text-muted">
+              In your own terminal run <Mono>bootstrap web enroll</Mono>. Type the one-time code it prints and your approver passphrase.
+              {a && !a.enrollmentOpen && <span className="block text-faint">No enrollment code is active right now.</span>}
+            </p>
+            <label className="block text-xs text-muted">Enrollment code
+              <input className={INPUT} value={enroll.code} onChange={(e) => setEnroll({ ...enroll, code: e.target.value })} autoComplete="one-time-code" spellCheck={false} maxLength={40} required disabled={!!busy} />
+            </label>
+            <label className="block text-xs text-muted">Approver passphrase
+              <input className={INPUT} type="password" value={enroll.passphrase} onChange={(e) => setEnroll({ ...enroll, passphrase: e.target.value })} autoComplete="current-password" maxLength={1024} required disabled={!!busy} />
+            </label>
+            <label className="block text-xs text-muted">Name for this passkey (optional)
+              <input className={INPUT} value={enroll.label} onChange={(e) => setEnroll({ ...enroll, label: e.target.value })} maxLength={64} disabled={!!busy} />
+            </label>
+            <button type="submit" className={PRIMARY} disabled={!!busy || !enroll.code.trim() || !enroll.passphrase}>{busy === 'enroll' ? 'Waiting for the authenticator...' : 'Create passkey'}</button>
+            <p className="text-xs text-faint">More passkeys and revocation: <Mono>bootstrap web credentials list</Mono>, <Mono>bootstrap web credentials revoke ID</Mono>.</p>
+          </form>
+        </Section>
+        {a?.totp && (
+          <Section title="Sign in with a one-time code (fallback)" icon={<KeyRound aria-hidden className="size-4" />}>
+            <form onSubmit={submitTotp} className="space-y-3" aria-label="Sign in with a one-time code">
+              <p className="text-[13px] text-muted">Code from your authenticator app plus the approver passphrase. Approval decisions still need a passkey.</p>
+              <label className="block text-xs text-muted">6-digit code
+                <input className={INPUT} inputMode="numeric" pattern="[0-9]{6}" value={totp.code} onChange={(e) => setTotp({ ...totp, code: e.target.value })} autoComplete="one-time-code" maxLength={6} required disabled={!!busy} />
+              </label>
+              <label className="block text-xs text-muted">Approver passphrase
+                <input className={INPUT} type="password" value={totp.passphrase} onChange={(e) => setTotp({ ...totp, passphrase: e.target.value })} autoComplete="current-password" maxLength={1024} required disabled={!!busy} />
+              </label>
+              <button type="submit" className={PRIMARY} disabled={!!busy || !/^[0-9]{6}$/.test(totp.code) || !totp.passphrase}>{busy === 'totp' ? 'Signing in...' : 'Sign in'}</button>
+            </form>
+          </Section>
+        )}
+      </div>
+      {a && <p className="mt-4 text-xs text-faint">Passkeys are checked {a.mode === 'daemon' ? 'by the separate approval daemon' : 'by the local runtime'} for the site <Mono>{visibleText(a.rpId ?? 'unknown')}</Mono>. Open this interface at http://localhost, not at an IP address.</p>}
+    </>
+  );
+}

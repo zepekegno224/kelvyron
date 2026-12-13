@@ -1,5 +1,5 @@
 import type {
-  ActivityEvent, Agent, Approval, AttentionSummary, Page, PageQuery, TaskDetail, TaskGraph, TaskHistoryItem, Project, Provider, RuntimeStatus, SecurityReport, Session, Task, WorkflowRun,
+  ActivityEvent, Agent, Approval, ApprovalDecisionKind, ProviderConfigBinding, ProviderSettings, UsageGroupBy, UsageReport, AttentionSummary, DecisionBinding, MissionActionResult, MissionDetail, Page, PageQuery, TaskDetail, TaskGraph, TaskHistoryItem, Project, Provider, RuntimeStatus, SecurityReport, Session, Task, WebAuthState, WorkflowRun,
 } from '../../types/domain';
 import type { RuntimeEvent } from '../../types/events';
 import type { DeliverableContent, DeliverableRecord, ExecutionLog, WorkflowDefinition } from '../../types/control';
@@ -8,10 +8,44 @@ export type AdapterMode = 'live' | 'demo';
 
 export interface ApprovalDecisionRequest {
   approvalId: string;
-  decision: 'APPROVE' | 'REJECT';
+  decision: ApprovalDecisionKind;
   /** Human justification, sent to the backend for the audit log. */
   reason: string;
+  /** APPROVE only: grant lifetime (1 to 1440 minutes) and number of uses (1 to 10). */
+  expiresInMinutes?: number;
+  maxUses?: number;
 }
+
+/** A prepared decision: the binding the passkey will sign and whether this browser verified its digest. */
+export interface PreparedDecision {
+  request: ApprovalDecisionRequest;
+  stepUpId: string;
+  binding: DecisionBinding;
+  /** WebAuthn request options from the runtime (challenge = digest of the binding). */
+  publicKey: Record<string, unknown>;
+  /** The challenge equals SHA-256 of the canonical binding, recomputed in this browser. */
+  digestVerified: boolean;
+}
+
+/** A provider change from the web UI. The key (SET_KEY) stays in this object only until it is confirmed. */
+export type ProviderChangeRequest =
+  | { type: 'SET_KEY'; provider: string; value: string }
+  | { type: 'REMOVE_KEY'; provider: string }
+  | { type: 'SETTINGS'; values: Record<string, string | number | string[] | null> };
+
+export interface PreparedProviderChange {
+  request: ProviderChangeRequest;
+  stepUpId: string;
+  binding: ProviderConfigBinding;
+  publicKey: Record<string, unknown>;
+  /** The binding names exactly the requested change and the challenge is its digest, both checked in this browser. */
+  digestVerified: boolean;
+}
+
+export interface UsageQuery { from?: string; to?: string; groupBy?: UsageGroupBy }
+
+export interface EnrollRequest { code: string; passphrase: string; label: string }
+export interface TotpRequest { code: string; passphrase: string }
 
 export interface EventSubscription {
   close(): void;
@@ -53,9 +87,35 @@ export interface RuntimeAdapter {
   pageTaskHistory(id: string, query?: PageQuery): Promise<Page<TaskHistoryItem>>;
   /** Dependency graph, bounded; with focus, one task's neighbourhood up to `depth` (1 to 5). */
   getTaskGraph(query?: { focus?: string | null; depth?: number }): Promise<TaskGraph>;
-  /** Only succeeds through an authenticated backend approval service. */
-  decideApproval(request: ApprovalDecisionRequest): Promise<Approval>;
+  // Web sign-in (cycle 2.15). Passkeys are created and used through the browser authenticator; the
+  // adapter never stores a credential, and keeps the CSRF token of the session in memory only.
+  getAuthState(): Promise<WebAuthState>;
+  signInWithPasskey(): Promise<Session>;
+  enrollPasskey(request: EnrollRequest): Promise<Session>;
+  signInWithTotp(request: TotpRequest): Promise<Session>;
+  signOut(): Promise<void>;
+  /**
+   * Approval decisions: prepare (the runtime returns the exact binding to sign), show it, then
+   * confirm with a passkey assertion over that binding. Only the backend result is shown.
+   */
+  prepareDecision(request: ApprovalDecisionRequest): Promise<PreparedDecision>;
+  confirmDecision(prepared: PreparedDecision): Promise<Approval>;
+  // Missions from the web (human session only).
+  startTaskMission(taskId: string): Promise<MissionActionResult>;
+  sendMissionMessage(missionId: string, text: string): Promise<MissionActionResult>;
+  cancelMission(missionId: string): Promise<MissionDetail>;
+  getMission(missionId: string): Promise<MissionDetail>;
+  /** Live output of one mission (SSE ?mission=ID), resuming after `after` (a log sequence number). */
+  subscribeMission(missionId: string, after: number | null, onEvent: (event: RuntimeEvent) => void, onState: (state: ConnectionState) => void): EventSubscription;
   subscribe(onEvent: (event: RuntimeEvent) => void, onState: (state: ConnectionState) => void): EventSubscription;
+
+  /** Token and cost consumption (GET /usage); null fields mean not reported. */
+  getUsage(query?: UsageQuery): Promise<UsageReport>;
+  /** Providers with key state (never a key) and the editable settings (GET /providers/settings). */
+  getProviderSettings(): Promise<ProviderSettings>;
+  /** Provider keys and settings: prepare (the runtime returns the binding), show it, confirm with a passkey. */
+  prepareProviderChange(request: ProviderChangeRequest): Promise<PreparedProviderChange>;
+  confirmProviderChange(prepared: PreparedProviderChange): Promise<ProviderSettings>;
 
   // Control center read models. The HTTP adapter reads them from the runtime and throws
   // BackendGapError when the runtime predates the endpoint; the demo adapter serves demonstration data.
