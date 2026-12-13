@@ -13,6 +13,15 @@ Status of every capability, with its verification result, is in [docs/implementa
 - Optional: Claude Code (`claude`) or Codex (`codex`) for agent missions.
 - Optional: git, for repository features, worktree isolation and the Git Guard.
 
+## Install
+
+```bash
+node scripts/install.mjs     # checks, builds the web UI, installs the "bootstrap" command and the web UI service
+node scripts/install.mjs --check   # diagnose only
+```
+
+Details in [docs/installation.md](docs/installation.md).
+
 ## Quick start (CLI_FIRST)
 
 ```bash
@@ -62,7 +71,7 @@ This adds a skill, a PreToolUse guard hook (merged into `.claude/settings.json`)
 ## Tests
 
 ```bash
-npm test              # 518 tests, no network; security tests need bubblewrap (SKIP otherwise)
+npm test              # 522 tests, no network; security tests need bubblewrap (SKIP otherwise)
 npm run test:live     # opt-in live runs: BOOTSTRAP_LIVE_CLAUDE=1, BOOTSTRAP_LIVE_CODEX=1
 ```
 

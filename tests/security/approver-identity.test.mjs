@@ -216,7 +216,11 @@ test('a use receipt is bound to the challenge and the grant', async () => {
   const u = verifyToken(remote().publicKey, r.receipt, 'bootstrap.use');
   assert.equal(u.challenge, challenge); assert.equal(u.approvalId, a.id);
   assert.equal(verifyToken(remote().publicKey, r.receipt, GRANT_KIND), null, 'a receipt is not a grant');
-  const bad = await approverRequest(socket, { op: 'consume', grant: { p: g.daemonGrant.p, s: `${g.daemonGrant.s.slice(0, -2)}AA` }, challenge });
+  // Tamper with a fully significant character of the signature (the old "replace the last two
+  // characters with AA" was a no-op about 1 time in 256: the last base64url character carries only
+  // two bits, so the signature could already decode to the same bytes).
+  const sig = g.daemonGrant.s; const flip = sig[10] === 'A' ? 'B' : 'A';
+  const bad = await approverRequest(socket, { op: 'consume', grant: { p: g.daemonGrant.p, s: `${sig.slice(0, 10)}${flip}${sig.slice(11)}` }, challenge });
   assert.equal(bad.ok, false);
   t.cleanup();
 });
