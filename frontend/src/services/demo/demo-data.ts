@@ -15,7 +15,7 @@ const inMinutes = (m: number) => new Date(BASE + m * 60_000).toISOString();
 const dueInDays = (d: number) => new Date(BASE + d * 86_400_000).toISOString().slice(0, 10);
 
 export const demoRuntimeStatus: RuntimeStatus = {
-  version: '2.1.0',
+  version: '0.1.0',
   available: true,
   storage: 'sqlite',
   interactionModel: 'CLI_FIRST',
@@ -256,7 +256,7 @@ export const demoActivity: ActivityEvent[] = [
   { id: 'ev-04', type: 'workflow.started', category: 'workflow', severity: 'info', securityCritical: false, message: 'Cross-provider review started for edge-infra', subject: 'run-cr-0031', at: at(90) },
   { id: 'ev-03', type: 'approval.resolved', category: 'approval', severity: 'info', securityCritical: true, message: 'plan.approve approved through the CLI trusted channel', subject: 'apr-55aa10', at: at(150) },
   { id: 'ev-02', type: 'agent.completed', category: 'agent', severity: 'info', securityCritical: false, message: 'tech-lead completed task-sd-plan', subject: 'task-sd-plan', at: at(150) },
-  { id: 'ev-01', type: 'runtime.status.changed', category: 'runtime', severity: 'info', securityCritical: false, message: 'Runtime 2.1.0 started with SQLite storage', subject: null, at: at(300) },
+  { id: 'ev-01', type: 'runtime.status.changed', category: 'runtime', severity: 'info', securityCritical: false, message: 'Runtime 0.1.0 started with SQLite storage', subject: null, at: at(300) },
 ];
 
 // ---------------------------------------------------------------- archive (paging demo)

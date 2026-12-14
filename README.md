@@ -1,4 +1,4 @@
-# KELVYRON (Bootstrap Orchestrator) v2.1 Startup
+# KELVYRON (Bootstrap Orchestrator)
 
 A provider-neutral orchestration and governance runtime for AI models, coding agents, software projects, business operations and startup creation.
 
@@ -17,7 +17,7 @@ Status of every capability, with its verification result, is in [docs/implementa
 ## Install
 
 ```bash
-node scripts/install.mjs     # checks, builds the web UI, installs the "bootstrap" command and the web UI service
+node scripts/install.mjs     # checks, builds the web UI, installs the "bootstrap" command (also available as "kelvyron") and the web UI service
 node scripts/install.mjs --check   # diagnose only
 ```
 
@@ -26,7 +26,7 @@ Details in [docs/installation.md](docs/installation.md).
 ## Quick start (CLI_FIRST)
 
 ```bash
-npm link                      # exposes the "bootstrap" command (or use: node runtime/cli/index.mjs)
+npm link                      # exposes the "bootstrap" and "kelvyron" commands (or use: node runtime/cli/index.mjs)
 cd my-workspace
 bootstrap init                # read-only detection, then creates .bootstrap/ only
 bootstrap discover            # classify the workspace, detect the stack, verify capabilities
@@ -63,7 +63,7 @@ This adds a skill, a PreToolUse guard hook (merged into `.claude/settings.json`)
 | `runtime/agents` | agent registry, lifecycle, typed messaging, 17 agent contracts by domain |
 | `runtime/adapters` | AI providers and model registry/selection/AI service, agent providers, git adapter and Git Guard, research sources |
 | `company` | Company OS workflows (startup and domain sub-workflows), knowledge store, deliverable store |
-| `installer` | inspect, preview, install, repair, uninstall, backups, rollback, v2 to v2.1 migration |
+| `installer` | inspect, preview, install, repair, uninstall, backups, rollback, migration of the v2 configuration format to v2.1 |
 | `integrations` | Claude Code skill, settings template and guard hook; Codex AGENTS.md and config template |
 | `hooks` | optional git hooks (pre-commit, commit-msg, pre-push) |
 | `schemas` | JSON Schemas for config, task, agent, workflow, approval, project, provider, manifest |

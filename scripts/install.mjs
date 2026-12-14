@@ -8,7 +8,7 @@
 // What it does, each step checked first and skipped when already done:
 //   1. prerequisites: Node.js, git, bubblewrap (and that it works), Claude Code / Codex (optional);
 //   2. the web UI: builds frontend/dist when it is missing or older than the sources;
-//   3. the "bootstrap" command: a small launcher in ~/.local/bin (never replaces a file it did not write);
+//   3. the "bootstrap" command and its alias "kelvyron": small launchers in ~/.local/bin (never replaces a file it did not write);
 //   4. the global config (BOOTSTRAP_HOME/config.json): merged, never overwritten, backed up first;
 //      approval mode "simple" (approvals from the web UI with your passphrase and a passkey) or
 //      "daemon" (the separate approval identity, installed with sudo by you);
@@ -28,7 +28,7 @@
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync, mkdirSync, statSync, readdirSync, renameSync, chmodSync, copyFileSync, unlinkSync, accessSync, constants } from 'node:fs';
-import { join, resolve, dirname, delimiter } from 'node:path';
+import { join, resolve, dirname, delimiter, basename } from 'node:path';
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline/promises';
@@ -54,6 +54,8 @@ const HOME = process.env.HOME || homedir();
 const BHOME = process.env.BOOTSTRAP_HOME || join(HOME, '.bootstrap');
 const BIN_DIR = resolve(opt('--bin-dir', join(HOME, '.local', 'bin')));
 const LAUNCHER = join(BIN_DIR, 'bootstrap');
+// Same CLI under the product name. Optional: a foreign file there is reported, never blocks the install.
+const ALIAS = join(BIN_DIR, 'kelvyron');
 const UNIT_DIR = join(process.env.XDG_CONFIG_HOME || join(HOME, '.config'), 'systemd', 'user');
 const UNIT_FILE = join(UNIT_DIR, UNIT);
 const PORT = Number(opt('--port', '7878'));
@@ -193,33 +195,39 @@ function frontend() {
   return true;
 }
 
-function launcherText() {
+function launcherText(name) {
   return `#!/bin/sh
 ${MARKER}
-# Runs the Bootstrap CLI from ${REPO}. Re-run "node scripts/install.mjs" after moving the repository.
+# Runs the KELVYRON CLI from ${REPO}. Re-run "node scripts/install.mjs" after moving the repository.
 NODE="${process.execPath}"
-[ -x "$NODE" ] || NODE="$(command -v node)" || { echo "bootstrap: Node.js not found (install Node.js 20+ or re-run scripts/install.mjs)" >&2; exit 127; }
+[ -x "$NODE" ] || NODE="$(command -v node)" || { echo "${name}: Node.js not found (install Node.js 20+ or re-run scripts/install.mjs)" >&2; exit 127; }
 exec "$NODE" "${CLI}" "$@"
 `;
 }
-function command() {
-  section('3. The "bootstrap" command');
-  const want = launcherText();
+// Writes one launcher. Returns its state before the call; "foreign" is left untouched without --force.
+function installLauncher(file, { required }) {
+  const want = launcherText(basename(file));
   let state = 'missing';
-  if (existsSync(LAUNCHER)) {
-    const cur = readFileSync(LAUNCHER, 'utf8');
+  if (existsSync(file)) {
+    const cur = readFileSync(file, 'utf8');
     state = cur === want ? 'current' : cur.includes(MARKER) ? 'ours-old' : 'foreign';
   }
-  if (state === 'current') report('ok', LAUNCHER);
-  else if (state === 'foreign' && !has('--force')) report('bad', LAUNCHER, 'a file not written by this installer is already there; it is left untouched (move it away, or use --bin-dir DIR, or --force to replace it with a backup)');
-  else if (CHECK) report('warn', LAUNCHER, state === 'missing' ? 'not installed' : 'out of date');
-  else if (DRY) report('info', `would ${state === 'missing' ? 'create' : 'update'} ${LAUNCHER}`);
+  if (state === 'current') report('ok', file);
+  else if (state === 'foreign' && !has('--force')) report(required ? 'bad' : 'warn', file, 'a file not written by this installer is already there; it is left untouched (move it away, or use --bin-dir DIR, or --force to replace it with a backup)');
+  else if (CHECK) report('warn', file, state === 'missing' ? 'not installed' : 'out of date');
+  else if (DRY) report('info', `would ${state === 'missing' ? 'create' : 'update'} ${file}`);
   else {
     mkdirSync(BIN_DIR, { recursive: true, mode: 0o755 });
-    if (state === 'foreign') { const bak = `${LAUNCHER}.bak-${Date.now()}`; copyFileSync(LAUNCHER, bak); report('info', 'previous file backed up', bak); }
-    writeFileAtomic(LAUNCHER, want, 0o755);
-    report('ok', `${state === 'missing' ? 'created' : 'updated'} ${LAUNCHER}`);
+    if (state === 'foreign') { const bak = `${file}.bak-${Date.now()}`; copyFileSync(file, bak); report('info', 'previous file backed up', bak); }
+    writeFileAtomic(file, want, 0o755);
+    report('ok', `${state === 'missing' ? 'created' : 'updated'} ${file}`);
   }
+  return state;
+}
+function command() {
+  section('3. The "bootstrap" command (alias "kelvyron")');
+  const state = installLauncher(LAUNCHER, { required: true });
+  installLauncher(ALIAS, { required: false });
   const onPath = (process.env.PATH || '').split(delimiter).some((d) => d && resolve(d) === BIN_DIR);
   if (!onPath) report('todo', `${BIN_DIR} is not on your PATH`, `add to ~/.bashrc: export PATH="${BIN_DIR}:$PATH"`);
   try {
@@ -454,11 +462,13 @@ async function uninstall() {
       report('ok', `removed ${UNIT}`);
     }
   } else report('ok', 'no web UI service installed');
-  if (existsSync(LAUNCHER)) {
-    if (!readFileSync(LAUNCHER, 'utf8').includes(MARKER)) report('warn', LAUNCHER, 'not written by this installer; left untouched');
-    else if (DRY) report('info', `would remove ${LAUNCHER}`);
-    else { unlinkSync(LAUNCHER); report('ok', `removed ${LAUNCHER}`); }
-  } else report('ok', 'no launcher installed');
+  for (const file of [LAUNCHER, ALIAS]) {
+    if (existsSync(file)) {
+      if (!readFileSync(file, 'utf8').includes(MARKER)) report('warn', file, 'not written by this installer; left untouched');
+      else if (DRY) report('info', `would remove ${file}`);
+      else { unlinkSync(file); report('ok', `removed ${file}`); }
+    } else report('ok', `no ${basename(file)} launcher installed`);
+  }
   report('info', 'the approval daemon (if installed) is removed separately', `sudo ${join(REPO, 'scripts', 'uninstall-approver-identity.sh')}`);
 }
 

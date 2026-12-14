@@ -24,7 +24,9 @@ describe('license notice', () => {
     expect(notices[0]).toHaveTextContent('Community Edition');
     expect(notices[0]).toHaveTextContent('AGPL-3.0-or-later');
     const link = within(notices[0]).queryByRole('link', { name: 'Source code' });
-    if (SOURCE_URL) { expect(link).toHaveAttribute('href', SOURCE_URL); expect(SOURCE_URL.startsWith('https://')).toBe(true); }
-    else expect(link).toBeNull();
+    // The root package.json names the public repository: the link is there.
+    expect(SOURCE_URL).toBe('https://github.com/zepekegno224/kelvyron');
+    expect(link).toHaveAttribute('href', SOURCE_URL);
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
   });
 });

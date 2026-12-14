@@ -39,7 +39,10 @@ test('installer: install merges the config with a backup, writes launcher and un
     const launcher = readFileSync(join(t.home, '.local', 'bin', 'bootstrap'), 'utf8');
     assert.match(launcher, /Installed by Bootstrap Orchestrator/); assert.ok(launcher.includes(join(REPO, 'runtime', 'cli', 'index.mjs')));
     const v = spawnSync(join(t.home, '.local', 'bin', 'bootstrap'), ['version'], { env: t.env, encoding: 'utf8' });
-    assert.equal(v.stdout.trim(), 'bootstrap 2.1.0');
+    assert.equal(v.stdout.trim(), 'bootstrap 0.1.0');
+    // The same CLI under the product name.
+    const alias = spawnSync(join(t.home, '.local', 'bin', 'kelvyron'), ['version'], { env: t.env, encoding: 'utf8' });
+    assert.equal(alias.stdout.trim(), 'bootstrap 0.1.0');
     const unit = readFileSync(join(t.home, '.config', 'systemd', 'user', 'bootstrap-web.service'), 'utf8');
     assert.match(unit, new RegExp(`^WorkingDirectory=${join(t.home, 'proj')}$`, 'm')); assert.match(unit, new RegExp(`serve --port ${PORT}$`, 'm')); assert.match(unit, /^Restart=on-failure$/m);
     assert.ok(existsSync(join(t.home, 'proj', '.bootstrap')), 'project initialized');

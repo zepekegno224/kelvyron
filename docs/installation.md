@@ -23,8 +23,8 @@ results come from the code paths, not from runs on macOS or Windows.
 ## Quick installation (recommended)
 
 ```bash
-git clone <this repository> bootstrap-orchestrator
-cd bootstrap-orchestrator
+git clone https://github.com/zepekegno224/kelvyron.git
+cd kelvyron
 node scripts/install.mjs
 ```
 
@@ -51,8 +51,8 @@ is in `~/.bashrc`, it tells you the line to change.
 ## The runtime (manual)
 
 ```bash
-git clone <this repository> bootstrap-orchestrator
-cd bootstrap-orchestrator
+git clone https://github.com/zepekegno224/kelvyron.git
+cd kelvyron
 npm test          # optional
 npm link          # provides the "bootstrap" command
 ```
@@ -83,5 +83,5 @@ Codex configuration (`~/.codex/config.toml`) is never edited. `integrations/code
 If you already have a pre-commit, commit-msg or pre-push hook, chain manually by adding this line to it:
 
 ```sh
-node /path/to/bootstrap-orchestrator/hooks/orchestrator-guard.mjs pre-push "$@" || exit 1
+node /path/to/kelvyron/hooks/orchestrator-guard.mjs pre-push "$@" || exit 1
 ```

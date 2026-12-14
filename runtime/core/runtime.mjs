@@ -42,7 +42,7 @@ import { DeliverableStore } from '../../company/deliverables/deliverable-store.m
 import { Orchestrator } from './orchestrator/orchestrator.mjs';
 import { createSecretSource, migrateProviderSecrets, localSecretCount, LOCAL_SECRETS_IGNORED } from '../security/provider-secrets.mjs';
 
-export const VERSION = '2.1.0';
+export const VERSION = '0.1.0';
 
 export function createRuntime(root, { env = process.env, overrides = {} } = {}) {
   const paths = projectPaths(root, env);

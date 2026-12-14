@@ -1,10 +1,11 @@
 {
-  "name": "bootstrap-orchestrator",
-  "version": "2.1.0",
+  "name": "kelvyron",
+  "version": "0.1.0",
   "description": "Provider-neutral orchestration and governance runtime for AI models, agents, software projects and startups.",
   "type": "module",
   "bin": {
-    "bootstrap": "runtime/cli/index.mjs"
+    "bootstrap": "runtime/cli/index.mjs",
+    "kelvyron": "runtime/cli/index.mjs"
   },
   "engines": {
     "node": ">=20"
@@ -21,5 +22,13 @@
     "test:file": "BOOTSTRAP_STORAGE=file npm test",
     "test:sqlite": "BOOTSTRAP_STORAGE=sqlite npm test"
   },
-  "license": "AGPL-3.0-or-later"
+  "license": "AGPL-3.0-or-later",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/zepekegno224/kelvyron.git"
+  },
+  "homepage": "https://github.com/zepekegno224/kelvyron#readme",
+  "bugs": {
+    "url": "https://github.com/zepekegno224/kelvyron/issues"
+  }
 }

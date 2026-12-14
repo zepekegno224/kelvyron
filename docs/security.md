@@ -404,7 +404,7 @@ Opt-in. The default stays the in-process single-user mode described above. In da
 Review the scripts first; both print every action, are idempotent and accept `--dry-run`, which changes nothing and does not need root.
 
 ```
-cd /path/to/bootstrap-orchestrator
+cd /path/to/kelvyron
 scripts/install-approver-identity.sh --dry-run --client-user "$USER"
 sudo scripts/install-approver-identity.sh --client-user "$USER"
 sudo -u bootstrap-approver /opt/bootstrap-approver/bin/node /opt/bootstrap-approver/runtime/cli/approverd.mjs set-passphrase --home /var/lib/bootstrap-approver

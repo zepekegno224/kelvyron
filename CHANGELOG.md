@@ -1,0 +1,12 @@
+# Changelog
+
+The version numbering restarts at 0.1.0 for the first public release. Earlier internal versions (2.0 and 2.1, the "v2.1" of older documents and audit records) were never published; the configuration and state formats keep their own numbers (`configVersion` 2.1), which are not the product version.
+
+## 0.1.0 (unreleased)
+
+First public release of the KELVYRON Community Edition, under the GNU AGPL, version 3 or later.
+
+- Orchestration and governance runtime: Execution Guard with human approvals, agent missions in a bubblewrap sandbox with controlled egress, Git Guard, audit log, budgets and usage.
+- AI providers: Anthropic, OpenAI, Gemini, xAI (Grok), Ollama. Agent providers: Claude Code, Codex.
+- Web UI: passkey sign-in, approvals, tasks and missions, agent questions, several projects, usage of every project, session expiry leading to sign-in.
+- CLI `bootstrap`, also available as `kelvyron`.

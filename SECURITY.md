@@ -30,7 +30,7 @@ Out of scope: findings that need an already compromised user account or root on 
 
 | Version | Supported |
 |---|---|
-| 2.1.x | yes |
+| 0.1.x | yes |
 | older | no |
 
 The threat model, the controls and their verification are described in [docs/security.md](docs/security.md).

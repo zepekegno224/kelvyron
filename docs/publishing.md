@@ -14,13 +14,7 @@ What is ready in the repository, and the steps that only the owner can take when
 ## Steps for the owner
 
 1. Author address in the history. Every commit records the author's name and e-mail address, and they become public with the repository. To publish under a GitHub no-reply address instead, either publish a fresh history (a new repository whose first commit is the current tree) or rewrite the author of the existing commits before the first push. Both are decisions for the owner; nothing here rewrites history. For new commits: `git config user.email <id>+<login>@users.noreply.github.com`.
-2. Create the GitHub repository, then set the source link:
-
-   ```json
-   "repository": { "type": "git", "url": "git+https://github.com/<account>/<repository>.git" }
-   ```
-
-   in the root `package.json`, rebuild the web UI, and check that "Source code" appears in the sidebar.
+2. Repositories: the Community Edition is `https://github.com/zepekegno224/kelvyron` (public), the commercial edition `https://github.com/zepekegno224/kelvyron-pro` (private). `repository` in the root `package.json` points to the public one, so the web UI shows its "Source code" link; after a rebuild, check that it appears in the sidebar.
 3. On GitHub: enable private vulnerability reporting (Settings, Code security), protect `main` (pull requests, the CI and CLA checks required), add your own login to `allowlist` in `.github/workflows/cla.yml`, and add a short description and topics.
 4. Have `CLA.md` reviewed by a lawyer before the first outside contribution, and create the private repository of the commercial edition ([editions.md](editions.md)).
 5. Push the release branch, open the pull request to `main`, check the first CI run.

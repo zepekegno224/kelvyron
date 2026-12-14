@@ -52,7 +52,7 @@ test('health is public and minimal', async () => {
 
 test('runtime status and session shapes', async () => {
   const s = (await call('/api/v1/runtime/status')).json;
-  assert.equal(s.version, '2.1.0'); assert.equal(s.available, true);
+  assert.equal(s.version, '0.1.0'); assert.equal(s.available, true);
   assert.equal(s.storage, 'file'); assert.equal(s.interactionModel, 'CLI_FIRST');
   // Cycle 2.15 (converted from the read-only shape): events, web decisions and missions are offered;
   // agent questions are not supported by the runtime. Cycle 2.17 (converted): taskRuns and executionCancel.

@@ -96,7 +96,9 @@ describe('sidebar', () => {
     renderApp(new DemoRuntimeAdapter(), '/');
     const nav = screen.getByRole('complementary', { name: 'Primary' });
     await screen.findByRole('heading', { level: 1, name: 'Home' });
-    const labels = within(nav).getAllByRole('link').map((l) => l.textContent?.replace(/\d+$/, '').trim());
+    // Navigation entries only: the license notice under the menu adds a "Source code" link when the
+    // build has a repository URL (AGPL-3.0 section 13); it is not a navigation entry.
+    const labels = within(nav).getAllByRole('link').map((l) => l.textContent?.replace(/\d+$/, '').trim()).filter((x) => x !== 'Source code');
     for (const l of ['Home', 'Objectives', 'Control center', 'Projects', 'Workflows', 'Tasks', 'Agents', 'Approvals', 'Security', 'Activity', 'Audit', 'Decisions', 'Policies', 'Providers', 'Usage', 'Settings']) {
       expect(labels.some((x) => x?.startsWith(l))).toBe(true);
     }

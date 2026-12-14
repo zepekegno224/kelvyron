@@ -1,6 +1,8 @@
 # Implementation status
 
-Status as of 2026-12-14 for version 2.1.0.
+Version numbering: the product version restarts at 0.1.0 for the first public release (CHANGELOG.md). "2.1", "2.1.0" and "v2.1" below are the internal versions of the records they belong to (audits, cycles) or the configuration format, not the product version.
+
+Status as of 2026-12-14 for version 0.1.0 (internally 2.1.0).
 
 Legend:
 - PASS: implemented and covered by a test that was run and passed.
