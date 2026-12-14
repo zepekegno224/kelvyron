@@ -295,7 +295,7 @@ Grant a pending approval (human, interactive terminal only)
 
 - Usage: `bootstrap approval grant APPROVAL_ID [--expires MINUTES] [--uses N]`
 - Security class: SENSITIVE
-- Refused inside agent sessions and when input is not an interactive terminal. The approval covers exactly the requested action, target and environment.
+- Refused inside agent sessions and when input is not an interactive terminal. The approval covers exactly the requested action, target and environment. A mandate for the agents (run.autonomy) is always granted for 7 days, once (--expires and --uses are refused for it); deciding a mandate asked for with an objective starts that objective.
 
 ### bootstrap approve
 

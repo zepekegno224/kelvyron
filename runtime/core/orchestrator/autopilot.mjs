@@ -49,6 +49,25 @@ export function autopilotOf(run) {
   };
 }
 
+/**
+ * A run created with its mandate pending (daemon mode, from the web) starts once the person decided
+ * the mandate, on whichever channel (web, terminal): approved, the agents decide; rejected or
+ * expired, the person decides each step. The autopilot is turned on only when nobody set it since
+ * (a person who paused the run keeps it paused). Returns true when it was turned on here.
+ */
+export function startAfterMandate(rt, runId, by) {
+  const run = rt.workflows.getRun(runId);
+  const id = run.awaitingMandate;
+  if (typeof id !== 'string') return false;
+  const rec = rt.approvals.list().find((a) => a.id === id) ?? null;
+  if (rec?.status === 'PENDING') return false;
+  rt.state.update('workflowRuns', runId, (r) => { delete r.awaitingMandate; r.updatedAt = now(); return r; });
+  if (FINISHED.has(run.status) || autopilotOf(run)) return false;
+  setAutopilot(rt, runId, { enabled: true, by });
+  rt.audit.record('autonomy.decided.start', { runId, approvalId: id, decision: rec?.status ?? 'MISSING' }, by);
+  return true;
+}
+
 /** What the run's tasks cost so far: reported cost when the provider gave one, else Bootstrap's estimate. */
 export function runSpend(rt, runId) {
   const ids = new Set(rt.tasks.list({ workflowRunId: runId }).map((t) => t.id));
@@ -156,8 +175,10 @@ export class Autopilot {
         const rt = this.runtime();
         if (rt.config.interaction === 'AGENT_FIRST') break pass;
         const cfg = autopilotConfig(rt);
-        for (const run of rt.workflows.runs()) {
+        for (let run of rt.workflows.runs()) {
           if (only && run.id !== only) continue;
+          // A mandate decided in another process (a terminal) starts its run here.
+          if (run.awaitingMandate && startAfterMandate(rt, run.id, this.actor)) run = rt.workflows.getRun(run.id);
           const ap = autopilotOf(run);
           if (!ap?.enabled || FINISHED.has(run.status) || this.chains.has(run.id)) continue;
           const idle = this.idle.get(run.id);

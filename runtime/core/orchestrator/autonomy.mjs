@@ -81,10 +81,26 @@ export function mandateFor(rt, runId) {
 const signedByDaemon = (rt, a) => !rt.approvals.remote || Boolean(rt.approvals.remote.verifyGrant(a));
 
 /** Asks for the autonomy mandate of a run (pending until the person confirms it with the approval daemon, web flow in daemon mode). */
-export function requestMandate(rt, runId, { requestedBy, budgetUsd = null }) {
+// With startWhenDecided, the run waits for this decision (awaitingMandate) and starts once the person
+// decides it, on any channel (see startAfterMandate in autopilot.mjs).
+export function requestMandate(rt, runId, { requestedBy, budgetUsd = null, startWhenDecided = false }) {
   const run = rt.workflows.getRun(runId);
-  return rt.approvals.request({ action: 'run.autonomy', target: `run:${run.id}`, environment: 'local', scope: `Agents decide for ${run.id}`,
+  const req = rt.approvals.request({ action: 'run.autonomy', target: `run:${run.id}`, environment: 'local', scope: `Agents decide for ${run.id}`,
     reason: `${MANDATE_SCOPE}${budgetUsd ? ` Budget: $${budgetUsd}.` : ''}`.slice(0, 1000), requestedBy });
+  if (startWhenDecided) rt.state.update('workflowRuns', run.id, (r) => { r.awaitingMandate = req.id; r.updatedAt = now(); return r; });
+  return req;
+}
+
+/**
+ * The terms of a mandate decided in a terminal: always MANDATE_DAYS and one use, as on the web. A
+ * lifetime or a number of uses given for it is refused rather than silently changed.
+ */
+export function mandateTerms({ expires, uses } = {}) {
+  const minutes = MANDATE_DAYS * 24 * 60;
+  if ((expires !== undefined && expires !== minutes) || (uses !== undefined && uses !== 1)) {
+    throw new BootstrapError('USAGE', `A mandate for the agents is always granted for ${MANDATE_DAYS} days, once: leave out --expires and --uses.`);
+  }
+  return { expiresInMinutes: minutes, maxUses: 1 };
 }
 
 /** Grants the autonomy mandate of a run. The approver must be a human on a trusted channel (ApprovalEngine.grant checks it). */

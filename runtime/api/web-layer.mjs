@@ -718,7 +718,7 @@ export function createWebLayer({ root, env = process.env, overrides = {}, clock 
     const runId = planned.run.id;
     let mandate = null; let warning = null; let pending = null;
     if (later) {
-      try { pending = rt.orchestrator.requestMandate(runId, { requestedBy: `web:${principal}`, budgetUsd: o.budgetUsd }); } catch (e) {
+      try { pending = rt.orchestrator.requestMandate(runId, { requestedBy: `web:${principal}`, budgetUsd: o.budgetUsd, startWhenDecided: true }); } catch (e) {
         warning = `The objective was created, but the agents could not be given the decisions (${safeMessage(e, env)}): you decide.`;
       }
     } else if (o.agentsDecide) {

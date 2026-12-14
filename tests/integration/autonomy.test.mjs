@@ -8,7 +8,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { tempDir, scriptedEnv, makeRuntime, grantAll, cli, WORK_OK, HUMAN } from '../helpers.mjs';
 import { Autopilot } from '../../runtime/core/orchestrator/autopilot.mjs';
-import { MAX_REVISIONS, grantMandate, mandateFor } from '../../runtime/core/orchestrator/autonomy.mjs';
+import { MAX_REVISIONS, grantMandate, mandateFor, mandateTerms, requestMandate } from '../../runtime/core/orchestrator/autonomy.mjs';
+import { setAutopilot, startAfterMandate } from '../../runtime/core/orchestrator/autopilot.mjs';
 
 const grantMandateOn = (r, runId) => grantMandate(r, runId, { approver: HUMAN });
 const mandateForOn = (r, runId) => mandateFor(r, runId);
@@ -313,6 +314,54 @@ test('request changes at the acceptance under a mandate: after the agents escala
     assert.equal(k['delivery-acceptance~r1'].result.output.decidedBy, 'agents');
     assert.equal(rt().approvals.list({ status: 'PENDING' }).length, 0, 'nothing else was asked');
   } finally { pilot.close(); }
+});
+
+test('a mandate asked for with the objective (daemon mode, from the web) starts its run once decided in a terminal; a terminal grants it for 7 days, once', async () => {
+  const { rt } = await project([breakdownRule, planCritic(AGREE)]);
+  const pilot = new Autopilot({ runtime: rt });
+  try {
+    const { run } = await rt().orchestrator.plan('Write an onboarding guide', { autopilot: false });
+    const req = requestMandate(rt(), run.id, { requestedBy: 'web:owner', startWhenDecided: true });
+    assert.equal(rt().workflows.getRun(run.id).awaitingMandate, req.id);
+    await pilot.tick();
+    assert.equal(rt().workflows.getRun(run.id).autopilot ?? null, null, 'nothing starts before the decision');
+    assert.ok(!rt().tasks.list({ workflowRunId: run.id }).some((t) => ['RUNNING', 'COMPLETED'].includes(t.status)));
+    // Decided in a terminal (another process than the one running the autopilot), on the terminal's terms.
+    rt().approvals.grant(req.id, { approver: HUMAN, ...mandateTerms() });
+    const g = rt().approvals.list().find((a) => a.id === req.id);
+    assert.equal(g.maxUses, 1);
+    assert.ok(Math.abs(Date.parse(g.expiresAt) - Date.now() - 7 * 24 * 3600 * 1000) < 60000, 'valid 7 days');
+    pilot.start();
+    await until(() => rt().tasks.list({ workflowRunId: run.id }).some((t) => t.status === 'COMPLETED'));
+    const r = rt().workflows.getRun(run.id);
+    assert.equal(r.awaitingMandate, undefined);
+    assert.equal(r.autopilot.enabled, true);
+    assert.equal(r.autopilot.by, 'autopilot');
+    assert.ok(mandateForOn(rt(), run.id), 'the agents decide');
+    assert.deepEqual(rt().audit.read({ type: 'autonomy.decided.start' }).map((e) => [e.data.runId, e.data.decision]), [[run.id, 'APPROVED']]);
+  } finally { pilot.close(); }
+  // Rejected: the run starts too, and the person decides each step.
+  const second = await project([breakdownRule]);
+  const r2 = (await second.rt().orchestrator.plan('Write an onboarding guide', { autopilot: false })).run;
+  const req2 = requestMandate(second.rt(), r2.id, { requestedBy: 'web:owner', startWhenDecided: true });
+  assert.equal(startAfterMandate(second.rt(), r2.id, 'human'), false, 'still pending');
+  second.rt().approvals.reject(req2.id, { approver: HUMAN, reason: 'I decide' });
+  assert.equal(startAfterMandate(second.rt(), r2.id, 'human'), true);
+  assert.equal(second.rt().workflows.getRun(r2.id).autopilot.enabled, true);
+  assert.equal(mandateForOn(second.rt(), r2.id), null);
+  assert.equal(startAfterMandate(second.rt(), r2.id, 'human'), false, 'once');
+  // A run a person paused meanwhile stays paused.
+  const r3 = (await second.rt().orchestrator.plan('Write a style guide', { autopilot: false })).run;
+  const req3 = requestMandate(second.rt(), r3.id, { requestedBy: 'web:owner', startWhenDecided: true });
+  setAutopilot(second.rt(), r3.id, { enabled: false, by: 'human', reason: 'not now' });
+  second.rt().approvals.grant(req3.id, { approver: HUMAN, ...mandateTerms() });
+  assert.equal(startAfterMandate(second.rt(), r3.id, 'human'), false);
+  assert.equal(second.rt().workflows.getRun(r3.id).autopilot.enabled, false);
+  assert.equal(second.rt().workflows.getRun(r3.id).awaitingMandate, undefined);
+  // The terminal's terms: never another lifetime or number of uses.
+  assert.deepEqual(mandateTerms({ expires: 10080, uses: 1 }), { expiresInMinutes: 10080, maxUses: 1 });
+  assert.throws(() => mandateTerms({ expires: 60 }), /always granted for 7 days, once/);
+  assert.throws(() => mandateTerms({ uses: 2 }), /always granted for 7 days, once/);
 });
 
 test('mandate rules: human on a trusted channel only; in daemon mode only a mandate the daemon signed counts; revoking it revokes what was derived from it', async () => {

@@ -178,6 +178,7 @@ test('phase 8 in daemon mode: an objective the agents decide is created with its
   assert.equal(rt().workflows.getRun(runId).autopilot?.enabled ?? false, false, 'no autopilot before the decision: nothing starts');
   const pending = rt().approvals.store.get(autonomy.approvalId);
   assert.equal(pending.action, 'run.autonomy'); assert.equal(pending.target, `run:${runId}`); assert.equal(pending.status, 'PENDING');
+  assert.equal(rt().workflows.getRun(runId).awaitingMandate, autonomy.approvalId, 'the run waits for this decision, on whichever channel it is taken');
   // Whatever lifetime the form sends, a mandate is signed for 7 days, once (the passkey signs exactly that).
   const prep = await c.post(`/api/v1/approvals/${autonomy.approvalId}/decision/options`, { decision: 'APPROVE', reason: 'let the agents decide', expiresInMinutes: 60, maxUses: 3 }, 'approval-decision');
   assert.equal(prep.status, 200, prep.text);
@@ -192,6 +193,7 @@ test('phase 8 in daemon mode: an objective the agents decide is created with its
   assert.ok(Date.parse(g.expiresAt) - Date.now() > 6.9 * 24 * 3600e3);
   // The run was started by the decision (it was waiting for it): its autopilot is on now.
   assert.equal(runtime.workflows.getRun(runId).autopilot?.enabled, true);
+  assert.equal(runtime.workflows.getRun(runId).awaitingMandate, undefined, 'started once');
   assert.ok(runtime.audit.read().some((e) => e.type === 'web.objective.created' && e.data?.confirmedBy === 'pending-daemon'));
   // Rejecting a pending mandate instead: the objective starts and the person decides.
   const second = await c.post('/api/v1/objectives', { ...body, objective: 'Write a second guide' }, 'mission');

@@ -8,6 +8,18 @@ import { BootstrapError } from '../../core/util/errors.mjs';
 import { classify, OPERATIONS, REQUIRES_APPROVAL } from '../../security/classification.mjs';
 import { checkCommitMessage } from '../../adapters/git/git-guard.mjs';
 import { researchCapability } from '../../adapters/research/research.mjs';
+import { mandateTerms } from '../../core/orchestrator/autonomy.mjs';
+import { startAfterMandate } from '../../core/orchestrator/autopilot.mjs';
+
+// A mandate decided in the terminal: the objective that waited for it starts (its autopilot is turned
+// on; the process running the autopilot, "bootstrap serve" or "bootstrap autopilot watch", runs it).
+function mandateStarted(rt, rec, who) {
+  const runId = /^run:(run-[A-Za-z0-9-]+)$/.exec(String(rec.target ?? ''))?.[1];
+  if (!runId) return '';
+  let started = false;
+  try { started = startAfterMandate(rt, runId, 'human'); } catch { return ''; }
+  return started ? `\nThe objective ${runId} starts: ${who}. The autopilot runs it while "bootstrap serve" (the web UI) or "bootstrap autopilot watch" runs; otherwise: bootstrap run --workflow ${runId}` : '';
+}
 
 // Trusted labels are written by Bootstrap; every value that came from the request is shown as a
 // JSON string literal (quotes and escapes visible), so no request text can imitate a prompt line.
@@ -52,7 +64,7 @@ export const governanceCommands = {
   },
   'approval grant': {
     group: 'Governance', class: 'SENSITIVE', summary: 'Grant a pending approval (human, interactive terminal only)', usage: 'bootstrap approval grant APPROVAL_ID [--expires MINUTES] [--uses N]',
-    details: 'Refused inside agent sessions and when input is not an interactive terminal. The approval covers exactly the requested action, target and environment.',
+    details: 'Refused inside agent sessions and when input is not an interactive terminal. The approval covers exactly the requested action, target and environment. A mandate for the agents (run.autonomy) is always granted for 7 days, once (--expires and --uses are refused for it); deciding a mandate asked for with an objective starts that objective.',
     async run(ctx) {
       const id = requireArg(ctx.args[0], 'APPROVAL_ID', this.usage);
       const rt = runtime(ctx); let a;
@@ -61,10 +73,14 @@ export const governanceCommands = {
       // (runtime/security/decision-policy.mjs, also enforced by the web decision endpoint).
       const refusal = grantRefusal(rt, a, ctx.env);
       if (refusal) throw new BootstrapError('UNAUTHORIZED', refusal);
+      // A mandate for the agents (run.autonomy) is always MANDATE_DAYS, once, as on the web.
+      const mandate = a.action === 'run.autonomy';
+      const terms = mandate ? mandateTerms({ expires: intFlag(ctx.flags.expires, 'expires') ?? undefined, uses: intFlag(ctx.flags.uses, 'uses', { max: 100 }) ?? undefined })
+        : { expiresInMinutes: intFlag(ctx.flags.expires, 'expires') ?? 60, maxUses: intFlag(ctx.flags.uses, 'uses', { max: 100 }) ?? 1 };
       const approver = await humanApprover(ctx, id.slice(-6), () => approvalPrompt(a), { remote: rt.approvals.remote });
-      const r = rt.approvals.grant(id, { approver, expiresInMinutes: intFlag(ctx.flags.expires, 'expires') ?? 60, maxUses: intFlag(ctx.flags.uses, 'uses', { max: 100 }) ?? 1 });
+      const r = rt.approvals.grant(id, { approver, ...terms });
       rt.orchestrator.refreshActive();
-      return { data: r, text: `${id} APPROVED until ${r.expiresAt} (${r.maxUses} use(s))` };
+      return { data: r, text: `${id} APPROVED until ${r.expiresAt} (${r.maxUses} use(s))${mandate ? mandateStarted(rt, a, 'the agents decide between themselves') : ''}` };
     },
   },
   // Separate approver identity: "bootstrap approve" is the human client of the approval daemon.
@@ -109,7 +125,12 @@ export const governanceCommands = {
   },
   'approval reject': {
     group: 'Governance', class: 'SENSITIVE', summary: 'Reject a pending approval (human, interactive terminal only)', usage: 'bootstrap approval reject APPROVAL_ID [--reason TEXT]',
-    async run(ctx) { const id = requireArg(ctx.args[0], 'APPROVAL_ID', this.usage); const rt = runtime(ctx); const approver = await humanApprover(ctx, id.slice(-6), `Reject ${id}`); const r = rt.approvals.reject(id, { approver, reason: ctx.flags.reason ?? '' }); return { data: r, text: `${id} REJECTED` }; },
+    async run(ctx) {
+      const id = requireArg(ctx.args[0], 'APPROVAL_ID', this.usage); const rt = runtime(ctx);
+      const approver = await humanApprover(ctx, id.slice(-6), `Reject ${id}`);
+      const r = rt.approvals.reject(id, { approver, reason: ctx.flags.reason ?? '' });
+      return { data: r, text: `${id} REJECTED${r.action === 'run.autonomy' ? mandateStarted(rt, r, 'you decide each step') : ''}` };
+    },
   },
   'approval revoke': {
     group: 'Governance', class: 'SENSITIVE', summary: 'Revoke an approval (human, interactive terminal only)', usage: 'bootstrap approval revoke APPROVAL_ID',
