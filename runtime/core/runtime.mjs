@@ -71,8 +71,8 @@ export function createRuntime(root, { env = process.env, overrides = {} } = {}) 
   const approverCfg = config.security.approver ?? {};
   if (approverCfg.mode !== undefined && !['in-process', 'daemon'].includes(approverCfg.mode)) throw new KelvyronError('VALIDATION', `security.approver.mode must be "in-process" or "daemon", not ${JSON.stringify(approverCfg.mode)}`);
   const remote = approverCfg.mode === 'daemon' ? new RemoteApprover(approverCfg) : null;
-  // Cycle 2.15: the web approval channel (passkey step-up per decision) is trusted unless the human
-  // turned it off in the global config (security.web.decisions = false). Cycle 2.16: in in-process
+  // The web approval channel (passkey step-up per decision) is trusted unless the human
+  // turned it off in the global config (security.web.decisions = false). In in-process
   // mode it is trusted only when the human accepted that risk (security.web.allowInProcessDecisions):
   // by default web decisions need the separate approver identity.
   const webChannel = config.security.web?.decisions !== false && (remote !== null || config.security.web?.allowInProcessDecisions === true);

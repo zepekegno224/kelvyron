@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Local HTTP API for the web frontend (docs/frontend-api-contract.md).
 // node:http only, no dependencies. Reads are a thin read model over the same runtime the CLI builds,
-// authorized by the bearer token or a signed-in human session. Since cycle 2.15 a small write side
+// authorized by the bearer token or a signed-in human session. A small write side
 // (runtime/api/web-layer.mjs) accepts approval decisions, mission start, follow-up and cancel, only
 // from a human web session (passkey or TOTP sign-in) with CSRF protection, and every approval
 // decision needs its own passkey assertion with user verification bound to that decision. The bearer
@@ -249,7 +249,7 @@ function runView(rt, all, run, autonomy = () => []) {
       const spent = spendOf(rt, list.map((t) => t.id));
       return { ...ap, spentUsd: spent.usd, uncostedCalls: spent.uncosted };
     })(),
-    // Phase 8: the autonomy mandate of the run (the latest one; null: the person decides) and the
+    // The autonomy mandate of the run (the latest one; null: the person decides) and the
     // deliberation of its gates (critiques, revisions, escalation), for the Objectives page.
     autonomy: (() => {
       const m = autonomy().filter((a) => a.target === `run:${run.id}`).at(-1);
@@ -346,7 +346,7 @@ function approvalView(auditRefs, a) {
     requestedBy: a.requestedBy, requestedAt: a.requestedAt, expiresAt: a.expiresAt ?? null, taskId: a.context?.taskId ?? null,
     context: a.reason ? `Requester reason (unverified): ${a.reason}` : null, auditRef: auditRefs.get(a.id) ?? null,
     decidedBy: a.approver?.name ?? null, integrity: a.integrity ?? 'UNKNOWN',
-    // Phase 8: a grant derived from a person's approval or mandate (never a decision of its own), and
+    // A grant derived from a person's approval or mandate (never a decision of its own), and
     // whether the agents decided it under that mandate.
     derivedFrom: a.approver?.derivedFrom ?? null, decidedByAgents: a.approver?.decidedBy === 'agents',
   };
@@ -362,7 +362,7 @@ function securityReport(rt, web = null) {
   const tampered = list.filter((x) => x.integrity === 'TAMPERED');
   add('approval-signatures', 'Approval record signatures', 'approvals', tampered.length ? 'FAIL' : 'PASS', tampered.length ? `${tampered.length} tampered record(s)` : `${list.length} record(s) verified`);
   // Daemon mode: the passphrase lives with the approval daemon, not in KELVYRON_HOME, so the local
-  // check would report a false failure (found by the browser e2e run, cycle 2.16).
+  // check would report a false failure (found by the browser e2e run).
   const remote = rt.approvals.remote;
   const daemon = remote ? remote.status() : null;
   const configured = remote ? daemon.ok : isApproverConfigured(rt.env);
@@ -472,7 +472,7 @@ export const LISTS = {
     load: (rt) => { const ctx = deliverableContext(rt); return { rows: deliverableGroups(rt), view: (g) => deliverableView(ctx, g) }; },
   },
   '/executions': {
-    // Runs of the AI executor (cycle 2.17): newest started first, then id descending.
+    // Runs of the AI executor: newest started first, then id descending.
     tag: 'x', dirs: [-1, -1], statuses: EXECUTION_STATUSES, status: (r) => executionView(r).status,
     key: (r) => [str0(r.startedAt), str0(r.id)],
     load: (rt) => ({ rows: rt.state.list('executions').filter((r) => r && typeof r.id === 'string'), view: (r) => executionView(r, { held: rt.executionHeld ?? (() => false) }) }),
@@ -754,7 +754,7 @@ function taskDetail(rt, id) {
   const apId = interventionApprovalId(t);
   const allApprovals = rt.approvals.list();
   const ap = apId ? allApprovals.find((a) => a.id === apId) : null;
-  // Cycle 2.17: whether the task can be started from the web UI now, and if not, why (no provider is
+  // Whether the task can be started from the web UI now, and if not, why (no provider is
   // probed), plus the AI-executor runs of the task with their attempts.
   let startability = null;
   try { startability = rt.orchestrator.startability(t, { via: 'web', tasks: ix.byId, approvals: allApprovals }); } catch { startability = null; }
@@ -1174,7 +1174,7 @@ function safeMessage(e, env) {
   return msg.slice(0, 300);
 }
 
-// web: { enabled = true, origins, rpId, secureCookies } (cycle 2.15); uiDir: built frontend to serve
+// web: { enabled = true, origins, rpId, secureCookies }; uiDir: built frontend to serve
 // (startApiServer passes frontend/dist when it exists); clock: injectable for session expiry tests.
 /**
  * Reads that do not belong to a project, answered by a server without one. Its own audit log (sign-ins,

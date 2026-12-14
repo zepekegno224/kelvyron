@@ -137,7 +137,7 @@ const loadRunningRuns = (a: Parameters<typeof pagedSelectors.tasks>[0]): Promise
 
 /**
  * Task runs of the AI executor in progress (GET /executions?status=RUNNING), one line each with the
- * provider, model and attempt; a click selects the task. Silent with a runtime older than 2.17.
+ * provider, model and attempt; a click selects the task. Silent with an older runtime.
  */
 function RunningAiRuns({ onPick }: { onPick: (taskId: string) => void }) {
   const { adapter } = useRuntime();

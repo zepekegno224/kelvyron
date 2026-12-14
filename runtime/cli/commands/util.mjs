@@ -66,7 +66,7 @@ export async function humanApprover(ctx, _confirmToken, prompt, { remote } = {})
   const passphrase = readSecretFromTty('Approver passphrase (not echoed): ');
   verifyApproverPassphrase(ctx.env, passphrase);
   // Kept on the approver (not enumerable, never stored) so that a command can re-seal the web
-  // passkey store (cycle 2.16).
+  // passkey store.
   const approver = { name: userInfo().username, channel: 'cli-tty', kind: 'human' };
   Object.defineProperty(approver, 'passphrase', { value: passphrase, enumerable: false });
   return approver;

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
-// Phase 7: fewer passkey prompts without weaker decisions (runtime/api/web-layer.mjs).
+// Fewer passkey prompts without weaker decisions (runtime/api/web-layer.mjs).
 // - Decision window (security.web.decisionWindowMinutes, default 15, in-process mode only): for that
 //   long after a passkey assertion in a session (sign-in or decision), SENSITIVE decisions in that
 //   session are recorded without a new prompt. Destructive and external requests always ask.

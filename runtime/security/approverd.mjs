@@ -7,7 +7,7 @@
 //   <home>/keys/approver-ed25519.pem   Ed25519 private key that signs grants and use receipts (0600)
 //   <home>/keys/passphrase.json        scrypt hash of the human approver passphrase (0600)
 //   <home>/state/ledger.json           every grant it issued, its uses and revocations (0600)
-//   <home>/state/provider-secrets.json provider API keys entered from the web UI (0600, cycle 2.16)
+//   <home>/state/provider-secrets.json provider API keys entered from the web UI (0600)
 //   <home>/state/secret-releases.jsonl one line per key handed to the runtime (0600, append only)
 // <home> itself must be 0700 and owned by the daemon user; the daemon refuses to start otherwise.
 // The public key (<home>/keys/approver.pub) is not secret; the install script copies it to a
@@ -47,7 +47,7 @@ const files = (home) => ({
   webauthn: join(home, 'state', 'webauthn.json'),
   secrets: join(home, 'state', 'provider-secrets.json'), releases: join(home, 'state', 'secret-releases.jsonl'),
 });
-// Releases of provider keys to the runtime (cycle 2.16): per provider at most this many per minute
+// Releases of provider keys to the runtime: per provider at most this many per minute
 // and per hour. A process in the client group can ask for a key without any human step (the runtime
 // needs keys for unattended provider calls): the limit bounds the rate and every release is logged.
 export const SECRET_RELEASE_LIMITS = Object.freeze({ perMinute: 30, perHour: 300 });
@@ -203,7 +203,7 @@ export async function startApproverDaemon({ home, socket, socketMode = 0o660, cl
     return checkAssertion(m.assertion, bindingChallenge(b));
   };
 
-  // ---- provider keys (cycle 2.16)
+  // ---- provider keys
   const loadSecrets = () => { const t = readPrivate(f.secrets, 64 * 1024); const j = t ? JSON.parse(t) : null; return j && j.version === 1 && j.secrets && typeof j.secrets === 'object' ? j : { version: 1, secrets: {} }; };
   const saveSecrets = (s) => atomicWriteJson(f.secrets, s, 0o600);
   const releases = new Map(); // provider -> [timestamps]
@@ -254,7 +254,7 @@ export async function startApproverDaemon({ home, socket, socketMode = 0o660, cl
       if (m.purpose === 'config') {
         // A provider settings change from the web UI. The daemon only proves that the user confirmed
         // exactly this change on an enrolled passkey; the serve process applies it. Key changes go
-        // through secret-set and secret-remove (the daemon stores the key itself, cycle 2.16).
+        // through secret-set and secret-remove (the daemon stores the key itself).
         if (m.binding?.change?.type !== 'SETTINGS') return { ok: false, error: 'only SETTINGS proofs are checked here; a provider key goes through secret-set or secret-remove' };
         return { ok: true, ...checkConfigProof(m) };
       }
@@ -352,7 +352,7 @@ export async function startApproverDaemon({ home, socket, socketMode = 0o660, cl
       log(`grant ${b.approvalId} ${b.action} by ${name} (${method})`);
       return { ok: true, grant: signToken(privateKey, payload) };
     },
-    // A grant covered by a parent this daemon signed for a person (phase 8, "let the agents decide";
+    // A grant covered by a parent this daemon signed for a person ("let the agents decide";
     // objective delivery 2.0.0, "one decision"). No human proof here: the person gave it when the
     // parent was granted. The parent must be valid in this ledger (not revoked, not expired), be the
     // mandate (run.autonomy on run:<runId>) or the approval of the plan and its tasks of that same run,

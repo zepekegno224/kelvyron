@@ -53,14 +53,14 @@ const COMMAND_RULES = [
   // The CLI under every name it is installed as: bootstrap, kelvyron (alias), or node .../cli/index.mjs.
   [/\b(bootstrap|kelvyron|node\s+\S*cli\/index\.mjs)\s+approval\s+(grant|approve)\b/, 'decision.approve'],
 ];
-// Read-only means read-only for every subcommand listed (audit cycle 2.10: "bootstrap task ..." used to
+// Read-only means read-only for every subcommand listed ("bootstrap task ..." used to
 // cover task create, task due, mission continue and other writes). A command line that chains,
 // pipes, redirects or substitutes is never read-only: "ls && touch x" is a write.
 const READ_ONLY_COMMANDS = /^\s*(ls|cat|head|tail|pwd|echo|grep|rg|find|wc|git\s+(status|diff|log|show|branch(\s+(-a|-r|-v|-vv|--list|--show-current|--all))*(?=\s*$)|rev-parse|remote\s+-v|worktree\s+list)|node\s+--version|npm\s+ls|(bootstrap|kelvyron)\s+(status|discover|inspect|doctor|usage|active|storage\s+status|delegation\s+status|git\s+status|(task|agent|provider|workflow|mission|deliverable|knowledge|research)\s+(list|show|runs)|approval\s+list|audit\s+(tail|verify)))(\s|$)/;
 const SHELL_COMPOSITION = /[;&|`<>\n]|\$\(/;
 // Options of otherwise read-only tools that write a file or run a program (audit A410-06):
 // git diff/log/show --output=FILE, rg --pre CMD. npm test is not read-only: it runs project scripts.
-// Cycle 2.12 (audit A411-06): rg --pre-glob, --hostname-bin (runs a program) and --hyperlink-format,
+// A411-06: rg --pre-glob, --hostname-bin (runs a program) and --hyperlink-format,
 // git --ext-diff and --textconv (run configured programs) are writes too. Quotes and backslashes are
 // removed before the check, so a quoted option ("--output=x", '--output=x', \--output) is still seen.
 // A command with shell expansion ($VAR, $'...') cannot be read this way: it is never READ_ONLY.
@@ -69,7 +69,7 @@ const unquote = (c) => String(c).replace(/["'\\]/g, '');
 const FIND_WRITES = /^\s*find\b.*\s-(delete|exec|execdir|ok|okdir|fprint\w*|fls)\b/;
 
 // ----------------------------------------------------------------------------------------------
-// Cycle 2.13 (audit A412-02): the protected rules used to match the raw text, so "git" push,
+// A412-02: the protected rules used to match the raw text, so "git" push,
 // git -C . push, git -c a=b commit, /bin/rm -rf and command rm -rf fell through to LOCAL_WRITE.
 // Every command is now parsed the way a POSIX shell splits it before ANY rule is applied:
 //   - composition (; & && | || newline, subshells, $(...) and `...`) splits it into segments, and
@@ -88,7 +88,7 @@ const FIND_WRITES = /^\s*find\b.*\s-(delete|exec|execdir|ok|okdir|fprint\w*|fls)
 // parsed (unterminated quote, unbalanced substitution), the segment is classified as
 // shell.unresolved (DESTRUCTIVE), or as git.push for git with an unknown subcommand. An unknown
 // wrapper option that might take an argument is read both ways and the more severe reading wins.
-// Cycle 2.14: a git alias stored in a config file is reached only through a non built-in
+// A git alias stored in a config file is reached only through a non built-in
 // subcommand, which is read as a push; git configuration from the environment fails closed.
 // Known limit: a script file or an interpreter (node -e, python -c) can still run anything; inside a
 // managed mission the sandbox is the boundary.
@@ -158,7 +158,7 @@ export function shellSegments(src, depth = 0) {
       if (tok && /^\d+$/.test(tok.text) && !tok.dyn) tok = null; else endTok();
       if (s[i + 1] === '(') { const e = substitutionEnd(s, i + 2, ')'); if (e < 0) { error = true; break; } subst(s.slice(i + 2, e)); i = e; continue; }
       const op0 = i; while ('<>&|-'.includes(s[i + 1] ?? 'x') && s[i + 1] !== undefined) i++;
-      // Cycle 2.14: the word of a here-string (<<<) is fed to the command as input; it is classified as
+      // The word of a here-string (<<<) is fed to the command as input; it is classified as
       // a command line of its own (bash <<< "git push"), since the raw-text fallback no longer runs.
       hereWord = s.slice(op0, i + 1) === '<<<';
       dropNext = true; continue;
@@ -192,7 +192,7 @@ const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'mksh', 'ash', 'fish
 const GIT_ARG_OPTS = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--config-env', '--super-prefix', '--attr-source']);
 const GIT_FLAG_OPTS = new Set(['-P', '-p', '--paginate', '--no-pager', '--bare', '--no-replace-objects', '--literal-pathspecs', '--glob-pathspecs', '--noglob-pathspecs', '--icase-pathspecs', '--no-optional-locks', '--no-lazy-fetch', '--exec-path', '--list-cmds', '--html-path', '--man-path', '--info-path', '--version', '--help', '--no-advice']);
 
-// Cycle 2.14 (audit A413-01): every git built-in of git 2.43 (git --list-cmds=builtins,main,others),
+// A413-01: every git built-in of git 2.43 (git --list-cmds=builtins,main,others),
 // without the third-party filter-repo and subtree. A subcommand outside this list is an alias from a
 // config file or an external git-<name> program: it can run anything, so it is read as a push.
 const GIT_KNOWN = new Set(('add am annotate apply archive bisect blame branch bugreport bundle cat-file check-attr check-ignore check-mailmap checkout checkout-index '
@@ -206,7 +206,7 @@ const GIT_KNOWN = new Set(('add am annotate apply archive bisect blame branch bu
   + 'repack replace request-pull rerere reset restore revert rev-list rev-parse rm send-pack shell sh-i18n--envsubst shortlog show show-branch show-index show-ref '
   + 'sparse-checkout stage stash status stripspace submodule submodule--helper switch symbolic-ref tag unpack-file unpack-objects update-index update-ref '
   + 'update-server-info upload-archive upload-archive--writer upload-pack var verify-commit verify-pack verify-tag version web--browse whatchanged worktree write-tree').split(' '));
-// Cycle 2.14 (audit A413-01): git reads configuration, and so aliases and program settings, from the
+// A413-01: git reads configuration, and so aliases and program settings, from the
 // environment. Any GIT_* variable set for a command is treated as a configuration override that can
 // run anything (fail closed), except these variables, which only change identity, tracing or pathspec
 // parsing and cannot name a program or another configuration source.
@@ -225,7 +225,7 @@ const ENV_EXPORTERS = new Set(['export', 'declare', 'typeset', 'readonly', 'loca
 // Rules applied to the canonical form of one segment (name, then the remaining words).
 const CANONICAL_RULES = [
   [/^git (push|send-pack|receive-pack|upload-pack|upload-archive|http-push|http-backend|shell|daemon|instaweb|imap-send|request-pull|remote-\S+|credential\S*|difftool|mergetool|web--browse)(\s|$)/, 'git.push'],
-  // Cycle 2.14 (audit A413-05): other history- and ref-changing forms.
+  // A413-05: other history- and ref-changing forms.
   [/^git reset\b.*\s--(keep|merge)(\s|$)/, 'git.history.rewrite'],
   [/^git update-ref\b.*\s(-d|--stdin)(\s|$)/, 'git.ref.delete'],
   [/^git update-ref\b/, 'git.history.rewrite'],
@@ -264,7 +264,7 @@ function classifyWords(words, depth) {
   const results = [];
   const override = (seg) => results.push({ action: 'git.config.override', class: classify('git.config.override'), segment: seg });
   while (i < words.length && ((!words[i].dyn && KEYWORDS.has(words[i].text)) || /^[A-Za-z_][A-Za-z0-9_]*\+?=/.test(words[i].text))) {
-    // Cycle 2.14 (A413-01): GIT_CONFIG_PARAMETERS=..., GIT_CONFIG_COUNT=..., GIT_EXEC_PATH=... before
+    // A413-01: GIT_CONFIG_PARAMETERS=..., GIT_CONFIG_COUNT=..., GIT_EXEC_PATH=... before
     // any command (or alone, for later commands of the line) is a git configuration override.
     if (isGitEnvOverride(words[i].text)) override(words.slice(i).map((x) => x.text).join(' '));
     i++;
@@ -275,7 +275,7 @@ function classifyWords(words, depth) {
   const name = w.text.replace(/^.*\//, '');
   const rest = words.slice(i + 1);
   if (ENV_EXPORTERS.has(name)) for (const x of rest) if (x.dyn || isGitEnvOverride(x.text)) { override([name, ...rest.map((y) => y.text)].join(' ')); break; }
-  // Cycle 2.14 (A413-02): git's own programs called directly (/usr/lib/git-core/git-push, git-commit,
+  // A413-02: git's own programs called directly (/usr/lib/git-core/git-push, git-commit,
   // git-send-pack...) are read as "git <sub>".
   if (/^git-[A-Za-z0-9]/.test(name)) return [...results, ...classifyWords([{ text: 'git', dyn: false }, { text: name.slice(4), dyn: false }, ...rest], depth + 1)];
   const recurseText = (text) => { const r = shellSegments(text, 1); const out = r.error ? [{ ...UNRESOLVED, segment: text }] : []; for (const sg of r.segments) out.push(...classifyWords(sg, depth + 1)); return out; };
@@ -290,7 +290,7 @@ function classifyWords(words, depth) {
         if (t.text === '--') { j++; break; }
         if (t.text.startsWith('-') && t.text.length > 1 && name !== 'command' || (name === 'command' && /^-[pvV]+$/.test(t.text))) {
           const opt = t.text.split('=')[0];
-          // env -S STRING splits STRING into the command and its first words. Cycle 2.14 (A413-06):
+          // env -S STRING splits STRING into the command and its first words. A413-06:
           // also the attached (-S'git push') and clustered (-iS 'git push') forms; the words after the
           // string are its operands; a string with $ or a backslash (env expands ${VAR} and \_) or from
           // an expansion is unresolved.
@@ -325,7 +325,7 @@ function classifyWords(words, depth) {
     let k = name === 'busybox' ? -1 : rest.findIndex((x) => /^-[a-zA-Z]*c[a-zA-Z]*$/.test(x.text));
     if (name === 'busybox') return [...results, ...classifyWords(rest, depth + 1)];
     if (k >= 0) { const sc = rest[k + 1]; if (!sc) return results; if (sc.dyn) return [...results, { ...UNRESOLVED, segment: sc.text }]; return [...results, ...recurseText(sc.text)]; }
-    // Cycle 2.14: a shell that reads its commands from standard input ("echo 'git push' | sh", bash -s)
+    // A shell that reads its commands from standard input ("echo 'git push' | sh", bash -s)
     // runs text the parser cannot see. It is unresolved (fail closed); a shell given a script file
     // keeps its previous reading.
     if (rest.some((x) => /^-[a-zA-Z]*s[a-zA-Z]*$/.test(x.text)) || !rest.some((x) => !x.text.startsWith('-') && !x.text.startsWith('+'))) return [...results, { ...UNRESOLVED, segment: [name, ...rest.map((x) => x.text)].join(' ') }];
@@ -339,7 +339,7 @@ function classifyWords(words, depth) {
         if (t.dyn) { branches.push({ sub: null, j }); return; }
         if (!t.text.startsWith('-')) break;
         const opt = /^-c[^-]/.test(t.text) ? '-c' : t.text.split('=')[0];
-        // Cycle 2.14 (A413-01): --config-env takes its value from the environment, unseen: override.
+        // A413-01: --config-env takes its value from the environment, unseen: override.
         if (opt === '--config-env') { override(`git ${rest.map((x) => x.text).join(' ')}`); j += t.text.includes('=') ? 1 : 2; continue; }
         if (opt === '--exec-path' && t.text.includes('=')) { override(`git ${rest.map((x) => x.text).join(' ')}`); j++; continue; }
         if (opt === '-c' && t.text.length === 2 && rest[j + 1]?.dyn) { override(`git ${rest.map((x) => x.text).join(' ')}`); j += 2; continue; }
@@ -357,7 +357,7 @@ function classifyWords(words, depth) {
       if (j >= rest.length) continue;
       if (!sub || sub.dyn) { results.push({ action: 'git.push', class: classify('git.push'), segment: `git ${rest.slice(j).map((x) => x.text).join(' ')}` }); continue; }
       const tail = rest.slice(j + 1).map((x) => x.text).join(' ');
-      // Cycle 2.14 (A413-04): "git <built-in> --help" or "-h" only prints help (an alias cannot shadow a built-in).
+      // A413-04: "git <built-in> --help" or "-h" only prints help (an alias cannot shadow a built-in).
       if (GIT_KNOWN.has(sub.text) && (tail === '--help' || tail === '-h') && aliases['*'] === undefined) continue;
       if (aliases[sub.text] !== undefined) {
         const body = aliases[sub.text];
@@ -365,7 +365,7 @@ function classifyWords(words, depth) {
         continue;
       }
       if (aliases['*'] !== undefined) results.push({ action: 'git.push', class: classify('git.push'), segment: `git ${sub.text} ${tail}` });
-      // Cycle 2.14 (A413-01): not a built-in, so an alias from a config file or an external program.
+      // A413-01: not a built-in, so an alias from a config file or an external program.
       if (!GIT_KNOWN.has(sub.text)) { results.push({ action: 'git.push', class: classify('git.push'), segment: `git ${sub.text}${tail ? ` ${tail}` : ''}` }); continue; }
       const canon = `git ${sub.text}${tail ? ` ${tail}` : ''}`;
       for (const r of [...rulesFor(canon, CANONICAL_RULES), ...rulesFor(canon, COMMAND_RULES)]) results.push({ ...r, segment: canon });
@@ -380,7 +380,7 @@ function classifyWords(words, depth) {
       }
     }
   }
-  // Cycle 2.14 (A413-04): the operands of a data-only command are text, not commands.
+  // A413-04: the operands of a data-only command are text, not commands.
   if (DATA_COMMANDS.has(name) && !(name === 'rg' && rest.some((x) => x.dyn || RG_PROGRAM_OPTS.test(x.text)))) return results;
   const canon = [name, ...rest.map((x) => x.text)].join(' ');
   for (const r of [...rulesFor(canon, CANONICAL_RULES), ...rulesFor(canon, COMMAND_RULES)]) results.push({ ...r, segment: canon });
@@ -400,7 +400,7 @@ export function classifyCommandAll(command) {
     const b = best(classifyWords(sg, 0).filter((r) => REQUIRES_APPROVAL.has(r.class) || r.action === 'decision.approve'));
     if (b) out.push(b);
   }
-  // The raw-text rules are kept for a line the parser could not read. Cycle 2.14 (A413-04): they no
+  // The raw-text rules are kept for a line the parser could not read. A413-04: they no
   // longer run on a parsed line, where they matched protected words inside arguments
   // (grep -rn "git push" docs); every parsed segment already gets the same rules on its canonical form.
   const raw = error ? best(rulesFor(cmd, COMMAND_RULES)) : null;

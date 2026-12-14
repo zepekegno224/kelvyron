@@ -29,7 +29,7 @@ export function readManifest(file) {
 }
 // The protected manifest, or the one an older version left in the workspace. Every path taken from
 // either is still confined to the project root when it is used (A46-01).
-// Destructive operations (uninstall, rollback, repair) use ONLY the protected manifest (audit A47-02):
+// Destructive operations (uninstall, rollback, repair) use ONLY the protected manifest (A47-02):
 // a manifest found in the workspace is repository-controlled and is shown for information only
 // (`{ allowWorkspace: true }`). Reinstalling writes the protected manifest.
 export function loadManifest(paths, { allowWorkspace = false } = {}) {

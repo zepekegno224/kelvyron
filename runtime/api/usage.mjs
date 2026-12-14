@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
-// GET /usage (cycle 2.15): token and cost consumption from the usage ledger (ResourceManager), per
+// GET /usage: token and cost consumption from the usage ledger (ResourceManager), per
 // provider, project, task, mission, model or day, with budgets against actuals.
 //
 // Numbers are never invented. A total is null ("not reported") when no call in the group reported
@@ -8,7 +8,7 @@
 //   reportedCostUsd   what the provider itself reported (Claude Code reports total_cost_usd; on a
 //                     subscription the CLI calls it an estimate, not a charge);
 //   estimatedCostUsd  KELVYRON's estimate from reported tokens and user-configured pricing.
-// Rows recorded before cycle 2.15 have no mission id, cache tokens or reported cost.
+// Rows recorded by an older version have no mission id, cache tokens or reported cost.
 import { terminalText } from '../core/util/terminal.mjs';
 import { redactString } from '../security/secret-redaction.mjs';
 import { SETTINGS_LIMITS } from './provider-settings.mjs';
@@ -105,7 +105,7 @@ export function usageReport(rt, q, env = process.env, sources = null) {
   for (const r of rows) { const k = keyOf(r); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r); }
   let list = [...groups.entries()].map(([key, rs]) => ({
     key: key === null ? null : clean(key),
-    label: key === null ? (q.groupBy === 'mission' ? 'No mission (direct AI calls, or recorded before 2.15)' : 'No task') : clean(q.groupBy === 'task' ? titles.get(key) ?? key : q.groupBy === 'project' && every ? names.get(key) ?? key : key),
+    label: key === null ? (q.groupBy === 'mission' ? 'No mission (direct AI calls, or recorded by an older version)' : 'No task') : clean(q.groupBy === 'task' ? titles.get(key) ?? key : q.groupBy === 'project' && every ? names.get(key) ?? key : key),
     ...totals(rs),
   }));
   if (q.groupBy === 'day') list.sort((a, b) => (a.key < b.key ? -1 : 1));

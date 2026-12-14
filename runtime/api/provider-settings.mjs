@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
-// Provider configuration from the web UI (cycle 2.15): the read model of providers with their key
+// Provider configuration from the web UI: the read model of providers with their key
 // state (never a key), and the closed list of non-secret settings the UI may change. Settings are
 // written to the human-owned global config (<KELVYRON_HOME>/config.json, never the project file);
 // keys go to the provider secret store (runtime/security/provider-secrets.mjs).
@@ -37,7 +37,7 @@ export function settingSpecs(rt) {
     { path: 'resources.maxAgentSessions', label: 'Maximum concurrent agent sessions', kind: 'int', min: 1, max: 5 },
     { path: 'resources.budgetUsd', label: 'Project budget (USD, estimated cost)', kind: 'usd', min: 0, max: SETTINGS_LIMITS.maxBudgetUsd, nullable: true },
     { path: 'providers.ai.ollama.baseUrl', label: 'Ollama host', kind: 'loopbackUrl', nullable: true },
-    // Cycle 2.17: analysis and planning tasks as read-only agent missions (approval still required).
+    // Analysis and planning tasks as read-only agent missions (approval still required).
     { path: 'providers.ai.useAgentsForAnalysis', label: 'Use agent providers for analysis and planning tasks', kind: 'choice', options: ['auto', 'always', 'never'] },
   ];
   for (const id of agentIds(rt)) {

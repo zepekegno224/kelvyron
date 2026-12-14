@@ -14,7 +14,7 @@
 //                      and revoke operations, so this process never holds a proof the daemon did
 //                      not check.
 //
-// Sessions and the sign-in limiter persist across restarts (cycle 2.16) in
+// Sessions and the sign-in limiter persist across restarts in
 // <KELVYRON_HOME>/web/sessions.json (0600): only SHA-256 hashes of session ids, never an id, with
 // an HMAC under <KELVYRON_HOME>/keys/web-session.key; a file that fails the check is ignored.
 import { randomBytes, createHash, createHmac, timingSafeEqual } from 'node:crypto';

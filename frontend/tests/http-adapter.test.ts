@@ -40,7 +40,7 @@ describe('HttpRuntimeAdapter', () => {
     expect(JSON.stringify(init.headers)).not.toMatch(/authorization/i);
   });
 
-  // Cycle 2.15: decisions are two steps (prepare the binding, confirm with a passkey). Converted from
+  // Decisions are two steps (prepare the binding, confirm with a passkey). Converted from
   // the single decideApproval({ decision, reason }) POST of the read-only era.
   const CSRF = 'csrf-token-0123456789abcdefghij';
   const human = { authenticated: true, principal: 'owner', kind: 'human', method: 'webauthn', canDecide: true, csrfToken: CSRF };
@@ -111,7 +111,7 @@ describe('HttpRuntimeAdapter', () => {
     expect(passkeys.get).not.toHaveBeenCalled();
   });
 
-  // Phase 7: inside the decision window the runtime prepares a binding without a passkey challenge.
+  // Inside the decision window the runtime prepares a binding without a passkey challenge.
   it('a windowed decision is sent without asking the authenticator, only when the binding matches', async () => {
     const binding = { v: 1, kind: 'bootstrap.web.decision', rpId: 'localhost', nonce: 'n2', issuedAt: 'a', notAfter: 'b', decision: 'APPROVE',
       approval: { id: 'apr-2', action: 'agent.execute', target: 'task:task-1', environment: 'local', scope: 'task:task-1', class: 'SENSITIVE', context: null }, grant: { expiresInMinutes: 60, maxUses: 1 }, reason: 'go ahead please' };

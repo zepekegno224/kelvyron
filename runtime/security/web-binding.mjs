@@ -44,7 +44,7 @@ export function isBinding(b) {
     && b.approval && typeof b.approval === 'object' && typeof b.reason === 'string' && canonical(b).length <= 8192);
 }
 
-// Phase 7: several pending requests approved with one passkey. The binding lists every approval it
+// Several pending requests approved with one passkey. The binding lists every approval it
 // covers (the same identity fields as one decision, in the order the person saw them) and one grant;
 // the authenticator signs the digest, so the assertion covers exactly that list.
 export const BATCH_KIND = 'bootstrap.web.batch-decision';
@@ -65,7 +65,7 @@ export function isBatchBinding(b) {
     && canonical(b).length <= 8192 * 4);
 }
 
-// Phase 8: an objective started from the web UI with "let the agents decide". The person confirms
+// An objective started from the web UI with "let the agents decide". The person confirms
 // the autonomy mandate (run.autonomy) with the passkey; the binding holds the SHA-256 of the objective
 // text, its length and the budget, so what was signed is exactly what is created.
 export const OBJECTIVE_KIND = 'bootstrap.web.objective-mandate';

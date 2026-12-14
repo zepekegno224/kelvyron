@@ -12,7 +12,7 @@ import { dateTime, relativeTime } from '../../utils/format';
 const BUTTON = 'h-8 rounded-md px-3 text-[13px] font-medium transition disabled:cursor-not-allowed disabled:opacity-40';
 
 /**
- * Phase 8: the agents decide for this objective (mandate), or they did until the person took the
+ * The agents decide for this objective (mandate), or they did until the person took the
  * decisions back. In daemon mode the mandate is first PENDING: the person approves it here. "Take back the decisions" revokes the mandate (passkey, as every revocation): what
  * was derived from it is revoked with it, and the next decisions ask the person again.
  */
@@ -68,7 +68,7 @@ export function AutonomyBanner({ run, approvals }: { run: WorkflowRun; approvals
 }
 
 /**
- * Phase 8: instead of rejecting, send the work back with a comment. At the plan, the author revises
+ * Instead of rejecting, send the work back with a comment. At the plan, the author revises
  * the plan and its tasks. At the acceptance (`work` given), the agents redo the delivered tasks the
  * person ticks, with the comment, then the work comes back for acceptance.
  */

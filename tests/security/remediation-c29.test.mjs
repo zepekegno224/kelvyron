@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
-// Regression tests for remediation cycle 2.9 (independent audit 4.8: A48-01 to A48-13).
+// Regression tests for findings A48-01 to A48-13.
 // Disposable fixtures only; servers listen on loopback, on random ports.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -112,7 +112,7 @@ test('A48-05/M17: a directory swapped after the check never keeps a write outsid
     void swap;
     assert.throws(() => confinedWrite(root, 'd/f.txt', 'x', undefined, { afterCheck: () => {
       spawnSync('rm', ['-rf', join(root, 'd')]); symlinkSync(out, join(root, 'd'));
-    } }), /outside|removed or replaced/); // cycle 2.10: the pinned directory is gone, so the write is refused before it happens
+    } }), /outside|removed or replaced/); // the pinned directory is gone, so the write is refused before it happens
     assert.deepEqual(readdirSync(out), [], 'the escaped write was removed');
   } finally { t.cleanup(); }
 });

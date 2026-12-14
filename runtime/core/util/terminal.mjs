@@ -6,12 +6,12 @@
 // than newline and tab (ESC starts escape sequences), DEL, C1 controls (U+009B is a one-character
 // CSI), bidirectional overrides and isolates, zero-width and invisible format characters, and the
 // Unicode line and paragraph separators.
-// Cycle 2.12 (audit A411-03) adds other invisible or format characters that can hide text from a
+// Also covered (A411-03): other invisible or format characters that can hide text from a
 // human reviewer: soft hyphen U+00AD, U+034F, Hangul fillers, Khmer U+17B4/U+17B5, U+180E, the
 // deprecated format controls U+206A to U+206F, interlinear annotation U+FFF9 to U+FFFB, musical
 // format controls U+1D173 to U+1D17A and the Unicode tag block U+E0000 to U+E007F. The u flag makes
 // the class match whole code points, so a tag character (a surrogate pair) is one match.
-// Cycle 2.13 (audit A412-01): the set is built from Unicode properties instead of a hand list, so
+// A412-01: the set is built from Unicode properties instead of a hand list, so
 // that a whole category cannot be missed again: every control (Cc, except newline and tab), format
 // (Cf), surrogate (Cs, a lone surrogate half), private use (Co) and default-ignorable code point
 // (variation selectors U+FE00 to U+FE0F and U+E0100 to U+E01EF, Mongolian FVS, Hangul fillers

@@ -124,9 +124,9 @@ export function applyMigration(rt, plan, { actor = 'human' } = {}) {
   return { status, backupId, results, validation, reportFile };
 }
 
-// writeFile is a test seam only (audit A49-03: the file revert path must be exercised).
+// writeFile is a test seam only (A49-03: the file revert path must be exercised).
 export function rollbackMigration(rt, backupId, { actor = 'human', writeFile = confinedWrite } = {}) {
-  // Everything is validated before the approval check and before any write (audits A46-02, A47-05,
+  // Everything is validated before the approval check and before any write (A46-02, A47-05,
   // A47-06): the id is a plain name; the backup is read from the protected directory, or from the
   // workspace with every component checked from the project root; only the fixed migration files can
   // be restored; the state checkpoint must exist. The approval is bound to this backup id.
@@ -144,8 +144,8 @@ export function rollbackMigration(rt, backupId, { actor = 'human', writeFile = c
     if (text === undefined) throw new KelvyronError('NOT_FOUND', `backup file ${f} is missing in ${backupId}; nothing restored`);
     return [f, text];
   });
-  // Every destination must be a regular file or absent, checked before anything changes (audit
-  // A48-04: a directory planted where a file is restored used to fail midway).
+  // Every destination must be a regular file or absent, checked before anything changes
+  // (A48-04: a directory planted where a file is restored used to fail midway).
   const previous = contents.map(([f]) => {
     const target = confinedPath(rt.root, f);
     let st; try { st = lstatSync(target); } catch { return [f, undefined]; }
@@ -169,7 +169,7 @@ export function rollbackMigration(rt, backupId, { actor = 'human', writeFile = c
     let stateReverted = true;
     try { rt.state.restoreCheckpoint(safety.id); } catch { stateReverted = false; }
     rt.audit.record('migration.rollback_failed', { backupId, error: String(e.message).slice(0, 300), reverted, revertFailed, stateReverted }, actor);
-    // The message says what was actually put back (audit A410-11).
+    // The message says what was actually put back (A410-11).
     const outcome = revertFailed.length || !stateReverted
       ? `was NOT fully reverted (files not restored: ${revertFailed.join(', ') || 'none'}; state restored: ${stateReverted ? 'yes' : 'no'})`
       : 'was reverted';

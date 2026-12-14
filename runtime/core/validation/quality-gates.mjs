@@ -8,7 +8,7 @@ export function gatesForTask(task, config = {}, profile = null) {
   const kinds = new Set(profile?.classification?.types ?? []);
   const gates = configured.filter((g) => !g.appliesTo || g.appliesTo.some((a) => kinds.has(a) || a === task.type || a === task.mode));
   const checks = gates.map((g) => ({ method: g.method ?? 'command', mandatory: g.mandatory !== false, gateId: g.id, ...g }));
-  // Cycle 2.14 (R-1): the task's declared test command is run by KELVYRON itself, inside the
+  // R-1: the task's declared test command is run by KELVYRON itself, inside the
   // validation sandbox on a disposable copy of the workspace, before the agent-reported criteria
   // are evaluated (INDEPENDENTLY_VERIFIED). It never runs on the host (fail closed without sandbox).
   const testCommand = typeof task.validation?.testCommand === 'string' && task.validation.testCommand.trim() ? task.validation.testCommand.trim() : null;

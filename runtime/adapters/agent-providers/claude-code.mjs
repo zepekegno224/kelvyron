@@ -19,7 +19,7 @@ const HOOK = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'in
 // sets security.allowAgentPermissionBypass (never from project config).
 export const CLAUDE_BYPASS_MODES = new Set(['bypassPermissions']);
 
-// Verification commands (cycle 2.14, campaign finding R-1). In the default acceptEdits mode Claude
+// Verification commands (campaign finding R-1). In the default acceptEdits mode Claude
 // Code asks before any Bash command, and a non-interactive mission cannot answer, so an agent could
 // not run the tests that prove its own work. Inside the KELVYRON sandbox only, a small explicit set
 // of test runners is pre-approved through --allowedTools. Trade-off: "Bash(node:*)" lets the agent

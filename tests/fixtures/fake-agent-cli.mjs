@@ -7,7 +7,7 @@
 // tested. It is NOT the real provider. First argument: "claude" or "codex".
 // Behavior: FAKE_MODE = ok | review-approve | review-reject | review-writes | slow | auth-error |
 // rate-limit | no-result | crash | analysis-invalid | analysis-writes. FAKE_AUTH = in | out.
-// FAKE_ARGS_LOG = file receiving argv lines. A read-only ANALYSIS mission (cycle 2.17) answers with
+// FAKE_ARGS_LOG = file receiving argv lines. A read-only ANALYSIS mission answers with
 // the work output of the AI path (summary, content, findings, criteria) and changes nothing.
 // FAKE_PROMPT_LOG = file receiving the mission prompt.
 import { readFileSync, writeFileSync, appendFileSync, mkdirSync } from 'node:fs';

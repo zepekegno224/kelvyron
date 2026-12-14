@@ -8,7 +8,7 @@
 // Tab and newline are kept (they are visible as layout). Ids used for API calls are not changed;
 // only display copies go through this function.
 
-// Cycle 2.14 (audit A413-03): the set is the backend one (runtime/core/util/terminal.mjs), built
+// The set (A413-03) is the backend one (runtime/core/util/terminal.mjs), built
 // from Unicode properties: every control (Cc) except tab and newline, format (Cf), lone surrogate
 // half (Cs), private use (Co), line and paragraph separator (Zl, Zp), default-ignorable code point
 // (variation selectors, Mongolian FVS, Hangul fillers, U+034F, U+00AD, tags), noncharacters, and the

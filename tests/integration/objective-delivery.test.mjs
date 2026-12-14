@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
-// Objective delivery (phase 3, 2.0.0 since phase 7): the default GENERIC workflow plans the objective,
+// Objective delivery (workflow version 2.0.0): the default GENERIC workflow plans the objective,
 // breaks the plan into tasks, shows the plan and the task list to a person in one decision
 // (plan-and-tasks-approval gate), creates the approved tasks in the run with their agents and
 // dependencies, runs them by itself (autopilot) and ends with a human acceptance gate. That one

@@ -37,7 +37,7 @@ export class ResourceManager {
   record({ provider, model, taskId, missionId, purpose, usage, pricing, durationMs, outcome, kind = 'ai' }) {
     const cost = this.estimateCost(usage, pricing);
     // Cache tokens and a cost reported by the provider itself are kept as reported (null when not
-    // reported; never derived). Recorded since cycle 2.15, with the mission id of agent runs.
+    // reported; never derived). Recorded with the mission id of agent runs (older rows have neither).
     const num = (v) => (Number.isFinite(v) && v >= 0 ? v : null);
     const entry = { id: newId('use'), at: now(), kind, provider, model, taskId: taskId ?? null, missionId: missionId ?? null, purpose: purpose ?? null, durationMs, outcome,
       inputTokens: usage?.inputTokens ?? null, outputTokens: usage?.outputTokens ?? null,
@@ -63,7 +63,7 @@ export class ResourceManager {
     return { calls: rows.length, byProvider: agg('provider'), byTask: agg('taskId'), byModel: agg('model'),
       estimatedCostUsd: Math.round(known * 1e6) / 1e6, uncostedCalls: rows.filter((r) => r.estimatedCostUsd == null).length,
       // The cost a provider reported itself (Claude Code does; on a subscription it is an estimate by
-      // the provider, not a charge), kept apart from KELVYRON's own estimate (cycle 2.17).
+      // the provider, not a charge), kept apart from KELVYRON's own estimate.
       reportedCostUsd: Math.round(rows.reduce((s, r) => s + (Number.isFinite(r.reportedCostUsd) ? r.reportedCostUsd : 0), 0) * 1e6) / 1e6,
       reportedCostCalls: rows.filter((r) => Number.isFinite(r.reportedCostUsd)).length,
       note: 'estimatedCostUsd is computed by KELVYRON only from reported tokens and configured pricing; reportedCostUsd is what providers reported themselves.' };

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
-// Cycle 2.17 (found by the live web task-run check): token COUNTS are not credentials, and the CLI
+// Found by the live web task-run check: token COUNTS are not credentials, and the CLI
 // usage summary reports the cost a provider reported itself, apart from Bootstrap's estimate.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

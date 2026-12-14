@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
-// HTTP client for the web write side tests (cycle 2.15): a cookie jar, the browser headers a page on
+// HTTP client for the web write side tests: a cookie jar, the browser headers a page on
 // the allowed origin would send (Origin, Sec-Fetch-Site, X-Bootstrap-Intent, X-CSRF-Token), and an
 // SSE reader. Every header can be removed or overridden per call to test refusals.
 import { request } from 'node:http';

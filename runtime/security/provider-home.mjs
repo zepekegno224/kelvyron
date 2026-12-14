@@ -45,7 +45,7 @@ export function createMissionHome() {
 // declared credential cannot be provided safely.
 // The one environment passthrough policy (audit N-11), used for agents and for workspace-derived
 // commands alike: a listed name (or PREFIX*) is passed only if it is not on the never-pass list.
-// Cycle 2.14 (campaign S-2): a wildcard (PREFIX*) never matches a secret-like name or a host Claude
+// Campaign finding S-2: a wildcard (PREFIX*) never matches a secret-like name or a host Claude
 // Code session variable; such a variable passes only when listed by its exact name. Host Claude Code
 // variables carrying a credential (CLAUDE_CODE_*TOKEN*, *KEY*, *SECRET*) pass only when the provider
 // profile itself declares them (explicit allowlist: CLAUDE_CODE_OAUTH_TOKEN for claude-code).

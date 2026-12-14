@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
-// Test worker (Cycle 2.15): takes the workspace lease exactly as MissionService does
+// Test worker: takes the workspace lease exactly as MissionService does
 // (acquireWorkspaceLease: per-user lock plus the workspace writer lock), with the KELVYRON_HOME
 // and KELVYRON_LOCK_DIR of its own environment, holds it, and reports the interval.
 // argv: workspace holdMs [mode]   mode: hold (default) | crash (print LOCKED, wait to be killed)

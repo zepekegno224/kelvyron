@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
-// Phase 5, visible governance: the audit log itself (paged, filtered by type, actor and run), its
+// Visible governance: the audit log itself (paged, filtered by type, actor and run), its
 // integrity check, decisions and operational memory (knowledge store), and the Execution Guard rules
 // with the global pre-authorizations. Read only, behind the bearer token, redacted like every body.
 import { test, before, after } from 'node:test';

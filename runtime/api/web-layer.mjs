@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
-// Write side of the local API (cycle 2.15): human web sessions, approval decisions with a passkey
+// Write side of the local API: human web sessions, approval decisions with a passkey
 // step-up per decision, mission start, follow-up and cancel, and the authenticated SSE stream.
 // docs/security.md "Web authentication and decisions" and docs/frontend-api-contract.md.
 //
@@ -62,7 +62,7 @@ const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/;
 const AGENT_ENV = ['KELVYRON_SANDBOX', 'BOOTSTRAP_SANDBOX', 'KELVYRON_BROKER_SOCKET', 'BOOTSTRAP_BROKER_SOCKET', 'CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'KELVYRON_MISSION_ID', 'BOOTSTRAP_MISSION_ID', 'KELVYRON_AGENT_SESSION', 'BOOTSTRAP_AGENT_SESSION', 'CODEX_SANDBOX', 'CODEX_SANDBOX_NETWORK_DISABLED', 'CODEX_THREAD_ID'];
 
 export class HttpError extends Error {
-  // body: extra top-level fields of the error answer (cycle 2.17: the startability of a task that
+  // body: extra top-level fields of the error answer (the startability of a task that
   // cannot be started), next to { error: { code, message } }.
   constructor(status, code, message, headers = {}, body = null) { super(message); this.status = status; this.code = code; this.headers = headers; this.body = body; }
 }
@@ -115,7 +115,7 @@ const fileSize = (file) => { try { const st = lstatSync(file); return st.isFile(
 // ------------------------------------------------------------------ audit to live events
 
 const SAFE = ['id', 'taskId', 'runId', 'missionId', 'workflowId', 'action', 'target', 'status', 'from', 'to', 'class', 'environment', 'provider', 'decision', 'exitCode', 'errorClass'];
-// Extra fields of the execution progress events (cycle 2.17); reason and errors are already
+// Extra fields of the execution progress events; reason and errors are already
 // redacted and shortened when recorded, and cut again below.
 const EXECUTION_SAFE = ['executionId', 'model', 'attempt', 'maxAttempts', 'role', 'executor', 'mode', 'reason', 'durationMs', 'attempts', 'approvalId', 'by'];
 const SUBJECTS = ['id', 'missionId', 'taskId', 'runId']; // the record's own id first (mission, task, approval)
@@ -160,7 +160,7 @@ export function createWebLayer({ root, served = root, env = process.env, overrid
   try { cfgRt = runtime(); } catch (e) { log(`web authentication unavailable: ${e?.code ?? 'ERROR'}`); }
   const webCfg = cfgRt?.config.security?.web ?? {};
   const remote = cfgRt?.approvals?.remote ?? null;
-  // Cycle 2.16: in in-process mode, web decisions and provider key changes are off unless the human
+  // In in-process mode, web decisions and provider key changes are off unless the human
   // accepted the in-process risk (security.web.allowInProcessDecisions, global config, default false).
   const daemonRequired = !remote && webCfg.allowInProcessDecisions !== true;
   const decisionsEnabled = webCfg.decisions !== false && !daemonRequired;
@@ -181,7 +181,7 @@ export function createWebLayer({ root, served = root, env = process.env, overrid
   if (!remote) Object.defineProperty(authority, 'origins', { get: localOrigins, configurable: true });
   const principal = (() => { try { return userInfo().username.replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 64) || 'owner'; } catch { return 'owner'; } })();
   const stepUps = new Map();
-  // Phase 7, decision window (in-process mode only): for security.web.decisionWindowMinutes after a
+  // Decision window (in-process mode only): for security.web.decisionWindowMinutes after a
   // passkey assertion in a session (sign-in or a decision), SENSITIVE decisions in that session are
   // recorded without a new passkey prompt. Destructive and external requests always ask, a window is
   // never extended by a decision it allowed, and it lives in memory only (a restart closes it). In
@@ -246,10 +246,10 @@ export function createWebLayer({ root, served = root, env = process.env, overrid
       mode: authority.mode, rpId: (() => { try { return authority.rpId; } catch { return null; } })(), enrolled: list.length > 0, credentials: list.length,
       enrollmentOpen: enrollmentOpen(env, clock()), totp: authority.totpEnabled(), passphraseConfigured: authority.passphraseConfigured(),
       decisions: decisionsEnabled, signedIn: Boolean(rec),
-      // Phase 7: minutes of the decision window (0: off or daemon mode), and until when this session's is open.
+      // Minutes of the decision window (0: off or daemon mode), and until when this session's is open.
       decisionWindowMinutes: authority.mode === 'in-process' && decisionsEnabled ? windowMin : 0,
       decisionWindowUntil: rec && windowOpen(rec.hash) ? new Date(windows.get(rec.hash)).toISOString() : null,
-      // Cycle 2.16: the in-process passkey store is sealed with a key derived from the approver
+      // The in-process passkey store is sealed with a key derived from the approver
       // passphrase; LOCKED means the first passkey sign-in after a start also needs the passphrase.
       storeIntegrity: integrity, storeLocked: integrity === 'LOCKED',
       approverDaemonRequired: daemonRequired, readOnlyReason: daemonRequired ? DAEMON_REQUIRED : null, installSteps: daemonRequired ? [...APPROVER_INSTALL_STEPS] : [],
@@ -450,7 +450,7 @@ export function createWebLayer({ root, served = root, env = process.env, overrid
     return { ...approvalView(fresh, runtime()), workflowResumed };
   }
 
-  // Phase 7: several pending requests approved with one confirmation. In-process mode only (in
+  // Several pending requests approved with one confirmation. In-process mode only (in
   // daemon mode the approver signs each grant). Every request is checked before anything is granted;
   // destructive ones are refused (they are always decided one by one). One passkey assertion signs
   // the exact list, or none when every request is SENSITIVE and the decision window is open.
@@ -563,7 +563,7 @@ export function createWebLayer({ root, served = root, env = process.env, overrid
     return entry;
   }
 
-  // Cycle 2.17: agent tasks, AI-provider tasks (or their read-only agent mission) and decision gates
+  // Agent tasks, AI-provider tasks (or their read-only agent mission) and decision gates
   // can be started; a task that cannot start gets 409 NOT_STARTABLE with the precise reason and what
   // blocks it (startability), instead of a generic refusal.
   const startabilityView = (st) => Object.fromEntries(STARTABILITY_KEYS.map((k) => [k, st[k] ?? null]));
@@ -708,7 +708,7 @@ export function createWebLayer({ root, served = root, env = process.env, overrid
     const st = pilotFor().pause(id, `web:${principal}`, 'paused from the web UI');
     return { status: 'PAUSED', runId: id, startedAt: null, readyTaskIds: [], autopilot: st, reason: null };
   }
-  // ---------------------------------------------------------------- objectives (phase 8)
+  // ---------------------------------------------------------------- objectives
 
   // A person starts an objective from the web UI. With "let the agents decide" (agentsDecide) they
   // also grant the autonomy mandate of the new run (run.autonomy, SENSITIVE). In-process mode: confirmed

@@ -31,7 +31,7 @@ function useWriteGate(agentsDecide: boolean): string | null {
 }
 
 /**
- * Phase 8: give KELVYRON a new objective from the web UI. "Let the agents decide between themselves"
+ * Give KELVYRON a new objective from the web UI. "Let the agents decide between themselves"
  * (checked by default) grants the agents a mandate for this objective, confirmed with the passkey or
  * by the passkey used less than a few minutes ago: a critic reviews the plan and the tasks, the author
  * revises them, and the person is asked only when they do not agree.

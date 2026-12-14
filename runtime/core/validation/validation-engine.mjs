@@ -25,7 +25,7 @@ const METHODS = {
 
   // Output must report each acceptance criterion with met=true and non-empty evidence. Self-reported
   // success without evidence is not accepted.
-  // Cycle 2.14 (R-1): with independentGate set (the task's declared test command, run by KELVYRON
+  // R-1: with independentGate set (the task's declared test command, run by KELVYRON
   // in the validation sandbox before this check), a criterion the agent reported unmet while that
   // command PASSED is not a hard FAIL: the agent may simply have been unable to run it. The result
   // is UNKNOWN (human review), never PASS. A FAILED test command fails the task on its own.

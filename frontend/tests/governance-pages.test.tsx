@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
-// Phase 5, visible governance: the audit log and its integrity check, decisions and operational
+// Visible governance: the audit log and its integrity check, decisions and operational
 // memory, and the Execution Guard rules, read only, from GET /audit, /audit/integrity, /knowledge
 // and /policies (demo data and the HTTP adapter).
 import { describe, expect, it } from 'vitest';

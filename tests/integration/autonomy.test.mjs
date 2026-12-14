@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
-// Autonomy (phase 8): with "let the agents decide", a person grants an autonomy mandate for one
+// Autonomy: with "let the agents decide", a person grants an autonomy mandate for one
 // objective. The agents then decide between themselves: a critic reviews the plan and the task list,
 // the author revises them, and the person is asked only when they do not agree after two revisions.
 // A person can send the plan, or the delivered work, back with a comment instead of rejecting it. Every step the agents take

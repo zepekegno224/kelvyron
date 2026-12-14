@@ -6,7 +6,7 @@ import { Mono } from '../shared/Card';
 import { visibleText } from '../../utils/visible';
 
 /**
- * Cycle 2.16. In the default in-process approver mode, web approval decisions and provider key
+ * In the default in-process approver mode, web approval decisions and provider key
  * changes are read-only: any program running as the same account could add its own passkey to a
  * store it can write. This notice says so and gives the exact commands to install the separate
  * approver identity, as the runtime sent them.

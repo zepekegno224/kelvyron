@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
-// End-to-end check of starting an analysis task from the web UI (cycle 2.17). NOT part of "npm test".
+// End-to-end check of starting an analysis task from the web UI. NOT part of "npm test".
 //
 // Same harness as web-e2e.mjs (headless Chrome over CDP, CDP virtual authenticator, approval daemon
 // under a private temp home, everything in one temp directory, browser limited to localhost). The

@@ -100,7 +100,7 @@ export function diffManifests(before, after, { sensitiveExtra = [] } = {}) {
   const execBit = (p) => { const e = after.entries.get(p); const b = before.entries.get(p); return e?.type === 'file' && (e.mode & 0o111) !== 0 && (!b || (b.mode & 0o111) === 0 || b.sha !== e.sha || b.sig !== e.sig); };
   const sensitive = files.filter((p) => isSensitivePath(p, sensitiveExtra) || execBit(p) || special.includes(p));
   if (before.truncated || after.truncated) sensitive.push('[manifest incomplete]');
-  // Directory entries among the changes (cycle 2.14): a directory the agent created to hold its
+  // Directory entries among the changes: a directory the agent created to hold its
   // scoped files is matched against the scope as a directory, not as a file.
   const dirs = files.filter((p) => (after.entries.get(p) ?? before.entries.get(p))?.type === 'dir');
   return { changed: files.length > 0, added, deleted, modified, renamed, files, dirs, sensitive, special,

@@ -21,7 +21,7 @@
 //     runtime/security/provider-home.mjs; the user's real provider directories are never mounted;
 //   - the mission workspace writable (read-only for read-only missions and for validation); .git
 //     always read-only; other missions' worktrees read-only; the workspace writer lock directory
-//     (.bootstrap/workspace-lock, Cycle 2.15) read-only;
+//     (.bootstrap/workspace-lock) read-only;
 //   - KELVYRON_HOME (keys, protected state, audit) hidden last, so no bind can re-expose it;
 //   - --die-with-parent: nothing outlives the orchestrator.
 // A self-test runs the real sandbox with a probe of every vector listed in docs/security.md; the
@@ -150,7 +150,7 @@ export function buildSandbox({ command, args = [], cwd, projectRoot, home, readO
     const wtDir = join(root, name, 'worktrees');
     if (existsSync(wtDir) && under(wtDir, ws) && !under(ws, wtDir)) bind('--ro-bind', wtDir);
   }
-  // Workspace writer lock of a non-git workspace (Cycle 2.15, security/workspace-writer-lock.mjs):
+  // Workspace writer lock of a non-git workspace (security/workspace-writer-lock.mjs):
   // read-only, so the agent can neither forge, replace nor delete it, and its parent folder is a
   // mount point, so neither can be renamed away and recreated. (The lock of a git workspace or
   // worktree lives under a .git directory, read-only below.) Only real directories are bound.

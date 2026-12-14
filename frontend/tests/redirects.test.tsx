@@ -102,8 +102,8 @@ describe('sidebar', () => {
     for (const l of ['Home', 'Objectives', 'Control center', 'Projects', 'Workflows', 'Tasks', 'Agents', 'Approvals', 'Security', 'Activity', 'Audit', 'Decisions', 'Policies', 'Providers', 'Usage', 'Settings']) {
       expect(labels.some((x) => x?.startsWith(l))).toBe(true);
     }
-    // Cycle 2.15: the Usage page was added to the sidebar (was 11 entries). Phase 5: Audit, Decisions
-    // and Policies were added to Govern (was 12 entries). Phase 6: Objectives in Pilot (was 15).
+    // The Usage page was added to the sidebar (was 11 entries), then Audit, Decisions and Policies
+    // to Govern (was 12 entries), then Objectives to Pilot (was 15).
     expect(labels).toHaveLength(16);
     for (const gone of ['Executions', 'Deliverables', 'Overview', 'Console', 'Brief', 'Workflow Designer', 'Dependency Explorer', 'Execution Center', 'Deliverables Center']) {
       expect(labels.some((x) => x?.includes(gone))).toBe(false);

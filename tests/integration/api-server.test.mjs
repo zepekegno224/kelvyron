@@ -54,9 +54,9 @@ test('runtime status and session shapes', async () => {
   const s = (await call('/api/v1/runtime/status')).json;
   assert.equal(s.version, '0.1.0'); assert.equal(s.available, true);
   assert.equal(s.storage, 'file'); assert.equal(s.interactionModel, 'CLI_FIRST');
-  // Cycle 2.15 (converted from the read-only shape): events, web decisions and missions are offered;
-  // agent questions are not supported by the runtime. Cycle 2.17 (converted): taskRuns and executionCancel.
-  // Cycle 2.16 (behaviour change, converted): in the default in-process approver mode web decisions
+  // Converted from the read-only shape: events, web decisions and missions are offered; agent
+  // questions are not supported by the runtime. taskRuns and executionCancel are offered too.
+  // Behaviour change (converted): in the default in-process approver mode web decisions
   // are read-only until the separate approver identity is installed (or the risk is accepted with
   // security.web.allowInProcessDecisions).
   // Agent questions are answered through the web layer (POST /tasks/{id}/answer); without it, not at all.
@@ -142,7 +142,7 @@ test('read endpoints are GET and HEAD only; a bearer token never decides an appr
   }
   const head = await call('/api/v1/tasks', { method: 'HEAD' });
   assert.equal(head.status, 200); assert.equal(head.text, '');
-  // Cycle 2.15 (converted from 501 APPROVAL_DECISIONS_DISABLED): decisions exist, but only for a
+  // Converted from 501 APPROVAL_DECISIONS_DISABLED: decisions exist, but only for a
   // human web session with a passkey step-up; the bearer token gets 401 SESSION_REQUIRED.
   const d = await call('/api/v1/approvals/apr-abc-123/decision', { method: 'POST', headers: { 'X-Bootstrap-Intent': 'approval-decision', 'Content-Type': 'application/json' }, body: '{"decision":"APPROVE","reason":"looks fine"}' });
   assert.equal(d.status, 401); assert.equal(d.json.error.code, 'SESSION_REQUIRED');
@@ -153,7 +153,7 @@ test('read endpoints are GET and HEAD only; a bearer token never decides an appr
   // Nothing was approved.
   assert.equal((await call('/api/v1/approvals')).json.items[0].status, 'PENDING');
   assert.equal((await call('/api/v1/tasks', { headers: { 'Content-Length': '5' }, body: 'hello' })).status, 413);
-  // Cycle 2.15 (converted from 501): the event stream exists; without credentials it is refused.
+  // Converted from 501: the event stream exists; without credentials it is refused.
   assert.equal((await call('/api/v1/events', { token: null })).status, 401);
   assert.equal((await call('/api/v1/nope')).status, 404);
   assert.equal((await call('/api/v1/../etc/passwd')).status, 404);
@@ -196,7 +196,7 @@ test('token file is 0600, not printed, server binds loopback by default and refu
   assert.equal(existsSync(s.tokenFile), false, 'token removed on shutdown');
   await assert.rejects(startApiServer({ root: ws.dir, env, host: '0.0.0.0', port: 0 }), /non-loopback/);
   const r = cli(['serve', '--host', '0.0.0.0', '--port', '0'], { cwd: ws.dir, env });
-  // Since cycle 2.9 (A48-07) there is no remote mode at all, not even with a flag.
+  // Since A48-07 there is no remote mode at all, not even with a flag.
   assert.equal(r.code, 2); assert.match(r.err, /local only/);
   assert.equal(cli(['serve', '--host', '0.0.0.0', '--port', '0', '--allow-remote'], { cwd: ws.dir, env }).code, 2);
   const agent = cli(['serve', '--port', '0'], { cwd: ws.dir, env: { ...env, CLAUDECODE: '1' } });

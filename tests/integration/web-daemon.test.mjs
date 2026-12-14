@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
-// Web decisions in daemon mode (cycle 2.15): the approval daemon owns the passkeys, issues every
+// Web decisions in daemon mode: the approval daemon owns the passkeys, issues every
 // challenge and verifies every assertion itself; a grant is signed only after the daemon checked a
 // passkey proof over exactly that grant. The daemon runs as the SAME user here (separate identity
 // simulated with a private temp home and insecureAllowSameUid, as in approver-identity.test.mjs).
@@ -157,7 +157,7 @@ test('daemon mode: a provider key change is confirmed by a daemon-verified passk
   assert.equal(r.status, 200, r.text);
   assert.ok(!r.text.includes(KEY) && !bad.text.includes(KEY));
   assert.equal(r.json.providers.find((p) => p.id === 'openai').key.stored, true);
-  // The daemon only checks config bindings for the config purpose. Cycle 2.16: a key change never
+  // The daemon only checks config bindings for the config purpose. A key change never
   // goes through webauthn-assert (the daemon stores the key itself through secret-set).
   const remote = rt().approvals.remote;
   const ch = remote.webauthnChallenge('config');

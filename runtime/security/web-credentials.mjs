@@ -7,7 +7,7 @@
 // read with the bounded regular-file reader and changed under a cross-process lock. Sandboxed
 // agents cannot see KELVYRON_HOME.
 //
-// Seal (cycle 2.16). The passkey public keys and the TOTP secret are covered by an HMAC whose key is
+// Seal. The passkey public keys and the TOTP secret are covered by an HMAC whose key is
 // derived from the approver passphrase (scrypt, salt in the store). The key is never written to
 // disk: the serve process learns it when the human types the passphrase (enrollment, or the first
 // passkey sign-in after a start) and keeps it in memory. Adding a passkey, or a TOTP secret, to the
@@ -87,7 +87,7 @@ const needsSeal = (s) => (s.credentials?.length ?? 0) > 0 || Boolean(s.totp?.sec
 
 /**
  * Integrity of the store: EMPTY (nothing that grants sign-in), UNSEALED (passkeys or TOTP but no seal:
- * a store from before cycle 2.16, or a seal removed by someone), LOCKED (sealed, key not known in this
+ * a store from an older version, or a seal removed by someone), LOCKED (sealed, key not known in this
  * process), VALID or TAMPERED.
  */
 export function storeIntegrity(s, key = null) {
@@ -113,7 +113,7 @@ export function openSeal(s, passphrase) {
 /** Error for a store that cannot be used to verify a passkey (or TOTP) right now. */
 export function sealError(state) {
   if (state === 'LOCKED') return new KelvyronError('LOCKED', 'The passkey store is locked since the server started: sign in again with a passkey and your approver passphrase to unlock it.');
-  if (state === 'UNSEALED') return new KelvyronError('INTEGRITY', 'The passkey store is not sealed (created before cycle 2.16, or its seal was removed). Review the passkeys with "kelvyron web credentials list", then run "kelvyron web credentials seal" in your terminal.');
+  if (state === 'UNSEALED') return new KelvyronError('INTEGRITY', 'The passkey store is not sealed (created by an older version, or its seal was removed). Review the passkeys with "kelvyron web credentials list", then run "kelvyron web credentials seal" in your terminal.');
   return new KelvyronError('INTEGRITY', 'The passkey store fails its seal check: a passkey or the TOTP secret was added or changed without the approver passphrase. Every passkey is refused. Review "kelvyron web credentials list", revoke what you do not recognise, then run "kelvyron web credentials seal".');
 }
 

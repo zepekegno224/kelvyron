@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
-// Test worker (Cycle 2.15): one complete writing mission (MissionService.execute, real sandbox,
+// Test worker: one complete writing mission (MissionService.execute, real sandbox,
 // hostile fixture agent in "concurrent" mode) on a shared workspace, run by a separate Bootstrap
 // process with its own KELVYRON_HOME and KELVYRON_LOCK_DIR (taken from the environment).
 // argv: workspace name holdMs. Prints one JSON line: status, agent report, workspace audit events.

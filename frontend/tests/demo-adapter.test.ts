@@ -13,7 +13,7 @@ describe('DemoRuntimeAdapter', () => {
 
   it('refuses approval decisions, sign-in and mission actions, and never changes approval state', async () => {
     const before = await demo.listApprovals();
-    // Cycle 2.15: decideApproval became prepareDecision + confirmDecision.
+    // decideApproval became prepareDecision + confirmDecision.
     await expect(demo.prepareDecision({ approvalId: before[0].id, decision: 'APPROVE', reason: 'test' })).rejects.toBeInstanceOf(OperationUnavailableError);
     await expect(demo.signInWithPasskey()).rejects.toBeInstanceOf(OperationUnavailableError);
     await expect(demo.startTaskMission('task-sd-implement')).rejects.toBeInstanceOf(OperationUnavailableError);

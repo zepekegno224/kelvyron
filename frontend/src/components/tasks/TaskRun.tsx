@@ -170,10 +170,10 @@ export function StartReason({ s, onSelect, id }: { s: TaskStartability; onSelect
 }
 
 /**
- * Start, retry and follow a task from the web (cycle 2.17): the live run when one is under way, else
+ * Start, retry and follow a task from the web: the live run when one is under way, else
  * a Start button that is disabled with the runtime's precise reason (dependencies, pending approval,
  * already running, CLI-only...) instead of failing silently, then the last run's outcome history.
- * With a runtime older than 2.17 (no startability), the earlier agent-only button is shown.
+ * With an older runtime (no startability), the earlier agent-only button is shown.
  */
 /**
  * The question an agent asked instead of guessing. Open: the person answers here and the agent's

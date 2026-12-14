@@ -117,7 +117,7 @@ export const governanceCommands = {
       const p2 = readSecretFromTty('Repeat: ');
       if (p1 !== p2) throw new KelvyronError('INVALID_INPUT', 'The two entries differ; nothing was changed');
       setApproverPassphrase(ctx.env, p1);
-      // Cycle 2.16: the web passkey store is sealed with a key derived from this passphrase. A seal
+      // The web passkey store is sealed with a key derived from this passphrase. A seal
       // that opens with the current passphrase is moved to the new one; any other state is left as it
       // is and reported (it is re-sealed only by "kelvyron web credentials seal", after review).
       const web = resealWebStore(ctx.env, current, p1);

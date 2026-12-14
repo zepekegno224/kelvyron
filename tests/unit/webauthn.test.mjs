@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
-// Zero-dependency WebAuthn, CBOR, TOTP and decision-binding primitives (cycle 2.15).
+// Zero-dependency WebAuthn, CBOR, TOTP and decision-binding primitives.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, sign, createHash } from 'node:crypto';

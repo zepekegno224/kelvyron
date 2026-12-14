@@ -11,7 +11,7 @@ import { TERMINAL_UNSAFE } from '../core/util/terminal.mjs';
 
 export const APPROVAL_STATUS = Object.freeze({ PENDING: 'PENDING', APPROVED: 'APPROVED', REJECTED: 'REJECTED', REVOKED: 'REVOKED', CONSUMED: 'CONSUMED' });
 export const TRUSTED_CHANNELS = Object.freeze(['cli-tty']);
-// The web channel (cycle 2.15): set only by the API server after a passkey step-up over the exact
+// The web channel: set only by the API server after a passkey step-up over the exact
 // decision (runtime/api/server.mjs). Trusted unless security.web.decisions is false (global config).
 export const WEB_CHANNEL = 'web-webauthn';
 const MAX_EXPIRY_MIN = 7 * 24 * 60;
@@ -104,9 +104,9 @@ export class ApprovalEngine {
 
   // Derived grants: authority a human gave once, used by the orchestrator for the steps it covers.
   // Two parents, both granted by a human through a trusted channel, both bound to one run:
-  // - the approval of the plan and its tasks (objective delivery 2.0.0, phase 7):
+  // - the approval of the plan and its tasks (objective delivery 2.0.0):
   //   decision.approve on gate:<run>:plan-and-tasks-approval;
-  // - the autonomy mandate (phase 8, "let the agents decide"): run.autonomy on run:<run>, given when
+  // - the autonomy mandate ("let the agents decide"): run.autonomy on run:<run>, given when
   //   the objective is started, valid until it expires or is revoked (revoking it revokes every grant
   //   derived from it).
   // What a child may be (DERIVABLE below): agent.execute on one task, ai.invoke.remote on one
@@ -259,7 +259,7 @@ const sameContext = (a, b) => (a?.taskId ?? null) === (b?.taskId ?? null) && (a?
 // Approval request fields are displayed to the human in the trusted terminal. Any control
 // character (newline, carriage return, ANSI escape...) could forge prompt lines, so it is refused.
 const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/;
-// Cycle 2.12 (audit A411-03): every character the terminal filter treats as unsafe (invisible format
+// A411-03: every character the terminal filter treats as unsafe (invisible format
 // characters, Unicode tags...) is refused as well, so no requester text can hide words from the human.
 const UNSAFE_ONE = new RegExp(TERMINAL_UNSAFE.source, 'v');
 export function checkFields({ action, target, environment, scope, reason, requestedBy }) {

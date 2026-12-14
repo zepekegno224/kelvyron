@@ -30,7 +30,7 @@ export const DEFAULTS = Object.freeze({
   providers: {
     ai: {
       order: ['anthropic', 'openai', 'gemini', 'xai', 'ollama'],
-      // Cycle 2.17: who executes analysis and planning tasks when no AI provider has an API key.
+      // Who executes analysis and planning tasks when no AI provider has an API key.
       // auto: an authenticated agent provider (read-only mission) before a local model; always: an
       // agent provider only; never: the AI provider layer only. docs/provider-reference.md.
       useAgentsForAnalysis: 'auto',
@@ -282,7 +282,7 @@ export function setProjectConfig(root, path, value, { env } = {}) {
   return cfg;
 }
 
-// Cycle 2.13 (audit A412-05, residual A45-06): "config trust" shows the raw file, but JSON.parse
+// A412-05 (residual A45-06): "config trust" shows the raw file, but JSON.parse
 // keeps the LAST value of a duplicated key, so a reviewer could read one qualityGates block while
 // another one is what runs. effectiveExecutableSettings parses the bytes the way KELVYRON does and
 // lists every executable setting that would apply (quality gate commands, and every command, args,

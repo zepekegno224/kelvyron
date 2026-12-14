@@ -39,7 +39,7 @@ export const ERROR_CLASSES = ['NOT_INSTALLED', 'AUTH', 'RATE_LIMIT', 'BUDGET', '
 // Only provider-side transient failures are retryable. Agent errors may have changed files already.
 const RETRYABLE = new Set(['RATE_LIMIT', 'PROVIDER_ERROR']);
 
-// Result block of a read-only analysis mission (cycle 2.17): the same structured output the AI
+// Result block of a read-only analysis mission: the same structured output the AI
 // provider path requires (core/orchestrator/work-schema.mjs WORK_SCHEMA), validated the same way.
 export const ANALYSIS_RESULT_TEMPLATE = '{"summary": "one paragraph", "content": "the deliverable in Markdown", "findings": [{"statement": "...", "level": "ASSUMPTION", "sourceId": "only when a SOURCES entry supports it", "confidence": "low|medium|high", "limitations": "..."}], "assumptions": ["..."], "recommendations": ["..."], "openQuestions": ["..."], "researchPlan": ["..."], "criteria": [{"criterion": "<criterion text>", "met": true, "evidence": "which section of content shows it"}]}';
 

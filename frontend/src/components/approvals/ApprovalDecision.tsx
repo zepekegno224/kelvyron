@@ -51,7 +51,7 @@ function SignedFields({ p }: { p: PreparedDecision }) {
 }
 
 /**
- * Decision controls (cycle 2.15). A decision needs a signed-in human session AND a passkey
+ * Decision controls. A decision needs a signed-in human session AND a passkey
  * confirmation (user verification) over the exact decision: the runtime prepares a binding, this
  * page shows it and recomputes its digest, then the authenticator signs it. Only the backend outcome
  * is shown; nothing is updated optimistically.
@@ -77,7 +77,7 @@ export function ApprovalDecision({ approval, onDecided }: { approval: Approval; 
     setBusy('confirm'); setError(null);
     try { await adapter.unlockPasskeyStore(unlockPass); setStoreLocked(false); setDone('Passkey store unlocked: prepare the decision again.'); } catch (e) { const info = describeError(e); setError(`${info.title}: ${info.message}`); } finally { setUnlockPass(''); setBusy(null); }
   };
-  // Approving needs no typed reason (phase 7): a default one is recorded. Rejecting or revoking does.
+  // Approving needs no typed reason: a default one is recorded. Rejecting or revoking does.
   const reasonOk = reason.trim().length >= 3 && reason.trim().length <= 500;
   const canChoose = (d: ApprovalDecisionKind) => (d === 'APPROVE' && reason.trim().length === 0) || reasonOk;
   const choices: ApprovalDecisionKind[] = approval.status === 'APPROVED' ? ['REVOKE'] : ['APPROVE', 'REJECT'];

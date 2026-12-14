@@ -311,7 +311,7 @@ export class HttpRuntimeAdapter implements RuntimeAdapter {
     const g = binding.grant;
     const same = binding.approval.id === req.approvalId && binding.decision === body.decision && binding.reason === body.reason
       && (body.decision === 'APPROVE' ? !!g && g.expiresInMinutes === body.expiresInMinutes && g.maxUses === body.maxUses : g === null);
-    // Windowed (phase 7): no passkey prompt, so there is no challenge; the binding must still match.
+    // Windowed: no passkey prompt, so there is no challenge; the binding must still match.
     const windowed = raw.windowed === true;
     const digestVerified = same && (windowed || (typeof publicKey.challenge === 'string' && (await bindingDigest(binding)) === publicKey.challenge));
     return { request: { ...req, reason: body.reason }, stepUpId: String(raw.stepUpId ?? ''), binding, publicKey, digestVerified, windowed };
@@ -326,7 +326,7 @@ export class HttpRuntimeAdapter implements RuntimeAdapter {
     return { ...mapApproval(raw), workflowResumed: typeof resumed === 'string' && RUN_ID_RE.test(resumed) ? resumed : null };
   };
 
-  // Phase 7: several pending requests approved with one confirmation (one passkey, or none inside
+  // Several pending requests approved with one confirmation (one passkey, or none inside
   // the decision window when every request is SENSITIVE). The page checks the signed list first.
   private batchBody(req: BatchDecisionRequest) {
     const ids = [...new Set(req.approvalIds)];
@@ -382,7 +382,7 @@ export class HttpRuntimeAdapter implements RuntimeAdapter {
 
   runWorkflow = async (runId: string): Promise<WorkflowChainResult> => this.chain(runId, 'run');
   stopWorkflow = async (runId: string): Promise<WorkflowChainResult> => this.chain(runId, 'stop');
-  // ---------------------------------------------------------------- objectives (phase 8)
+  // ---------------------------------------------------------------- objectives
 
   /** The objective as the runtime will read it (line endings, trimmed), checked before anything is sent. */
   private objectiveBody(req: NewObjectiveRequest) {

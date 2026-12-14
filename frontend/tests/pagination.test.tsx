@@ -107,7 +107,7 @@ describe('Load more flow', () => {
     const user = userEvent.setup();
     renderApp(new DemoRuntimeAdapter(), '/workflows');
     const status = await screen.findByTestId('page-status');
-    // Phase 6: the demo gained one objective-delivery run (11 tasks, 7 completed, 2 running; 2 decided approvals; 3 deliverables).
+    // The demo includes one objective-delivery run (11 tasks, 7 completed, 2 running; 2 decided approvals; 3 deliverables).
     expect(status).toHaveTextContent('Showing 50 of 68 workflow runs');
     expect(status).toHaveAttribute('aria-live', 'polite');
     const more = screen.getByRole('button', { name: /Load more \(18 left\)/ });
@@ -127,7 +127,7 @@ describe('Load more flow', () => {
     await user.click(screen.getByRole('button', { name: /^Load all/ }));
     await waitFor(() => expect(screen.getByTestId('page-status')).toHaveTextContent('Showing 136 of 136 tasks'));
     const rows = [...document.querySelectorAll<HTMLElement>('[data-ticket-row]')];
-    // Phase 6: the demo gained one objective-delivery run (11 tasks, 7 completed, 2 running; 2 decided approvals; 3 deliverables).
+    // The demo includes one objective-delivery run (11 tasks, 7 completed, 2 running; 2 decided approvals; 3 deliverables).
     expect(rows).toHaveLength(136);
     expect(rows.filter((r) => r.tabIndex === 0)).toHaveLength(1);
     rows[100].focus();

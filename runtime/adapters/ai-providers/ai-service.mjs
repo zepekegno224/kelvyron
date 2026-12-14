@@ -38,7 +38,7 @@ export class AIService {
     return { ...this.env, ...extra };
   }
 
-  // onAttempt (cycle 2.17): progress callback, called before each model attempt with
+  // onAttempt: progress callback, called before each model attempt with
   // { phase: 'start', attempt, maxAttempts, provider, model, role } and after it with
   // { phase: 'end', ..., outcome, errorKind, error, issues, durationMs }. maxAttempts is an upper bound
   // (every model of the chain retried as often as allowed). A failing callback never stops the call.
@@ -62,7 +62,7 @@ export class AIService {
       if (signal?.aborted) throw cancelled(model.provider);
       const provider = this.providers.get(model.provider);
       this.resources?.checkBudget();
-      // The task the call is for (phase 8): an approval bound to that task (derived from the plan and
+      // The task the call is for: an approval bound to that task (derived from the plan and
       // tasks approval, or the autonomy mandate of its run) is usable for it and nothing else.
       this.guard.authorize({ action: provider.remote ? 'ai.invoke.remote' : 'ai.invoke.local', target: `provider:${model.provider}`, ...(taskId ? { context: { taskId } } : {}) }, actor);
       const limit = this.resources?.limiter(`ai:${model.provider}`, this.config.providers?.ai?.[model.provider]?.maxConcurrent ?? (provider.remote ? 4 : 1));

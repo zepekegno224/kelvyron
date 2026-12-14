@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
-// Regression tests for remediation cycle 2.12 (independent audit 4.11: A411-01 to A411-10, and the
-// surviving mutants B05 to B08, B15 and B16). Control and invisible characters are built with
+// Regression tests for findings A411-01 to A411-10 and the surviving mutants B05 to B08, B15
+// and B16. Control and invisible characters are built with
 // String.fromCodePoint so that this file itself contains none of them.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

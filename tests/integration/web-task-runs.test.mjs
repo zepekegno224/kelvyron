@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
-// Cycle 2.17 over HTTP: starting AI-provider tasks from the web UI, the structured reason of a task
+// Over HTTP: starting AI-provider tasks from the web UI, the structured reason of a task
 // that cannot start, the executions read model (task detail, /executions, live events) and the
 // authenticated, CSRF-protected, audited cancellation of a running AI call. AI calls use the
 // scripted TEST DOUBLE (a slow answer stands in for a slow local model). No live provider.

@@ -9,7 +9,7 @@ import { Card, Mono } from '../components/shared/Card';
 import { EmptyState, ErrorState, Loading } from '../components/shared/states';
 import { PageIntro } from '../components/shared/PageHeader';
 
-// Usage (cycle 2.15): tokens and money from the runtime's usage ledger (GET /usage). Nothing is
+// Usage: tokens and money from the runtime's usage ledger (GET /usage). Nothing is
 // computed here beyond formatting: a value the runtime sends as null is shown as "not reported", and
 // the provider-reported cost and KELVYRON's estimate are kept apart and labelled.
 

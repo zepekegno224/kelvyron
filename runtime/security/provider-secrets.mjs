@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
-// Provider API keys entered from the web UI (cycle 2.15, docs/security.md "Provider keys and
+// Provider API keys entered from the web UI (docs/security.md "Provider keys and
 // settings from the web UI"). Credentials from environment variables still work and take precedence
 // over a stored key.
 //
-// Where a stored key lives (cycle 2.16):
+// Where a stored key lives:
 //   daemon mode     in the approval daemon's home (separate system user, 0600); this process asks
 //                   the daemon for a key only when a provider call needs it (secret-release, audited
 //                   and rate limited by the daemon). Nothing is written to the user's disk.
@@ -169,7 +169,7 @@ function decrypt(wrap, id, e) {
 // ------------------------------------------------------------------ file
 
 /**
- * Reads the store without decrypting anything. Version 1 (cycle 2.15, clear text) is read as clear
+ * Reads the store without decrypting anything. Version 1 (clear text, written by an older version) is read as clear
  * entries. A link, a special file, another owner or group/other permissions are refused.
  */
 export function readRawStore(env = process.env) {
@@ -265,7 +265,7 @@ function migrateIn(env, raw) {
 }
 
 /**
- * Encrypts every clear-text entry (from cycle 2.15 or a keyring outage) when the keyring is usable.
+ * Encrypts every clear-text entry (from an older version or a keyring outage) when the keyring is usable.
  * Cheap when there is nothing to migrate (one bounded file read). Returns { migrated, warning }.
  */
 export function migrateProviderSecrets(env = process.env) {

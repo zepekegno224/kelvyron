@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
-// Regression tests for remediation cycle 2.11 (independent audit 4.10: A410-01 to A410-12).
+// Regression tests for findings A410-01 to A410-12.
 // Each confined-write test simulates a racing process at one step, so that removing the check
 // for that step makes the test fail (the audit showed several checks had no such test).
 import { test } from 'node:test';

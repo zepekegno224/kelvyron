@@ -14,7 +14,7 @@ import { ErrorState, Loading } from '../shared/states';
 import { dateTime } from '../../utils/format';
 import { visibleText } from '../../utils/visible';
 
-// Provider configuration from the web UI (cycle 2.15). Keys are write-only: the page never receives
+// Provider configuration from the web UI. Keys are write-only: the page never receives
 // one back, only whether it is set, at most its last 4 characters and when it changed. Every change
 // (a key or a setting) is prepared by the runtime, shown field by field, and confirmed with a passkey
 // over exactly that change. Security settings (sandbox, approver, commands) are not offered.

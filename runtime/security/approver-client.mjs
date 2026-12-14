@@ -97,7 +97,7 @@ export class RemoteApprover {
   webauthnAssert({ purpose, nonce, binding, assertion }) { const r = this.#call({ op: 'webauthn-assert', purpose, nonce, binding, assertion }); return { credentialId: String(r.credentialId), label: String(r.label ?? '') }; }
   webauthnRevokeCredential(credentialId, passphrase) { return this.#call({ op: 'webauthn-revoke-credential', credentialId, passphrase }).revoked; }
 
-  // Provider keys held by the daemon (cycle 2.16). Changes carry a passkey proof over exactly that
+  // Provider keys held by the daemon. Changes carry a passkey proof over exactly that
   // change (verified by the daemon); a release hands one key to this process for one provider call
   // and is logged and rate limited by the daemon.
   secretDescribe() { const r = this.#call({ op: 'secret-describe' }); return r.secrets && typeof r.secrets === 'object' ? r.secrets : {}; }

@@ -36,7 +36,7 @@ before(async () => {
   plan = await rt().orchestrator.plan('Launch a newsletter', { workflowId: 'generic-plan' });
   slow = await rt().orchestrator.plan('Stoppable launch of a podcast', { workflowId: 'generic-plan' });
   setApproverPassphrase(env, PASS);
-// Phase 7: these tests check the passkey step-up of every decision, so the decision window
+// These tests check the passkey step-up of every decision, so the decision window
 // (security.web.decisionWindowMinutes, default 15) is off here; it is tested in web-decision-window.test.mjs.
   srv = createApiServer({ root: t.dir, env, token: TOKEN, web: { origins: [ORIGIN] }, overrides: { security: { web: { allowInProcessDecisions: true, decisionWindowMinutes: 0 } } } });
   await new Promise((ok) => srv.listen(0, '127.0.0.1', ok));

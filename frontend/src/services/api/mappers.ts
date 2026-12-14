@@ -114,7 +114,7 @@ export function mapMissionAction(raw: unknown): MissionActionResult {
   };
 }
 
-// ---------------------------------------------------------------- cycle 2.17: runs and startability
+// ---------------------------------------------------------------- runs and startability
 
 export const EXECUTION_ID_RE = /^exe-[A-Za-z0-9-]{1,80}$/;
 
@@ -663,7 +663,7 @@ export function mapDeliverableContent(raw: unknown): DeliverableContent {
   return { deliverableId: r.deliverableId, version: num(r.version), contentType, text: visibleText(r.text), truncated: r.truncated === true };
 }
 
-// ---------------------------------------------------------------- usage and provider configuration (cycle 2.15)
+// ---------------------------------------------------------------- usage and provider configuration
 
 const GROUP_BY: readonly UsageGroupBy[] = ['day', 'provider', 'project', 'task', 'mission', 'model'];
 // Counts and money: a finite non-negative number, else null ("not reported"); never defaulted to 0.

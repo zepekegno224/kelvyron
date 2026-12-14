@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
-// Phase 4: what waits for a person besides approvals (GET /attention "work"), the retries Bootstrap
+// What waits for a person besides approvals (GET /attention "work"), the retries Bootstrap
 // scheduled, desktop notifications (opt-in, while the interface is open) and their Settings control.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen, within } from '@testing-library/react';

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
-// Regression tests for remediation cycle 2.14 (known limitations A413-01 to A413-07 accepted at the
-// close of audit 4.13). No command given to the guard hook is ever executed: the hook only
+// Regression tests for the known limitations A413-01 to A413-07 accepted at the close of an
+// independent audit. No command given to the guard hook is ever executed: the hook only
 // classifies it. A413-03 and A413-07 are frontend items with vitest tests in frontend/tests.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

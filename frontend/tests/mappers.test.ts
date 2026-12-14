@@ -24,8 +24,8 @@ describe('mappers', () => {
   });
 
   it('treats capabilities as disabled unless strictly true', () => {
-    // Cycle 2.15: five capabilities were added (missions, webAuth, agentQuestions, usage, providerConfig); same strict rule.
-    // Cycle 2.17 (converted): taskRuns and executionCancel were added; same strict rule.
+    // Five capabilities were added (missions, webAuth, agentQuestions, usage, providerConfig); same strict rule.
+    // taskRuns and executionCancel were added; same strict rule.
     // workflowRuns (Run the workflow from the web) was added; same strict rule.
     const s = mapRuntimeStatus({ capabilities: { events: 'true', approvalDecisions: 1, missions: 'yes', webAuth: {}, agentQuestions: null, usage: 'true', providerConfig: 1, taskRuns: 'true', executionCancel: 1, workflowRuns: 'true' } });
     expect(s.capabilities).toEqual({ events: false, approvalDecisions: false, missions: false, webAuth: false, agentQuestions: false, usage: false, providerConfig: false, taskRuns: false, executionCancel: false, workflowRuns: false });

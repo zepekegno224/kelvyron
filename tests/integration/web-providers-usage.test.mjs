@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
-// Usage endpoint and provider configuration from the web UI (cycle 2.15, runtime/api/usage.mjs,
+// Usage endpoint and provider configuration from the web UI (runtime/api/usage.mjs,
 // provider-settings.mjs, security/provider-secrets.mjs). A software authenticator confirms each
 // change. The key used here is a fake value: the tests check it never appears in any API response,
 // audit record, server log or config file, and that it reaches only the AI providers.
@@ -19,7 +19,7 @@ import { SoftAuthenticator } from '../fixtures/soft-authenticator.mjs';
 import { WebClient } from '../fixtures/web-client.mjs';
 
 const PASS = 'correct horse battery staple';
-// Phase 7: these tests check the passkey step-up of every decision, so the decision window
+// These tests check the passkey step-up of every decision, so the decision window
 // (security.web.decisionWindowMinutes, default 15) is off here; it is tested in web-decision-window.test.mjs.
 const IN_PROCESS = { security: { web: { allowInProcessDecisions: true, decisionWindowMinutes: 0 } } };
 const ORIGIN = 'http://localhost:7879';
@@ -66,7 +66,7 @@ before(async () => {
   writeTree(ws.dir, { 'README.md': '# usage fixture\n' });
   assert.equal(cli(['init', '--name', 'usage-fixture', '--objective', 'measure'], { cwd: ws.dir, env }).code, 0);
   setApproverPassphrase(env, PASS);
-  // Cycle 2.16: in-process provider changes are opt-in (security.web.allowInProcessDecisions).
+  // In-process provider changes are opt-in (security.web.allowInProcessDecisions).
   srv = createApiServer({ root: ws.dir, env, token: TOKEN, clock, web: { origins: [ORIGIN] }, log: (l) => logs.push(l), overrides: IN_PROCESS });
   await new Promise((r) => srv.listen(0, '127.0.0.1', r));
   port = srv.address().port;
@@ -165,7 +165,7 @@ test('setting a key: session, CSRF, intent and a passkey per change; stored 0600
   // Stored under KELVYRON_HOME, 0600 in a 0700 directory; not in the project, not in any config file.
   const file = join(secretsDir(env), 'providers.json');
   assert.equal(statSync(file).mode & 0o777, 0o600); assert.equal(statSync(secretsDir(env)).mode & 0o777, 0o700);
-  // Cycle 2.16 (behaviour change): the key is encrypted at rest under a keyring-held key (fake
+  // Behaviour change: the key is encrypted at rest under a keyring-held key (fake
   // secret-tool in tests), so the file no longer contains it.
   assert.ok(!readFileSync(file, 'utf8').includes(SECRET));
   assert.equal(JSON.parse(readFileSync(file, 'utf8')).secrets.anthropic.protection, 'keyring');
@@ -310,7 +310,7 @@ test('AGENT_FIRST and a server running inside an agent session refuse provider c
       const c = new WebClient({ port: p2, origin: ORIGIN });
       s2.bootstrapWeb.limiter.failures = [];
       const lo = await c.post('/api/v1/auth/login/options', {}, 'auth');
-      // Cycle 2.16: a new server process opens the sealed passkey store with the approver passphrase.
+      // A new server process opens the sealed passkey store with the approver passphrase.
       const li = await c.post('/api/v1/auth/login', { loginId: lo.json.loginId, passphrase: PASS, credential: auth.get({ challenge: lo.json.publicKey.challenge }) }, 'auth');
       assert.equal(li.status, 200, li.text);
       const r = await c.post('/api/v1/providers/config/options', { change: keyChange('openai', SECRET2) }, 'provider-config');

@@ -39,7 +39,7 @@ export interface RuntimeCapabilities {
   events: boolean;
   /** Approval decisions are accepted through the authenticated approval service. */
   approvalDecisions: boolean;
-  /** Cycle 2.16: in-process mode without the opt-in, web decisions and key changes need the separate approver identity. */
+  /** In-process mode without the opt-in, web decisions and key changes need the separate approver identity. */
   approverDaemonRequired?: boolean;
   /** Missions can be started, messaged and cancelled from a signed-in web session. */
   missions: boolean;
@@ -51,9 +51,9 @@ export interface RuntimeCapabilities {
   usage: boolean;
   /** Provider keys and settings can be changed from a signed-in session with a passkey per change. */
   providerConfig: boolean;
-  /** Cycle 2.17: AI-provider tasks (and decision gates) can be started from a signed-in session, not only agent missions. */
+  /** AI-provider tasks (and decision gates) can be started from a signed-in session, not only agent missions. */
   taskRuns: boolean;
-  /** Cycle 2.17: a running AI-provider call can be cancelled from a signed-in session (POST /executions/{id}/cancel). */
+  /** A running AI-provider call can be cancelled from a signed-in session (POST /executions/{id}/cancel). */
   executionCancel: boolean;
   /** A whole workflow run can be chained from a signed-in session (POST /workflow-runs/{id}/run and /stop). */
   workflowRuns: boolean;
@@ -91,7 +91,7 @@ export interface WebAuthState {
   decisions: boolean;
   signedIn: boolean;
   /**
-   * Cycle 2.16, in-process mode: integrity of the local passkey store, sealed with a key derived from
+   * In-process mode: integrity of the local passkey store, sealed with a key derived from
    * the approver passphrase. LOCKED: the first passkey sign-in after a server start also needs the
    * passphrase. 'DAEMON' in daemon mode, 'UNKNOWN' from older runtimes.
    */
@@ -120,8 +120,8 @@ export interface DecisionBinding {
   reason: string;
 }
 
-/** What one passkey signs to approve several requests at once (phase 7): the exact list, one grant. */
-/** Phase 8: what the passkey signs to let the agents decide for a new objective (the autonomy mandate). */
+/** What one passkey signs to approve several requests at once: the exact list, one grant. */
+/** What the passkey signs to let the agents decide for a new objective (the autonomy mandate). */
 export interface ObjectiveBinding {
   v: 1;
   kind: string;
@@ -154,7 +154,7 @@ export interface MissionActionResult {
   approvalId: string | null;
   taskId: string | null;
   reason: string | null;
-  /** Cycle 2.17: the execution record of an AI-executor run (null for agent missions). */
+  /** The execution record of an AI-executor run (null for agent missions). */
   executionId?: string | null;
   /** ai | agent | gate ... as the runtime classifies the task. */
   executor?: string | null;
@@ -379,9 +379,9 @@ export interface WorkflowRun {
   chain?: WorkflowChain | null;
   /** The run's autopilot, persisted (null: never set, the run is started by hand). */
   autopilot?: RunAutopilot | null;
-  /** Phase 8: the autonomy mandate of the run ("let the agents decide"); null: the person decides. */
+  /** The autonomy mandate of the run ("let the agents decide"); null: the person decides. */
   autonomy?: RunAutonomy | null;
-  /** Phase 8: how the agents deliberated at each gate (critiques, revisions, escalation), by gate key. */
+  /** How the agents deliberated at each gate (critiques, revisions, escalation), by gate key. */
   deliberation?: Record<string, GateDeliberation> | null;
 }
 
@@ -501,9 +501,9 @@ export interface Approval {
   decidedBy: string | null;
   /** Signature check of the stored record by the runtime. TAMPERED: never act on it. */
   integrity: ApprovalIntegrity;
-  /** Phase 8: granted from this approval or mandate of a person (not decided on its own). */
+  /** Granted from this approval or mandate of a person (not decided on its own). */
   derivedFrom?: string | null;
-  /** Phase 8: the agents decided it (author and critic agreed) under the person's mandate. */
+  /** The agents decided it (author and critic agreed) under the person's mandate. */
   decidedByAgents?: boolean;
 }
 
@@ -657,11 +657,11 @@ export interface TaskDetail {
   intervention: TaskIntervention | null;
   /** The last question an agent asked about this task, with the answer once given. */
   question?: TaskQuestion | null;
-  /** Cycle 2.17: whether the task can be started now and why not. null: runtime older than 2.17 (or demo). */
+  /** Whether the task can be started now and why not. null: an older runtime (or demo). */
   startability: TaskStartability | null;
-  /** Cycle 2.17: who would execute this AI-type task (null for other executors). */
+  /** Who would execute this AI-type task (null for other executors). */
   executionPlan: ExecutionPlan | null;
-  /** Cycle 2.17: runs of the AI executor, newest first (at most 20). */
+  /** Runs of the AI executor, newest first (at most 20). */
   executions: TaskExecution[];
   executionsTotal: number;
   /** Fields the runtime does not store (empty with a current runtime; older runtimes listed "deadline", "comments"). */
@@ -696,7 +696,7 @@ export interface TaskGraph {
   limit: number;
 }
 
-// ---------------------------------------------------------------- usage (GET /usage, cycle 2.15)
+// ---------------------------------------------------------------- usage (GET /usage)
 
 export type UsageGroupBy = 'day' | 'provider' | 'project' | 'task' | 'mission' | 'model';
 
@@ -724,7 +724,7 @@ export interface UsageReport {
   budgets: UsageBudget[]; alerts: UsageAlert[]; notes: string[];
 }
 
-// ---------------------------------------------------------------- provider configuration (cycle 2.15)
+// ---------------------------------------------------------------- provider configuration
 
 /** State of a provider key. Never the key: only whether it is set, at most its last 4 characters and when it changed. */
 export interface ProviderKeyState {

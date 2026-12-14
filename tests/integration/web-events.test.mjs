@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
-// GET /api/v1/events (cycle 2.15): authenticated, bounded server-sent events of redacted audit and
+// GET /api/v1/events: authenticated, bounded server-sent events of redacted audit and
 // mission output; and the mission sandbox has no network route to the serve port.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -36,7 +36,7 @@ before(async () => {
   mission = r.missions.create(r.tasks.get(task.id), { provider: 'claude-code' });
   mkdirSync(join(r.paths.missions, mission.id), { recursive: true });
   writeFileSync(join(r.paths.missions, mission.id, 'events.jsonl'), `${JSON.stringify({ at: '2026-12-01T10:00:00.000Z', type: 'session.started', model: 'm' })}\n`);
-// Phase 7: these tests check the passkey step-up of every decision, so the decision window
+// These tests check the passkey step-up of every decision, so the decision window
 // (security.web.decisionWindowMinutes, default 15) is off here; it is tested in web-decision-window.test.mjs.
   srv = createApiServer({ root: ws.dir, env, token: TOKEN, web: { origins: [ORIGIN] }, overrides: { security: { web: { allowInProcessDecisions: true, decisionWindowMinutes: 0 } } } });
   await new Promise((ok) => srv.listen(0, '127.0.0.1', ok));

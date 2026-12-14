@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
-// Web authentication and approval decisions (cycle 2.15, runtime/api/web-layer.mjs, web-auth.mjs,
+// Web authentication and approval decisions (runtime/api/web-layer.mjs, web-auth.mjs,
 // security/webauthn.mjs). A software authenticator (tests/fixtures/soft-authenticator.mjs) builds
 // real ES256/Ed25519 assertions; no browser and no real authenticator are involved. In-process
 // approver mode; the daemon path is in web-daemon.test.mjs, missions and SSE in web-missions.test.mjs.
@@ -19,7 +19,7 @@ import { SoftAuthenticator, FLAG } from '../fixtures/soft-authenticator.mjs';
 import { WebClient } from '../fixtures/web-client.mjs';
 
 const PASS = 'correct horse battery staple';
-// Phase 7: these tests check the passkey step-up of every decision, so the decision window
+// These tests check the passkey step-up of every decision, so the decision window
 // (security.web.decisionWindowMinutes, default 15) is off here; it is tested in web-decision-window.test.mjs.
 const IN_PROCESS = { security: { web: { allowInProcessDecisions: true, decisionWindowMinutes: 0 } } };
 const ORIGIN = 'http://localhost:7878';
@@ -63,7 +63,7 @@ before(async () => {
   writeTree(ws.dir, { 'README.md': '# web fixture\n' });
   assert.equal(cli(['init', '--name', 'web-fixture', '--objective', 'decide'], { cwd: ws.dir, env }).code, 0);
   setApproverPassphrase(env, PASS);
-  // Cycle 2.16: in-process web decisions are opt-in (security.web.allowInProcessDecisions).
+  // In-process web decisions are opt-in (security.web.allowInProcessDecisions).
   srv = createApiServer({ root: ws.dir, env, token: TOKEN, clock, web: { origins: [ORIGIN] }, overrides: IN_PROCESS });
   await new Promise((r) => srv.listen(0, '127.0.0.1', r));
   port = srv.address().port;
@@ -380,7 +380,7 @@ test('TOTP fallback: opt-in, code plus passphrase, single-use code; a TOTP sessi
   const off = await c.post('/api/v1/auth/totp/login', { code: '123456', passphrase: PASS }, 'auth');
   assert.equal(off.status, 409); assert.equal(off.json.error.code, 'TOTP_DISABLED');
   const secret = newTotpSecret();
-  // Cycle 2.16: the TOTP secret is covered by the passkey store seal; enabled as the CLI does it
+  // The TOTP secret is covered by the passkey store seal; enabled as the CLI does it
   // (bootstrap web totp enable: passphrase, then the store is sealed again).
   mutateSealed(env, PASS, (s) => { s.totp = { secret, lastCounter: -1 }; });
   const code = totpAt(secret, now);
@@ -435,7 +435,7 @@ test('security.web.decisions = false turns web decisions off (capability false, 
     assert.equal((await c.call('/api/v1/runtime/status')).json.capabilities.approvalDecisions, false);
     c.token = null;
     const o = await c.post('/api/v1/auth/login/options', {}, 'auth');
-    // Cycle 2.16: a new server process opens the sealed passkey store with the approver passphrase.
+    // A new server process opens the sealed passkey store with the approver passphrase.
     const r = await c.post('/api/v1/auth/login', { loginId: o.json.loginId, passphrase: PASS, credential: auth.get({ challenge: o.json.publicKey.challenge }) }, 'auth');
     assert.equal(r.status, 200, r.text); assert.equal(r.json.session.canDecide, false);
     const id = request('deploy', 'off-target');

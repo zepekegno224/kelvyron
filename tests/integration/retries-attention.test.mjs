@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
-// Phase 4: automatic retries of passing provider errors (rate limit, timeout, unavailable) for tasks
+// Automatic retries of passing provider errors (rate limit, timeout, unavailable) for tasks
 // that change nothing, with a growing delay and a limit; a retried read-only mission avoids the
 // provider that failed; everything else waits for a person. attentionItems, GET /attention and
 // "bootstrap attention" list what waits for a person (failed tasks, reviews, paused runs, stalled

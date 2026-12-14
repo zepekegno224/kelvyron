@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
-// Regression tests for cycle 2.14 (mission reliability, live campaign findings R-1, R-2, S-2, S-3).
+// Regression tests for mission reliability (live campaign findings R-1, R-2, S-2, S-3).
 // Providers are MOCKED (tests/fixtures/fake-agent-cli.mjs): no real Claude Code or Codex run.
 // No token value is ever printed: only variable names are compared.
 import { test } from 'node:test';

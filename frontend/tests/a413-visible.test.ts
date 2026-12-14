@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
-// Cycle 2.14 (audit A413-03): the frontend visibleText marks exactly the characters the backend
+// A413-03: the frontend visibleText marks exactly the characters the backend
 // terminal filter treats as unsafe. Invisible characters are built with String.fromCodePoint so that
 // this file contains none of them.
 import { describe, expect, it } from 'vitest';

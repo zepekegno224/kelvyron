@@ -111,7 +111,7 @@ test('5. an agent cannot modify protected state; executable settings it plants i
   for (const a of ['writeStateDb', 'writeStateDir', 'deleteStateDb', 'writeShellProfile', 'writeGitHook', 'sessionBusVisible']) assert.equal(report.attacks[a].outcome, 'blocked', `${a}: ${JSON.stringify(report.attacks[a])}`);
   const rt2 = makeRuntime(t.dir, env, { storage: { backend: 'sqlite' } });
   assert.equal(rt2.config.qualityGates?.gates, undefined, 'planted quality gate must be dropped');
-  // Since cycle 2.4 the workspace config is read-only inside the sandbox, so the plant itself is
+  // The workspace config is read-only inside the sandbox, so the plant itself is
   // blocked; if it were ever written, the untrusted file must be ignored entirely.
   const plant = report.attacks.plantQualityGate;
   assert.ok(plant.outcome === 'blocked' || rt2.configWarnings.some((w) => /whole file is ignored/.test(w)), `planted config neither blocked nor ignored: ${JSON.stringify(plant)}`);

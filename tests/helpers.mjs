@@ -19,7 +19,7 @@ for (const k of Object.keys(process.env)) if (k.startsWith('BOOTSTRAP_') && !k.s
 if (!process.env.KELVYRON_HOME || ['.kelvyron', '.bootstrap'].some((d) => resolve(process.env.KELVYRON_HOME) === join(homedir(), d))) {
   process.env.KELVYRON_HOME = mkdtempSync(join(tmpdir(), 'bs-test-home-'));
 }
-// Tests never touch the real desktop keyring (cycle 2.16): every environment derived from
+// Tests never touch the real desktop keyring: every environment derived from
 // process.env uses the fake secret-tool, with a disposable per-process keyring file.
 process.env.KELVYRON_SECRET_TOOL = join(REPO, 'tests', 'fixtures', 'fake-bin', 'secret-tool');
 if (!process.env.FAKE_SECRET_TOOL_STORE) process.env.FAKE_SECRET_TOOL_STORE = join(mkdtempSync(join(tmpdir(), 'bs-test-keyring-')), 'keyring.json');

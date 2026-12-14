@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
-// Cycle 2.15: workspace-resident writer lock (residual "two different Bootstrap homes on one
+// C215: workspace-resident writer lock (residual "two different Bootstrap homes on one
 // workspace are not coordinated"). The lock lives with the workspace (.git, the worktree git dir,
 // or .kelvyron/workspace-lock), so every KELVYRON process that reaches the workspace sees it,
 // whatever its KELVYRON_HOME or KELVYRON_LOCK_DIR. Every multi-process test below gives each

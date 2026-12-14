@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
-// Phase 6: the Objective page reads one run as the journey of what a person asked for: Understand,
+// The Objective page reads one run as the journey of what a person asked for: Understand,
 // Plan, Tasks, Work, Acceptance, with the one thing that matters now (a decision to take with what
 // to read first, a review, a failure, a pause, or what Bootstrap is doing).
 import { describe, expect, it } from 'vitest';
@@ -107,7 +107,7 @@ describe('Objective pages (demo data)', () => {
     expect(await screen.findByTestId('objective-text')).toHaveTextContent(DEMO_OBJECTIVE);
     const now = screen.getByTestId('objective-now');
     expect(now).toHaveAttribute('data-kind', 'working');
-    // Phase 7: a task opens in a side panel on this page, with its description and latest result.
+    // A task opens in a side panel on this page, with its description and latest result.
     await user.click(within(now).getByRole('button', { name: 'Compare five competitors' }));
     const panel = await screen.findByRole('dialog', { name: 'Compare five competitors' });
     await user.click(within(panel).getByRole('button', { name: 'Close details' }));

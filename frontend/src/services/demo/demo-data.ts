@@ -333,7 +333,7 @@ export const demoDeliverables: (Deliverable & { taskId: string })[] = [
   { id: 'dlv-od-market', taskId: 'task-od-w-market', name: 'Market size note', version: 1, status: 'VALIDATED', producedBy: 'growth-manager', createdAt: at(56) },
 ];
 
-// Usage (cycle 2.15). Demonstration figures, fictional like every demo record; "not reported" (null)
+// Usage. Demonstration figures, fictional like every demo record; "not reported" (null)
 // is shown where a real provider of that kind reports nothing (Codex reports no cost, Ollama no usage).
 const zeroTotals = { calls: 0, failures: 0, usageReportedCalls: 0, usageUnreportedCalls: 0, inputTokens: null, outputTokens: null, cacheReadTokens: null, cacheWriteTokens: null, reportedCostUsd: null, reportedCostCalls: 0, estimatedCostUsd: null, estimatedCostCalls: 0 };
 export const demoUsageGroups: UsageGroup[] = [

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
-// The "Objective" page (phase 6): one run read as the journey of what a person asked for. Pure
+// The "Objective" page: one run read as the journey of what a person asked for. Pure
 // functions over the run, its tasks and approvals, so the page and its tests share one reading.
 import type { Approval, Task, WorkflowRun, WorkflowStage } from '../types/domain';
 import { gateInfo } from '../components/workflows/stageState';
@@ -33,7 +33,7 @@ const GROUPS: { key: PhaseKey; title: string; explain: string; match: (k: string
   { key: 'accept', title: 'Acceptance', explain: 'You accept the delivered work, or send it back.', match: (k) => k === 'delivery-acceptance' || k.startsWith('delivery-acceptance~') },
 ];
 
-// Objective delivery 2.0.0 (phase 7): one decision covers the plan and its tasks, so the run reads
+// Objective delivery 2.0.0: one decision covers the plan and its tasks, so the run reads
 // as four phases. Runs of 1.0.0 keep the five phases above.
 const GROUPS_V2: typeof GROUPS = [
   GROUPS[0],
@@ -142,7 +142,7 @@ export function nextStep(run: WorkflowRun, phases: Phase[], tasks: Task[], appro
   const ap = run.autopilot;
   if (ap && !ap.enabled && ap.pausedReason && run.status !== 'COMPLETED') return { ...base, kind: 'paused', title: 'The autopilot is paused', detail: ap.pausedReason, command: `kelvyron autopilot on ${run.id}` };
   const running = own.filter((t) => t.status === 'RUNNING');
-  // Phase 8: under a mandate a running gate is the agents deliberating.
+  // Under a mandate a running gate is the agents deliberating.
   const deliberating = running.find((t) => t.type === 'gate');
   if (deliberating && run.autonomy?.status === 'ACTIVE') {
     const g = run.stages.find((s) => s.taskIds.includes(deliberating.id))?.gate ?? '';

@@ -22,7 +22,7 @@ const MAX_MESSAGE = 4000;
 const BUTTON = 'flex h-8 items-center gap-1.5 rounded-md px-3 text-[13px] font-medium transition disabled:cursor-not-allowed disabled:opacity-40';
 
 /**
- * Mission console (cycle 2.15): live output over the authenticated event stream, a follow-up
+ * Mission console: live output over the authenticated event stream, a follow-up
  * message box (each follow-up runs as a new mission in the same agent session and needs its own
  * agent.execute approval), and cancel. Answering a question a running agent asks is not supported
  * by the runtime; the page says so instead of pretending.

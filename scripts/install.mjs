@@ -334,7 +334,7 @@ async function configure(found) {
   return { mode: webState === 'daemon' ? 'daemon' : 'simple', changed: changes.length > 0 };
 }
 
-// Passkey store of the simple (in-process) mode: a store enrolled before cycle 2.16 is not sealed and
+// Passkey store of the simple (in-process) mode: a store enrolled by an older version is not sealed and
 // its passkeys are refused until it is sealed with the approver passphrase. Only labels and dates are
 // shown; the seal itself is done by "kelvyron web credentials seal" (asks the passphrase).
 async function passkeyStore(mode) {

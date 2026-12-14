@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
-// Regression tests for remediation cycle 2.7 (independent audit 4.6: A46-01 to A46-08).
+// Regression tests for findings A46-01 to A46-08.
 // Disposable fixtures only; every "outside" file lives in the test's own temp directory.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -63,7 +63,7 @@ test('A46-01: uninstall and rollback never touch files outside the project from 
     // A manifest left in the workspace by an older version (or planted by the repository).
     writeFileSync(rt.paths.workspaceInstallManifest, JSON.stringify({ bootstrapVersion: '2.1.0', installedAt: 'x', files }));
     rt.approvals.request({ action: 'install.uninstall', target: `workspace:${ws}` }); grantAll(rt);
-    // Since cycle 2.8 (A47-02) a workspace manifest is not trusted for uninstall at all.
+    // Since A47-02 a workspace manifest is not trusted for uninstall at all.
     assert.throws(() => new Installer(rt).uninstall(), /not trusted for uninstall/);
     assert.equal(readFileSync(outside, 'utf8'), 'keep me');
     assert.equal(readFileSync(outsideMd, 'utf8'), md, 'an outside file is never rewritten');

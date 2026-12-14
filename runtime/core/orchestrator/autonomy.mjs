@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
-// Autonomy (phase 8): the agents decide between themselves, the person is asked only when they do not
+// Autonomy: the agents decide between themselves, the person is asked only when they do not
 // agree.
 //
 // Authority never comes from an agent. When a person starts an objective with "let the agents

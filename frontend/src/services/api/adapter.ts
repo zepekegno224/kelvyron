@@ -30,13 +30,13 @@ export interface PreparedDecision {
   /** The challenge equals SHA-256 of the canonical binding, recomputed in this browser (windowed: the binding matches the request). */
   digestVerified: boolean;
   /**
-   * Phase 7: a passkey confirmed this session less than security.web.decisionWindowMinutes ago and the
+   * A passkey confirmed this session less than security.web.decisionWindowMinutes ago and the
    * request is SENSITIVE: the runtime records the decision without a new passkey prompt.
    */
   windowed: boolean;
 }
 
-/** Approve several pending requests with one confirmation (phase 7). Destructive ones are refused. */
+/** Approve several pending requests with one confirmation. Destructive ones are refused. */
 export interface BatchDecisionRequest {
   approvalIds: string[];
   reason: string;
@@ -59,7 +59,7 @@ export interface BatchDecisionResult {
   workflowsResumed: string[];
 }
 
-/** Phase 8: a new objective from the web UI. agentsDecide also grants the autonomy mandate (passkey, or the decision window). */
+/** A new objective from the web UI. agentsDecide also grants the autonomy mandate (passkey, or the decision window). */
 export interface NewObjectiveRequest {
   objective: string;
   agentsDecide: boolean;
@@ -139,7 +139,7 @@ export interface RuntimeAdapter {
   pageActivity(query?: PageQuery): Promise<Page<ActivityEvent>>;
   /** Every pending approval and failed safety check, for the Brief, header and sidebar counters. */
   getAttention(): Promise<AttentionSummary>;
-  // Visible governance (phase 5): the audit log and its integrity, decisions and memory, the guard rules.
+  // Visible governance: the audit log and its integrity, decisions and memory, the guard rules.
   pageAudit(query?: PageQuery): Promise<Page<AuditEntry>>;
   getAuditIntegrity(): Promise<AuditIntegrity>;
   pageKnowledge(query?: PageQuery): Promise<Page<KnowledgeEntry>>;
@@ -149,12 +149,12 @@ export interface RuntimeAdapter {
   pageTaskHistory(id: string, query?: PageQuery): Promise<Page<TaskHistoryItem>>;
   /** Dependency graph, bounded; with focus, one task's neighbourhood up to `depth` (1 to 5). */
   getTaskGraph(query?: { focus?: string | null; depth?: number }): Promise<TaskGraph>;
-  // Web sign-in (cycle 2.15). Passkeys are created and used through the browser authenticator; the
+  // Web sign-in. Passkeys are created and used through the browser authenticator; the
   // adapter never stores a credential, and keeps the CSRF token of the session in memory only.
   getAuthState(): Promise<WebAuthState>;
   /** passphrase: the approver passphrase, needed for the first sign-in after a start when the in-process passkey store is locked. */
   signInWithPasskey(options?: { passphrase?: string }): Promise<Session>;
-  /** In-process mode, signed in: opens the locked passkey store with the approver passphrase (cycle 2.16). */
+  /** In-process mode, signed in: opens the locked passkey store with the approver passphrase. */
   unlockPasskeyStore(passphrase: string): Promise<void>;
   enrollPasskey(request: EnrollRequest): Promise<Session>;
   signInWithTotp(request: TotpRequest): Promise<Session>;
@@ -176,13 +176,13 @@ export interface RuntimeAdapter {
   runWorkflow(runId: string): Promise<WorkflowChainResult>;
   /** Stops a chain started from the web: the running step is cancelled and no further one starts. */
   stopWorkflow(runId: string): Promise<WorkflowChainResult>;
-  /** Phase 8: starts an objective the person decides (no confirmation needed). */
+  /** Starts an objective the person decides (no confirmation needed). */
   createObjective(request: NewObjectiveRequest): Promise<CreatedObjective>;
-  /** Phase 8: "let the agents decide": prepare the mandate confirmation, then confirm it (passkey, or none inside the window). */
+  /** "Let the agents decide": prepare the mandate confirmation, then confirm it (passkey, or none inside the window). */
   prepareObjective(request: NewObjectiveRequest): Promise<PreparedObjective>;
   confirmObjective(prepared: PreparedObjective): Promise<CreatedObjective>;
   /**
-   * Phase 8: sends the plan and its tasks back to the author with a comment (instead of rejecting them).
+   * Sends the plan and its tasks back to the author with a comment (instead of rejecting them).
    * At the acceptance of the delivered work, `tasks` names the tasks the agents redo (their keys).
    */
   requestChanges(runId: string, feedback: string, tasks?: string[]): Promise<void>;
@@ -195,9 +195,9 @@ export interface RuntimeAdapter {
   onProjectLost?: (() => void) | null;
   /** Called when the runtime answers 401 for the session (missing or expired): the page re-checks it. Absent in demo mode. */
   onUnauthorized?: (() => void) | null;
-  /** Cancels a running AI-provider run held by the serving runtime (POST /executions/{id}/cancel, cycle 2.17). */
+  /** Cancels a running AI-provider run held by the serving runtime (POST /executions/{id}/cancel). */
   cancelExecution(executionId: string): Promise<TaskExecution>;
-  /** Runs of the AI executor, newest first (GET /executions, cycle 2.17). */
+  /** Runs of the AI executor, newest first (GET /executions). */
   pageExecutions(query?: PageQuery): Promise<Page<TaskExecution>>;
   sendMissionMessage(missionId: string, text: string): Promise<MissionActionResult>;
   cancelMission(missionId: string): Promise<MissionDetail>;

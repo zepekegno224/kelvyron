@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
-// Workspace-resident writer lock (Cycle 2.15). One writing mission per writable workspace path,
+// Workspace-resident writer lock. One writing mission per writable workspace path,
 // seen by EVERY KELVYRON process that can reach the workspace, whatever its KELVYRON_HOME,
 // KELVYRON_LOCK_DIR, TMPDIR or mount namespace: the lock lives with the workspace itself.
 //
@@ -247,7 +247,7 @@ export function inspectWorkspaceWriterLock(workspace, { maxAgeMs = DEFAULT_MAX_A
   return { ...loc, held: true, holder: holderOf(rec), state: lockState(rec, st.mtimeMs, { maxAgeMs }) };
 }
 
-// Exclusive lease of a writable workspace for one mission (H5, N-04, Cycle 2.15). Two locks, both
+// Exclusive lease of a writable workspace for one mission (H5, N-04). Two locks, both
 // taken without blocking and in a fixed order, released together:
 //   1. the per-user host lock (security/workspace-lock.mjs, /tmp/bootstrap-locks-<uid>): in process
 //      and across the user's KELVYRON processes that share a lock directory;

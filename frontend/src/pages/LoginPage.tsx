@@ -25,7 +25,7 @@ function Section({ title, icon, children }: { title: string; icon: ReactNode; ch
 }
 
 /**
- * Web sign-in (cycle 2.15). A passkey with user verification is the primary method. The first
+ * Web sign-in. A passkey with user verification is the primary method. The first
  * passkey is enrolled with a one-time code printed by "kelvyron web enroll" plus the approver
  * passphrase. TOTP plus passphrase is an opt-in fallback; decisions always need a passkey.
  */
@@ -49,7 +49,7 @@ export function LoginPage() {
       setEnroll({ code: '', passphrase: '', label: '' }); setTotp({ code: '', passphrase: '' }); setUnlock('');
       refresh();
       // After signing out, stay on this page: the served UI reads through the session, so going back
-      // to the previous page would only show "session missing" (found by the e2e run, cycle 2.16).
+      // to the previous page would only show "session missing" (found by the e2e run).
       if (what !== 'logout') navigate(next, { replace: true });
     } catch (e) {
       const info = describeError(e); setError(`${info.title}: ${info.message}`);
@@ -64,7 +64,7 @@ export function LoginPage() {
   const submitEnroll = (e: FormEvent) => { e.preventDefault(); void run('enroll', () => adapter.enrollPasskey(enroll)); };
   const submitTotp = (e: FormEvent) => { e.preventDefault(); void run('totp', () => adapter.signInWithTotp(totp)); };
   // In-process mode, first sign-in after a server start: the sealed passkey store is opened with the
-  // approver passphrase (cycle 2.16).
+  // approver passphrase.
   const locked = a?.storeLocked === true;
   const submitPasskey = (e: FormEvent) => { e.preventDefault(); void run('passkey', () => adapter.signInWithPasskey(locked ? { passphrase: unlock } : {})); };
 

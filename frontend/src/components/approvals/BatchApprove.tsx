@@ -14,7 +14,7 @@ const MAX = 20;
 const REASON = 'Approved together in the web console after review';
 
 /**
- * Phase 7: approve every pending request that can be approved together, with one confirmation. The
+ * Approve every pending request that can be approved together, with one confirmation. The
  * runtime signs the exact list (one passkey, or none inside the decision window when every request is
  * SENSITIVE). Destructive requests are never part of it: they are decided one by one.
  */

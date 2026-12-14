@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
-// Cycle 2.16, residual risks of cycle 2.15 closed or reduced (docs/security.md "Web authentication
-// and decisions", "Cycle 2.16"):
+// Residual risks of the first web decision release, closed or reduced (docs/security.md "Web
+// authentication and decisions"):
 //   1. In-process mode: web decisions and provider key changes need the separate approver identity
 //      by default (security.web.allowInProcessDecisions), and the local passkey store is sealed with
 //      a key derived from the approver passphrase.
@@ -98,7 +98,7 @@ test('in-process default: sign-in works, but web decisions and provider key chan
   assert.match(rep.capabilities.find((x) => x.id === 'web-approval-channel').detail, /Read-only/);
   // The runtime itself no longer trusts the web channel in this mode: a forged web approver is refused.
   assert.throws(() => rt().approvals.grant(id, { approver: { name: 'x', channel: WEB_CHANNEL, kind: 'human' } }), /not a trusted approval channel/);
-  // Opting in restores the cycle 2.15 behaviour (channel trusted).
+  // Opting in restores the earlier behaviour (channel trusted).
   assert.ok(rt(ALLOW).approvals.trustedChannels.includes(WEB_CHANNEL));
   await stop(s);
 });

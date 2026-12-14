@@ -51,7 +51,7 @@ const isProtectedPath = (p) => { const abs = isAbsolute(p) ? p : resolve(cwd, p)
 if (['Write', 'Edit', 'MultiEdit', 'NotebookEdit'].includes(tool)) {
   const p = ti.file_path ?? ti.notebook_path ?? '';
   if (p && isProtectedPath(p)) deny(`direct edits to KELVYRON state, audit or governance files are not allowed (${p}). Use the kelvyron CLI.`);
-  // Cycle 2.14 (live campaign): a file-writing tool may only write inside the project workspace, and
+  // A file-writing tool may only write inside the project workspace, and
   // never under its .git/ or .kelvyron/ (.bootstrap/) directories. The path is resolved the way the write would
   // follow it: ~ is the home directory, a relative path is taken from the tool's cwd, and the deepest
   // existing ancestor goes through realpath (so .. and symlinked directories or files are followed).
@@ -67,7 +67,7 @@ if (tool === 'Bash') {
   const cmd = String(ti.command ?? '');
   if (PROTECTED_PATHS.some((d) => cmd.includes(d)) || /\.(kelvyron|bootstrap)\/(governance|audit|state)\b/.test(cmd) && /(>|tee|sed\s+-i|rm|mv|cp|truncate|chmod|sqlite3)/.test(cmd)) deny('commands touching KELVYRON governance, audit or state files are blocked.');
   if (/\bkeys\/approval\.key\b/.test(cmd)) deny('access to the approval signing key is blocked.');
-  // Cycle 2.13 (audit A412-02): the classifier parses the whole line (composition, quotes, wrappers,
+  // The classifier (A412-02) parses the whole line (composition, quotes, wrappers,
   // paths, git global options) and returns every protected reading, each with its canonical segment.
   for (const { action, class: cls, segment: seg } of classifyCommandAll(cmd)) {
     if (action === 'decision.approve') deny('approvals can only be granted by a human in a separate interactive terminal.');

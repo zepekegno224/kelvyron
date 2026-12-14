@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
-// Provider key store (cycle 2.15, runtime/security/provider-secrets.mjs) and the usage totals.
+// Provider key store (runtime/security/provider-secrets.mjs) and the usage totals.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, statSync, chmodSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -48,7 +48,7 @@ test('store: a link, a group-readable file or a foreign format is refused', () =
   assert.throws(() => readSecretStore(env), /not a readable regular file/);
 }));
 
-// Cycle 2.16 (behaviour change): stored keys are no longer copied into an environment at start
+// Behaviour change: stored keys are no longer copied into an environment at start
 // (providerEnv is gone); a secret source hands a key out at call time, and providers prefer the
 // environment variable (tests/integration/web-providers-usage.test.mjs checks the provider side).
 test('describe never returns a value; the secret source hands out stored keys at call time only', () => withHome((env) => {

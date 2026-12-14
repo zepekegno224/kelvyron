@@ -93,7 +93,7 @@ describe('Tasks as tickets', () => {
     renderApp(new DemoRuntimeAdapter(), '/tasks');
     await screen.findByRole('region', { name: 'Tasks' });
     // Chip counts are the server's complete totals (demo: 5 live plus generated archive tasks).
-    // Phase 6: the demo gained one objective-delivery run (11 tasks, 7 completed, 2 running; 2 decided approvals; 3 deliverables).
+    // The demo includes one objective-delivery run (11 tasks, 7 completed, 2 running; 2 decided approvals; 3 deliverables).
     await user.click(screen.getByRole('button', { name: /^Completed 136$/ }));
     // The status filter runs on the server: the first page holds 50 completed tasks.
     await waitFor(() => expect(screen.getByRole('list', { name: 'Completed tasks' }).children).toHaveLength(50));

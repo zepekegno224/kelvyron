@@ -176,7 +176,7 @@ export class MissionService {
   // (security/workspace-writer-lock.mjs, acquireWorkspaceLease):
   //   - the per-user lock of audit N-04 (security/workspace-lock.mjs): in process and across the
   //     user's KELVYRON processes sharing a lock directory;
-  //   - the workspace writer lock of Cycle 2.15, stored with the workspace (.git, the worktree git
+  //   - the workspace writer lock, stored with the workspace (.git, the worktree git
   //     dir, or .kelvyron/workspace-lock): across every KELVYRON process whatever its
   //     KELVYRON_HOME or lock directory. Read-only inside mission sandboxes.
   // Bounded wait (resources.workspaceWaitMs), then CONFLICT. Wait, acquire, reap, refusal and
@@ -295,14 +295,14 @@ export class MissionService {
       providerExitCode: raw.exitCode, providerError: raw.error ?? null, errorClass: errorInfo?.class ?? null, resultBlock: result ? 'PRESENT' : 'MISSING',
       observedChanges, claimedChanges: result?.filesChanged ?? null,
       unclaimedChanges: observedChanges && result?.filesChanged ? observedChanges.filter((f) => !result.filesChanged.includes(f)) : null,
-      // Cycle 2.14 (R-2): normalized directory matching, no prefix or link tricks (core/validation/scope.mjs).
+      // R-2: normalized directory matching, no prefix or link tricks (core/validation/scope.mjs).
       outOfScope: outOfScopeOf(observedChanges, mission.files, { root: mission.cwd, dirs: workspaceDiff.dirs ?? [] }),
       // A read-only mission (review) must not change anything.
       readOnlyViolation: mission.readOnly && workspaceDiff.changed ? workspaceDiff.files : null,
       costUsdReportedByProvider: raw.usage?.costUsdReportedByProvider ?? null,
     };
     atomicWriteJson(join(dir, 'result.json'), { raw: { exitCode: raw.exitCode, error: raw.error, errorInfo, sessionId: raw.sessionId, usage: raw.usage, events: raw.events }, result, verification, selection }, 0o600);
-    // Cycle 2.14 (S-3): the provider's per-mission cap (claude --max-budget-usd) is a SOFT cap, checked
+    // S-3: the provider's per-mission cap (claude --max-budget-usd) is a SOFT cap, checked
     // by the CLI after a model turn, so the reported cost can exceed it by about one turn. KELVYRON
     // marks such a mission BUDGET_EXCEEDED (never COLLECTED, whatever the agent reported) and refuses
     // continuations and further workflow steps after it.
@@ -330,7 +330,7 @@ export class MissionService {
     // M3: only a task that is still open can be continued; its earlier validation no longer holds.
     if (!task) throw new KelvyronError('NOT_FOUND', `Task ${prev.taskId} of mission ${missionId} no longer exists; continuation refused`);
     if (['COMPLETED', 'CANCELLED', 'ARCHIVED'].includes(task.status)) throw new KelvyronError('CONFLICT', `Task ${task.id} is ${task.status}; a closed task cannot be continued. Create a new task instead.`);
-    // Cycle 2.14 (S-3): no continuation after a budget overrun anywhere in the session chain, nor
+    // S-3: no continuation after a budget overrun anywhere in the session chain, nor
     // once the chain's cumulative reported cost has reached the per-mission cap.
     const chain = this.sessionChain(prev);
     const over = chain.find((m) => m.status === 'BUDGET_EXCEEDED');

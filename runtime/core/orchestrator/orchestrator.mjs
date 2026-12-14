@@ -30,12 +30,12 @@ const AGENT_TYPES = new Set(['implementation', 'code-change', 'test-fix', 'refac
 // The one human decision of objective delivery 2.0.0: the plan and its tasks (and their agent runs).
 const ONE_DECISION_GATE = 'plan-and-tasks-approval';
 const COMPLEXITY = { planning: 'high', breakdown: 'high', analysis: 'medium', review: 'medium', deliverable: 'medium', research: 'medium', document: 'low' };
-// AI-executed task types that may run as a read-only agent mission instead (cycle 2.17,
+// AI-executed task types that may run as a read-only agent mission instead (setting
 // providers.ai.useAgentsForAnalysis). Research is not one of them: its sources are gathered by the
 // orchestrator for the AI path, and a sandboxed agent has no network.
 export const AGENT_ANALYSIS_TYPES = new Set(['analysis', 'planning', 'review', 'document', 'deliverable', 'breakdown']);
 export const ANALYSIS_MODES = ['auto', 'always', 'never'];
-// Executors a signed-in web session may start (cycle 2.17). Discovery, validation (workspace
+// Executors a signed-in web session may start. Discovery, validation (workspace
 // commands) and consolidation stay on the CLI. Materialize only creates the tasks a person approved.
 export const WEB_EXECUTORS = new Set(['agent', 'ai', 'gate', 'materialize']);
 const APPROVAL_RE = /^awaiting approval (apr-[\w-]{1,80})/;
@@ -211,8 +211,8 @@ export class Orchestrator {
   }
 
   /**
-   * Whether a task can be started now and, when not, the precise reason with what blocks it
-   * (cycle 2.17). Read-only: no provider is probed. via 'web' adds the web UI limits (AGENT_FIRST,
+   * Whether a task can be started now and, when not, the precise reason with what blocks it.
+   * Read-only: no provider is probed. via 'web' adds the web UI limits (AGENT_FIRST,
    * executors started from the CLI only). Codes:
    *   READY, RETRY (FAILED within its retry budget: starting returns it to READY first),
    *   PROVIDER_UNAVAILABLE (the last attempt found no usable provider: starting checks again),
@@ -272,7 +272,7 @@ export class Orchestrator {
     const rt = this.rt;
     let task = rt.tasks.get(taskId);
     if (task.status === 'BLOCKED') { this.unblockApproved(task.workflowRunId); task = rt.tasks.get(taskId); }
-    // Cycle 2.17: a task blocked because no provider was usable is re-checked when it is started
+    // A task blocked because no provider was usable is re-checked when it is started
     // again (a provider may have been configured or logged in since); it blocks again if not.
     if (task.status === 'BLOCKED' && PROVIDER_RE.test(task.blockedReason ?? '')) { rt.tasks.unblock(taskId, actor); task = rt.tasks.get(taskId); }
     if (task.status !== 'READY') throw new KelvyronError('CONFLICT', `Task ${taskId} is ${task.status}${task.blockedReason ? ` (${task.blockedReason})` : ''}; only READY tasks can run`, { startability: this.startability(task) });
@@ -284,11 +284,11 @@ export class Orchestrator {
     const executionId = newId('exe');
     task = rt.tasks.claim(taskId, { by: actor, executionId });
     if (task.assignedAgent) rt.agents.assign(task.assignedAgent, taskId, task.type);
-    // Phase 7/8: what the person already approved (the plan and its tasks, or the autonomy mandate)
+    // What the person already approved (the plan and its tasks, or the autonomy mandate)
     // covers this task's agent run and AI calls; derived just before it runs.
     if (executor === 'agent' || executor === 'ai') await coverTask(this, task, executor, actor);
     // Runs of the AI executor (provider calls, or a read-only agent mission instead) get an
-    // execution record with live progress and a cancellable signal (cycle 2.17).
+    // execution record with live progress and a cancellable signal.
     const tracked = executor === 'ai' ? this.executions.start({ id: executionId, task, actor, signal }) : null;
     const runSignal = tracked?.signal ?? signal;
     const started = Date.now();
@@ -304,7 +304,7 @@ export class Orchestrator {
         rt.tasks.block(taskId, out.blocked, actor);
         outcome = { taskId, status: 'BLOCKED', reason: out.blocked };
       } else if (out.superseded) {
-        // Phase 8: an acceptance gate whose work goes back to the agents; a new gate follows the rework.
+        // An acceptance gate whose work goes back to the agents; a new gate follows the rework.
         rt.tasks.setResult(taskId, { executor, output: out.output ?? null, superseded: out.superseded, finishedAt: now() });
         rt.tasks.transition(taskId, 'CANCELLED', { by: actor, reason: out.superseded });
         outcome = { taskId, status: 'CANCELLED', reason: out.superseded, superseded: true };
@@ -403,7 +403,7 @@ export class Orchestrator {
     return outcome;
   }
 
-  // A cancelled run (cycle 2.17): the attempt counts, the task goes through FAILED (reason recorded)
+  // A cancelled run: the attempt counts, the task goes through FAILED (reason recorded)
   // and back to READY when its retry budget allows, so it can be started again.
   cancelled(task, reason, actor) {
     const rt = this.rt;
@@ -459,7 +459,7 @@ export class Orchestrator {
       rt.tasks.transition(task.id, 'FAILED', { by: actor, reason: 'validation FAIL' });
       return { taskId: task.id, status: 'FAILED', validation: 'FAIL', failures: result.results.filter((r) => r.result === 'FAIL').map((r) => `${r.method}: ${JSON.stringify(r.evidence).slice(0, 300)}`) };
     }
-    // Phase 8: under an autonomy mandate the critic settles what the checks left undecided.
+    // Under an autonomy mandate the critic settles what the checks left undecided.
     const verdict = await agentReview(this, rt.tasks.get(task.id), actor);
     if (verdict) {
       const results = [...(result.results ?? []), { target: `task:${task.id}`, method: 'agents', executionStatus: 'EXECUTED', result: verdict.accept ? 'PASS' : 'FAIL', evidence: verdict.evidence, timestamp: now(), validator: verdict.evidence.reviewer, limitations: ['decided by agents under the person\'s mandate'] }];
@@ -470,7 +470,7 @@ export class Orchestrator {
     return { taskId: task.id, status: 'REVIEW', validation: result.status, note: 'requires human review: kelvyron task review <id> --accept|--reject' };
   }
 
-  // Phase 8 entry points (autonomy.mjs).
+  // Autonomy entry points (autonomy.mjs).
   complexityOf(task) { return COMPLEXITY[task.type] ?? 'medium'; }
   mandateFor(runId) { return mandateFor(this.rt, runId); }
   coverParent(task) { return coverParent(this.rt, task); }
@@ -503,7 +503,7 @@ export class Orchestrator {
         outcomes.push(o); onProgress?.(o);
       }
       executed += selected.length;
-      // Cycle 2.14 (S-3): a budget overrun stops the workflow; no further step is started.
+      // S-3: a budget overrun stops the workflow; no further step is started.
       if (results.some((r) => r.status === 'fulfilled' && r.value.budgetExceeded)) { rt.audit.record('workflow.stopped', { runId, reason: 'mission budget exceeded' }, actor); break; }
       if (!results.some((r) => r.status === 'fulfilled' && (r.value.status === 'COMPLETED' || r.value.superseded))) break;
     }
@@ -529,7 +529,7 @@ export class Orchestrator {
     const target = `gate:${task.workflowRunId ?? 'adhoc'}:${task.gate ?? task.id}`;
     const run = task.workflowRunId ? rt.workflows.getRun(task.workflowRunId) : null;
     const mandate = run ? mandateFor(rt, run.id) : null;
-    // Phase 8: a plan sent back by a person is revised first (the earlier request was withdrawn).
+    // A plan sent back by a person is revised first (the earlier request was withdrawn).
     if (run && deliberationOf(run, task.gate)?.pendingRevision) {
       try { await applyPendingRevision(this, task, run, mandate, actor); } catch (e) {
         if (e.code === 'UNAUTHORIZED' && e.details?.action) throw e;
@@ -541,7 +541,7 @@ export class Orchestrator {
     const decision = rt.guard.check({ action: 'decision.approve', target });
     if (decision.allowed && decision.approvalId) return this.gateApproved(task, rt.approvals.consume(decision.approvalId, actor));
     if (rejected && !all.some((a) => a.status === 'PENDING' || a.status === 'APPROVED')) return { failed: `decision gate ${task.gate} was ${rejected.status.toLowerCase()} by a human (${rejected.id})` };
-    // Phase 8: under an autonomy mandate the author and the critic decide; the person is asked only
+    // Under an autonomy mandate the author and the critic decide; the person is asked only
     // when they do not agree (or when the critic cannot run).
     let escalation = '';
     const pendingHuman = all.some((a) => a.status === 'PENDING');
@@ -612,7 +612,7 @@ export class Orchestrator {
     return null;
   }
 
-  // Objective delivery (phase 3): creates the tasks of the approved breakdown in the run, each with
+  // Objective delivery: creates the tasks of the approved breakdown in the run, each with
   // the agent scoped for its type, its dependencies and the approved plan as context, then a final
   // human acceptance gate after the last ones. It runs only once the breakdown-approval gate it
   // depends on was granted, and checks the proposal again (types, agents, dependencies, paths).
@@ -793,7 +793,7 @@ export class Orchestrator {
     return report;
   }
 
-  // ---------- analysis executor choice (cycle 2.17) ----------
+  // ---------- analysis executor choice ----------
   analysisMode() { const m = this.rt.config.providers?.ai?.useAgentsForAnalysis; return ANALYSIS_MODES.includes(m) ? m : 'auto'; }
 
   // AI providers by kind, from configuration only (no network): "keyed" are remote providers with
@@ -911,7 +911,7 @@ export class Orchestrator {
 
   breakdownIssues(tasks) { return breakdownIssues(tasks, { match: (type, preferred) => this.rt.agents.match(type, { preferred }) }); }
 
-  // An AI-type task executed as a READ-ONLY agent mission (cycle 2.17): the same read-only mission
+  // An AI-type task executed as a READ-ONLY agent mission: the same read-only mission
   // path as a code review (sandbox, no workspace lease, readOnlyViolation check, agent.execute
   // approval), with a result block in the WORK_SCHEMA format the AI path requires, validated the same
   // way (schema, sources, evidence rules) before the usual quality gates.

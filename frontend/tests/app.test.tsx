@@ -203,7 +203,7 @@ describe('tasks interactions', () => {
 
   it('agents: says who works now and shows each agent\'s mission and most relevant task', async () => {
     renderApp(new DemoRuntimeAdapter(), '/agents');
-    // Phase 6: the demo objective run has two running tasks (business-developer, product-owner).
+    // The demo objective run has two running tasks (business-developer, product-owner).
     expect(await screen.findByTestId('agents-summary')).toHaveTextContent(/3 working now, 4 idle, \d+ inactive\./);
     const row = (await screen.findByText('Senior Engineer')).closest('tr')!;
     expect(row).toHaveTextContent('Implements complex changes inside the sandbox.');
@@ -216,7 +216,7 @@ describe('tasks interactions', () => {
 
   it('workflows: one line on where each run stands, blockers first, and a status summary', async () => {
     renderApp(new DemoRuntimeAdapter(), '/workflows');
-    // Phase 6: the demo gained one objective-delivery run (11 tasks, 7 completed, 2 running; 2 decided approvals; 3 deliverables).
+    // The demo includes one objective-delivery run (11 tasks, 7 completed, 2 running; 2 decided approvals; 3 deliverables).
     expect(await screen.findByTestId('runs-summary')).toHaveTextContent(/2 running, 1 blocked, 1 failed/);
     const table = screen.getByRole('table', { name: 'Workflow runs' });
     expect(within(table).getByRole('columnheader', { name: /Where it stands/ })).toBeInTheDocument();

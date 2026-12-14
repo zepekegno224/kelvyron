@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
-// End-to-end check of the web UI in a real browser (cycle 2.16, item 4a). NOT part of "npm test".
+// End-to-end check of the web UI in a real browser. NOT part of "npm test".
 //
 // Drives headless Google Chrome through the Chrome DevTools Protocol with Node's built-in WebSocket
 // (no Playwright, no installs) against a real "kelvyron serve" that serves the built frontend, with

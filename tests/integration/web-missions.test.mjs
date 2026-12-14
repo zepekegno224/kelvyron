@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
-// Missions from the web UI (cycle 2.15): start a task's mission, follow-up messages, cancel, live
+// Missions from the web UI: start a task's mission, follow-up messages, cancel, live
 // state, all from a human web session with CSRF; never with the bearer token. The agent is the MOCK
 // Claude Code CLI (tests/fixtures/fake-agent-cli.mjs) run in the real mission sandbox; no live provider.
 import { test, before, after } from 'node:test';
@@ -40,7 +40,7 @@ before(async () => {
   initRepo(t.dir, { 'README.md': '# app\n', 'src/.keep': '' });
   logDir = `${t.dir}.log`; mkdirSync(logDir, { recursive: true });
   env = scriptedEnv(t.dir, [], { FAKE_ARGS_LOG: join(logDir, 'args.log') });
-// Phase 7: these tests check the passkey step-up of every decision, so the decision window
+// These tests check the passkey step-up of every decision, so the decision window
 // (security.web.decisionWindowMinutes, default 15) is off here; it is tested in web-decision-window.test.mjs.
   overrides = { providers: { agents: { order: ['claude-code'], default: 'claude-code', 'claude-code': { command: process.execPath, commandArgs: [FAKE, 'claude'] } } }, security: { sandboxExtraWritable: [logDir], agentEnvPassthrough: TEST_ENV_PASSTHROUGH, web: { allowInProcessDecisions: true, decisionWindowMinutes: 0 } } };
   await rt().orchestrator.init({ mode: 'PROJECT_MODE' });
@@ -139,7 +139,7 @@ test('mission routes validate ids and refuse unknown missions and AGENT_FIRST st
   try {
     const c2 = new WebClient({ port: s2.address().port, origin: ORIGIN });
     const o = await c2.post('/api/v1/auth/login/options', {}, 'auth');
-    // Cycle 2.16: a new server process opens the sealed passkey store with the approver passphrase.
+    // A new server process opens the sealed passkey store with the approver passphrase.
     assert.equal((await c2.post('/api/v1/auth/login', { loginId: o.json.loginId, passphrase: PASS, credential: auth.get({ challenge: o.json.publicKey.challenge }) }, 'auth')).status, 200);
     const r = await c2.post(`/api/v1/tasks/${task.id}/run`, {}, 'mission');
     assert.equal(r.status, 409); assert.equal(r.json.error.code, 'AGENT_FIRST');

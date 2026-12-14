@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
-// Cycle 2.15: sign-in page, approval decision dialog with passkey step-up, mission console.
+// Sign-in page, approval decision dialog with passkey step-up, mission console.
 // The authenticator is a fake (no browser WebAuthn in jsdom); the backend is a route table.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
@@ -148,7 +148,7 @@ describe('approval decision dialog', () => {
     expect(sent.headers['X-CSRF-Token']).toBe(CSRF);
   });
 
-  // Phase 7: inside the decision window (a passkey was used less than 15 minutes ago) a SENSITIVE
+  // Inside the decision window (a passkey was used less than 15 minutes ago) a SENSITIVE
   // approval needs no typed reason and no passkey prompt: the click on Approve is the confirmation.
   it('inside the decision window, Approve decides at once: default reason, no passkey prompt', async () => {
     const user = userEvent.setup();

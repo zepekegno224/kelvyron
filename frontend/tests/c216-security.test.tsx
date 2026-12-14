@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
-// Cycle 2.16: read-only web decisions and provider changes in the default in-process mode (with the
+// Read-only web decisions and provider changes in the default in-process mode (with the
 // install steps), the passphrase field of the first sign-in after a restart (sealed passkey store),
 // the unlock prompt of a decision, and how stored keys are protected. Fake authenticator, route table.
 import { describe, expect, it, vi } from 'vitest';

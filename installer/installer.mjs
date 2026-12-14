@@ -186,7 +186,7 @@ export class Installer {
     return { restored, skipped, backupDir };
   }
 
-  // Its own approval (audits A47-03, A48-11): a rollback restores and deletes workspace files.
+  // Its own approval (A47-03, A48-11): a rollback restores and deletes workspace files.
   rollback({ actor = 'installer' } = {}) {
     this.rt.guard.authorize({ action: 'install.rollback', target: `workspace:${this.root}` }, actor);
     const { manifest: m } = loadManifest(this.rt.paths);
