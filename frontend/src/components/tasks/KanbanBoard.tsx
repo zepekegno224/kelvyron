@@ -33,7 +33,7 @@ export function KanbanBoard({ tasks, approvals, blocksCount, selected, onOpen, s
 
   return (
     <div role="region" aria-label="Kanban board" tabIndex={0}
-      className="h-[max(24rem,calc(100dvh-24rem))] overflow-x-auto overscroll-x-contain p-3 focus-visible:outline-2 focus-visible:outline-primary">
+      className="relative h-[max(24rem,calc(100dvh-24rem))] overflow-x-auto overscroll-x-contain p-3 focus-visible:outline-2 focus-visible:outline-primary">
       <div className="grid h-full gap-2" style={{ gridTemplateColumns: template }}>
         {columns.map(({ s, list, rail }) => rail ? (
           <section key={s} aria-labelledby={`kanban-${s}`} className="flex min-h-0 flex-col items-center rounded-lg border border-border bg-surface-2/60 py-2">

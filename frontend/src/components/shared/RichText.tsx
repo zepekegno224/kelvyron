@@ -107,7 +107,7 @@ function renderBlocks(blocks: Block[]): ReactNode {
       case 'quote': return <blockquote key={i} className="border-l-2 border-border-strong pl-3 text-muted"><Inline text={b.text} /></blockquote>;
       case 'code': return <pre key={i} tabIndex={0} className="max-h-[320px] overflow-auto rounded-md bg-surface-2 p-2.5 font-mono text-[12px] leading-relaxed">{b.text}</pre>;
       case 'table': return (
-        <div key={i} className="overflow-x-auto rounded-md border border-border">
+        <div key={i} className="relative overflow-x-auto rounded-md border border-border">
           <table className="w-full text-left text-[12.5px]">
             <thead className="bg-surface-2 text-xs text-muted"><tr>{b.head.map((c, j) => <th key={j} scope="col" className="px-2.5 py-1.5 font-semibold"><Inline text={c} /></th>)}</tr></thead>
             <tbody className="divide-y divide-border">{b.rows.map((r, j) => <tr key={j}>{b.head.map((_, k) => <td key={k} className="px-2.5 py-1.5 align-top"><Inline text={r[k] ?? ''} /></td>)}</tr>)}</tbody>

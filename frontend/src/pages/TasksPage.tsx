@@ -137,7 +137,7 @@ function TasksBody() {
           </p>
         )}
       </div>
-      <div className="-mx-1 mb-3 flex gap-1 overflow-x-auto px-1 pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0" role="group" aria-label="Filter by status">
+      <div className="relative -mx-1 mb-3 flex gap-1 overflow-x-auto px-1 pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0" role="group" aria-label="Filter by status">
         <Chip active={status === 'ALL'} onClick={() => setStatus('ALL')}>All{countFor('ALL') !== null && <> <span className="tabular-nums text-faint">{countFor('ALL')}</span></>}</Chip>
         {GROUP_ORDER.map((s) => (
           <Chip key={s} active={status === s} onClick={() => setStatus(s)}>{STATUS_META[s].label}{countFor(s) !== null && <> <span className="tabular-nums text-faint">{countFor(s)}</span></>}</Chip>

@@ -194,7 +194,7 @@ export function ProviderConfig() {
       {q.status === 'loading' || q.status === 'idle' ? <Loading label="Loading provider configuration" />
         : q.status === 'error' ? <ErrorState error={q.error} onRetry={q.reload} /> : (
           <>
-            <div className="overflow-x-auto">
+            <div className="relative overflow-x-auto">
               <table className="w-full text-left text-[13px]" data-testid="provider-config-table">
                 <thead className="text-xs text-faint"><tr>{['Provider', 'Kind', 'Detected', 'Authenticated', 'Method', 'Key'].map((h) => <th key={h} scope="col" className="pb-1.5 pr-3 font-medium">{h}</th>)}</tr></thead>
                 <tbody>

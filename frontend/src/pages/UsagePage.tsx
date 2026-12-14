@@ -121,7 +121,7 @@ function Report({ r }: { r: UsageReport }) {
         <Tile label="Estimated cost (Bootstrap estimate)" value={usd(t.estimatedCostUsd)} sub={`${t.estimatedCostCalls} calls with configured pricing`} />
       </section>
       <Card title="Budgets against actuals">
-        <div className="overflow-x-auto">
+        <div className="relative overflow-x-auto">
           <table className="w-full text-left text-[13px]">
             <thead className="text-xs text-faint"><tr><th scope="col" className="pb-1.5 pr-3 font-medium">Budget</th><th scope="col" className="pb-1.5 pr-3 font-medium">Cap</th><th scope="col" className="pb-1.5 pr-3 font-medium">Actual</th><th scope="col" className="pb-1.5 pr-3 font-medium">Used</th><th scope="col" className="pb-1.5 font-medium">Enforcement</th></tr></thead>
             <tbody>{r.budgets.map((b, i) => <BudgetRow key={i} b={b} />)}</tbody>
@@ -142,7 +142,7 @@ function Report({ r }: { r: UsageReport }) {
             <BarChart id="chart-cost" title="Cost reported by the provider (USD)" groups={r.groups} value={(g) => g.reportedCostUsd} format={usd} />
           </Card>
           <Card title={`By ${GROUPS.find((g) => g.id === r.groupBy)?.label.toLowerCase() ?? r.groupBy}`}>
-            <div className="overflow-x-auto">
+            <div className="relative overflow-x-auto">
               <table className="w-full text-left text-[13px]" data-testid="usage-table">
                 <caption className="sr-only">Usage by {r.groupBy}, {r.from} to {r.to}</caption>
                 <thead className="text-xs text-faint">

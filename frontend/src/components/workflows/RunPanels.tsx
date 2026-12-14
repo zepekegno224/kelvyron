@@ -101,8 +101,10 @@ export function RunTasks({ run, tasks, onSelect }: { run: WorkflowRun; tasks: Ta
 export function AgentMatrix({ run, tasks, selectedAgent, onSelectAgent }: { run: WorkflowRun; tasks: Task[]; selectedAgent: string | null; onSelectAgent: (id: string) => void }) {
   const agents = [...new Set([...run.stages.flatMap((s) => s.agents), ...tasks.map((t) => t.assignedAgent).filter((a): a is string => !!a)])];
   if (!agents.length) return <p className="text-[13px] text-muted">No agent assigned in this run.</p>;
+  // relative: the screen-reader labels (sr-only, absolutely positioned) stay inside the scroll area
+  // instead of widening the whole page when the table is wider than its card.
   return (
-    <div className="overflow-x-auto">
+    <div className="relative overflow-x-auto">
       <table className="w-full min-w-[520px] border-collapse text-[12.5px]">
         <caption className="sr-only">Agent assignments per stage of {run.name}</caption>
         <thead>

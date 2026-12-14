@@ -48,7 +48,7 @@ export function DataTable<T>({ rows, columns, rowKey, onRowClick, caption, initi
   if (!wide) return <CardList rows={sorted} columns={columns} rowKey={rowKey} onRowClick={onRowClick} caption={caption} selectedKey={selectedKey} sort={sort} setSort={setSort} />;
 
   return (
-    <div className="overflow-x-auto md:overflow-x-visible">
+    <div className="relative overflow-x-auto md:overflow-x-visible">
       <table className="w-full border-separate border-spacing-0 text-left text-[13px]">
         <caption className="sr-only">{caption}</caption>
         <thead>
