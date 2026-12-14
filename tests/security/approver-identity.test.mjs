@@ -283,14 +283,31 @@ test('install script --dry-run prints every action and changes nothing; uninstal
   const prefix = mkdtempSync(join('/tmp', 'bs-apd-prefix-'));
   try {
     const env = { PATH: process.env.PATH, BOOTSTRAP_APPROVER_PREFIX: prefix };
-    const r = spawnSync('bash', [join(REPO, 'scripts', 'install-approver-identity.sh'), '--dry-run', '--client-user', 'bs-test-nobody', '--node', process.execPath], { encoding: 'utf8', env });
+    const realAction = (out) => { for (const line of out.split('\n')) if (/^(\+|\[dry-run\])/.test(line)) assert.ok(line.startsWith('[dry-run]'), `real action in dry-run: ${line}`); };
+    // Host independent: account names that exist nowhere, so every creation step is planned whatever
+    // this machine has installed (the real approver identity may well be installed here).
+    const tag = randomBytes(4).toString('hex');
+    const user = `bs-t-apr-${tag}`; const group = `bs-t-apg-${tag}`;
+    for (const [db, name] of [['passwd', user], ['group', group]]) assert.notEqual(spawnSync('getent', [db, name]).status, 0, `${name} exists on this host`);
+    const r = spawnSync('bash', [join(REPO, 'scripts', 'install-approver-identity.sh'), '--dry-run', '--client-user', 'bs-test-nobody', '--user', user, '--group', group, '--node', process.execPath], { encoding: 'utf8', env });
     assert.equal(r.status, 0, r.stderr);
-    for (const s of ['useradd --system', 'usermod --append --groups bootstrap-approval bs-test-nobody', 'install -d -o bootstrap-approver -g bootstrap-approver -m 0700', 'approverd.mjs init', 'approver.pub', 'bootstrap-approverd.service', 'User=bootstrap-approver', 'RuntimeDirectoryMode=0750', '--socket-mode 660', 'systemctl enable', '/opt/bootstrap-approver/bin/node', 'set-passphrase']) assert.ok(r.stdout.includes(s), `missing: ${s}`);
-    for (const line of r.stdout.split('\n')) if (/^(\+|\[dry-run\])/.test(line)) assert.ok(line.startsWith('[dry-run]'), `real action in dry-run: ${line}`);
+    for (const s of [`groupadd --system ${group}`, 'useradd --system', `usermod --append --groups ${group} bs-test-nobody`, `install -d -o ${user} -g ${user} -m 0700`, 'approverd.mjs init', 'approver.pub', 'bootstrap-approverd.service', `User=${user}`, `Group=${group}`, 'RuntimeDirectoryMode=0750', '--socket-mode 660', 'systemctl enable', '/opt/bootstrap-approver/bin/node', 'set-passphrase']) assert.ok(r.stdout.includes(s), `missing: ${s}`);
+    realAction(r.stdout);
     assert.deepEqual(readdirSync(prefix), [], 'dry-run created files');
-    const u = spawnSync('bash', [join(REPO, 'scripts', 'uninstall-approver-identity.sh'), '--dry-run', '--purge', '--client-user', 'bs-test-nobody'], { encoding: 'utf8', env });
+    // Default names: each account step is either planned or reported in place, matching this host.
+    const d = spawnSync('bash', [join(REPO, 'scripts', 'install-approver-identity.sh'), '--dry-run', '--client-user', 'bs-test-nobody', '--node', process.execPath], { encoding: 'utf8', env });
+    assert.equal(d.status, 0, d.stderr);
+    const hasUser = spawnSync('id', ['-u', 'bootstrap-approver']).status === 0;
+    const hasGroup = spawnSync('getent', ['group', 'bootstrap-approval']).status === 0;
+    assert.ok(d.stdout.includes(hasUser ? '= user bootstrap-approver (already in place)' : 'useradd --system'), `user step does not match the host (exists: ${hasUser})`);
+    assert.ok(d.stdout.includes(hasGroup ? '= group bootstrap-approval (already in place)' : 'groupadd --system bootstrap-approval'), `group step does not match the host (exists: ${hasGroup})`);
+    for (const s of ['install -d -o bootstrap-approver -g bootstrap-approver -m 0700', 'User=bootstrap-approver']) assert.ok(d.stdout.includes(s), `missing: ${s}`);
+    realAction(d.stdout);
+    assert.deepEqual(readdirSync(prefix), [], 'dry-run created files');
+    const u = spawnSync('bash', [join(REPO, 'scripts', 'uninstall-approver-identity.sh'), '--dry-run', '--purge', '--client-user', 'bs-test-nobody', '--user', user, '--group', group], { encoding: 'utf8', env });
     assert.equal(u.status, 0, u.stderr);
     assert.match(u.stdout, /dry-run=1, purge=1/);
+    realAction(u.stdout);
     assert.deepEqual(readdirSync(prefix), []);
     // Without root and without --dry-run both refuse before doing anything.
     if (process.getuid?.() !== 0) {
