@@ -102,7 +102,7 @@ Create a workflow run and task plan for an objective
 
 - Usage: `bootstrap plan "objective" [--workflow ID] [--no-autopilot] [--agents-decide]`
 - Security class: LOCAL_WRITE
-- New runs advance by themselves (autopilot, on by default: autopilot.enabledByDefault) while "bootstrap serve" or "bootstrap autopilot watch" runs. They stop at every approval, review and failure, and pause at the run budget (autopilot.budgetUsd). --no-autopilot leaves the run to be started by hand. --agents-decide grants the agents an autonomy mandate for this objective (approver passphrase, interactive terminal): a critic reviews the plan and the tasks, the author revises them, and you are asked only when they do not agree. Not with the separate approver identity.
+- New runs advance by themselves (autopilot, on by default: autopilot.enabledByDefault) while "bootstrap serve" or "bootstrap autopilot watch" runs. They stop at every approval, review and failure, and pause at the run budget (autopilot.budgetUsd). --no-autopilot leaves the run to be started by hand. --agents-decide grants the agents an autonomy mandate for this objective (approver passphrase, interactive terminal): a critic reviews the plan and the tasks, the author revises them, and you are asked only when they do not agree. With the separate approver identity the approval daemon verifies the passphrase, signs the mandate and signs every grant derived from it.
 
 ### bootstrap objective revise
 

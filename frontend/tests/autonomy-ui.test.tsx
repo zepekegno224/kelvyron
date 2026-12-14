@@ -118,6 +118,26 @@ describe('HTTP adapter: objectives', () => {
     expect(posts()).toHaveLength(2);
   });
 
+  it('daemon mode: nothing signed before the objective exists; it is created with the mandate pending, and a mandate decision is always 7 days, once', async () => {
+    const { adapter, passkeys, posts } = live({
+      '/runtime/status': STATUS, '/session': HUMAN,
+      '/objectives/options': () => jsonResponse({ confirmAfter: true, mode: 'daemon' }),
+      '/objectives': () => jsonResponse({ runId: 'run-new-4', workflowId: 'objective-delivery', autonomy: { approvalId: 'apr-m4', status: 'PENDING', until: null }, started: null }, 201),
+      '/approvals/apr-m4/decision/options': () => jsonResponse({ error: { code: 'CONFLICT', message: 'stop here' } }, 409),
+    });
+    const p = await adapter.prepareObjective({ objective: OBJECTIVE, agentsDecide: true, budgetUsd: null });
+    expect([p.confirmAfter, p.binding, p.digestVerified]).toEqual([true, null, false]);
+    const r = await adapter.confirmObjective(p);
+    expect(r).toMatchObject({ runId: 'run-new-4', autonomy: { approvalId: 'apr-m4', status: 'PENDING' }, started: null });
+    expect(passkeys.get).not.toHaveBeenCalled();
+    expect(posts()[1]).toEqual({ path: '/objectives', body: { objective: OBJECTIVE, agentsDecide: true, budgetUsd: null } });
+    // A mandate decision asks for exactly 7 days and one use; anything else is refused before sending.
+    await expect(adapter.prepareDecision({ approvalId: 'apr-m4', decision: 'APPROVE', reason: 'let them', expiresInMinutes: 60, maxUses: 1, mandate: true })).rejects.toThrow(/7 days, once/);
+    await expect(adapter.prepareDecision({ approvalId: 'apr-m4', decision: 'APPROVE', reason: 'let them', expiresInMinutes: 10080, maxUses: 1 })).rejects.toThrow(/1 to 1440/);
+    await expect(adapter.prepareDecision({ approvalId: 'apr-m4', decision: 'APPROVE', reason: 'let them', expiresInMinutes: 10080, maxUses: 1, mandate: true })).rejects.toThrow(/stop here/);
+    expect(posts().at(-1)).toEqual({ path: '/approvals/apr-m4/decision/options', body: { decision: 'APPROVE', reason: 'let them', expiresInMinutes: 10080, maxUses: 1 } });
+  });
+
   it('the demo adapter refuses to start objectives or send a plan back', async () => {
     const demo = new DemoRuntimeAdapter();
     await expect(demo.createObjective({ objective: 'Plan an offsite', agentsDecide: false })).rejects.toBeInstanceOf(OperationUnavailableError);
@@ -172,6 +192,26 @@ describe('Objectives pages', () => {
     await user.click(await screen.findByTestId('new-objective-open'));
     expect(await screen.findByTestId('new-objective-why')).toHaveTextContent(/Demo mode/);
     expect(screen.getByTestId('objective-start')).toBeDisabled();
+  });
+
+  it('daemon mode: the mandate asked for with the objective waits on its page; approving it asks for 7 days, once, with no lifetime to choose', async () => {
+    const user = userEvent.setup();
+    const pendingRun = { ...RUN, status: 'PENDING', autonomy: { approvalId: 'apr-mandate', status: 'PENDING', until: null, by: null, grantedAt: null }, deliberation: null };
+    const { adapter, posts } = live({
+      '/runtime/status': STATUS, '/session': HUMAN, '/workflow-runs': { items: [pendingRun] }, '/tasks': { items: TASKS }, '/approvals': { items: [{ ...MANDATE, status: 'PENDING', decidedBy: null }] },
+      '/approvals/apr-mandate/decision/options': () => jsonResponse({ error: { code: 'CONFLICT', message: 'stop here' } }, 409),
+    });
+    renderApp(adapter, '/objectives/run-auto-1');
+    const banner = await screen.findByTestId('autonomy-banner');
+    expect(banner).toHaveAttribute('data-status', 'PENDING');
+    expect(banner).toHaveTextContent(/Let the agents decide for this objective\?/);
+    const decision = within(banner).getByTestId('approval-decision');
+    expect(within(decision).getByTestId('mandate-terms')).toHaveTextContent(/7 days/);
+    expect(within(decision).queryByText(/If approved, valid for/)).toBeNull();
+    await waitFor(() => expect(within(decision).getByRole('button', { name: 'Approve' })).toBeEnabled());
+    await user.click(within(decision).getByRole('button', { name: 'Approve' }));
+    await waitFor(() => expect(posts().some((p) => p.path === '/approvals/apr-mandate/decision/options')).toBe(true));
+    expect(posts().find((p) => p.path === '/approvals/apr-mandate/decision/options')!.body).toMatchObject({ decision: 'APPROVE', expiresInMinutes: 10080, maxUses: 1 });
   });
 
   it('an objective the agents could not agree on: the banner, both positions, the decision and "request changes"', async () => {

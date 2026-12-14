@@ -315,7 +315,7 @@ export function mapCreatedObjective(raw: unknown): CreatedObjective {
   try { started = r.started ? mapChainResult(r.started) : null; } catch { started = null; }
   return {
     runId: str(r.runId), workflowId: str(r.workflowId),
-    autonomy: a && str(a.approvalId) ? { approvalId: str(a.approvalId), status: 'ACTIVE', until: isoOrNull(a.until) } : null,
+    autonomy: a && str(a.approvalId) ? { approvalId: str(a.approvalId), status: a.status === 'PENDING' ? 'PENDING' : 'ACTIVE', until: isoOrNull(a.until) } : null,
     started, warning: strOrNull(r.warning) ? visibleText(str(r.warning)).slice(0, 400) : null,
   };
 }

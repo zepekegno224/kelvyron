@@ -18,7 +18,7 @@ import { renderActive } from '../reporting/reports.mjs';
 import { outOfScope as outOfScopeOf } from '../validation/scope.mjs';
 import { validate as schemaValidate } from '../util/schema.mjs';
 import { ExecutionTracker } from '../execution/execution-tracker.mjs';
-import { mandateFor, deliberationOf, deliberate, applyPendingRevision, coverTask, agentReview, DELIBERATED_GATES, grantMandate, requestChanges, coverParent } from './autonomy.mjs';
+import { mandateFor, deliberationOf, deliberate, applyPendingRevision, coverTask, agentReview, DELIBERATED_GATES, grantMandate, requestMandate, requestChanges, coverParent } from './autonomy.mjs';
 
 const AI_TYPES = new Set(['analysis', 'planning', 'document', 'deliverable', 'research', 'review', 'breakdown']);
 const AGENT_TYPES = new Set(['implementation', 'code-change', 'test-fix', 'refactor', 'operation', 'code-review']);
@@ -392,6 +392,7 @@ export class Orchestrator {
   mandateFor(runId) { return mandateFor(this.rt, runId); }
   coverParent(task) { return coverParent(this.rt, task); }
   grantMandate(runId, opts) { const r = grantMandate(this.rt, runId, opts); this.refreshActive(); return r; }
+  requestMandate(runId, opts) { return requestMandate(this.rt, runId, opts); }
   requestChanges(runId, opts) { const r = requestChanges(this, runId, opts); this.refreshActive(); return r; }
 
   async runWorkflow(runId, { maxTasks = 100, actor = 'orchestrator', signal, onProgress, shouldContinue } = {}) {
@@ -557,7 +558,7 @@ export class Orchestrator {
   // Objective delivery 2.0.0: the human approval of "the plan and its tasks" also covers the agent
   // runs of the created tasks. Each agent task gets its own agent.execute approval on task:<id>,
   // granted from that decision (ApprovalEngine.grantDerived: same approver, at most a few uses for
-  // retries, never in daemon mode). Without that gate (1.0.0 runs) or when a grant cannot be derived,
+  // retries; in daemon mode signed by the approval daemon). Without that gate (1.0.0 runs) or when a grant cannot be derived,
   // nothing is granted and each agent run asks as before.
   coverAgentRuns(task, run, created, actor) {
     const rt = this.rt;

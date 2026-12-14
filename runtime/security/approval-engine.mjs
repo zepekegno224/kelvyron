@@ -2,7 +2,8 @@
 // Grants are only accepted through a trusted channel (an interactive terminal by default). An AI
 // actor can request an approval but can never grant one.
 import { BootstrapError } from '../core/util/errors.mjs';
-import { newId, now } from '../core/util/ids.mjs';
+import { createHash } from 'node:crypto';
+import { newId, now, canonical } from '../core/util/ids.mjs';
 import { classify } from './classification.mjs';
 import { TERMINAL_UNSAFE } from '../core/util/terminal.mjs';
 
@@ -16,7 +17,8 @@ const MAX_EXPIRY_MIN = 7 * 24 * 60;
 export const DERIVED_EXPIRY_MIN = 7 * 24 * 60;
 export const DERIVED_MAX_USES = 5;
 const DAY_MIN = 24 * 60;
-const DERIVABLE = Object.freeze([
+// Shared with the approval daemon (approverd.mjs), which applies the same table in daemon mode.
+export const DERIVABLE = Object.freeze([
   { action: 'agent.execute', class: 'SENSITIVE', target: (t) => /^task:task-[A-Za-z0-9-]+$/.test(t), expiryMin: DERIVED_EXPIRY_MIN, maxUses: DERIVED_MAX_USES },
   { action: 'ai.invoke.remote', class: 'EXTERNAL', target: (t) => /^provider:[a-z0-9][a-z0-9_-]{0,40}$/.test(t), taskBound: true, expiryMin: DAY_MIN, maxUses: 10 },
   { action: 'decision.approve', class: 'SENSITIVE', target: (t, runId) => t.startsWith(`gate:${runId}:`), mandateOnly: true, expiryMin: 60, maxUses: 1 },
@@ -108,10 +110,12 @@ export class ApprovalEngine {
   // What a child may be (DERIVABLE below): agent.execute on one task, ai.invoke.remote on one
   // provider bound to one task, and, from the mandate only, decision.approve on a gate of that run
   // once the agents agreed (deliberation). Never anything DESTRUCTIVE, no push, deploy or other
-  // external operation. Never in daemon mode (every grant is signed by the separate approver). The
-  // child keeps who approved, through which channel, and the parent; audited approval.derived.
+  // external operation. In daemon mode the parent must carry a daemon grant and the daemon itself
+  // signs the child (op "derive"), after checking the same table, that the parent is still valid in
+  // its ledger and, for a gate decided by the agents, the digest of their deliberation; revoking the
+  // parent in the daemon makes every child unusable there. The child keeps who approved, through
+  // which channel, and the parent; audited approval.derived.
   grantDerived(id, { parentId, runId, by = 'orchestrator', deliberation = null }) {
-    if (this.remote) throw new BootstrapError('UNAUTHORIZED', 'Derived grants are not available with the separate approver identity: each operation is approved on its own');
     if (typeof runId !== 'string' || !/^run-[A-Za-z0-9-]+$/.test(runId)) throw new BootstrapError('UNAUTHORIZED', 'A derived grant needs the run it belongs to');
     const parent = this.store.get(parentId);
     if (parent.integrity !== 'VALID') throw new BootstrapError('INTEGRITY', `Approval ${parentId} failed signature verification`);
@@ -123,19 +127,35 @@ export class ApprovalEngine {
     if (!live || parent.approver?.kind !== 'human' || parent.approver?.derivedFrom || !this.trustedChannels.includes(parent.approver.channel)) {
       throw new BootstrapError('UNAUTHORIZED', `Approval ${parentId} was not granted by a human through a trusted channel, or is no longer valid`);
     }
+    if (this.remote && !this.remote.verifyGrant(parent)) throw new BootstrapError('UNAUTHORIZED', `Approval ${parentId} carries no valid grant of the approval daemon`);
+    const checkChild = (r) => {
+      if (r.status !== 'PENDING') throw new BootstrapError('CONFLICT', `Approval ${id} is ${r.status}, not PENDING`);
+      const rl = DERIVABLE.find((d) => d.action === r.action);
+      if (!rl || r.class !== rl.class || !rl.target(r.target, runId) || (rl.taskBound && !r.context?.taskId)) throw new BootstrapError('UNAUTHORIZED', 'A derived grant only covers agent.execute on one task, ai.invoke.remote for one task, or a decision gate of the run');
+      if (rl.mandateOnly && kind !== 'mandate') throw new BootstrapError('UNAUTHORIZED', 'Only the autonomy mandate lets the agents decide a gate');
+      if (rl.mandateOnly && !(deliberation && typeof deliberation === 'object')) throw new BootstrapError('UNAUTHORIZED', 'A gate decided by the agents needs the record of their deliberation');
+      return rl;
+    };
+    let remoteGrant = null;
+    if (this.remote) {
+      const pending = this.store.get(id);
+      if (pending.integrity !== 'VALID') throw new BootstrapError('INTEGRITY', `Approval ${id} failed signature verification`);
+      checkChild(pending);
+      remoteGrant = this.remote.derive(pending, parent, { runId, deliberationSha256: deliberation ? deliberationDigest(deliberation) : null });
+    }
     const rec = this.store.mutate((records) => {
       const r = records.find((x) => x.id === id);
       if (!r) throw new BootstrapError('NOT_FOUND', `Approval ${id} not found`);
-      if (r.status !== 'PENDING') throw new BootstrapError('CONFLICT', `Approval ${id} is ${r.status}, not PENDING`);
-      const rule = DERIVABLE.find((d) => d.action === r.action);
-      if (!rule || r.class !== rule.class || !rule.target(r.target, runId) || (rule.taskBound && !r.context?.taskId)) throw new BootstrapError('UNAUTHORIZED', 'A derived grant only covers agent.execute on one task, ai.invoke.remote for one task, or a decision gate of the run');
-      if (rule.mandateOnly && kind !== 'mandate') throw new BootstrapError('UNAUTHORIZED', 'Only the autonomy mandate lets the agents decide a gate');
-      if (rule.mandateOnly && !(deliberation && typeof deliberation === 'object')) throw new BootstrapError('UNAUTHORIZED', 'A gate decided by the agents needs the record of their deliberation');
+      const rule = checkChild(r);
       Object.assign(r, {
         status: 'APPROVED', approver: { name: parent.approver.name, channel: parent.approver.channel, kind: 'human', derivedFrom: parent.id, ...(rule.mandateOnly ? { decidedBy: 'agents' } : {}) },
         decidedAt: now(), expiresAt: new Date(this.clock() + rule.expiryMin * 60000).toISOString(), maxUses: rule.maxUses, uses: 0,
         ...(deliberation ? { deliberation } : {}),
       });
+      if (remoteGrant) {
+        if (!this.remote.verifyGrant({ ...r, daemonGrant: remoteGrant.token })) throw new BootstrapError('CONFLICT', `Approval ${id} changed while the daemon signed it`);
+        Object.assign(r, { daemonGrant: remoteGrant.token, expiresAt: remoteGrant.payload.expiresAt, maxUses: remoteGrant.payload.maxUses, approver: { ...r.approver, daemonKeyId: remoteGrant.payload.keyId } });
+      }
       r.history.push({ at: now(), event: 'APPROVED', by: parent.approver.name, channel: parent.approver.channel, derivedFrom: parent.id, ...(rule.mandateOnly ? { decidedBy: 'agents' } : {}) });
       return r;
     });
@@ -229,6 +249,8 @@ export class ApprovalEngine {
   }
 }
 
+// What the daemon records of a deliberation: the SHA-256 of its canonical JSON (the record itself stays here).
+export const deliberationDigest = (d) => createHash('sha256').update(canonical(d), 'utf8').digest('hex');
 const sameContext = (a, b) => (a?.taskId ?? null) === (b?.taskId ?? null) && (a?.missionId ?? null) === (b?.missionId ?? null);
 // A bound approval is only usable with the same task and mission. An unbound approval (requested by
 // a human for a target) is usable by any caller presenting that exact action and target.

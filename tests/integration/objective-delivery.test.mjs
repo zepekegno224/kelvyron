@@ -189,7 +189,7 @@ test('the approved list is checked again before creation; implementation tasks g
   } finally { t.cleanup(); }
 });
 
-test('a derived grant needs the human approval of the plan and its tasks of the same run, and never works in daemon mode', async () => {
+test('a derived grant needs the human approval of the plan and its tasks of the same run; in daemon mode only a decision the daemon signed covers anything', async () => {
   const { t, rt } = await project([]);
   try {
     const r = rt();
@@ -208,8 +208,12 @@ test('a derived grant needs the human approval of the plan and its tasks of the 
     assert.throws(() => r.approvals.grantDerived(wrong, { parentId: gate.id, runId: run.id }), /only covers agent.execute/);
     const repo = ask('repo:main');
     assert.throws(() => r.approvals.grantDerived(repo, { parentId: gate.id, runId: run.id }), /only covers agent.execute on one task/);
-    r.approvals.remote = {};
-    assert.throws(() => r.approvals.grantDerived(child, { parentId: gate.id, runId: run.id }), /separate approver identity/);
+    // Daemon mode: this decision was granted in-process (no daemon grant), so it covers nothing; the
+    // daemon is not even asked (tests/security/approver-mandate.test.mjs covers the daemon side).
+    let asked = false;
+    r.approvals.remote = { verifyGrant: () => null, derive: () => { asked = true; throw new Error('must not be called'); } };
+    assert.throws(() => r.approvals.grantDerived(child, { parentId: gate.id, runId: run.id }), /no valid grant of the approval daemon/);
+    assert.equal(asked, false);
     r.approvals.remote = null;
     const ok = r.approvals.grantDerived(child, { parentId: gate.id, runId: run.id });
     assert.equal(ok.status, 'APPROVED');

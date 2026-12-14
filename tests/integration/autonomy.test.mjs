@@ -155,17 +155,21 @@ test('request changes: the pending decision is withdrawn, the author revises wit
   } finally { pilot.close(); }
 });
 
-test('mandate rules: human on a trusted channel only, never in daemon mode; revoking it revokes what was derived from it', async () => {
+test('mandate rules: human on a trusted channel only; in daemon mode only a mandate the daemon signed counts; revoking it revokes what was derived from it', async () => {
   const { rt } = await project([breakdownRule, planCritic(AGREE), acceptance(AGREE)]);
   const { run } = await rt().orchestrator.plan('Write an onboarding guide');
   assert.throws(() => rt().orchestrator.grantMandate(run.id, { approver: { name: 'bot', channel: 'cli-tty', kind: 'agent' } }));
   assert.throws(() => rt().orchestrator.grantMandate(run.id, { approver: { name: 'x', channel: 'api', kind: 'human' } }));
   const daemon = rt();
-  daemon.approvals.remote = {};
-  assert.throws(() => grantMandateOn(daemon, run.id), /separate approver/);
+  // Daemon mode: the daemon signs the mandate only with the person's passphrase or passkey (here it
+  // refuses, as a daemon does on a wrong passphrase); nothing is granted.
+  daemon.approvals.remote = { grant: () => { throw new Error('separate approver identity: wrong approver passphrase; nothing was approved'); }, verifyGrant: () => null };
+  assert.throws(() => grantMandateOn(daemon, run.id), /separate approver identity/);
   const mandate = rt().orchestrator.grantMandate(run.id, { approver: HUMAN });
-  // In daemon mode an existing mandate covers nothing and derives nothing.
+  // In daemon mode a mandate the daemon did not sign (granted in-process) covers nothing and derives nothing.
   assert.equal(mandateForOn(daemon, run.id), null);
+  const t0 = daemon.approvals.request({ action: 'agent.execute', target: 'task:task-unsigned', environment: 'local', reason: 'test', requestedBy: 'test' });
+  assert.throws(() => daemon.approvals.grantDerived(t0.id, { parentId: mandate.id, runId: run.id, by: 'test' }), /no valid grant of the approval daemon/);
   daemon.approvals.remote = null;
   // A derived decision without deliberation is refused; with one it is granted.
   const req = rt().approvals.request({ action: 'decision.approve', target: `gate:${run.id}:plan-and-tasks-approval`, environment: 'local', reason: 'test', requestedBy: 'test' });

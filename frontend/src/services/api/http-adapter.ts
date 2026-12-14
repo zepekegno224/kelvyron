@@ -6,6 +6,7 @@ import {
   mapUsageReport, mapProviderSettings, mapProviderConfigBinding, mapExecution, mapStartability, EXECUTION_ID_RE, mapChainResult, mapCreatedObjective,
 } from './mappers';
 
+const MANDATE_MINUTES = 7 * 24 * 60;
 const RUN_ID_RE = /^run-[A-Za-z0-9-]{1,80}$/;
 import type { BatchDecisionBinding, CreatedObjective, ObjectiveBinding, DecidedApproval, WorkflowChainResult, AttentionSummary, MissionActionResult, MissionDetail, Page, PageQuery, ProviderSettings, RuntimeStatus, Session, TaskExecution, UsageReport, WebAuthState } from '../../types/domain';
 import type { RuntimeEvent } from '../../types/events';
@@ -256,6 +257,11 @@ export class HttpRuntimeAdapter implements RuntimeAdapter {
     if (!APPROVAL_ID_RE.test(req.approvalId)) throw new OperationUnavailableError('Invalid approval id.');
     if (req.decision !== 'APPROVE') return { decision: req.decision, reason };
     const expiresInMinutes = req.expiresInMinutes ?? 60; const maxUses = req.maxUses ?? 1;
+    if (req.mandate) {
+      // An autonomy mandate: the runtime grants it for 7 days, once; the page asks for exactly that.
+      if (expiresInMinutes !== MANDATE_MINUTES || maxUses !== 1) throw new OperationUnavailableError('A mandate is granted for 7 days, once.');
+      return { decision: req.decision, reason, expiresInMinutes, maxUses };
+    }
     if (!Number.isInteger(expiresInMinutes) || expiresInMinutes < 1 || expiresInMinutes > 1440) throw new OperationUnavailableError('The grant lifetime must be 1 to 1440 minutes.');
     if (!Number.isInteger(maxUses) || maxUses < 1 || maxUses > 10) throw new OperationUnavailableError('The number of uses must be 1 to 10.');
     return { decision: req.decision, reason, expiresInMinutes, maxUses };
@@ -360,6 +366,8 @@ export class HttpRuntimeAdapter implements RuntimeAdapter {
   prepareObjective = async (req: NewObjectiveRequest): Promise<PreparedObjective> => {
     const body = this.objectiveBody({ ...req, agentsDecide: true });
     const raw = obj(await this.write('/objectives/options', body, 'mission'));
+    // Daemon mode: nothing to sign yet; the mandate is confirmed once the objective exists.
+    if (raw.confirmAfter === true) return { request: { ...req, objective: body.objective, agentsDecide: true, budgetUsd: body.budgetUsd }, stepUpId: '', binding: null, confirmAfter: true, publicKey: {}, digestVerified: false, windowed: false };
     const binding = obj(raw.binding) as unknown as ObjectiveBinding;
     const o = obj(binding.objective);
     // Before any passkey prompt: what will be signed names exactly this objective and this budget.
@@ -368,10 +376,11 @@ export class HttpRuntimeAdapter implements RuntimeAdapter {
     const publicKey = obj(raw.publicKey);
     const windowed = raw.windowed === true;
     const digestVerified = same && (windowed || (typeof publicKey.challenge === 'string' && (await bindingDigest(binding)) === publicKey.challenge));
-    return { request: { ...req, objective: body.objective, agentsDecide: true, budgetUsd: body.budgetUsd }, stepUpId: String(raw.stepUpId ?? ''), binding, publicKey, digestVerified, windowed };
+    return { request: { ...req, objective: body.objective, agentsDecide: true, budgetUsd: body.budgetUsd }, stepUpId: String(raw.stepUpId ?? ''), binding, confirmAfter: false, publicKey, digestVerified, windowed };
   };
 
   confirmObjective = async (p: PreparedObjective): Promise<CreatedObjective> => {
+    if (p.confirmAfter) return this.createdObjective(await this.write('/objectives', this.objectiveBody(p.request), 'mission', { timeoutMs: 30000 }));
     if (!p.digestVerified) throw new OperationUnavailableError('The confirmation prepared by the runtime does not match your objective. Nothing was signed or sent.');
     const assertion = p.windowed ? undefined : await this.passkeys.get(p.publicKey);
     const raw = await this.write('/objectives', { ...this.objectiveBody(p.request), stepUpId: p.stepUpId, ...(assertion ? { assertion } : {}) }, 'mission', { timeoutMs: 30000 });

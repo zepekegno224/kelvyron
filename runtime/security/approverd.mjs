@@ -22,7 +22,7 @@ import { mkdirSync, existsSync, lstatSync, chmodSync, readFileSync, writeFileSyn
 import { SECRET_SLOTS, checkSecretValue, last4Of } from './provider-secrets.mjs';
 import { join } from 'node:path';
 import { atomicWriteJson, assertSocketPath } from '../core/util/fs.mjs';
-import { checkFields } from './approval-engine.mjs';
+import { checkFields, DERIVABLE, DERIVED_EXPIRY_MIN } from './approval-engine.mjs';
 import { classify } from './classification.mjs';
 import { canonical } from '../core/util/ids.mjs';
 import { PROTOCOL, MAX_LINE, GRANT_KIND, USE_KIND, signToken, verifyToken, keyId, bindingOf } from './approver-protocol.mjs';
@@ -54,6 +54,9 @@ export const WEBAUTHN_DEFAULTS = Object.freeze({ rpId: 'localhost', origins: ['h
 const WEBAUTHN_MAX_CREDENTIALS = 10;
 const CHALLENGE_TTL_MS = 5 * 60 * 1000;
 const MAX_CHALLENGES = 64;
+// Grants derived from one parent (mandate, or approval of the plan and its tasks): at most this many.
+export const MAX_DERIVED_PER_PARENT = 300;
+const RUN_ID = /^run-[A-Za-z0-9-]{1,80}$/;
 const normCtx = (c) => (c && (c.taskId || c.missionId) ? { ...(c.taskId ? { taskId: String(c.taskId) } : {}), ...(c.missionId ? { missionId: String(c.missionId) } : {}) } : null);
 
 // A private file of this user: regular, single link, no group or other access, never a link.
@@ -345,6 +348,55 @@ export async function startApproverDaemon({ home, socket, socketMode = 0o660, cl
       log(`grant ${b.approvalId} ${b.action} by ${name} (${method})`);
       return { ok: true, grant: signToken(privateKey, payload) };
     },
+    // A grant covered by a parent this daemon signed for a person (phase 8, "let the agents decide";
+    // objective delivery 2.0.0, "one decision"). No human proof here: the person gave it when the
+    // parent was granted. The parent must be valid in this ledger (not revoked, not expired), be the
+    // mandate (run.autonomy on run:<runId>) or the approval of the plan and its tasks of that same run,
+    // and never itself derived. The child must fit the shared table (DERIVABLE): agent.execute on one
+    // task, ai.invoke.remote bound to one task, or, from the mandate only, decision.approve on a gate
+    // of the run with the digest of the agents' deliberation. Nothing destructive, no push, no deploy.
+    // What the daemon cannot see: whether a task belongs to the run (the runtime checks it); it pins
+    // each task to the first run it was derived for and bounds the number of children per parent.
+    derive: (m) => {
+      const a = m.approval;
+      if (!a || typeof a !== 'object') return { ok: false, error: 'invalid request: approval missing' };
+      const b = bindingOf(a);
+      if (!/^apr[-_][A-Za-z0-9_-]{1,80}$/.test(b.approvalId)) return { ok: false, error: 'invalid request: approval id' };
+      try { checkFields({ action: b.action, target: b.target, environment: b.environment, scope: b.scope }); } catch (e) { return { ok: false, error: `invalid request: ${e.message}` }; }
+      const runId = String(m.runId ?? '');
+      if (!RUN_ID.test(runId)) return { ok: false, error: 'invalid request: run' };
+      const p = verifyToken(publicKey, m.parent, GRANT_KIND);
+      if (!p || p.keyId !== kid) return { ok: false, error: 'parent grant signature invalid' };
+      const pe = ledger.grants[p.nonce];
+      if (!pe || pe.approvalId !== p.approvalId) return { ok: false, error: 'parent grant unknown to this daemon' };
+      if (pe.revoked) return { ok: false, error: 'parent grant revoked' };
+      if (pe.parent || p.approver?.kind !== 'human' || !['passphrase', 'webauthn'].includes(p.approver?.method)) return { ok: false, error: 'only a grant a person gave can cover other operations' };
+      const kind = p.action === 'run.autonomy' && p.target === `run:${runId}` ? 'mandate'
+        : p.action === 'decision.approve' && p.target === `gate:${runId}:plan-and-tasks-approval` ? 'gate' : null;
+      if (!kind) return { ok: false, error: 'only the autonomy mandate, or the approval of the plan and its tasks, of this run can cover its operations' };
+      const now = clock();
+      const until = kind === 'mandate' ? Date.parse(pe.expiresAt) : Date.parse(p.issuedAt) + DERIVED_EXPIRY_MIN * 60000;
+      if (!(until > now)) return { ok: false, error: 'parent grant expired' };
+      const rule = DERIVABLE.find((d) => d.action === b.action);
+      if (!rule || classify(b.action) !== rule.class || b.environment !== 'local' || !rule.target(b.target, runId) || (rule.taskBound && !b.context?.taskId)) {
+        return { ok: false, error: 'a derived grant only covers agent.execute on one task, ai.invoke.remote for one task, or a decision gate of the run' };
+      }
+      if (rule.mandateOnly && kind !== 'mandate') return { ok: false, error: 'only the autonomy mandate lets the agents decide a gate' };
+      const deliberation = typeof m.deliberation === 'string' && /^[0-9a-f]{64}$/.test(m.deliberation) ? m.deliberation : null;
+      if (rule.mandateOnly && !deliberation) return { ok: false, error: 'a gate decided by the agents needs the digest of their deliberation' };
+      prune();
+      if (Object.values(ledger.grants).some((g) => g.approvalId === b.approvalId)) return { ok: false, error: `approval ${b.approvalId} was already granted by this daemon; a new request is needed` };
+      const taskId = b.action === 'agent.execute' ? b.target.slice('task:'.length) : (b.context?.taskId ?? null);
+      if (taskId && Object.values(ledger.grants).some((g) => g.taskId === taskId && g.runId !== runId)) return { ok: false, error: `task ${taskId} belongs to another run` };
+      if (Object.values(ledger.grants).filter((g) => g.parent === p.nonce).length >= MAX_DERIVED_PER_PARENT) return { ok: false, error: `at most ${MAX_DERIVED_PER_PARENT} grants can be derived from one approval` };
+      const expiresAt = new Date(Math.min(now + rule.expiryMin * 60000, until)).toISOString();
+      const payload = { v: 1, kind: GRANT_KIND, keyId: kid, ...b, approver: { name: p.approver.name, channel: 'approverd', kind: 'human', method: 'derived', derivedFrom: p.approvalId, parentKind: kind, ...(rule.mandateOnly ? { decidedBy: 'agents' } : {}) },
+        runId, issuedAt: new Date(now).toISOString(), expiresAt, maxUses: rule.maxUses, nonce: randomBytes(16).toString('hex'), ...(deliberation ? { deliberation } : {}) };
+      ledger.grants[payload.nonce] = { approvalId: b.approvalId, expiresAt, maxUses: rule.maxUses, uses: 0, revoked: false, parent: p.nonce, runId, ...(taskId ? { taskId } : {}) };
+      saveLedger();
+      log(`derived ${b.approvalId} ${b.action} from ${p.approvalId} (${kind})`);
+      return { ok: true, grant: signToken(privateKey, payload) };
+    },
     consume: (m) => {
       const g = verifyToken(publicKey, m.grant, GRANT_KIND);
       if (!g) return { ok: false, error: 'grant signature invalid' };
@@ -352,6 +404,7 @@ export async function startApproverDaemon({ home, socket, socketMode = 0o660, cl
       const entry = ledger.grants[g.nonce];
       if (!entry || entry.approvalId !== g.approvalId) return { ok: false, error: 'grant unknown to this daemon' };
       if (entry.revoked) return { ok: false, error: 'grant revoked' };
+      if (entry.parent && (!ledger.grants[entry.parent] || ledger.grants[entry.parent].revoked)) return { ok: false, error: 'grant revoked with the approval it was derived from' };
       if (Date.parse(entry.expiresAt) <= clock()) return { ok: false, error: 'grant expired' };
       if (entry.uses >= entry.maxUses) return { ok: false, error: 'grant already fully used (replay refused)' };
       entry.uses += 1; saveLedger();
@@ -366,10 +419,14 @@ export async function startApproverDaemon({ home, socket, socketMode = 0o660, cl
         const c = checkPassphrase(m.passphrase);
         if (!c.ok) return c;
       }
-      let n = 0;
-      for (const g of Object.values(ledger.grants)) if (g.approvalId === id && !g.revoked) { g.revoked = true; n += 1; }
+      let n = 0; const gone = new Set();
+      for (const [nonce, g] of Object.entries(ledger.grants)) if (g.approvalId === id) { gone.add(nonce); if (!g.revoked) { g.revoked = true; n += 1; } }
+      // Revoking a mandate (or a decision) also revokes what was derived from it.
+      let derived = 0;
+      for (const g of Object.values(ledger.grants)) if (g.parent && gone.has(g.parent) && !g.revoked) { g.revoked = true; derived += 1; }
       saveLedger();
-      return { ok: true, revoked: n };
+      if (derived) log(`revoked ${id} and ${derived} derived grant${derived === 1 ? '' : 's'}`);
+      return { ok: true, revoked: n, derived };
     },
   };
 

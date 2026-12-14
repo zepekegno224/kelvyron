@@ -115,6 +115,17 @@ export class RemoteApprover {
     return { token: r.grant, payload: g };
   }
 
+  // A grant covered by a mandate or by the approval of the plan and its tasks (parent), signed by the
+  // daemon after it checked the parent in its own ledger: no passphrase, no passkey. The daemon applies
+  // the same table as the engine (DERIVABLE) and refuses anything else.
+  derive(record, parent, { runId, deliberationSha256 = null }) {
+    const approval = { id: record.id, action: record.action, target: record.target, environment: record.environment, scope: record.scope, context: record.context ?? null };
+    const r = this.#call({ op: 'derive', approval, parent: parent?.daemonGrant, runId, ...(deliberationSha256 ? { deliberation: deliberationSha256 } : {}) });
+    const g = this.verifyGrant({ ...record, daemonGrant: r.grant });
+    if (!g || g.approver?.derivedFrom !== parent.id || g.runId !== runId) this.#fail('the daemon returned a derived grant that does not verify against the pinned key and the request');
+    return { token: r.grant, payload: g };
+  }
+
   consume(record) {
     const g = this.verifyGrant(record);
     if (!g) this.#fail(`approval ${record?.id} carries no valid daemon grant`);

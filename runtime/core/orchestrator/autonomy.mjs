@@ -11,8 +11,9 @@
 // (agent.execute), call the AI providers for them (ai.invoke.remote, bound to the task), decide the
 // gates of the run when the author and the critic agree, and settle a result the checks left
 // undecided. Never: destructive operations, push, deploy or any other external operation, executable
-// configuration changes, or a task that asks for a human review by policy. None of it exists in daemon
-// mode, where every grant is signed by the separate approver.
+// configuration changes, or a task that asks for a human review by policy. In daemon mode (separate
+// approver identity) the person signs the mandate with the approval daemon (passphrase or passkey), and
+// the daemon itself signs every grant derived from it, after checking the same limits in its own ledger.
 //
 // Deliberation (author and critic): at the plan-and-tasks gate the critic (product-owner, on another
 // AI provider when one is configured) reviews the plan and the task list against the objective. When
@@ -60,31 +61,38 @@ const contentOf = (task) => (task?.result?.output?.content ?? '');
 
 /** The valid autonomy mandate of a run (human, trusted channel, not expired), or null. */
 export function mandateFor(rt, runId) {
-  if (!runId || rt.approvals.remote) return null;
+  if (!runId) return null;
   return rt.approvals.list().find((a) => a.action === 'run.autonomy' && a.target === `run:${runId}` && a.status === 'APPROVED' && a.integrity === 'VALID'
-    && a.approver?.kind === 'human' && !a.approver?.derivedFrom && Date.parse(a.expiresAt) > Date.now()) ?? null;
+    && a.approver?.kind === 'human' && !a.approver?.derivedFrom && Date.parse(a.expiresAt) > Date.now() && signedByDaemon(rt, a)) ?? null;
+}
+/** In daemon mode, only a record the approval daemon signed counts; otherwise always true. */
+const signedByDaemon = (rt, a) => !rt.approvals.remote || Boolean(rt.approvals.remote.verifyGrant(a));
+
+/** Asks for the autonomy mandate of a run (pending until the person confirms it with the approval daemon, web flow in daemon mode). */
+export function requestMandate(rt, runId, { requestedBy, budgetUsd = null }) {
+  const run = rt.workflows.getRun(runId);
+  return rt.approvals.request({ action: 'run.autonomy', target: `run:${run.id}`, environment: 'local', scope: `Agents decide for ${run.id}`,
+    reason: `${MANDATE_SCOPE}${budgetUsd ? ` Budget: $${budgetUsd}.` : ''}`.slice(0, 1000), requestedBy });
 }
 
 /** Grants the autonomy mandate of a run. The approver must be a human on a trusted channel (ApprovalEngine.grant checks it). */
+// In daemon mode the approver carries the passphrase (terminal), which the daemon verifies.
 export function grantMandate(rt, runId, { approver, budgetUsd = null }) {
-  if (rt.approvals.remote) throw new BootstrapError('UNAUTHORIZED', 'With the separate approver identity each operation is approved on its own: the agents cannot decide in your place.');
-  const run = rt.workflows.getRun(runId);
-  const req = rt.approvals.request({ action: 'run.autonomy', target: `run:${run.id}`, environment: 'local', scope: `Agents decide for ${run.id}`,
-    reason: `${MANDATE_SCOPE}${budgetUsd ? ` Budget: $${budgetUsd}.` : ''}`.slice(0, 1000), requestedBy: approver.name });
+  const req = requestMandate(rt, runId, { requestedBy: approver.name, budgetUsd });
   const rec = rt.approvals.grant(req.id, { approver, expiresInMinutes: MANDATE_DAYS * 24 * 60, maxUses: 1 });
-  rt.audit.record('autonomy.granted', { runId: run.id, approvalId: rec.id, expiresAt: rec.expiresAt }, approver.name);
+  rt.audit.record('autonomy.granted', { runId, approvalId: rec.id, expiresAt: rec.expiresAt, ...(rt.approvals.remote ? { signedBy: 'approval-daemon' } : {}) }, approver.name);
   return rec;
 }
 
 /** What covers the operations of a task: the run's mandate, or for created work tasks the human approval of the plan and its tasks. */
 export function coverParent(rt, task) {
   const runId = task.workflowRunId;
-  if (!runId || rt.approvals.remote) return null;
+  if (!runId) return null;
   const m = mandateFor(rt, runId);
   if (m) return m;
   if (!String(task.workflowKey ?? '').startsWith('work:')) return null;
   return rt.approvals.list().find((a) => a.action === 'decision.approve' && a.target === `gate:${runId}:plan-and-tasks-approval` && ['APPROVED', 'CONSUMED'].includes(a.status)
-    && a.approver?.kind === 'human' && !a.approver?.derivedFrom) ?? null;
+    && a.approver?.kind === 'human' && !a.approver?.derivedFrom && signedByDaemon(rt, a)) ?? null;
 }
 
 /** Derives one grant when nothing usable covers the operation yet. Returns the grant, or null when already allowed. */

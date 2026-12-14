@@ -11,6 +11,7 @@ import { visibleText } from '../../utils/visible';
 import { dateTime } from '../../utils/format';
 
 const EXPIRY_CHOICES = [15, 60, 240, 1440] as const;
+const MANDATE_MINUTES = 7 * 24 * 60;
 const LABEL: Record<ApprovalDecisionKind, string> = { APPROVE: 'Approve', REJECT: 'Reject', REVOKE: 'Revoke' };
 const BUTTON = 'h-8 rounded-md px-3 text-[13px] font-medium transition disabled:cursor-not-allowed disabled:opacity-40';
 const DEFAULT_APPROVE_REASON = 'Approved in the web console after review';
@@ -57,7 +58,9 @@ export function ApprovalDecision({ approval, onDecided }: { approval: Approval; 
   const { adapter } = useRuntime();
   const gate = useDecisionGate(approval);
   const [reason, setReason] = useState('');
-  const [expires, setExpires] = useState<number>(60);
+  // An autonomy mandate (run.autonomy) is always granted for 7 days, once: no choice to make.
+  const mandate = approval.action === 'run.autonomy';
+  const [expires, setExpires] = useState<number>(mandate ? MANDATE_MINUTES : 60);
   const [uses, setUses] = useState(1);
   const [prepared, setPrepared] = useState<PreparedDecision | null>(null);
   const [busy, setBusy] = useState<'prepare' | 'confirm' | null>(null);
@@ -81,7 +84,7 @@ export function ApprovalDecision({ approval, onDecided }: { approval: Approval; 
     setBusy('prepare'); setError(null); setDone(null); setResumed(null);
     try {
       const why = reason.trim() || (decision === 'APPROVE' ? DEFAULT_APPROVE_REASON : reason);
-      const p = await adapter.prepareDecision({ approvalId: approval.id, decision, reason: why, ...(decision === 'APPROVE' ? { expiresInMinutes: expires, maxUses: uses } : {}) });
+      const p = await adapter.prepareDecision({ approvalId: approval.id, decision, reason: why, ...(decision === 'APPROVE' ? { expiresInMinutes: expires, maxUses: uses, ...(mandate ? { mandate: true } : {}) } : {}) });
       // Inside the decision window the click on the button is the confirmation: no passkey prompt.
       if (p.windowed && p.digestVerified) { setBusy(null); await confirm(p); return; }
       setPrepared(p);
@@ -119,7 +122,8 @@ export function ApprovalDecision({ approval, onDecided }: { approval: Approval; 
         <textarea value={reason} onChange={(e) => setReason(e.target.value)} disabled={!enabled || !!busy || !!prepared} maxLength={500} rows={2}
           className="mt-1.5 w-full rounded-md border border-border bg-surface-2 px-2.5 py-2 text-[13px] text-text focus:border-primary focus:outline-none disabled:cursor-not-allowed disabled:opacity-50" />
       </label>
-      {approval.status === 'PENDING' && (
+      {approval.status === 'PENDING' && mandate && <p className="text-xs text-muted" data-testid="mandate-terms">If approved, the agents decide for this objective for 7 days, or until you take the decisions back.</p>}
+      {approval.status === 'PENDING' && !mandate && (
         <div className="grid grid-cols-2 gap-2">
           <label className="block text-xs text-muted">If approved, valid for
             <select value={expires} onChange={(e) => setExpires(Number(e.target.value))} disabled={!enabled || !!busy || !!prepared}

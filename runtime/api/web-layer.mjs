@@ -8,6 +8,7 @@
 // The bearer token is read-only and never authorizes a write.
 import { openSync, fstatSync, readSync, closeSync, lstatSync, constants as fsConstants } from 'node:fs';
 import { Autopilot, autopilotOf, setAutopilot } from '../core/orchestrator/autopilot.mjs';
+import { MANDATE_DAYS } from '../core/orchestrator/autonomy.mjs';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { userInfo } from 'node:os';
@@ -330,13 +331,13 @@ export function createWebLayer({ root, env = process.env, overrides = {}, clock 
 
   // ---------------------------------------------------------------- approval decisions
 
-  function parseDecision(body) {
+  function parseDecision(body, maxExpiryMin = WEB.webMaxExpiryMin) {
     const decision = String(body.decision ?? '');
     if (!DECISIONS.includes(decision)) throw http(422, 'VALIDATION', 'decision must be APPROVE, REJECT or REVOKE.');
     const reason = cleanText(body.reason, { min: WEB.minReasonChars, max: WEB.maxReasonChars, what: 'The reason' });
     if (decision !== 'APPROVE') return { decision, reason, expiresInMinutes: null, maxUses: null };
     const expiresInMinutes = body.expiresInMinutes ?? 60; const maxUses = body.maxUses ?? 1;
-    if (!(Number.isInteger(expiresInMinutes) && expiresInMinutes >= 1 && expiresInMinutes <= WEB.webMaxExpiryMin)) throw http(422, 'VALIDATION', `expiresInMinutes must be an integer from 1 to ${WEB.webMaxExpiryMin}.`);
+    if (!(Number.isInteger(expiresInMinutes) && expiresInMinutes >= 1 && expiresInMinutes <= maxExpiryMin)) throw http(422, 'VALIDATION', `expiresInMinutes must be an integer from 1 to ${maxExpiryMin}.`);
     if (!(Number.isInteger(maxUses) && maxUses >= 1 && maxUses <= WEB.webMaxUses)) throw http(422, 'VALIDATION', `maxUses must be an integer from 1 to ${WEB.webMaxUses}.`);
     return { decision, reason, expiresInMinutes, maxUses };
   }
@@ -345,6 +346,12 @@ export function createWebLayer({ root, env = process.env, overrides = {}, clock 
     if (d.decision === 'REVOKE' ? !['APPROVED', 'PENDING'].includes(rec.status) : rec.status !== 'PENDING') throw http(409, 'CONFLICT', `This approval is ${rec.status}; ${d.decision === 'REVOKE' ? 'only a pending or approved request can be revoked' : 'it was already decided'}.`);
     if (d.decision === 'APPROVE') { const refusal = grantRefusal(rt, rec, env); if (refusal) throw http(403, 'POLICY_REFUSED', refusal); }
   }
+  // An autonomy mandate (run.autonomy) is always granted for MANDATE_DAYS, as one mandate, whatever the
+  // form sent: the same terms as when it is given with the objective (in-process mode). The passkey
+  // signs exactly these terms (they are part of the decision binding).
+  const MANDATE_MIN = MANDATE_DAYS * 24 * 60;
+  const termsFor = (rec, d) => (rec.action === 'run.autonomy' && d.decision === 'APPROVE' ? { ...d, expiresInMinutes: MANDATE_MIN, maxUses: 1 } : d);
+  const parseFor = (rec, body) => termsFor(rec, parseDecision(body, rec.action === 'run.autonomy' ? MANDATE_MIN : WEB.webMaxExpiryMin));
   const getApproval = (rt, id) => { try { return rt.approvals.store.get(id); } catch (e) { if (e?.code === 'NOT_FOUND') throw http(404, 'NOT_FOUND', 'Approval not found.'); throw e; } };
 
   const decisionsOff = () => (daemonRequired
@@ -352,9 +359,9 @@ export function createWebLayer({ root, env = process.env, overrides = {}, clock 
     : http(403, 'DECISIONS_DISABLED', 'Web approval decisions are turned off (security.web.decisions is false). Use the CLI.'));
   function decisionOptions(s, id, body) {
     if (!decisionsEnabled) throw decisionsOff();
-    const d = parseDecision(body);
     const rt = runtime();
     const rec = getApproval(rt, id);
+    const d = parseFor(rec, body);
     decidable(rt, rec, d);
     const creds = credentials();
     if (!creds.length) throw http(409, 'NOT_ENROLLED', 'A passkey is required to confirm decisions; none is enrolled.');
@@ -376,7 +383,7 @@ export function createWebLayer({ root, env = process.env, overrides = {}, clock 
 
   async function decide(s, id, body) {
     if (!decisionsEnabled) throw decisionsOff();
-    const d = parseDecision(body);
+    const d = parseDecision(body, MANDATE_MIN);
     const stepUpId = typeof body.stepUpId === 'string' ? body.stepUpId : '';
     const p = stepUps.get(stepUpId);
     stepUps.delete(stepUpId); // single use, whatever happens next
@@ -386,6 +393,7 @@ export function createWebLayer({ root, env = process.env, overrides = {}, clock 
     }
     const rt = runtime();
     const rec = getApproval(rt, id);
+    Object.assign(d, parseFor(rec, body));
     decidable(rt, rec, d);
     // What the user signed must still be exactly what would be decided now.
     const binding = decisionBinding({ approval: rec, ...d, nonce: p.binding.nonce, rpId: p.binding.rpId, issuedAt: p.binding.issuedAt, notAfter: p.binding.notAfter });
@@ -418,7 +426,12 @@ export function createWebLayer({ root, env = process.env, overrides = {}, clock 
     }
     credCache = null;
     audit('web.decision', { id, decision: d.decision, reason: d.reason, keyRef: proof?.credentialId?.slice(0, 16) ?? (p.windowed ? 'window' : 'verified-by-daemon'), confirmedBy: p.windowed ? 'window' : 'passkey', mode: authority.mode, ...(d.decision === 'APPROVE' ? { expiresInMinutes: d.expiresInMinutes, maxUses: d.maxUses } : {}) });
-    const workflowResumed = d.decision === 'APPROVE' ? await resumeAfterApproval(id) : null;
+    // A mandate asked for with the objective (daemon mode): approved, the agents decide from now on;
+    // rejected, the objective starts and the person decides. Either way the run starts now.
+    const mandateRun = rec.action === 'run.autonomy' && d.decision !== 'REVOKE' ? /^run:(run-[A-Za-z0-9-]+)$/.exec(rec.target)?.[1] ?? null : null;
+    let workflowResumed = null;
+    if (mandateRun) { try { const st = await runWorkflowWeb(s, mandateRun); workflowResumed = st.status === 'RUNNING' ? mandateRun : null; } catch (e) { audit('web.workflow.resume.failed', { runId: mandateRun, reason: terminalText(String(e?.message ?? e)).slice(0, 200) }); } }
+    else if (d.decision === 'APPROVE') workflowResumed = await resumeAfterApproval(id);
     const fresh = runtime().approvals.list().find((x) => x.id === id);
     return { ...approvalView(fresh), workflowResumed };
   }
@@ -622,9 +635,11 @@ export function createWebLayer({ root, env = process.env, overrides = {}, clock 
   // ---------------------------------------------------------------- objectives (phase 8)
 
   // A person starts an objective from the web UI. With "let the agents decide" (agentsDecide) they
-  // also grant the autonomy mandate of the new run (run.autonomy, SENSITIVE): confirmed with the
-  // passkey, or by the open decision window, in the in-process mode only. Without it the plan and its
-  // tasks wait for the person's decision as usual.
+  // also grant the autonomy mandate of the new run (run.autonomy, SENSITIVE). In-process mode: confirmed
+  // with the passkey, or by the open decision window, before the objective is created. Daemon mode:
+  // the objective is created with the mandate pending; the person then confirms it like any decision
+  // (passkey verified and grant signed by the approval daemon), which starts the run (decide above).
+  // Without it the plan and its tasks wait for the person's decision as usual.
   const OBJECTIVE_MAX = 2000;
   const MANDATE_RECORD = { class: 'SENSITIVE', action: 'run.autonomy' };
   function parseObjective(body) {
@@ -636,16 +651,18 @@ export function createWebLayer({ root, env = process.env, overrides = {}, clock 
   }
   function mandateAllowed(rt) {
     if (!decisionsEnabled) throw decisionsOff();
-    if (authority.mode !== 'in-process' || rt.approvals.remote) throw http(409, 'AUTONOMY_UNAVAILABLE', 'With the separate approver identity each operation is approved on its own: the agents cannot decide in your place. Start the objective without "let the agents decide".');
     const refusal = grantRefusal(rt, MANDATE_RECORD, env);
     if (refusal) throw http(403, 'POLICY_REFUSED', refusal);
   }
+  const daemonMandate = (rt) => authority.mode === 'daemon' || Boolean(rt.approvals.remote);
   const objectiveDigest = (o) => createHash('sha256').update(o.objective, 'utf8').digest('hex');
   function objectiveOptions(s, body) {
     const o = parseObjective(body);
     if (!o.agentsDecide) throw http(422, 'VALIDATION', 'Only an objective the agents decide needs a confirmation; send it to /objectives directly.');
     const rt = runtime();
     mandateAllowed(rt);
+    // Daemon mode: nothing to sign before the objective exists; the mandate is confirmed afterwards.
+    if (daemonMandate(rt)) return { confirmAfter: true, mode: 'daemon' };
     const creds = credentials();
     if (!creds.length) throw http(409, 'NOT_ENROLLED', 'A passkey is required to let the agents decide; none is enrolled.');
     const ch = authority.challenge('objective');
@@ -661,8 +678,9 @@ export function createWebLayer({ root, env = process.env, overrides = {}, clock 
     const o = parseObjective(body);
     const rt = runtime();
     let proof = null; let p = null;
-    if (o.agentsDecide) {
-      mandateAllowed(rt);
+    const later = o.agentsDecide && daemonMandate(rt);
+    if (o.agentsDecide) mandateAllowed(rt);
+    if (o.agentsDecide && !later) {
       const stepUpId = typeof body.stepUpId === 'string' ? body.stepUpId : '';
       p = stepUps.get(stepUpId);
       stepUps.delete(stepUpId);
@@ -691,23 +709,31 @@ export function createWebLayer({ root, env = process.env, overrides = {}, clock 
       }
     }
     let planned;
-    try { planned = await rt.orchestrator.plan(o.objective, { actor: `web:${principal}`, autopilot: true }); } catch (e) {
+    // A pending mandate (daemon mode): no autopilot yet, so nothing starts before the person decides.
+    try { planned = await rt.orchestrator.plan(o.objective, { actor: `web:${principal}`, autopilot: !later }); } catch (e) {
       if (e?.code === 'VALIDATION') throw http(422, 'VALIDATION', safeMessage(e, env));
       if (e?.code === 'NOT_FOUND') throw http(409, 'NOT_INITIALIZED', safeMessage(e, env));
       throw e;
     }
     const runId = planned.run.id;
-    let mandate = null; let warning = null;
-    if (o.agentsDecide) {
+    let mandate = null; let warning = null; let pending = null;
+    if (later) {
+      try { pending = rt.orchestrator.requestMandate(runId, { requestedBy: `web:${principal}`, budgetUsd: o.budgetUsd }); } catch (e) {
+        warning = `The objective was created, but the agents could not be given the decisions (${safeMessage(e, env)}): you decide.`;
+      }
+    } else if (o.agentsDecide) {
       try { mandate = rt.orchestrator.grantMandate(runId, { approver: { name: principal, channel: WEB_CHANNEL, kind: 'human' }, budgetUsd: o.budgetUsd }); } catch (e) {
         warning = `The objective was created, but the agents could not be given the decisions (${safeMessage(e, env)}): you decide.`;
       }
     }
     credCache = null;
-    audit('web.objective.created', { runId, chars: o.objective.length, agentsDecide: Boolean(mandate), mandate: mandate?.id ?? null, budgetUsd: o.budgetUsd, ...(o.agentsDecide ? { confirmedBy: p?.windowed ? 'window' : 'passkey', keyRef: proof?.credentialId?.slice(0, 16) ?? 'window' } : {}) });
+    audit('web.objective.created', { runId, chars: o.objective.length, agentsDecide: Boolean(mandate || pending), mandate: mandate?.id ?? pending?.id ?? null, budgetUsd: o.budgetUsd,
+      ...(pending ? { confirmedBy: 'pending-daemon' } : o.agentsDecide ? { confirmedBy: p?.windowed ? 'window' : 'passkey', keyRef: proof?.credentialId?.slice(0, 16) ?? 'window' } : {}) });
+    // A pending mandate: the run waits for the person's confirmation (it starts when they decide).
     let started = null;
-    try { started = await runWorkflowWeb(s, runId); } catch (e) { audit('web.workflow.resume.failed', { runId, reason: terminalText(String(e?.message ?? e)).slice(0, 200) }); }
-    return { runId, workflowId: planned.run.workflowId, autonomy: mandate ? { approvalId: mandate.id, status: 'ACTIVE', until: mandate.expiresAt } : null, started, ...(warning ? { warning } : {}) };
+    if (!pending) { try { started = await runWorkflowWeb(s, runId); } catch (e) { audit('web.workflow.resume.failed', { runId, reason: terminalText(String(e?.message ?? e)).slice(0, 200) }); } }
+    const autonomy = mandate ? { approvalId: mandate.id, status: 'ACTIVE', until: mandate.expiresAt } : pending ? { approvalId: pending.id, status: 'PENDING', until: null } : null;
+    return { runId, workflowId: planned.run.workflowId, autonomy, started, ...(warning ? { warning } : {}) };
   }
   /** "Request changes": the plan and its tasks go back to the author with the person's comment, then the run continues. */
   async function reviseRun(s, id, body) {

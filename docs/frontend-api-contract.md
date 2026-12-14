@@ -332,23 +332,25 @@ POST /workflow-runs/{id}/stop       X-Bootstrap-Intent: mission   Body: {}
 ### Objectives from the web UI (phase 8)
 
 ```
-POST /objectives/options            X-Bootstrap-Intent: mission   (only when agentsDecide is true; in-process approver mode)
+POST /objectives/options            X-Bootstrap-Intent: mission   (only when agentsDecide is true)
 Body: { "objective": string (3..2000), "agentsDecide": true, "budgetUsd": number (0 < x <= 10000) | null }
-200: { stepUpId, binding: ObjectiveBinding, windowed, windowExpiresAt?, publicKey? }
+200: { stepUpId, binding: ObjectiveBinding, windowed, windowExpiresAt?, publicKey? }   (in-process approver mode)
+200: { confirmAfter: true, mode: "daemon" }   (daemon mode: nothing to sign before the objective exists)
      ObjectiveBinding = { v: 1, kind: "bootstrap.web.objective-mandate", rpId, nonce, issuedAt, notAfter, action: "run.autonomy",
                           objective: { sha256 (hex, of the trimmed text with \n line endings), length }, budgetUsd }
 POST /objectives                    X-Bootstrap-Intent: mission
-Body: { objective, agentsDecide, budgetUsd? } plus { stepUpId, assertion? } when agentsDecide is true
-201: { runId, workflowId, autonomy: { approvalId, status: "ACTIVE", until } | null, started: chain result | null, warning? }
+Body: { objective, agentsDecide, budgetUsd? } plus { stepUpId, assertion? } when agentsDecide is true (in-process mode only)
+201: { runId, workflowId, autonomy: { approvalId, status: "ACTIVE" | "PENDING", until } | null, started: chain result | null, warning? }
 POST /workflow-runs/{id}/revise     X-Bootstrap-Intent: mission   Body: { "feedback": string (3..4000) }
 202: { runId, status: "REVISING", started }
 401 SESSION_REQUIRED / STEP_UP_REQUIRED / STEP_UP_REFUSED / WINDOW_CLOSED, 403 POLICY_REFUSED / DECISIONS_DISABLED,
-409 AUTONOMY_UNAVAILABLE (daemon mode), 409 BINDING_CHANGED (another objective or budget than the one signed), 409 NOT_INITIALIZED,
+409 BINDING_CHANGED (another objective or budget than the one signed), 409 NOT_INITIALIZED,
 409 CONFLICT (revise: the plan and its tasks are not waiting for a decision), 404 (unknown run), 422 VALIDATION
 ```
 
 - Without `agentsDecide` the run is created as with `bootstrap plan` (autopilot on) and started; the person decides at each gate. No confirmation is needed: creating a plan grants nothing.
 - With `agentsDecide` the passkey signs the binding (or, the request being SENSITIVE, the decision window confirms it); the server recomputes the binding from the submitted objective and budget and requires it to be identical, then creates the run and grants the mandate with `approver.channel = "web-webauthn"`. Audited `web.objective.created` (`agentsDecide`, `mandate`, `confirmedBy`).
+- Daemon mode (`security.approver.mode = "daemon"`): with `agentsDecide` the run is created with its autopilot off and the mandate request PENDING (`autonomy.status = "PENDING"`, `started: null`); audited `confirmedBy: "pending-daemon"`. The person then decides that request like any other (`/approvals/{id}/decision/options` and `/decision`): the approval daemon checks the passkey proof and signs the mandate. For a `run.autonomy` request the server always uses 7 days (10080 minutes) and one use, whatever the form sends, and the binding shows exactly those terms. Approved or rejected, the run starts (`workflowResumed` carries its id when a chain started): approved, the agents decide; rejected, the person decides each step. In both modes, a run view's `autonomy.status` is `ACTIVE` only for a mandate that is valid (in daemon mode: carrying a daemon grant that verifies).
 - `revise` withdraws the pending request of the plan and tasks gate and lets the author revise them (docs/objective-delivery.md); audited `web.objective.changes_requested`.
 
 See docs/autopilot.md for the behavior. In short:

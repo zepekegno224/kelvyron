@@ -207,7 +207,7 @@ function runView(rt, all, run, autonomy = () => []) {
     autonomy: (() => {
       const m = autonomy().filter((a) => a.target === `run:${run.id}`).at(-1);
       if (!m) return null;
-      const active = m.status === 'APPROVED' && m.integrity === 'VALID' && Date.parse(m.expiresAt) > Date.now() && !rt.approvals.remote;
+      const active = m.status === 'APPROVED' && m.integrity === 'VALID' && Date.parse(m.expiresAt) > Date.now() && (!rt.approvals.remote || Boolean(rt.approvals.remote.verifyGrant(m)));
       return { approvalId: m.id, status: active ? 'ACTIVE' : m.status === 'APPROVED' ? 'EXPIRED' : m.status, until: m.expiresAt ?? null, by: m.approver?.name ? homeless(String(m.approver.name).slice(0, 80)) : null, grantedAt: m.decidedAt ?? null };
     })(),
     deliberation: deliberationView(run),

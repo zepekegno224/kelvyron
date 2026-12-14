@@ -162,3 +162,41 @@ test('daemon mode: a provider key change is confirmed by a daemon-verified passk
   assert.throws(() => remote.webauthnAssert({ purpose: 'config', nonce: ch.nonce, binding: { kind: 'bootstrap.web.decision', change: { type: 'SETTINGS' } }, assertion: {} }), /passkey refused: config binding is invalid/);
   assert.throws(() => remote.webauthnAssert({ purpose: 'config', nonce: remote.webauthnChallenge('config').nonce, binding: { change: { type: 'SET_KEY' } }, assertion: {} }), /only SETTINGS proofs/);
 });
+
+test('phase 8 in daemon mode: an objective the agents decide is created with its mandate pending; the daemon checks the passkey and signs the 7-day mandate, then the run starts', async () => {
+  const body = { objective: 'Write a short guide for new contributors', agentsDecide: true, budgetUsd: null };
+  // Nothing to sign before the objective exists.
+  const o = await c.post('/api/v1/objectives/options', body, 'mission');
+  assert.equal(o.status, 200, o.text);
+  assert.deepEqual(o.json, { confirmAfter: true, mode: 'daemon' });
+  const created = await c.post('/api/v1/objectives', body, 'mission');
+  assert.equal(created.status, 201, created.text);
+  const { runId, autonomy, started } = created.json;
+  assert.equal(autonomy.status, 'PENDING');
+  assert.equal(started, null, 'the run waits for the person');
+  assert.equal(rt().orchestrator.mandateFor(runId), null);
+  assert.equal(rt().workflows.getRun(runId).autopilot?.enabled ?? false, false, 'no autopilot before the decision: nothing starts');
+  const pending = rt().approvals.store.get(autonomy.approvalId);
+  assert.equal(pending.action, 'run.autonomy'); assert.equal(pending.target, `run:${runId}`); assert.equal(pending.status, 'PENDING');
+  // Whatever lifetime the form sends, a mandate is signed for 7 days, once (the passkey signs exactly that).
+  const prep = await c.post(`/api/v1/approvals/${autonomy.approvalId}/decision/options`, { decision: 'APPROVE', reason: 'let the agents decide', expiresInMinutes: 60, maxUses: 3 }, 'approval-decision');
+  assert.equal(prep.status, 200, prep.text);
+  assert.deepEqual(prep.json.binding.grant, { expiresInMinutes: 7 * 24 * 60, maxUses: 1 });
+  const r = await decide(autonomy.approvalId, { decision: 'APPROVE', reason: 'let the agents decide', expiresInMinutes: 7 * 24 * 60, maxUses: 1 });
+  assert.equal(r.status, 200, r.text); assert.equal(r.json.status, 'APPROVED');
+  const runtime = rt();
+  const m = runtime.orchestrator.mandateFor(runId);
+  assert.equal(m?.id, autonomy.approvalId, 'the mandate is valid: signed by the daemon');
+  const g = runtime.approvals.remote.verifyGrant(m);
+  assert.equal(g.approver.method, 'webauthn'); assert.equal(g.maxUses, 1);
+  assert.ok(Date.parse(g.expiresAt) - Date.now() > 6.9 * 24 * 3600e3);
+  // The run was started by the decision (it was waiting for it): its autopilot is on now.
+  assert.equal(runtime.workflows.getRun(runId).autopilot?.enabled, true);
+  assert.ok(runtime.audit.read().some((e) => e.type === 'web.objective.created' && e.data?.confirmedBy === 'pending-daemon'));
+  // Rejecting a pending mandate instead: the objective starts and the person decides.
+  const second = await c.post('/api/v1/objectives', { ...body, objective: 'Write a second guide' }, 'mission');
+  assert.equal(second.status, 201, second.text);
+  const rj = await decide(second.json.autonomy.approvalId, { decision: 'REJECT', reason: 'I decide this one' });
+  assert.equal(rj.status, 200, rj.text); assert.equal(rj.json.status, 'REJECTED');
+  assert.equal(rt().orchestrator.mandateFor(second.json.runId), null);
+});

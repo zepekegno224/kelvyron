@@ -24,7 +24,7 @@ Approving the plan and its tasks also lets the agents run the created tasks that
 
 Since phase 8 it also covers the remote model calls of the created tasks: before a created task runs, each remote provider its call may use (primary, escalation, fallbacks) gets an `ai.invoke.remote` grant derived from the gate approval, bound to that task (`context.taskId`; valid 1 day, 10 uses). A call for another task, or with no task, still asks.
 
-It never covers anything else: destructive operations, pushes, deploys and any other external operation still ask. With the separate approver identity (`security.approver.mode = "daemon"`) no grant is derived (every grant is signed by the approver); each agent run asks for its own approval, and the create step says so (`approval.derived.refused`).
+It never covers anything else: destructive operations, pushes, deploys and any other external operation still ask. With the separate approver identity (`security.approver.mode = "daemon"`) the approval daemon signs each derived grant itself (operation `derive`), after checking that the decision it comes from is one it signed for a person, is still in its ledger, not revoked, and less than 7 days old; when it refuses, each agent run asks for its own approval, and the create step says so (`approval.derived.refused`).
 
 ### Request changes instead of rejecting
 
@@ -44,7 +44,7 @@ Under a mandate:
 | Agent runs and remote model calls of the run | Derived from the mandate, as for the one decision. |
 | Destructive operations, push, deploy, other external operations | Always the person. |
 
-The deliberation is kept on the run (`run.deliberation[gate]`: critiques, revisions, escalation, the last 30 entries) and shown on the Objective page ("How the agents decided"). Revoking the mandate ("Take back the decisions", or `bootstrap approval revoke ID`) revokes the grants derived from it that are still usable; the next decisions ask the person. With the separate approver identity (`security.approver.mode = "daemon"`) there is no mandate: every grant is signed by the approver.
+The deliberation is kept on the run (`run.deliberation[gate]`: critiques, revisions, escalation, the last 30 entries) and shown on the Objective page ("How the agents decided"). Revoking the mandate ("Take back the decisions", or `bootstrap approval revoke ID`) revokes the grants derived from it that are still usable; the next decisions ask the person. With the separate approver identity (`security.approver.mode = "daemon"`) the person signs the mandate with the approval daemon: in a terminal, `bootstrap plan --agents-decide` asks for the approver passphrase, which the daemon verifies; on the web, the objective is created with the mandate pending and the person approves it on the Objective page with their passkey, which the daemon verifies, and the run then starts (rejecting it starts the run with the person deciding). The daemon then signs every grant derived from the mandate (operation `derive`) after checking, in its own ledger, that the mandate is still valid, and the same limits as above (docs/security.md, "Separate approver identity"). Revoking the mandate is recorded by the daemon, which then refuses every grant derived from it, even if the local approval store is restored from a copy.
 
 Limits: the agents cannot answer each other's questions during a task (agent questions are not supported), the acceptance is not redone automatically, and a critic that cannot answer (provider error, invalid answer) hands the decision to the person.
 

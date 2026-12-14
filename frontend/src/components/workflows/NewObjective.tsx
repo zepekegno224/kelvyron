@@ -60,7 +60,8 @@ export function NewObjective({ startOpen = false }: { startOpen?: boolean }) {
     try {
       if (!agentsDecide) { const r = await adapter.createObjective({ objective: text, agentsDecide: false }); done(r.runId); return; }
       const p = await adapter.prepareObjective({ objective: text, agentsDecide: true, budgetUsd });
-      if (p.windowed && p.digestVerified) { setBusy(false); await confirm(p); return; }
+      // Daemon mode (confirmAfter): created now, the mandate is confirmed on the objective page.
+      if (p.confirmAfter || (p.windowed && p.digestVerified)) { setBusy(false); await confirm(p); return; }
       setPrepared(p);
     } catch (e) { fail(e); } finally { setBusy(false); }
   };
@@ -75,7 +76,7 @@ export function NewObjective({ startOpen = false }: { startOpen?: boolean }) {
   return (
     <section aria-labelledby="new-objective-h" data-testid="new-objective" className="space-y-3 rounded-[var(--radius-card)] border border-primary/30 bg-primary/[0.04] p-4">
       <h2 id="new-objective-h" className="text-[14px] font-semibold">New objective</h2>
-      {!prepared ? (
+      {!prepared?.binding ? (
         <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); if (!busy && !why && text.length >= 3 && budgetOk) void start(); }}>
           <label className="block space-y-1">
             <span className="text-[13px] font-medium">What do you want?</span>

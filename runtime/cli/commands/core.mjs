@@ -86,13 +86,12 @@ export const coreCommands = {
   plan: {
     group: 'Work', class: 'LOCAL_WRITE', summary: 'Create a workflow run and task plan for an objective', agentRoot: true,
     usage: 'bootstrap plan "objective" [--workflow ID] [--no-autopilot] [--agents-decide]',
-    details: 'New runs advance by themselves (autopilot, on by default: autopilot.enabledByDefault) while "bootstrap serve" or "bootstrap autopilot watch" runs. They stop at every approval, review and failure, and pause at the run budget (autopilot.budgetUsd). --no-autopilot leaves the run to be started by hand. --agents-decide grants the agents an autonomy mandate for this objective (approver passphrase, interactive terminal): a critic reviews the plan and the tasks, the author revises them, and you are asked only when they do not agree. Not with the separate approver identity.',
+    details: 'New runs advance by themselves (autopilot, on by default: autopilot.enabledByDefault) while "bootstrap serve" or "bootstrap autopilot watch" runs. They stop at every approval, review and failure, and pause at the run budget (autopilot.budgetUsd). --no-autopilot leaves the run to be started by hand. --agents-decide grants the agents an autonomy mandate for this objective (approver passphrase, interactive terminal): a critic reviews the plan and the tasks, the author revises them, and you are asked only when they do not agree. With the separate approver identity the approval daemon verifies the passphrase, signs the mandate and signs every grant derived from it.',
     async run(ctx) {
       const objective = requireArg(ctx.args.join(' ').trim(), 'objective', this.usage);
       const rt = runtime(ctx);
       let approver = null;
       if (ctx.flags['agents-decide']) {
-        if (rt.approvals.remote) throw new BootstrapError('UNAUTHORIZED', 'With the separate approver identity each operation is approved on its own: the agents cannot decide in your place. Run "bootstrap plan" without --agents-decide.');
         approver = await humanApprover(ctx, 'mandate', `Let the agents decide for: ${objective.slice(0, 300)}\n${MANDATE_SCOPE}\nValid ${MANDATE_DAYS} days; revoke it with "bootstrap approval revoke ID".`);
       }
       const { run, tasks, autopilot } = await rt.orchestrator.plan(objective, { workflowId: typeof ctx.flags.workflow === 'string' ? ctx.flags.workflow : undefined, ...(ctx.flags['no-autopilot'] ? { autopilot: false } : {}) });

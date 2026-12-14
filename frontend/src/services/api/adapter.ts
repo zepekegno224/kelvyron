@@ -14,6 +14,8 @@ export interface ApprovalDecisionRequest {
   /** APPROVE only: grant lifetime (1 to 1440 minutes) and number of uses (1 to 10). */
   expiresInMinutes?: number;
   maxUses?: number;
+  /** An autonomy mandate (run.autonomy): always 7 days (10080 minutes) and one use. */
+  mandate?: boolean;
 }
 
 /** A prepared decision: the binding the passkey will sign and whether this browser verified its digest. */
@@ -66,7 +68,13 @@ export interface NewObjectiveRequest {
 export interface PreparedObjective {
   request: NewObjectiveRequest;
   stepUpId: string;
-  binding: ObjectiveBinding;
+  /** null when confirmAfter: nothing is signed before the objective exists. */
+  binding: ObjectiveBinding | null;
+  /**
+   * Separate approver identity (daemon mode): the objective is created with the mandate pending, and
+   * the person confirms the mandate next, like any decision (passkey checked by the approval daemon).
+   */
+  confirmAfter: boolean;
   publicKey: Record<string, unknown>;
   /** The binding names exactly this objective (SHA-256 recomputed here) and budget, and the challenge is its digest. */
   digestVerified: boolean;

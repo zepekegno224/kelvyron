@@ -410,7 +410,8 @@ export interface GateDeliberation {
 export interface CreatedObjective {
   runId: string;
   workflowId: string;
-  autonomy: { approvalId: string; status: 'ACTIVE'; until: string | null } | null;
+  /** ACTIVE: granted with the objective. PENDING (daemon mode): the person confirms it next, which starts the run. */
+  autonomy: { approvalId: string; status: 'ACTIVE' | 'PENDING'; until: string | null } | null;
   started: WorkflowChainResult | null;
   warning: string | null;
 }

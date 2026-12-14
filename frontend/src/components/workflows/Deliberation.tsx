@@ -11,7 +11,7 @@ const BUTTON = 'h-8 rounded-md px-3 text-[13px] font-medium transition disabled:
 
 /**
  * Phase 8: the agents decide for this objective (mandate), or they did until the person took the
- * decisions back. "Take back the decisions" revokes the mandate (passkey, as every revocation): what
+ * decisions back. In daemon mode the mandate is first PENDING: the person approves it here. "Take back the decisions" revokes the mandate (passkey, as every revocation): what
  * was derived from it is revoked with it, and the next decisions ask the person again.
  */
 export function AutonomyBanner({ run, approvals }: { run: WorkflowRun; approvals: Approval[] }) {
@@ -20,11 +20,27 @@ export function AutonomyBanner({ run, approvals }: { run: WorkflowRun; approvals
   const a = run.autonomy;
   if (!a) return null;
   const mandate = approvals.find((x) => x.id === a.approvalId) ?? null;
+  // Daemon mode: the mandate asked for with the objective waits for the person; the run starts once
+  // they decide (approved: the agents decide; rejected: the person decides each step).
+  if (a.status === 'PENDING') {
+    return (
+      <section className="space-y-2 rounded-[var(--radius-card)] border border-primary/30 bg-primary/[0.05] p-3" data-testid="autonomy-banner" data-status="PENDING">
+        <div className="flex items-start gap-3">
+          <Sparkles aria-hidden className="mt-0.5 size-4 shrink-0 text-primary" />
+          <p className="min-w-0 flex-1 text-[13px]">
+            <span className="font-semibold">Let the agents decide for this objective?</span>{' '}
+            <span className="text-muted">Approve the mandate with your passkey: the agents then decide between themselves and ask you only when they do not agree, and for deleting, pushing or deploying. Reject it to decide each step yourself. The objective starts once you choose.</span>
+          </p>
+        </div>
+        {mandate ? <ApprovalDecision approval={mandate} onDecided={refresh} /> : <p className="text-xs text-muted">The request {a.approvalId} is waiting in Approvals.</p>}
+      </section>
+    );
+  }
   if (a.status !== 'ACTIVE') {
     return (
       <p className="flex items-center gap-2 text-xs text-muted" data-testid="autonomy-banner" data-status={a.status}>
         <UserRound aria-hidden className="size-3.5" />
-        {a.status === 'REVOKED' ? 'You took the decisions back: every decision of this objective asks you.' : 'The agents\' mandate for this objective ended: every decision asks you.'}
+        {a.status === 'REVOKED' ? 'You took the decisions back: every decision of this objective asks you.' : a.status === 'REJECTED' ? 'You chose to decide each step of this objective yourself.' : 'The agents\' mandate for this objective ended: every decision asks you.'}
       </p>
     );
   }
