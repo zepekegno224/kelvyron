@@ -18,7 +18,7 @@ async function repo() {
   const env = bareEnv(t.dir);
   const rt = makeRuntime(t.dir, env);
   await rt.orchestrator.init({ mode: 'PROJECT_MODE' });
-  return { ...t, env: { ...env, BOOTSTRAP_PROJECT_ROOT: t.dir }, rt };
+  return { ...t, env: { ...env, KELVYRON_PROJECT_ROOT: t.dir }, rt };
 }
 
 test('Claude Code hook: blocks protected Bash commands without approval, allows with exact approval once', async () => {
@@ -45,7 +45,7 @@ test('Claude Code hook: agents cannot grant approvals or edit governance state',
     assert.equal(runHook({ tool_name: 'Bash', tool_input: { command: 'kelvyron approval grant apr-123' }, cwd: s.dir }, s.env).status, 2, 'the alias too');
     assert.equal(runHook({ tool_name: 'Write', tool_input: { file_path: join(s.dir, '.bootstrap/governance/approvals.json'), content: '{}' }, cwd: s.dir }, s.env).status, 2);
     assert.equal(runHook({ tool_name: 'Edit', tool_input: { file_path: join(s.dir, '.bootstrap/state/tasks.json') }, cwd: s.dir }, s.env).status, 2);
-    assert.equal(runHook({ tool_name: 'Bash', tool_input: { command: `cat ${join(s.env.BOOTSTRAP_HOME, 'keys/approval.key')}` }, cwd: s.dir }, s.env).status, 2);
+    assert.equal(runHook({ tool_name: 'Bash', tool_input: { command: `cat ${join(s.env.KELVYRON_HOME, 'keys/approval.key')}` }, cwd: s.dir }, s.env).status, 2);
     assert.equal(runHook({ tool_name: 'Write', tool_input: { file_path: join(s.dir, 'src/app.js'), content: 'x' }, cwd: s.dir }, s.env).status, 0);
     const raw = spawnSync(process.execPath, [HOOK], { input: '{not json', env: s.env, encoding: 'utf8' });
     assert.equal(raw.status, 2, 'unparseable hook input is refused by default');

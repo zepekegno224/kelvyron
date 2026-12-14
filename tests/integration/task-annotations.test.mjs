@@ -51,7 +51,7 @@ for (const storage of ['file', 'sqlite']) {
 
     before(async () => {
       ws = tempDir(`bs-annot-${storage}-`);
-      env = bareEnv(ws.dir, { BOOTSTRAP_STORAGE: storage });
+      env = bareEnv(ws.dir, { KELVYRON_STORAGE: storage });
       writeTree(ws.dir, { 'README.md': '# annotations fixture\n' });
       assert.equal(cli(['init', '--name', 'annot', '--objective', 'annotate'], { cwd: ws.dir, env }).code, 0);
       const rt = makeRuntime(ws.dir, env);

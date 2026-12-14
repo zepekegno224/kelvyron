@@ -62,7 +62,7 @@ const slot = (v, id) => v.providers.find((p) => p.id === id);
 
 before(async () => {
   ws = tempDir('bs-usage-');
-  env = bareEnv(ws.dir, { BOOTSTRAP_STORAGE: process.env.BOOTSTRAP_STORAGE || 'file' });
+  env = bareEnv(ws.dir, { KELVYRON_STORAGE: process.env.KELVYRON_STORAGE || 'file' });
   writeTree(ws.dir, { 'README.md': '# usage fixture\n' });
   assert.equal(cli(['init', '--name', 'usage-fixture', '--objective', 'measure'], { cwd: ws.dir, env }).code, 0);
   setApproverPassphrase(env, PASS);
@@ -162,7 +162,7 @@ test('setting a key: session, CSRF, intent and a passkey per change; stored 0600
   assert.ok(!Number.isNaN(Date.parse(k.updatedAt)));
   assert.equal(slot(r.json, 'anthropic').method, 'API key (stored from the web UI)');
 
-  // Stored under BOOTSTRAP_HOME, 0600 in a 0700 directory; not in the project, not in any config file.
+  // Stored under KELVYRON_HOME, 0600 in a 0700 directory; not in the project, not in any config file.
   const file = join(secretsDir(env), 'providers.json');
   assert.equal(statSync(file).mode & 0o777, 0o600); assert.equal(statSync(secretsDir(env)).mode & 0o777, 0o700);
   // Cycle 2.16 (behaviour change): the key is encrypted at rest under a keyring-held key (fake
@@ -170,7 +170,7 @@ test('setting a key: session, CSRF, intent and a passkey per change; stored 0600
   assert.ok(!readFileSync(file, 'utf8').includes(SECRET));
   assert.equal(JSON.parse(readFileSync(file, 'utf8')).secrets.anthropic.protection, 'keyring');
   assert.equal(k.protection, 'keyring');
-  assert.ok(!existsSync(join(env.BOOTSTRAP_HOME, 'config.json')) || !readFileSync(join(env.BOOTSTRAP_HOME, 'config.json'), 'utf8').includes(SECRET));
+  assert.ok(!existsSync(join(env.KELVYRON_HOME, 'config.json')) || !readFileSync(join(env.KELVYRON_HOME, 'config.json'), 'utf8').includes(SECRET));
   // The key reaches the AI provider only: not rt.env, not the agent CLI environment.
   const r2 = rt();
   assert.equal(r2.aiProviders.get('anthropic').isConfigured(), true);
@@ -235,10 +235,10 @@ test('settings: closed list, validated, written to the global config (0600), nev
   const { o, r } = await confirm(c, { type: 'SETTINGS', values });
   assert.equal(r.status, 200, r.text);
   assert.equal(o.json.binding.change.values['providers.ai.ollama.baseUrl'], 'http://localhost:11500', 'normalized before signing');
-  const g = JSON.parse(readFileSync(join(env.BOOTSTRAP_HOME, 'config.json'), 'utf8'));
+  const g = JSON.parse(readFileSync(join(env.KELVYRON_HOME, 'config.json'), 'utf8'));
   assert.deepEqual(g.providers.ai.order, ['ollama', 'anthropic']); assert.equal(g.resources.maxConcurrency, 3); assert.equal(g.resources.budgetUsd, 5);
   assert.equal(g.providers.agents['claude-code'].maxBudgetUsd, 0.5); assert.equal(g.providers.agents['claude-code'].model, 'sonnet');
-  assert.equal(statSync(join(env.BOOTSTRAP_HOME, 'config.json')).mode & 0o777, 0o600);
+  assert.equal(statSync(join(env.KELVYRON_HOME, 'config.json')).mode & 0o777, 0o600);
   assert.equal(existsSync(projectCfg) ? readFileSync(projectCfg, 'utf8') : null, projectBefore, 'project config untouched');
   const fresh = rt().config;
   assert.equal(fresh.resources.maxConcurrency, 3); assert.equal(fresh.providers.ai.ollama.baseUrl, 'http://localhost:11500');
@@ -246,7 +246,7 @@ test('settings: closed list, validated, written to the global config (0600), nev
   assert.equal(v.settings.find((s) => s.path === 'resources.budgetUsd').value, 5);
   // Back to the default for the model (null removes the key).
   assert.equal((await confirm(c, { type: 'SETTINGS', values: { 'providers.agents.claude-code.model': null } })).r.status, 200);
-  assert.equal(JSON.parse(readFileSync(join(env.BOOTSTRAP_HOME, 'config.json'), 'utf8')).providers.agents['claude-code'].model, undefined);
+  assert.equal(JSON.parse(readFileSync(join(env.KELVYRON_HOME, 'config.json'), 'utf8')).providers.agents['claude-code'].model, undefined);
 
   for (const bad of [
     { 'security.agentSandbox': 'off' }, { 'security.approver.mode': 'in-process' }, { 'security.bwrapPath': '/tmp/x' },
@@ -258,7 +258,7 @@ test('settings: closed list, validated, written to the global config (0600), nev
     const res = await prepare(c, { type: 'SETTINGS', values: bad });
     assert.equal(res.status, 422, `${JSON.stringify(bad)} -> ${res.text}`);
   }
-  const g2 = readFileSync(join(env.BOOTSTRAP_HOME, 'config.json'), 'utf8');
+  const g2 = readFileSync(join(env.KELVYRON_HOME, 'config.json'), 'utf8');
   assert.ok(!/agentSandbox|bwrapPath|evil/.test(g2));
 });
 
@@ -326,9 +326,9 @@ test('the key never appears in any API response, audit record, server log, confi
   for (const body of seen) { assert.ok(!body.includes(SECRET), 'response leaked the key'); assert.ok(!body.includes(SECRET2), 'response leaked the key'); }
   for (const l of logs) { assert.ok(!l.includes(SECRET) && !l.includes(SECRET2), 'log leaked the key'); }
   const r = rt();
-  const files = [r.paths.audit, join(env.BOOTSTRAP_HOME, 'config.json')];
+  const files = [r.paths.audit, join(env.KELVYRON_HOME, 'config.json')];
   const walk = (d) => { if (!existsSync(d)) return; for (const e of readdirSync(d, { withFileTypes: true })) { const p = join(d, e.name); if (e.isDirectory()) walk(p); else files.push(p); } };
-  walk(r.paths.base); walk(r.paths.protectedBase); walk(join(env.BOOTSTRAP_HOME, 'web')); walk(ws.dir);
+  walk(r.paths.base); walk(r.paths.protectedBase); walk(join(env.KELVYRON_HOME, 'web')); walk(ws.dir);
   assert.ok(files.length > 5, 'the scan covers the state, audit and web store files');
   for (const f of files) {
     if (!existsSync(f) || statSync(f).size > 8 * 1024 * 1024) continue;

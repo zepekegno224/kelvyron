@@ -118,7 +118,7 @@ test('A413-01/02/04/05/06: the real Claude Code guard hook in a fresh governed w
     initRepo(t.dir); git(t.dir, 'checkout', '-q', '-b', 'feature-y');
     const base = bareEnv(t.dir);
     await makeRuntime(t.dir, base).orchestrator.init({ mode: 'PROJECT_MODE' });
-    const env = { ...cleanEnv(base), BOOTSTRAP_PROJECT_ROOT: t.dir };
+    const env = { ...cleanEnv(base), KELVYRON_PROJECT_ROOT: t.dir };
     const runHook = (command) => spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ tool_name: 'Bash', tool_input: { command }, cwd: t.dir }), env, encoding: 'utf8' });
     const blocked = [...ENV_CONFIG_FORMS, '/usr/lib/git-core/git-push origin main', 'git-commit -m a', 'git-send-pack o', 'git st', ...STILL_PROTECTED,
       'git reset --keep HEAD~1', 'git update-ref -d refs/heads/x', 'git branch -f main abc', 'git tag -d v1', 'git gc --prune=now', 'git reflog expire --all', 'git filter-branch x', 'git replace a b', 'git worktree remove --force w',
@@ -148,7 +148,7 @@ test('Cycle 2.14: file-writing tools are confined to the workspace (outside, .gi
     writeFileSync(join(outside, 'target.txt'), 'x'); symlinkSync(join(outside, 'target.txt'), join(ws, 'linkfile.txt'));
     symlinkSync(join(outside, 'missing.txt'), join(ws, 'dangling.txt'));
     symlinkSync(join(ws, '.git'), join(ws, 'gitlink'));
-    const env = { ...cleanEnv(base), BOOTSTRAP_PROJECT_ROOT: ws };
+    const env = { ...cleanEnv(base), KELVYRON_PROJECT_ROOT: ws };
     const runHook = (tool_name, tool_input, cwd = ws) => spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ tool_name, tool_input, cwd }), env, encoding: 'utf8' });
     const refused = [
       ['Write', { file_path: join(outside, 'x.txt') }], ['Write', { file_path: '/etc/bootstrap-test-never-written' }], ['Write', { file_path: '../outside/x.txt' }],

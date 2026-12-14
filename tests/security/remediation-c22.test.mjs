@@ -12,9 +12,9 @@ import { randomBytes } from 'node:crypto';
 import { tempDir, cli, initRepo, makeRuntime, scriptedEnv, REPO } from '../helpers.mjs';
 import { projectPaths } from '../../runtime/core/paths.mjs';
 
-const AGENT_MARKERS = ['CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'CODEX_SANDBOX', 'BOOTSTRAP_AGENT_SESSION', 'BOOTSTRAP_SANDBOX'];
+const AGENT_MARKERS = ['CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'CODEX_SANDBOX', 'KELVYRON_AGENT_SESSION', 'BOOTSTRAP_AGENT_SESSION', 'KELVYRON_SANDBOX', 'BOOTSTRAP_SANDBOX'];
 function hostEnv(dir) {
-  const env = { ...process.env, BOOTSTRAP_HOME: `${dir}.home`, BOOTSTRAP_LOCK_DIR: `${dir}.locks` };
+  const env = { ...process.env, KELVYRON_HOME: `${dir}.home`, KELVYRON_LOCK_DIR: `${dir}.locks` };
   for (const k of AGENT_MARKERS) delete env[k];
   return env;
 }
@@ -212,8 +212,8 @@ test('C41-03: a latched violation cannot be cleared by restoring the pre-violati
 test('C41-03: a log and head from another project, a deleted anchor, a corrupted anchor and a deleted log plus head are all detected', async () => {
   const a = await auditProject(); const b = await auditProject();
   try {
-    // Same BOOTSTRAP_HOME and key: give project B the home of project A.
-    const envB = { ...b.env, BOOTSTRAP_HOME: `${a.t.dir}.home` };
+    // Same KELVYRON_HOME and key: give project B the home of project A.
+    const envB = { ...b.env, KELVYRON_HOME: `${a.t.dir}.home` };
     const rtB = makeRuntime(b.t.dir, envB); await rtB.orchestrator.init({ mode: 'PROJECT_MODE' });
     for (let i = 0; i < 4; i++) { a.rt.audit.record('a', { i }, 'human'); rtB.audit.record('b', { i }, 'human'); }
     assert.equal(a.fresh().audit.verify().valid, true);

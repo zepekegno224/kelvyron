@@ -20,7 +20,7 @@ const DEDICATED = '/usr/local/lib/bootstrap/bwrap';
 const INSTALL = join(REPO, 'scripts', 'install-codex-nested-sandbox.sh');
 const UNINSTALL = join(REPO, 'scripts', 'uninstall-codex-nested-sandbox.sh');
 const PROFILE = join(REPO, 'installer', 'apparmor', 'bootstrap-bwrap');
-const bwrapOk = existsSync(process.env.BOOTSTRAP_BWRAP || '/usr/bin/bwrap');
+const bwrapOk = existsSync(process.env.KELVYRON_BWRAP || '/usr/bin/bwrap');
 const isRoot = process.getuid?.() === 0;
 
 // Fake filesystem for validateBwrapPath: path -> stat-like.
@@ -85,7 +85,7 @@ test('config: security.sandbox.bwrapPath is read from the global config only', (
   const t = tempDir('bs-nbc-');
   try {
     initRepo(t.dir);
-    const env = { ...process.env, BOOTSTRAP_HOME: `${t.dir}.home` };
+    const env = { ...process.env, KELVYRON_HOME: `${t.dir}.home` };
     mkdirSync(`${t.dir}.home`, { recursive: true });
     mkdirSync(join(t.dir, '.bootstrap'), { recursive: true });
     writeFileSync(join(t.dir, '.bootstrap', 'config.json'), JSON.stringify({ configVersion: '2.1', security: { sandbox: { bwrapPath: '/home/attacker/bwrap' } } }));
@@ -164,7 +164,7 @@ test('prepareSandbox: an invalid bwrapPath refuses every sandboxed execution bef
 
 // Uses /usr/bin/bwrap as the "dedicated" path: it is root-owned and passes validation, so the real
 // outer sandbox self-test runs; only the nested probe is mocked.
-test('prepareSandbox: dedicated path + failing nested probe fails closed; passing probe selects it', { skip: !bwrapOk || process.env.BOOTSTRAP_BWRAP ? 'needs /usr/bin/bwrap' : false }, async () => {
+test('prepareSandbox: dedicated path + failing nested probe fails closed; passing probe selects it', { skip: !bwrapOk || process.env.KELVYRON_BWRAP ? 'needs /usr/bin/bwrap' : false }, async () => {
   if (!validateBwrapPath('/usr/bin/bwrap').ok) return; // unusual host layout: nothing to assert
   const t = tempDir('bs-nbq-');
   try {
@@ -244,7 +244,7 @@ test('install script --dry-run: prints every action, checks the profile, changes
   assert.equal(g.status, 0);
   const st = spawnSync('bash', [INSTALL, '--dry-run', '--self-test'], { encoding: 'utf8' });
   assert.equal(st.status, 0); assert.match(st.stdout, /\[dry-run\] \/usr\/local\/lib\/bootstrap\/bwrap .* -- \/usr\/bin\/bwrap --unshare-user/);
-  const bad = spawnSync('bash', [INSTALL, '--dry-run'], { encoding: 'utf8', env: { ...process.env, BOOTSTRAP_AA_PROFILE_SRC: '/nonexistent/profile' } });
+  const bad = spawnSync('bash', [INSTALL, '--dry-run'], { encoding: 'utf8', env: { ...process.env, KELVYRON_AA_PROFILE_SRC: '/nonexistent/profile' } });
   assert.notEqual(bad.status, 0, 'missing profile source stops the installer');
 });
 

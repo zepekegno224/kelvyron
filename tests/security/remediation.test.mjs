@@ -18,7 +18,7 @@ import { hostAllowed, forbiddenAddress } from '../../runtime/security/egress-pro
 import { approvalPrompt } from '../../runtime/cli/commands/governance.mjs';
 
 const HOSTILE = join(REPO, 'tests', 'fixtures', 'hostile-agent-2.mjs');
-const bwrap = existsSync(process.env.BOOTSTRAP_BWRAP || '/usr/bin/bwrap');
+const bwrap = existsSync(process.env.KELVYRON_BWRAP || '/usr/bin/bwrap');
 const skip = bwrap ? false : 'bubblewrap not installed: the sandbox boundary cannot be tested here (SKIP, not PASS)';
 const ALLOWED_HOST = 'allowed.test.invalid';
 

@@ -27,7 +27,7 @@ function call(path, { token = TOKEN, method = 'GET' } = {}) {
 
 before(async () => {
   ws = tempDir('bs-api-control-');
-  env = bareEnv(ws.dir, { ANTHROPIC_API_KEY: FAKE_KEY, BOOTSTRAP_STORAGE: process.env.BOOTSTRAP_STORAGE || 'file' });
+  env = bareEnv(ws.dir, { ANTHROPIC_API_KEY: FAKE_KEY, KELVYRON_STORAGE: process.env.KELVYRON_STORAGE || 'file' });
   writeTree(ws.dir, { 'README.md': '# control fixture\n' });
   assert.equal(cli(['init', '--name', 'control-fixture', '--objective', 'control it'], { cwd: ws.dir, env }).code, 0);
   rt = makeRuntime(ws.dir, env);

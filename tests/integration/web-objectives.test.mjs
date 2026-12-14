@@ -42,7 +42,7 @@ const mandates = () => rt().approvals.list().filter((a) => a.action === 'run.aut
 
 before(async () => {
   ws = tempDir('bs-web-objectives-');
-  env = bareEnv(ws.dir, { BOOTSTRAP_STORAGE: process.env.BOOTSTRAP_STORAGE || 'file' });
+  env = bareEnv(ws.dir, { KELVYRON_STORAGE: process.env.KELVYRON_STORAGE || 'file' });
   writeTree(ws.dir, { 'README.md': '# objectives fixture\n' });
   assert.equal(cli(['init', '--name', 'objectives-fixture', '--objective', 'decide'], { cwd: ws.dir, env }).code, 0);
   setApproverPassphrase(env, PASS);

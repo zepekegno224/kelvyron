@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { tempDir, scriptedEnv, makeRuntime, initRepo, REPO } from '../helpers.mjs';
 import { projectPaths } from '../../runtime/core/paths.mjs';
 
-const bwrap = existsSync(process.env.BOOTSTRAP_BWRAP || '/usr/bin/bwrap');
+const bwrap = existsSync(process.env.KELVYRON_BWRAP || '/usr/bin/bwrap');
 const skipOs = bwrap ? false : 'bubblewrap not installed: OS-level test not run (SKIP, not PASS)';
 const SENTINEL = 'sentinel-not-a-real-token-7f3a9c';
 
@@ -107,7 +107,7 @@ const hasScript = existsSync('/usr/bin/script');
 // exactly what an unconfined agent can do to look like a human at a terminal.
 async function underFakeTty(args, { cwd, env, typed }) {
   const { spawnSync } = await import('node:child_process');
-  const clean = { ...env }; for (const k of ['CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'BOOTSTRAP_AGENT_SESSION', 'BOOTSTRAP_MISSION_ID', 'BOOTSTRAP_SANDBOX']) delete clean[k];
+  const clean = { ...env }; for (const k of ['CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'KELVYRON_AGENT_SESSION', 'BOOTSTRAP_AGENT_SESSION', 'KELVYRON_MISSION_ID', 'BOOTSTRAP_MISSION_ID', 'KELVYRON_SANDBOX', 'BOOTSTRAP_SANDBOX']) delete clean[k];
   const cmd = [process.execPath, CLI, ...args].map((a) => `'${a.replace(/'/g, "'\\''")}'`).join(' ');
   // detached: script(1) gets its own session, so its terminal handling cannot signal the test runner.
   const r = spawnSync('script', ['-qec', cmd, '/dev/null'], { cwd, env: clean, input: typed, encoding: 'utf8', timeout: 60000, detached: true });
@@ -165,7 +165,7 @@ test('N-05: with a passphrase set, guesses through a fake terminal fail, are thr
     // Piped input without a terminal is still refused, and passphrases never come from argv or env.
     const { cli } = await import('../helpers.mjs');
     const id2 = await pendingApproval(p, 'git.push');
-    const r = cli(['approval', 'grant', id2], { cwd: p.t.dir, env: { ...p.env, BOOTSTRAP_APPROVER_PASSPHRASE: 'correct horse battery staple' }, input: 'correct horse battery staple\n' });
+    const r = cli(['approval', 'grant', id2], { cwd: p.t.dir, env: { ...p.env, KELVYRON_APPROVER_PASSPHRASE: 'correct horse battery staple', BOOTSTRAP_APPROVER_PASSPHRASE: 'correct horse battery staple' }, input: 'correct horse battery staple\n' });
     assert.notEqual(r.code, 0); assert.match(r.err + r.out, /interactive terminal/);
   } finally { p.t.cleanup(); }
 });
@@ -188,15 +188,15 @@ async function lockEnv() {
   const t = tempDir('bs-lock-');
   const ws = join(t.dir, 'ws'); mkdirSync(ws);
   const lockDirPath = join(t.dir, 'locks');
-  return { t, ws, env: { ...process.env, BOOTSTRAP_LOCK_DIR: lockDirPath }, lockDirPath };
+  return { t, ws, env: { ...process.env, KELVYRON_LOCK_DIR: lockDirPath }, lockDirPath };
 }
 
-test('N-04: eight separate processes (different BOOTSTRAP_HOME each) racing for one workspace never hold it at the same time', async () => {
+test('N-04: eight separate processes (different KELVYRON_HOME each) racing for one workspace never hold it at the same time', async () => {
   const { spawn } = await import('node:child_process');
   const L = await lockEnv();
   try {
     const runs = await Promise.all(Array.from({ length: 8 }, (_, i) => new Promise((ok) => {
-      const c = spawn(process.execPath, [WORKER, i % 2 ? L.ws : `${L.ws}/../ws/.`, '150'], { env: { ...L.env, BOOTSTRAP_HOME: join(L.t.dir, `home${i}`) } });
+      const c = spawn(process.execPath, [WORKER, i % 2 ? L.ws : `${L.ws}/../ws/.`, '150'], { env: { ...L.env, KELVYRON_HOME: join(L.t.dir, `home${i}`) } });
       let out = ''; c.stdout.on('data', (d) => { out += d; }); c.on('close', () => ok(JSON.parse(out)));
     })));
     runs.sort((a, b) => a.start - b.start);
@@ -242,7 +242,7 @@ test('N-04: path aliases and symlinks resolve to the same lock; a lock directory
     assert.ok(tryLockWorkspace(`${L.ws}/./`, { env: L.env }).held);
     a.release();
     mkdirSync(join(L.t.dir, 'real-locks'), { mode: 0o700 }); symlinkSync(join(L.t.dir, 'real-locks'), join(L.t.dir, 'link-locks'));
-    assert.throws(() => tryLockWorkspace(L.ws, { env: { ...L.env, BOOTSTRAP_LOCK_DIR: join(L.t.dir, 'link-locks') } }), /not a directory owned by this user/);
+    assert.throws(() => tryLockWorkspace(L.ws, { env: { ...L.env, KELVYRON_LOCK_DIR: join(L.t.dir, 'link-locks') } }), /not a directory owned by this user/);
   } finally { L.t.cleanup(); }
 });
 

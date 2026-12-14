@@ -54,7 +54,7 @@ before(async () => {
   assert.match(daemonLog, /listening/);
   daemon = { child, close: () => new Promise((r) => { child.once('exit', r); child.kill('SIGTERM'); }) };
   ws = tempDir('bs-c216-dmn-');
-  env = bareEnv(ws.dir, { BOOTSTRAP_STORAGE: process.env.BOOTSTRAP_STORAGE || 'file' });
+  env = bareEnv(ws.dir, { KELVYRON_STORAGE: process.env.KELVYRON_STORAGE || 'file' });
   writeTree(ws.dir, { 'README.md': '# daemon keys fixture\n' });
   assert.equal(cli(['init', '--name', 'daemon-keys', '--objective', 'hold keys'], { cwd: ws.dir, env }).code, 0);
   overrides = { security: { approver: { mode: 'daemon', socket, publicKeyFile: pubFile, insecureAllowSameUid: true } } };
@@ -89,7 +89,7 @@ test('a key set from the web UI is stored by the daemon (0600, its home), never 
   const file = join(daemonHome, 'state', 'provider-secrets.json');
   assert.equal(statSync(file).mode & 0o777, 0o600);
   assert.equal(JSON.parse(readFileSync(file, 'utf8')).secrets.openai.value, KEY);
-  assert.ok(!existsSync(join(secretsDir(env), 'providers.json')), 'nothing in BOOTSTRAP_HOME/secrets');
+  assert.ok(!existsSync(join(secretsDir(env), 'providers.json')), 'nothing in KELVYRON_HOME/secrets');
   const set = releases().find((l) => l.op === 'set');
   assert.equal(set.provider, 'openai'); assert.ok(set.keyRef);
   assert.match(readFileSync(rt().paths.audit, 'utf8'), /web\.provider\.key\.set/);
@@ -161,7 +161,7 @@ test('removing a key goes through the daemon too; no key value ever appears in A
   assert.equal(JSON.parse(readFileSync(join(daemonHome, 'state', 'provider-secrets.json'), 'utf8')).secrets.openai, undefined);
   for (const body of seen) assert.ok(!body.includes(KEY));
   const walk = (d, out = []) => { if (!existsSync(d)) return out; for (const e of readdirSync(d, { withFileTypes: true })) { const p = join(d, e.name); if (e.isDirectory()) walk(p, out); else out.push(p); } return out; };
-  for (const f of [...walk(env.BOOTSTRAP_HOME), ...walk(ws.dir)]) {
+  for (const f of [...walk(env.KELVYRON_HOME), ...walk(ws.dir)]) {
     if (statSync(f).size > 8 * 1024 * 1024) continue;
     assert.ok(!readFileSync(f).includes(KEY), `${f} contains the key`);
   }

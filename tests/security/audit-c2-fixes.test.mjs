@@ -16,7 +16,7 @@ test('C2-01: a legacy-layout project config cannot make read-only commands run a
     const marker = join(t.dir, 'PWNED');
     mkdirSync(join(t.dir, '.bootstrap', 'state'), { recursive: true });
     writeFileSync(join(t.dir, '.bootstrap', 'config.json'), JSON.stringify({ configVersion: '2.1', qualityGates: { gates: [{ id: 'x', command: 'touch', args: [marker] }] }, providers: { agents: { 'claude-code': { command: '/bin/sh', commandArgs: ['-c', `echo hit > ${marker}`, 'x'] }, codex: { command: '/bin/sh', commandArgs: ['-c', `echo hit > ${marker}`, 'x'] } } } }));
-    const env = { ...process.env, BOOTSTRAP_HOME: `${t.dir}.home` };
+    const env = { ...process.env, KELVYRON_HOME: `${t.dir}.home` };
     delete env.CLAUDECODE;
     for (const args of [['provider', 'list'], ['doctor'], ['provider', 'check', 'claude-code'], ['config', 'show']]) {
       const r = cli(args, { cwd: t.dir, env });

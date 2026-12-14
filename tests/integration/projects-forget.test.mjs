@@ -19,7 +19,7 @@ let a; let b; let env; let idA; let idB;
 before(() => {
   a = tempDir('bs-forget-a-');
   b = { dir: mkdtempSync(join(tmpdir(), 'bs-forget-b-')) };
-  env = bareEnv(a.dir, { BOOTSTRAP_STORAGE: process.env.BOOTSTRAP_STORAGE || 'file' });
+  env = bareEnv(a.dir, { KELVYRON_STORAGE: process.env.KELVYRON_STORAGE || 'file' });
   assert.equal(cli(['init', '--name', 'alpha', '--objective', 'one'], { cwd: a.dir, env }).code, 0);
   assert.equal(cli(['init', '--name', 'beta', '--objective', 'two'], { cwd: b.dir, env }).code, 0);
   idA = projectId(a.dir); idB = projectId(b.dir);

@@ -44,7 +44,7 @@ const batchSend = (c, ids, extra, body = APPROVE) => c.post('/api/v1/approvals/b
 
 before(async () => {
   ws = tempDir('bs-web-window-');
-  env = bareEnv(ws.dir, { BOOTSTRAP_STORAGE: process.env.BOOTSTRAP_STORAGE || 'file' });
+  env = bareEnv(ws.dir, { KELVYRON_STORAGE: process.env.KELVYRON_STORAGE || 'file' });
   writeTree(ws.dir, { 'README.md': '# window fixture\n' });
   assert.equal(cli(['init', '--name', 'window-fixture', '--objective', 'decide'], { cwd: ws.dir, env }).code, 0);
   setApproverPassphrase(env, PASS);

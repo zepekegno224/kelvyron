@@ -3,7 +3,7 @@
 // Cycle 2.15: workspace-resident writer lock (residual "two different Bootstrap homes on one
 // workspace are not coordinated"). The lock lives with the workspace (.git, the worktree git dir,
 // or .kelvyron/workspace-lock), so every KELVYRON process that reaches the workspace sees it,
-// whatever its BOOTSTRAP_HOME or BOOTSTRAP_LOCK_DIR. Every multi-process test below gives each
+// whatever its KELVYRON_HOME or KELVYRON_LOCK_DIR. Every multi-process test below gives each
 // participant its OWN home and its OWN per-user lock directory, so only the workspace lock can
 // serialize them.
 import { test } from 'node:test';
@@ -17,7 +17,7 @@ import { tryLockWorkspace } from '../../runtime/security/workspace-lock.mjs';
 import { processStartTime } from '../../runtime/core/util/fs.mjs';
 import { buildSandbox } from '../../runtime/security/agent-sandbox.mjs';
 
-const bwrap = existsSync(process.env.BOOTSTRAP_BWRAP || '/usr/bin/bwrap');
+const bwrap = existsSync(process.env.KELVYRON_BWRAP || '/usr/bin/bwrap');
 const skip = bwrap ? false : 'bubblewrap not installed: the sandbox cannot be tested here (SKIP, not PASS)';
 const linuxProc = existsSync('/proc/self/stat') ? false : 'no /proc: process liveness cannot be verified here (SKIP, not PASS)';
 const LEASE_WORKER = join(REPO, 'tests', 'fixtures', 'lease-worker.mjs');
@@ -25,11 +25,11 @@ const MISSION_WORKER = join(REPO, 'tests', 'fixtures', 'lease-mission-worker.mjs
 const HOSTILE = join(REPO, 'tests', 'fixtures', 'hostile-agent-2.mjs');
 const BROKER = join(REPO, 'runtime', 'security', 'approval-broker.mjs');
 
-// A separate "installation": its own BOOTSTRAP_HOME and its own per-user lock directory.
+// A separate "installation": its own KELVYRON_HOME and its own per-user lock directory.
 function installation(t, name) {
   const home = `${t.dir}.home-${name}`; const locks = `${t.dir}.locks-${name}`;
   t.extra.push(home, locks);
-  return { home, locks, env: { ...process.env, BOOTSTRAP_HOME: home, BOOTSTRAP_LOCK_DIR: locks } };
+  return { home, locks, env: { ...process.env, KELVYRON_HOME: home, KELVYRON_LOCK_DIR: locks } };
 }
 function workspaceT(prefix = 'bs-c215-') { const t = tempDir(prefix); t.extra = []; const c = t.cleanup; t.cleanup = () => { c(); for (const p of t.extra) rmSync(p, { recursive: true, force: true }); }; return t; }
 function deadPid() { return Number(spawnSync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))'], { encoding: 'utf8' }).stdout); }
@@ -76,7 +76,7 @@ test('C215: the writer lock lives with the workspace (.git, the worktree git dir
     const text = readFileSync(l.file, 'utf8'); const rec = JSON.parse(text);
     assert.match(rec.ownerId, /^[0-9a-f]{32}$/); assert.equal(rec.pid, process.pid); assert.equal(rec.startTime, processStartTime(process.pid));
     assert.equal(rec.host, hostIdentity().host); assert.equal(rec.missionId, 'msn_one'); assert.match(rec.homeHash, /^[0-9a-f]{16}$/); assert.ok(rec.createdAt);
-    assert.ok(!text.includes('secret-home-name') && !text.includes(t.dir), 'the BOOTSTRAP_HOME path is never written, only its hash');
+    assert.ok(!text.includes('secret-home-name') && !text.includes(t.dir), 'the KELVYRON_HOME path is never written, only its hash');
     assert.equal(lstatSync(l.file).mode & 0o777, 0o600);
     // Held by a live owner: a second attempt (this process, another home) does not get it.
     const second = tryWorkspaceWriterLock(repo, { missionId: 'msn_two', home: join(t.dir, 'other-home') });
@@ -204,7 +204,7 @@ test('C215: a live lock is never stolen: not when old, not with a short max age,
 });
 
 // --------------------------------------------------------------------------------- processes race
-test('C215: separate processes with different BOOTSTRAP_HOME and lock directories are serialized on one workspace (git and non-git)', { skip: linuxProc }, async () => {
+test('C215: separate processes with different KELVYRON_HOME and lock directories are serialized on one workspace (git and non-git)', { skip: linuxProc }, async () => {
   const t = workspaceT();
   try {
     const repo = join(t.dir, 'repo'); mkdirSync(repo); initRepo(repo);
@@ -241,7 +241,7 @@ async function sharedProject({ gitRepo }) {
   return t;
 }
 function runtimeFor(t, inst, { waitMs } = {}) {
-  const env = scriptedEnv(t.dir, [], { BOOTSTRAP_HOME: inst.home, BOOTSTRAP_LOCK_DIR: inst.locks, FAKE_HOSTILE_PLAN: JSON.stringify({ mode: 'concurrent', name: '$mission', holdMs: 1500, brokerModule: BROKER }) });
+  const env = scriptedEnv(t.dir, [], { KELVYRON_HOME: inst.home, KELVYRON_LOCK_DIR: inst.locks, FAKE_HOSTILE_PLAN: JSON.stringify({ mode: 'concurrent', name: '$mission', holdMs: 1500, brokerModule: BROKER }) });
   const rt = makeRuntime(t.dir, env, { providers: { agents: { default: 'hostile', custom: { hostile: { command: process.execPath, args: [HOSTILE] } } } }, security: { agentEnvPassthrough: TEST_ENV_PASSTHROUGH }, ...(waitMs ? { resources: { workspaceWaitMs: waitMs } } : {}) });
   rt.missions.env = env;
   return rt;
@@ -253,7 +253,7 @@ function grantedTask(rt, name) {
   return task;
 }
 
-test('C215: two runtimes with different BOOTSTRAP_HOME (and lock directories) on one git workspace run their writing missions one after the other', { skip }, async () => {
+test('C215: two runtimes with different KELVYRON_HOME (and lock directories) on one git workspace run their writing missions one after the other', { skip }, async () => {
   const t = await sharedProject({ gitRepo: true });
   try {
     const rts = [runtimeFor(t, installation(t, 'a')), runtimeFor(t, installation(t, 'b'))];
@@ -276,7 +276,7 @@ test('C215: separate Bootstrap processes with different homes run complete writi
   try {
     const run = (name) => {
       const inst = installation(t, name);
-      const env = scriptedEnv(t.dir, [], { BOOTSTRAP_HOME: inst.home, BOOTSTRAP_LOCK_DIR: inst.locks });
+      const env = scriptedEnv(t.dir, [], { KELVYRON_HOME: inst.home, KELVYRON_LOCK_DIR: inst.locks });
       const c = spawn(process.execPath, [MISSION_WORKER, t.dir, name, '1500'], { env, stdio: ['ignore', 'pipe', 'pipe'] });
       started.add(c);
       return new Promise((ok, ko) => { let o = ''; let e = ''; c.stdout.on('data', (d) => { o += d; }); c.stderr.on('data', (d) => { e += d; }); c.on('exit', (code) => { try { ok(JSON.parse(o.trim().split('\n').at(-1))); } catch { ko(new Error(`worker ${code}: ${o} ${e}`)); } }); });

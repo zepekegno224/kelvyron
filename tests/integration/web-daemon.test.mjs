@@ -45,7 +45,7 @@ before(async () => {
   assert.match(log, /listening/);
   daemon = { child, close: () => new Promise((r) => { child.once('exit', r); child.kill('SIGTERM'); }) };
   ws = tempDir('bs-web-dmn-');
-  env = bareEnv(ws.dir, { BOOTSTRAP_STORAGE: process.env.BOOTSTRAP_STORAGE || 'file' });
+  env = bareEnv(ws.dir, { KELVYRON_STORAGE: process.env.KELVYRON_STORAGE || 'file' });
   writeTree(ws.dir, { 'README.md': '# daemon web fixture\n' });
   assert.equal(cli(['init', '--name', 'daemon-web', '--objective', 'decide'], { cwd: ws.dir, env }).code, 0);
   overrides = { security: { approver: { mode: 'daemon', socket, publicKeyFile: pubFile, insecureAllowSameUid: true } } };

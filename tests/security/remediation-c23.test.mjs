@@ -12,9 +12,9 @@ import { tempDir, cli, initRepo, CLI } from '../helpers.mjs';
 import { projectPaths } from '../../runtime/core/paths.mjs';
 
 const hasScript = existsSync('/usr/bin/script');
-const AGENT_MARKERS = ['CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'CODEX_SANDBOX', 'BOOTSTRAP_AGENT_SESSION', 'BOOTSTRAP_MISSION_ID', 'BOOTSTRAP_SANDBOX'];
+const AGENT_MARKERS = ['CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'CODEX_SANDBOX', 'KELVYRON_AGENT_SESSION', 'BOOTSTRAP_AGENT_SESSION', 'KELVYRON_MISSION_ID', 'BOOTSTRAP_MISSION_ID', 'KELVYRON_SANDBOX', 'BOOTSTRAP_SANDBOX'];
 function hostEnv(dir) {
-  const env = { ...process.env, BOOTSTRAP_HOME: `${dir}.home`, BOOTSTRAP_LOCK_DIR: `${dir}.locks` };
+  const env = { ...process.env, KELVYRON_HOME: `${dir}.home`, KELVYRON_LOCK_DIR: `${dir}.locks` };
   for (const k of AGENT_MARKERS) delete env[k];
   return env;
 }

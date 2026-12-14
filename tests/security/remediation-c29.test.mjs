@@ -155,9 +155,9 @@ test('A48-06/M14: the API token is written only after the port is bound, never i
     assert.equal(existsSync(tokenFile(env)), false, 'no token after a failed start');
     blocker.close();
     const elsewhere = join(t.dir, 'elsewhere'); mkdirSync(elsewhere);
-    mkdirSync(env.BOOTSTRAP_HOME, { recursive: true });
-    const { rmSync } = await import('node:fs'); rmSync(join(env.BOOTSTRAP_HOME, 'api'), { recursive: true, force: true });
-    symlinkSync(elsewhere, join(env.BOOTSTRAP_HOME, 'api'));
+    mkdirSync(env.KELVYRON_HOME, { recursive: true });
+    const { rmSync } = await import('node:fs'); rmSync(join(env.KELVYRON_HOME, 'api'), { recursive: true, force: true });
+    symlinkSync(elsewhere, join(env.KELVYRON_HOME, 'api'));
     await assert.rejects(startApiServer({ root: ws, env, port: 0 }), /not a plain directory/);
     assert.deepEqual(readdirSync(elsewhere), []);
   } finally { t.cleanup(); }

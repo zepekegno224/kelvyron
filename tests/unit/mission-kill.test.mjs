@@ -3,7 +3,7 @@
 // Cancelling a mission stops every process of it, even when the signal arrives while bubblewrap is
 // still setting up its namespaces: bwrap dies, but the process inside (its own session and PID
 // namespace) used to survive and keep the output open until it finished by itself. runProcess now
-// finds the processes of the mission by the BOOTSTRAP_MISSION_ID entry of their environment and
+// finds the processes of the mission by the KELVYRON_MISSION_ID (or BOOTSTRAP_MISSION_ID) entry of their environment and
 // forces them while the output stays open.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -24,7 +24,7 @@ test('a mission killed at any moment of the sandbox start ends quickly and leave
       const id = `msn-killtest-${process.pid}-${delay}`;
       const started = Date.now();
       const run = runProcess({
-        command: '/bin/sleep', args: ['30'], cwd: dir, env: { PATH: process.env.PATH, BOOTSTRAP_MISSION_ID: id },
+        command: '/bin/sleep', args: ['30'], cwd: dir, env: { PATH: process.env.PATH, [delay === 3 ? 'BOOTSTRAP_MISSION_ID' : 'KELVYRON_MISSION_ID']: id }, // either name is found
         outFile: join(dir, `${delay}.out`), errFile: join(dir, `${delay}.err`), timeoutMs: 60000, sandbox,
         onSpawn: (child) => setTimeout(() => child.killTree('SIGTERM'), delay),
       });

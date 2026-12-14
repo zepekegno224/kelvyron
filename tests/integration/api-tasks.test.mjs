@@ -24,7 +24,7 @@ function call(path, { token = TOKEN, method = 'GET' } = {}) {
 
 before(async () => {
   ws = tempDir('bs-api-tasks-');
-  env = bareEnv(ws.dir, { ANTHROPIC_API_KEY: FAKE_KEY, BOOTSTRAP_STORAGE: 'file' });
+  env = bareEnv(ws.dir, { ANTHROPIC_API_KEY: FAKE_KEY, KELVYRON_STORAGE: 'file' });
   writeTree(ws.dir, { 'README.md': '# tasks fixture\n' });
   assert.equal(cli(['init', '--name', 'tasks-fixture', '--objective', 'graph it'], { cwd: ws.dir, env }).code, 0);
   const rt = makeRuntime(ws.dir, env);

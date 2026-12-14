@@ -95,7 +95,7 @@ test('A412-02: the real Claude Code guard hook blocks every bypass form in a fre
     initRepo(t.dir); git(t.dir, 'checkout', '-q', '-b', 'feature-x');
     const base = bareEnv(t.dir);
     await makeRuntime(t.dir, base).orchestrator.init({ mode: 'PROJECT_MODE' });
-    const env = { ...cleanEnv(base), BOOTSTRAP_PROJECT_ROOT: t.dir };
+    const env = { ...cleanEnv(base), KELVYRON_PROJECT_ROOT: t.dir };
     const runHook = (command) => spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ tool_name: 'Bash', tool_input: { command }, cwd: t.dir }), env, encoding: 'utf8' });
     for (const c of BYPASS_FORMS) {
       const r = runHook(c);

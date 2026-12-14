@@ -147,11 +147,11 @@ test('X20/A47-09: the approver record is read only from a real keys directory, n
     const elsewhere = join(t.dir, 'elsewhere'); mkdirSync(elsewhere);
     writeFileSync(join(elsewhere, 'approver.json'), JSON.stringify({ hash: 'h', salt: 's' }));
     symlinkSync(elsewhere, join(home, 'keys'));
-    let r = runBounded(`import { isApproverConfigured } from './runtime/security/approver-secret.mjs'; try { console.log(isApproverConfigured({ BOOTSTRAP_HOME: ${JSON.stringify(home)} })); } catch (e) { console.log(e.code); }`);
+    let r = runBounded(`import { isApproverConfigured } from './runtime/security/approver-secret.mjs'; try { console.log(isApproverConfigured({ KELVYRON_HOME: ${JSON.stringify(home)} })); } catch (e) { console.log(e.code); }`);
     assert.match(r.stdout.trim(), /^(INTEGRITY|false)$/);
     const home2 = join(t.dir, 'home2'); mkdirSync(join(home2, 'keys'), { recursive: true, mode: 0o700 });
     symlinkSync(join(elsewhere, 'approver.json'), join(home2, 'keys', 'approver.json'));
-    r = runBounded(`import { isApproverConfigured } from './runtime/security/approver-secret.mjs'; console.log(isApproverConfigured({ BOOTSTRAP_HOME: ${JSON.stringify(home2)} }));`);
+    r = runBounded(`import { isApproverConfigured } from './runtime/security/approver-secret.mjs'; console.log(isApproverConfigured({ KELVYRON_HOME: ${JSON.stringify(home2)} }));`);
     assert.equal(r.stdout.trim(), 'false');
   } finally { t.cleanup(); }
 });

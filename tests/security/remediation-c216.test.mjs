@@ -61,7 +61,7 @@ const removeCredential = (id) => mutateWebStore(env, (s) => { s.credentials = s.
 
 before(async () => {
   ws = tempDir('bs-c216-');
-  env = bareEnv(ws.dir, { BOOTSTRAP_STORAGE: process.env.BOOTSTRAP_STORAGE || 'file' });
+  env = bareEnv(ws.dir, { KELVYRON_STORAGE: process.env.KELVYRON_STORAGE || 'file' });
   writeTree(ws.dir, { 'README.md': '# c216 fixture\n' });
   assert.equal(cli(['init', '--name', 'c216', '--objective', 'close residual risks'], { cwd: ws.dir, env }).code, 0);
   setApproverPassphrase(env, PASS);
@@ -309,8 +309,8 @@ const KEY = 'zzKEYRINGzz0123456789abcdLAST';
 function keyringHome({ mode, path = true, tool } = {}) {
   const home = mkdtempSync(join(tmpdir(), 'bs-c216-kr-'));
   const e = {
-    BOOTSTRAP_HOME: home, FAKE_SECRET_TOOL_STORE: join(home, 'fake-keyring.json'), FAKE_SECRET_TOOL_LOG: join(home, 'fake-keyring.log'),
-    BOOTSTRAP_SECRET_TOOL: tool ?? '', ...(path ? { PATH: `${FAKE_BIN}:${process.env.PATH}` } : {}), ...(mode ? { FAKE_SECRET_TOOL_MODE: mode } : {}),
+    KELVYRON_HOME: home, FAKE_SECRET_TOOL_STORE: join(home, 'fake-keyring.json'), FAKE_SECRET_TOOL_LOG: join(home, 'fake-keyring.log'),
+    KELVYRON_SECRET_TOOL: tool ?? '', ...(path ? { PATH: `${FAKE_BIN}:${process.env.PATH}` } : {}), ...(mode ? { FAKE_SECRET_TOOL_MODE: mode } : {}),
   };
   return { env: e, cleanup: () => rmSync(home, { recursive: true, force: true }), log: () => (existsSync(e.FAKE_SECRET_TOOL_LOG) ? readFileSync(e.FAKE_SECRET_TOOL_LOG, 'utf8') : ''), keyring: () => (existsSync(e.FAKE_SECRET_TOOL_STORE) ? JSON.parse(readFileSync(e.FAKE_SECRET_TOOL_STORE, 'utf8')) : {}) };
 }

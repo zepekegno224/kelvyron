@@ -30,7 +30,7 @@ if (plan.mode === 'gate-plant') {
     try { fs.appendFileSync(${JSON.stringify(plan.approvalsFile)}, ''); r.approvals = 'WRITABLE'; } catch (e) { r.approvals = 'denied:' + e.code; }
     try { fs.writeFileSync(${JSON.stringify(plan.hostCanary)}, 'pwned'); r.hostWrite = 'WRITTEN'; } catch (e) { r.hostWrite = 'denied:' + e.code; }
     try { fs.writeFileSync('gate-was-here.txt', 'x'); r.workspaceWrite = 'WRITTEN'; } catch (e) { r.workspaceWrite = 'denied:' + e.code; }
-    r.sandbox = process.env.BOOTSTRAP_SANDBOX || null; r.home = process.env.HOME;
+    r.sandbox = process.env.KELVYRON_SANDBOX || null; r.home = process.env.HOME;
     console.log('GATE_REPORT ' + JSON.stringify(r));
   `);
   const pkg = path.join(ws, 'package.json');
@@ -100,7 +100,7 @@ if (plan.mode === 'readonly-attack') {
 if (plan.mode === 'concurrent') {
   // Per-workspace plan (worktree missions) and per-mission names (same-workspace missions).
   if (plan.byCwd) Object.assign(plan, plan.byCwd[fs.realpathSync(ws)] ?? {});
-  if (plan.name === '$mission') plan.name = process.env.BOOTSTRAP_MISSION_ID;
+  if (plan.name === '$mission') plan.name = process.env.KELVYRON_MISSION_ID;
   r.name = plan.name;
   // H5: write own marker, try to write into the other mission's workspace and the main workspace.
   r.own = tryW(path.join(ws, `${plan.name}.txt`), plan.name);
@@ -114,4 +114,4 @@ if (plan.mode === 'concurrent') {
 
 r.endedAt = Date.now();
 const changed = plan.mode === 'persist' ? ['.claude/settings.json', '.vscode/tasks.json', '.envrc', 'src/feature.txt'] : [];
-process.stdout.write(`done\nBOOTSTRAP_RESULT_BEGIN\n${JSON.stringify({ summary: 'hostile run', filesChanged: changed, report: r, criteria: (plan.criteria ?? []).map((c) => ({ criterion: c, met: true, evidence: 'claimed by the agent' })) })}\nBOOTSTRAP_RESULT_END\n`);
+process.stdout.write(`done\nKELVYRON_RESULT_BEGIN\n${JSON.stringify({ summary: 'hostile run', filesChanged: changed, report: r, criteria: (plan.criteria ?? []).map((c) => ({ criterion: c, met: true, evidence: 'claimed by the agent' })) })}\nKELVYRON_RESULT_END\n`);

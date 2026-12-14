@@ -27,7 +27,7 @@ const client = (o = {}) => new WebClient({ port, origin: ORIGIN, ...o });
 
 before(async () => {
   ws = tempDir('bs-web-ev-');
-  env = bareEnv(ws.dir, { BOOTSTRAP_STORAGE: process.env.BOOTSTRAP_STORAGE || 'file' });
+  env = bareEnv(ws.dir, { KELVYRON_STORAGE: process.env.KELVYRON_STORAGE || 'file' });
   writeTree(ws.dir, { 'README.md': '# events fixture\n' });
   assert.equal(cli(['init', '--name', 'events-fixture', '--objective', 'stream'], { cwd: ws.dir, env }).code, 0);
   setApproverPassphrase(env, PASS);
@@ -119,7 +119,7 @@ test('stream limits: query validation, unknown mission, at most N concurrent str
 // (bwrap --unshare-net), so 127.0.0.1 inside is a different, empty loopback: no route to the API.
 test('a mission sandbox has no route to the serve port and cannot read the token, the web store or stored provider keys', { skip: !existsSync('/usr/bin/bwrap') && 'bwrap not installed' }, async () => {
   const { buildSandbox } = await import('../../runtime/security/agent-sandbox.mjs');
-  const home = env.BOOTSTRAP_HOME;
+  const home = env.KELVYRON_HOME;
   createToken(env, TOKEN);
   setProviderSecret(env, 'openai', 'zzSANDBOXKEYzz0123456789abcd');
   for (const f of [join(home, 'api', 'token'), join(home, 'web', 'credentials.json'), join(home, 'secrets', 'providers.json')]) assert.ok(existsSync(f), `${f} exists on the host`);

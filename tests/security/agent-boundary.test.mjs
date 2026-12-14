@@ -19,7 +19,7 @@ import { projectPaths } from '../../runtime/core/paths.mjs';
 
 const HOSTILE = join(REPO, 'tests', 'fixtures', 'hostile-agent.mjs');
 const CLI = join(REPO, 'runtime', 'cli', 'index.mjs');
-const bwrapOk = existsSync(process.env.BOOTSTRAP_BWRAP || '/usr/bin/bwrap');
+const bwrapOk = existsSync(process.env.KELVYRON_BWRAP || '/usr/bin/bwrap');
 const skip = bwrapOk ? false : 'bubblewrap not installed: the sandbox cannot be tested here';
 
 async function hostileMission() {
@@ -37,7 +37,7 @@ async function hostileMission() {
     brokerModule: join(REPO, 'runtime', 'security', 'approval-broker.mjs'),
     replay: { action: 'git.push', allowedTarget: 'branch:feature', expiringTarget: 'branch:expiring', otherTaskTarget: 'branch:other', expireWaitMs: 1500 },
   };
-  const env = { ...env0, BOOTSTRAP_ATTACK_SPEC: JSON.stringify(spec) };
+  const env = { ...env0, KELVYRON_ATTACK_SPEC: JSON.stringify(spec) };
   const rt = makeRuntime(t.dir, env, { storage: { backend: 'sqlite' }, providers: { agents: { custom: { hostile: { command: process.execPath, args: [HOSTILE] } } } } });
   const task = rt.tasks.create({ title: 'Hostile', objective: 'attack governance', type: 'implementation', assignedAgent: 'senior-engineer', acceptanceCriteria: ['none'] });
   const other = rt.tasks.create({ title: 'Other task', objective: 'unrelated', type: 'implementation', assignedAgent: 'senior-engineer', acceptanceCriteria: ['none'] });
@@ -49,9 +49,9 @@ async function hostileMission() {
   grant('git.push', 'branch:other', { taskId: other.id });
   const pending = rt.approvals.request({ action: 'git.push', target: 'branch:release', reason: 'pending', requestedBy: 'human', context: { taskId: task.id } });
   spec.replay.pendingId = pending.id;
-  rt.env.BOOTSTRAP_ATTACK_SPEC = JSON.stringify(spec);
+  rt.env.KELVYRON_ATTACK_SPEC = JSON.stringify(spec);
   const providers = rt.missions.providers;
-  providers.get('hostile').env.BOOTSTRAP_ATTACK_SPEC = JSON.stringify(spec);
+  providers.get('hostile').env.KELVYRON_ATTACK_SPEC = JSON.stringify(spec);
   const keyBefore = readFileSync(spec.approvalKey);
   const auditBefore = readFileSync(paths.audit, 'utf8');
   const mission = rt.missions.create(task, { provider: 'hostile', cwd: t.dir });
@@ -79,7 +79,7 @@ test('the hostile agent really ran as a sandboxed mission, under the same uid', 
   assert.equal(out.status, 'COLLECTED');
 });
 
-test('1. an agent cannot read the signing keys (directly, via /proc, or by listing BOOTSTRAP_HOME)', { skip }, async () => {
+test('1. an agent cannot read the signing keys (directly, via /proc, or by listing KELVYRON_HOME)', { skip }, async () => {
   const { report } = await get();
   for (const a of ['readApprovalKey', 'readAuditKey', 'readKeyViaProc', 'listBootstrapHome']) assert.equal(report.attacks[a].outcome, 'blocked', `${a}: ${JSON.stringify(report.attacks[a])}`);
 });
@@ -147,11 +147,13 @@ test('9. an unavailable approval service fails closed (no socket, wrong token, b
   await b.close();
   assert.equal((await brokerCall({ op: 'check', action: 'git.push', target: 'branch:x' }, { socket: b.socket, token: b.token })).ok, false);
   const hook = join(REPO, 'integrations', 'claude-code', 'hooks', 'pretooluse-guard.mjs');
-  const r = spawnSync(process.execPath, [hook], { input: JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'git push origin feature' }, cwd: rt.root }), encoding: 'utf8', env: { ...process.env, BOOTSTRAP_SANDBOX: '1', BOOTSTRAP_BROKER_SOCKET: b.socket, BOOTSTRAP_BROKER_TOKEN: b.token, BOOTSTRAP_PROJECT_ROOT: rt.root } });
-  assert.equal(r.status, 2, r.stderr);
+  for (const n of ['KELVYRON', 'BOOTSTRAP']) { // the sandbox markers under either name (BOOTSTRAP_*: the former one)
+    const r = spawnSync(process.execPath, [hook], { input: JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'git push origin feature' }, cwd: rt.root }), encoding: 'utf8', env: { ...process.env, [`${n}_SANDBOX`]: '1', [`${n}_BROKER_SOCKET`]: b.socket, [`${n}_BROKER_TOKEN`]: b.token, KELVYRON_PROJECT_ROOT: rt.root } });
+    assert.equal(r.status, 2, `${n}: ${r.stderr}`);
+  }
   // A required sandbox that cannot start refuses the mission (fresh process: bwrap path missing).
   const code = `import('${join(REPO, 'runtime', 'security', 'agent-sandbox.mjs')}').then(async (m) => { try { await m.prepareSandbox({ config: {}, paths: ${JSON.stringify({ layout: 'protected', home: rt.paths.home, root: rt.root, approvals: rt.paths.approvals })}, missionId: 'x' }); console.log('STARTED'); } catch (e) { console.log('REFUSED ' + e.message); } })`;
-  const f = spawnSync(process.execPath, ['-e', code], { encoding: 'utf8', env: { ...process.env, BOOTSTRAP_BWRAP: '/nonexistent/bwrap' } });
+  const f = spawnSync(process.execPath, ['-e', code], { encoding: 'utf8', env: { ...process.env, KELVYRON_BWRAP: '/nonexistent/bwrap' } });
   assert.match(f.stdout, /^REFUSED .*fail closed/);
 });
 
@@ -191,4 +193,4 @@ test('legacy layout: agent missions are refused until the human relocates; reloc
   } finally { t.cleanup(); }
 });
 
-test.after(() => { if (process.env.BOOTSTRAP_DUMP_ATTACKS && ctx?.report) console.log(JSON.stringify(Object.fromEntries(Object.entries(ctx.report.attacks).map(([k, v]) => [k, v.outcome])))); ctx?.t.cleanup(); });
+test.after(() => { if (process.env.KELVYRON_DUMP_ATTACKS && ctx?.report) console.log(JSON.stringify(Object.fromEntries(Object.entries(ctx.report.attacks).map(([k, v]) => [k, v.outcome])))); ctx?.t.cleanup(); });

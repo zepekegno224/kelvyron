@@ -19,8 +19,8 @@
     "test:live": "node --test tests/live/ollama.live.mjs tests/live/claude-code.live.mjs tests/live/codex.live.mjs tests/live/cross-provider.live.mjs tests/live/xai.live.mjs",
     "test:load": "node scripts/perf.mjs load",
     "test:soak": "node --expose-gc scripts/perf.mjs soak 300",
-    "test:file": "BOOTSTRAP_STORAGE=file npm test",
-    "test:sqlite": "BOOTSTRAP_STORAGE=sqlite npm test"
+    "test:file": "KELVYRON_STORAGE=file npm test",
+    "test:sqlite": "KELVYRON_STORAGE=sqlite npm test"
   },
   "license": "AGPL-3.0-or-later",
   "repository": {

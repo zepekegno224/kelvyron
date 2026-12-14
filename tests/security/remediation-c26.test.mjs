@@ -82,7 +82,7 @@ test('A45-04: a reaper never deletes a lock that changed after its observation',
 test('A45-05: a FIFO trust record makes the config untrusted without blocking', () => {
   const t = tempDir('c26-trust');
   try {
-    const env = { BOOTSTRAP_HOME: `${t.dir}.home` };
+    const env = { KELVYRON_HOME: `${t.dir}.home` };
     mkdirSync(join(t.dir, '.bootstrap'), { recursive: true });
     writeFileSync(join(t.dir, '.bootstrap', 'config.json'), '{}');
     const pp = projectPaths(t.dir, env);

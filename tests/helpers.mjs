@@ -2,24 +2,26 @@
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 import { DatabaseSync } from 'node:sqlite';
 import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, dirname } from 'node:path';
+import { tmpdir, homedir } from 'node:os';
+import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const REPO = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const CLI = join(REPO, 'runtime', 'cli', 'index.mjs');
 
-// Variables are named KELVYRON_*; the suite sets their former names, BOOTSTRAP_*, which are still read
-// (tests/unit/env-names.test.mjs covers the current names). A KELVYRON_* variable inherited from the
-// shell would take precedence over every BOOTSTRAP_* the suite sets (KELVYRON_HOME pointing at a real
-// home, for one): none is kept.
-for (const k of Object.keys(process.env)) if (k.startsWith('KELVYRON_')) delete process.env[k];
-// Tests never touch the real ~/.bootstrap: code that runs in-process (or a child that inherits
-// process.env) without an explicit BOOTSTRAP_HOME gets a disposable per-process home.
-if (!process.env.BOOTSTRAP_HOME) process.env.BOOTSTRAP_HOME = mkdtempSync(join(tmpdir(), 'bs-test-home-'));
+// The suite sets KELVYRON_* variables, and a test passes them on to the child processes it starts
+// (which may import this file too): they are kept. A BOOTSTRAP_* variable (the former names, still
+// read: tests/unit/env-names.test.mjs) inherited from the shell could mark an agent session or name a
+// home: none is kept, except the opt-in switches of the live runs (BOOTSTRAP_LIVE_*).
+for (const k of Object.keys(process.env)) if (k.startsWith('BOOTSTRAP_') && !k.startsWith('BOOTSTRAP_LIVE_')) delete process.env[k];
+// Tests never touch the real ~/.kelvyron or ~/.bootstrap: code that runs in-process (or a child that
+// inherits process.env) without an explicit KELVYRON_HOME gets a disposable per-process home.
+if (!process.env.KELVYRON_HOME || ['.kelvyron', '.bootstrap'].some((d) => resolve(process.env.KELVYRON_HOME) === join(homedir(), d))) {
+  process.env.KELVYRON_HOME = mkdtempSync(join(tmpdir(), 'bs-test-home-'));
+}
 // Tests never touch the real desktop keyring (cycle 2.16): every environment derived from
 // process.env uses the fake secret-tool, with a disposable per-process keyring file.
-process.env.BOOTSTRAP_SECRET_TOOL = join(REPO, 'tests', 'fixtures', 'fake-bin', 'secret-tool');
+process.env.KELVYRON_SECRET_TOOL = join(REPO, 'tests', 'fixtures', 'fake-bin', 'secret-tool');
 if (!process.env.FAKE_SECRET_TOOL_STORE) process.env.FAKE_SECRET_TOOL_STORE = join(mkdtempSync(join(tmpdir(), 'bs-test-keyring-')), 'keyring.json');
 
 export function tempDir(prefix = 'bs-') {
@@ -47,21 +49,22 @@ export const WORK_OK = {
   criteria: [0, 1, 2, 3].map((i) => ({ criterion: `c${i}`, met: true, evidence: `section ${i} of content` })),
 };
 
-const NO_AGENT = { CLAUDECODE: '', CLAUDE_CODE_ENTRYPOINT: '', BOOTSTRAP_MISSION_ID: '', BOOTSTRAP_AGENT_SESSION: '', CODEX_SANDBOX: '', CODEX_SANDBOX_NETWORK_DISABLED: '', CODEX_THREAD_ID: '', BOOTSTRAP_PROJECT_ROOT: '', BOOTSTRAP_INTERACTION: '' };
+// Agent session markers under both names (either one restricts).
+const NO_AGENT = { CLAUDECODE: '', CLAUDE_CODE_ENTRYPOINT: '', KELVYRON_MISSION_ID: '', BOOTSTRAP_MISSION_ID: '', KELVYRON_AGENT_SESSION: '', BOOTSTRAP_AGENT_SESSION: '', CODEX_SANDBOX: '', CODEX_SANDBOX_NETWORK_DISABLED: '', CODEX_THREAD_ID: '', KELVYRON_PROJECT_ROOT: '', KELVYRON_INTERACTION: '' };
 export function scriptedEnv(dir, rules, extra = {}) {
   const file = join(dir, 'scripted.json');
   writeFileSync(file, JSON.stringify({ rules, default: { json: WORK_OK } }));
-  return { ...process.env, ...NO_AGENT, BOOTSTRAP_HOME: `${dir}.home`, CLAUDE_CONFIG_DIR: `${dir}.home/claude-config`, CODEX_HOME: `${dir}.home/codex-home`, BOOTSTRAP_ENABLE_SCRIPTED_PROVIDER: '1', BOOTSTRAP_SCRIPTED_FILE: file, OLLAMA_HOST: 'http://127.0.0.1:9', ANTHROPIC_API_KEY: '', OPENAI_API_KEY: '', GEMINI_API_KEY: '', XAI_API_KEY: '', ...extra };
+  return { ...process.env, ...NO_AGENT, KELVYRON_HOME: `${dir}.home`, CLAUDE_CONFIG_DIR: `${dir}.home/claude-config`, CODEX_HOME: `${dir}.home/codex-home`, KELVYRON_ENABLE_SCRIPTED_PROVIDER: '1', KELVYRON_SCRIPTED_FILE: file, OLLAMA_HOST: 'http://127.0.0.1:9', ANTHROPIC_API_KEY: '', OPENAI_API_KEY: '', GEMINI_API_KEY: '', XAI_API_KEY: '', ...extra };
 }
 // Environment with no AI providers at all (Ollama pointed at a closed port).
 export function bareEnv(dir, extra = {}) {
-  return { ...process.env, ...NO_AGENT, BOOTSTRAP_HOME: `${dir}.home`, CLAUDE_CONFIG_DIR: `${dir}.home/claude-config`, CODEX_HOME: `${dir}.home/codex-home`, OLLAMA_HOST: 'http://127.0.0.1:9', ANTHROPIC_API_KEY: '', OPENAI_API_KEY: '', GEMINI_API_KEY: '', XAI_API_KEY: '', BOOTSTRAP_ENABLE_SCRIPTED_PROVIDER: '', ...extra };
+  return { ...process.env, ...NO_AGENT, KELVYRON_HOME: `${dir}.home`, CLAUDE_CONFIG_DIR: `${dir}.home/claude-config`, CODEX_HOME: `${dir}.home/codex-home`, OLLAMA_HOST: 'http://127.0.0.1:9', ANTHROPIC_API_KEY: '', OPENAI_API_KEY: '', GEMINI_API_KEY: '', XAI_API_KEY: '', KELVYRON_ENABLE_SCRIPTED_PROVIDER: '', ...extra };
 }
 
 // Test fixtures pass their scenario through these variables. The agent sandbox forwards only
 // allowlisted variables (security.agentEnvPassthrough, a global-only setting), so tests list them
 // explicitly; nothing else from the host reaches the fixtures.
-export const TEST_ENV_PASSTHROUGH = ['TEST_AGENT_*', 'FAKE_*', 'BOOTSTRAP_ATTACK_SPEC', 'SCRIPTED_*'];
+export const TEST_ENV_PASSTHROUGH = ['TEST_AGENT_*', 'FAKE_*', 'KELVYRON_ATTACK_SPEC', 'SCRIPTED_*'];
 export function makeRuntime(dir, env, overrides = {}) {
   const sec = overrides.security ?? {};
   const merged = { ...overrides, security: { ...sec, agentEnvPassthrough: sec.agentEnvPassthrough ?? TEST_ENV_PASSTHROUGH } };
@@ -101,7 +104,7 @@ export function corruptCollection(rt, name) {
 }
 
 // Paths of a test workspace (protected data lives under <dir>.home, outside the workspace).
-export async function testPaths(dir) { const { projectPaths } = await import('../runtime/core/paths.mjs'); return projectPaths(dir, { BOOTSTRAP_HOME: `${dir}.home` }); }
+export async function testPaths(dir) { const { projectPaths } = await import('../runtime/core/paths.mjs'); return projectPaths(dir, { KELVYRON_HOME: `${dir}.home` }); }
 
 // Live tests only: like bareEnv, but keeps the user's real provider configuration directories so the
 // real CLI login is visible. Bootstrap itself never mounts them into the sandbox.

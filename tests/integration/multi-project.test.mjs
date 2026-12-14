@@ -45,7 +45,7 @@ before(async () => {
   a = tempDir('bs-multi-a-');
   b = { dir: mkdtempSync(join(tmpdir(), 'bs-multi-b-')) };
   other = { dir: mkdtempSync(join(tmpdir(), 'bs-multi-x-')) };
-  env = bareEnv(a.dir, { BOOTSTRAP_STORAGE: process.env.BOOTSTRAP_STORAGE || 'file' });
+  env = bareEnv(a.dir, { KELVYRON_STORAGE: process.env.KELVYRON_STORAGE || 'file' });
   writeTree(a.dir, { 'README.md': '# project A\n' });
   writeTree(b.dir, { 'README.md': '# project B\n' });
   // Two projects in the same Bootstrap home.
@@ -54,7 +54,7 @@ before(async () => {
   idA = projectId(a.dir); idB = projectId(b.dir);
   // Entries that must not be opened: a project-root naming another folder than its own id, a folder
   // that is not a project, a link instead of a directory, and a malformed name.
-  const home = env.BOOTSTRAP_HOME;
+  const home = env.KELVYRON_HOME;
   const forged = join(home, 'projects', 'f'.repeat(20)); mkdirSync(forged, { recursive: true });
   writeFileSync(join(forged, 'project-root'), `${b.dir}\n`);
   const plain = join(home, 'projects', projectId(other.dir)); mkdirSync(plain, { recursive: true });
@@ -97,7 +97,7 @@ test('the list of projects reuses a row while nothing changed in that project, a
   // Something new waits in beta: the next read counts it.
   rtB().approvals.request({ action: 'deploy', target: 'beta', reason: 'counted at once' });
   assert.equal((await beta()).waiting, before + 1);
-  if ((env.BOOTSTRAP_STORAGE || 'file') === 'file') {
+  if ((env.KELVYRON_STORAGE || 'file') === 'file') {
     // A change that leaves the project's state files looking untouched (times put back): the row is reused...
     const dir = projectPaths(b.dir, env).state;
     const fixed = Math.floor(statSync(dir).mtimeMs / 1000) - 60; // whole seconds: restored exactly
@@ -229,7 +229,7 @@ test('a server without a project of its own: every project is equal, a request n
     const write = await c.post('/api/v1/objectives', { objective: 'Plan it', agentsDecide: false }, 'mission');
     assert.equal(write.status, 400, write.text); assert.equal(write.json.error.code, 'PROJECT_REQUIRED');
     // Its own data (the global configuration and the sign-in audit) is not a project.
-    assert.ok(!knownProjects(null, env).some((k) => k.root.startsWith(join(env.BOOTSTRAP_HOME, 'server'))));
+    assert.ok(!knownProjects(null, env).some((k) => k.root.startsWith(join(env.KELVYRON_HOME, 'server'))));
     // The list of projects is kept live: the server's own stream, without a project, watches them all.
     const root = await new WebClient({ port: hp, token: TOKEN }).stream('/api/v1/events?projects=all');
     try {

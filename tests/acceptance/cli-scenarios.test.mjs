@@ -198,7 +198,7 @@ test('14. AGENT_FIRST through Claude Code: same runtime, hook-enforced', () => {
     initRepo(t.dir, { 'README.md': '# a\n', 'src/.keep': '' });
     const human = scriptedEnv(t.dir, []);
     cli(['init', '--mode', 'project'], { cwd: t.dir, env: human });
-    const agent = { ...human, CLAUDECODE: '1', BOOTSTRAP_INTERACTION: 'AGENT_FIRST' };
+    const agent = { ...human, CLAUDECODE: '1', KELVYRON_INTERACTION: 'AGENT_FIRST' };
     const task = json(cli(['task', 'create', '--title', 'Add b', '--objective', 'Create src/b.txt', '--type', 'implementation', '--files', 'src/', '--criteria', 'src/b.txt exists', '--json'], { cwd: t.dir, env: agent }));
     const run = json(cli(['run', task.id, '--json'], { cwd: t.dir, env: agent }));
     assert.match(run.note, /AGENT_FIRST/);

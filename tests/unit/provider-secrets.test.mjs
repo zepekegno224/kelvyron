@@ -11,7 +11,7 @@ import { totals, parseUsageQuery, UsageQueryError } from '../../runtime/api/usag
 import { checkSetting } from '../../runtime/api/provider-settings.mjs';
 
 const KEY = 'zzUNITKEYzz0123456789abcdLAST';
-const withHome = (fn) => { const home = mkdtempSync(join(tmpdir(), 'bs-ps-')); try { return fn({ BOOTSTRAP_HOME: home }); } finally { rmSync(home, { recursive: true, force: true }); } };
+const withHome = (fn) => { const home = mkdtempSync(join(tmpdir(), 'bs-ps-')); try { return fn({ KELVYRON_HOME: home }); } finally { rmSync(home, { recursive: true, force: true }); } };
 
 test('values: length and charset checked, errors never contain the value; last 4 only for long keys', () => {
   assert.equal(checkSecretValue(`  ${KEY}\n`), KEY);
@@ -42,7 +42,7 @@ test('store: a link, a group-readable file or a foreign format is refused', () =
   writeFileSync(file, '{"version":2}', { mode: 0o600 });
   assert.throws(() => readSecretStore(env), /unknown format/);
   rmSync(file);
-  const elsewhere = join(env.BOOTSTRAP_HOME, 'elsewhere.json');
+  const elsewhere = join(env.KELVYRON_HOME, 'elsewhere.json');
   writeFileSync(elsewhere, JSON.stringify({ version: 1, secrets: {} }), { mode: 0o600 });
   symlinkSync(elsewhere, file);
   assert.throws(() => readSecretStore(env), /not a readable regular file/);

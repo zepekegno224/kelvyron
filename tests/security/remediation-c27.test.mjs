@@ -139,7 +139,7 @@ test('A46-04: a FIFO approver record does not block the approver check', () => {
   try {
     const home = join(t.dir, 'home'); mkdirSync(join(home, 'keys'), { recursive: true, mode: 0o700 });
     mkfifo(join(home, 'keys', 'approver.json'));
-    const r = runBounded(`import { isApproverConfigured } from './runtime/security/approver-secret.mjs'; console.log(isApproverConfigured({ BOOTSTRAP_HOME: ${JSON.stringify(home)} }));`);
+    const r = runBounded(`import { isApproverConfigured } from './runtime/security/approver-secret.mjs'; console.log(isApproverConfigured({ KELVYRON_HOME: ${JSON.stringify(home)} }));`);
     assert.equal(r.stdout.trim(), 'false');
   } finally { t.cleanup(); }
 });

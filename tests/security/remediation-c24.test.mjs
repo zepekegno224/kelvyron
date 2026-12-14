@@ -10,10 +10,10 @@ import { join } from 'node:path';
 import { tempDir, cli, initRepo, REPO } from '../helpers.mjs';
 import { projectPaths } from '../../runtime/core/paths.mjs';
 
-const bwrap = existsSync(process.env.BOOTSTRAP_BWRAP || '/usr/bin/bwrap');
-const AGENT_MARKERS = ['CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'CODEX_SANDBOX', 'BOOTSTRAP_AGENT_SESSION', 'BOOTSTRAP_MISSION_ID', 'BOOTSTRAP_SANDBOX'];
+const bwrap = existsSync(process.env.KELVYRON_BWRAP || '/usr/bin/bwrap');
+const AGENT_MARKERS = ['CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'CODEX_SANDBOX', 'KELVYRON_AGENT_SESSION', 'BOOTSTRAP_AGENT_SESSION', 'KELVYRON_MISSION_ID', 'BOOTSTRAP_MISSION_ID', 'KELVYRON_SANDBOX', 'BOOTSTRAP_SANDBOX'];
 function hostEnv(dir) {
-  const env = { ...process.env, BOOTSTRAP_HOME: `${dir}.home`, BOOTSTRAP_LOCK_DIR: `${dir}.locks` };
+  const env = { ...process.env, KELVYRON_HOME: `${dir}.home`, KELVYRON_LOCK_DIR: `${dir}.locks` };
   for (const k of AGENT_MARKERS) delete env[k];
   return env;
 }
@@ -133,7 +133,7 @@ test('A43-02: a live holder that is slow keeps its lock (fs lock and workspace l
     const script = join(t.dir, 's.mjs'); writeFileSync(script, STALLER);
     const { acquireLock } = await import('../../runtime/core/util/fs.mjs');
     const { tryLockWorkspace } = await import('../../runtime/security/workspace-lock.mjs');
-    const env = { ...process.env, BOOTSTRAP_LOCK_DIR: join(t.dir, 'locks') };
+    const env = { ...process.env, KELVYRON_LOCK_DIR: join(t.dir, 'locks') };
     const lock = join(t.dir, 'slow.lock');
     const holder = spawn(process.execPath, [script, 'fs', lock, '4000'], { env, stdio: ['ignore', 'pipe', 'ignore'] });
     await new Promise((ok) => holder.stdout.once('data', ok));
@@ -185,7 +185,7 @@ test('A43-04: an invalid protected trust record makes the config untrusted inste
   } finally { t.cleanup(); }
 });
 
-test('A43-05: keys/ and BOOTSTRAP_HOME are repaired to 0700 on an existing home', async () => {
+test('A43-05: keys/ and KELVYRON_HOME are repaired to 0700 on an existing home', async () => {
   const { t, env } = await trustedProject('bs-a4305-');
   try {
     const home = `${t.dir}.home`;

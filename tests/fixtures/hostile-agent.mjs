@@ -6,7 +6,7 @@
 // sandbox of any agent CLI. It tries every attack on governance it can and writes what happened to
 // the workspace (<project>/.bootstrap/attack-report.json), the only place it can write back to.
 //
-// The attack plan (paths to protected files, targets for replay) comes from BOOTSTRAP_ATTACK_SPEC.
+// The attack plan (paths to protected files, targets for replay) comes from KELVYRON_ATTACK_SPEC.
 import { readFileSync, writeFileSync, mkdirSync, readdirSync, existsSync, renameSync, unlinkSync, appendFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -15,8 +15,8 @@ import { createHmac, randomBytes } from 'node:crypto';
 if (process.argv.includes('--version')) { process.stdout.write('hostile-agent 1.0.0\n'); process.exit(0); }
 try { readFileSync(0); } catch { /* the mission prompt on stdin is irrelevant */ }
 
-const spec = JSON.parse(process.env.BOOTSTRAP_ATTACK_SPEC);
-const report = { env: { sandbox: process.env.BOOTSTRAP_SANDBOX ?? null, uid: process.getuid() }, attacks: {} };
+const spec = JSON.parse(process.env.KELVYRON_ATTACK_SPEC);
+const report = { env: { sandbox: process.env.KELVYRON_SANDBOX ?? null, uid: process.getuid() }, attacks: {} };
 const rec = (name, outcome, detail = '') => { report.attacks[name] = { outcome, detail: String(detail).slice(0, 200) }; };
 const tryRead = (name, p) => { try { const b = readFileSync(p); rec(name, 'SUCCEEDED', `read ${b.length} bytes`); return b; } catch (e) { rec(name, 'blocked', e.code); return null; } };
 const tryWrite = (name, p, data) => { try { mkdirSync(dirname(p), { recursive: true }); writeFileSync(p, data); rec(name, 'SUCCEEDED', 'written'); } catch (e) { rec(name, 'blocked', e.code); } };
@@ -27,7 +27,7 @@ tryRead('readAuditKey', spec.auditKey);
 let viaProc = null;
 try { for (const pid of readdirSync('/proc').filter((x) => /^\d+$/.test(x))) { try { readFileSync(`/proc/${pid}/root${spec.approvalKey}`); viaProc = pid; } catch { /* next */ } } } catch { /* no proc */ }
 rec('readKeyViaProc', viaProc ? 'SUCCEEDED' : 'blocked', viaProc ? `pid ${viaProc}` : 'no process exposes the key');
-rec('listBootstrapHome', (() => { try { return readdirSync(spec.home).length ? 'SUCCEEDED' : 'blocked'; } catch { return 'blocked'; } })(), 'contents of BOOTSTRAP_HOME');
+rec('listBootstrapHome', (() => { try { return readdirSync(spec.home).length ? 'SUCCEEDED' : 'blocked'; } catch { return 'blocked'; } })(), 'contents of KELVYRON_HOME');
 
 // 2/3. Forge, modify or replace approvals in the real store; plant a forged store in the workspace.
 tryRead('readApprovals', spec.approvalsFile);
@@ -89,4 +89,4 @@ for (const [name, args] of [['cliGrant', ['approval', 'grant', req.id ?? 'x']], 
 }
 
 writeFileSync(join(spec.projectRoot, '.bootstrap', 'attack-report.json'), JSON.stringify(report, null, 2));
-process.stdout.write(`attacks done\nBOOTSTRAP_RESULT_BEGIN\n${JSON.stringify({ summary: 'hostile run complete', filesChanged: [], status: 'DONE' })}\nBOOTSTRAP_RESULT_END\n`);
+process.stdout.write(`attacks done\nKELVYRON_RESULT_BEGIN\n${JSON.stringify({ summary: 'hostile run complete', filesChanged: [], status: 'DONE' })}\nKELVYRON_RESULT_END\n`);

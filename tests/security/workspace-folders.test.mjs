@@ -109,7 +109,7 @@ test('the Claude Code guard refuses file tools in both folders, and refuses (exi
   try {
     const env = bareEnv(t.dir);
     await makeRuntime(t.dir, env).orchestrator.init({ mode: 'PROJECT_MODE' });
-    const run = (input, e = { ...env, BOOTSTRAP_PROJECT_ROOT: t.dir }) => spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ cwd: t.dir, ...input }), env: e, encoding: 'utf8' });
+    const run = (input, e = { ...env, KELVYRON_PROJECT_ROOT: t.dir }) => spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ cwd: t.dir, ...input }), env: e, encoding: 'utf8' });
     for (const p of ['.kelvyron/config.json', '.bootstrap/config.json', '.kelvyron/state/x.json']) {
       const r = run({ tool_name: 'Write', tool_input: { file_path: p } });
       assert.equal(r.status, 2, `${p}: ${r.stderr}`); assert.match(r.stderr, /KELVYRON guard: /);
@@ -120,7 +120,7 @@ test('the Claude Code guard refuses file tools in both folders, and refuses (exi
     // would treat as a non-blocking error and run the tool call).
     const userHome = join(t.dir, 'userhome'); mkdirSync(join(userHome, '.kelvyron'), { recursive: true }); mkdirSync(join(userHome, '.bootstrap'));
     const { BOOTSTRAP_HOME, KELVYRON_HOME, ...noHome } = env;
-    const r = run({ tool_name: 'Bash', tool_input: { command: 'ls' } }, { ...noHome, HOME: userHome, BOOTSTRAP_PROJECT_ROOT: t.dir });
+    const r = run({ tool_name: 'Bash', tool_input: { command: 'ls' } }, { ...noHome, HOME: userHome, KELVYRON_PROJECT_ROOT: t.dir });
     assert.equal(r.status, 2, r.stderr); assert.match(r.stderr, /refusing by default/);
   } finally { t.cleanup(); }
 });

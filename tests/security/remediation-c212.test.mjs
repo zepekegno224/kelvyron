@@ -103,7 +103,7 @@ test('A411-01: protected prompts are refused without a terminal before any text 
 });
 
 // ---------------------------------------------------------------------------------- A411-02
-test('A411-02: unknown command and the BOOTSTRAP_DEBUG stack are filtered', async () => {
+test('A411-02: unknown command and the KELVYRON_DEBUG stack are filtered', async () => {
   const { t, ws, env } = await project('c212-raw-');
   try {
     const bad = `X${ESC}[2J${ch(0x9b)}31m${ch(0xe0041)}Y`;
@@ -111,7 +111,7 @@ test('A411-02: unknown command and the BOOTSTRAP_DEBUG stack are filtered', asyn
     assert.equal(u.status, 2, u.stderr);
     assert.match(u.stderr, /Unknown command: X\?\[2J\?31m\?Y/);
     assert.ok(!hasUnsafe(u.stderr), 'unknown command message is filtered');
-    const d = cli(['task', 'show', bad], { cwd: ws, env, extra: { BOOTSTRAP_DEBUG: '1' } });
+    const d = cli(['task', 'show', bad], { cwd: ws, env, extra: { KELVYRON_DEBUG: '1' } });
     assert.notEqual(d.status, 0);
     assert.match(d.stderr, /at /, 'the stack is printed');
     assert.ok(!hasUnsafe(d.stderr), 'debug stack is filtered');
@@ -128,7 +128,7 @@ test('A411-02: sandbox command output is filtered, including text sent back by t
   const srv = createServer((c) => { c.on('data', () => c.end(`${JSON.stringify(replies[n++])}\n`)); });
   await new Promise((ok) => srv.listen(sock, ok));
   try {
-    const extra = { BOOTSTRAP_SANDBOX: '1', BOOTSTRAP_BROKER_SOCKET: sock, BOOTSTRAP_BROKER_TOKEN: 'synthetic-token' };
+    const extra = { KELVYRON_SANDBOX: '1', KELVYRON_BROKER_SOCKET: sock, KELVYRON_BROKER_TOKEN: 'synthetic-token' };
     const run = (args) => new Promise((ok) => { const c = spawn(process.execPath, [CLI, ...args], { cwd: ws, env: { ...cleanEnv(env), ...extra } }); let o = ''; c.stdout.on('data', (d) => { o += d; }); c.stderr.on('data', (d) => { o += d; }); c.on('close', (code) => ok({ code, o })); });
     const err = await run(['approval', 'request', 'git.push', 'origin']);
     assert.match(err.o, /Error \[UNAUTHORIZED\]: H\?\[2J\?31m\?Z/, err.o);

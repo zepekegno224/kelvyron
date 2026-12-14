@@ -59,7 +59,7 @@ async function decide(c, id, body, { a = auth, sign } = {}) {
 
 before(async () => {
   ws = tempDir('bs-web-');
-  env = bareEnv(ws.dir, { BOOTSTRAP_STORAGE: process.env.BOOTSTRAP_STORAGE || 'file' });
+  env = bareEnv(ws.dir, { KELVYRON_STORAGE: process.env.KELVYRON_STORAGE || 'file' });
   writeTree(ws.dir, { 'README.md': '# web fixture\n' });
   assert.equal(cli(['init', '--name', 'web-fixture', '--objective', 'decide'], { cwd: ws.dir, env }).code, 0);
   setApproverPassphrase(env, PASS);
@@ -464,8 +464,10 @@ test('CLI: web enroll and credential changes are refused outside an interactive 
     const r = cli(args, { cwd: ws.dir, env });
     assert.notEqual(r.code, 0, args.join(' ')); assert.match(r.err + r.out, /interactive terminal|agent session/);
   }
-  const agent = cli(['web', 'enroll'], { cwd: ws.dir, env: { ...env, BOOTSTRAP_MISSION_ID: 'msn-x' } });
-  assert.match(agent.err + agent.out, /agent session/);
+  for (const marker of ['KELVYRON_MISSION_ID', 'BOOTSTRAP_MISSION_ID']) { // either name marks an agent session
+    const agent = cli(['web', 'enroll'], { cwd: ws.dir, env: { ...env, [marker]: 'msn-x' } });
+    assert.match(agent.err + agent.out, /agent session/, marker);
+  }
   const st = cli(['web', 'status', '--json'], { cwd: ws.dir, env });
   assert.equal(st.code, 0, st.err);
   assert.equal(JSON.parse(st.out).enrolledCount, readWebStore(env).credentials.length);

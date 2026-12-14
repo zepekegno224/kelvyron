@@ -14,4 +14,4 @@ writeFileSync('src/feature.txt', `implemented for ${prompt.match(/TASK: (.+)/)?.
 if (mode === 'out-of-scope') writeFileSync('outside.txt', 'not allowed\n');
 if (mode === 'no-result') { process.stdout.write('done, trust me\n'); process.exit(0); }
 const result = { summary: 'Added src/feature.txt', criteria: criteria.map((c) => ({ criterion: c, met: true, evidence: 'src/feature.txt written and inspected' })), filesChanged: ['src/feature.txt'], testsRun: [], limitations: [] };
-process.stdout.write(`Work complete.\nBOOTSTRAP_RESULT_BEGIN\n${JSON.stringify(result)}\nBOOTSTRAP_RESULT_END\n`);
+process.stdout.write(`Work complete.\nKELVYRON_RESULT_BEGIN\n${JSON.stringify(result)}\nKELVYRON_RESULT_END\n`);

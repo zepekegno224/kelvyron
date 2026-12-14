@@ -32,7 +32,7 @@ function call(path, { method = 'GET', headers = {}, token = TOKEN, host, body, p
 
 before(async () => {
   ws = tempDir('bs-api-');
-  env = bareEnv(ws.dir, { ANTHROPIC_API_KEY: FAKE_KEY, BOOTSTRAP_STORAGE: 'file' });
+  env = bareEnv(ws.dir, { ANTHROPIC_API_KEY: FAKE_KEY, KELVYRON_STORAGE: 'file' });
   writeTree(ws.dir, { 'README.md': '# api fixture\n', 'package.json': { name: 'fixture', scripts: { test: 'node --test' } } });
   assert.equal(cli(['init', '--name', 'api-fixture', '--objective', `ship it ${FAKE_KEY}`], { cwd: ws.dir, env }).code, 0);
   assert.equal(cli(['plan', `build the thing ${FAKE_KEY}`], { cwd: ws.dir, env }).code, 0);
@@ -173,7 +173,7 @@ test('security headers and JSON-only errors', async () => {
 });
 
 test('no secret appears in any response', async () => {
-  const home = env.BOOTSTRAP_HOME;
+  const home = env.KELVYRON_HOME;
   const keys = readdirSync(join(home, 'keys')).map((f) => readFileSync(join(home, 'keys', f), 'utf8').trim()).filter(Boolean);
   const approver = readdirSync(home).filter((f) => /approver/.test(f)).map((f) => readFileSync(join(home, f), 'utf8'));
   const secretValues = [FAKE_KEY, PASSPHRASE, TOKEN, ...keys];
@@ -190,7 +190,7 @@ test('token file is 0600, not printed, server binds loopback by default and refu
   try {
     assert.equal(s.host, '127.0.0.1');
     assert.equal(statSync(s.tokenFile).mode & 0o777, 0o600);
-    assert.equal(statSync(join(env.BOOTSTRAP_HOME, 'api')).mode & 0o777, 0o700);
+    assert.equal(statSync(join(env.KELVYRON_HOME, 'api')).mode & 0o777, 0o700);
     assert.equal((await call('/api/v1/session', { port: s.port, token: readFileSync(s.tokenFile, 'utf8').trim() })).status, 200);
   } finally { await s.close(); }
   assert.equal(existsSync(s.tokenFile), false, 'token removed on shutdown');
@@ -219,7 +219,7 @@ test('a FIFO or invalid JSON in place of a state file is handled without hanging
   writeFileSync(file, '{"items": {broken');
   let r = await call('/api/v1/tasks');
   assert.ok(r.status >= 500 || Array.isArray(r.json?.items), `status ${r.status}`);
-  if (r.status >= 500) { assert.ok(r.json.error.code); assert.ok(!/at .*\.mjs:\d+/.test(r.text), 'no stack trace'); assert.ok(!r.text.includes(env.BOOTSTRAP_HOME), 'no home path'); }
+  if (r.status >= 500) { assert.ok(r.json.error.code); assert.ok(!/at .*\.mjs:\d+/.test(r.text), 'no stack trace'); assert.ok(!r.text.includes(env.KELVYRON_HOME), 'no home path'); }
   rmSync(file);
   const mk = spawnSync('mkfifo', [file]);
   if (mk.status !== 0) return t.skip('mkfifo unavailable');

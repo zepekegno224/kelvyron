@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
-// SQLite backend specifics. The whole suite also runs on SQLite with BOOTSTRAP_STORAGE=sqlite.
+// SQLite backend specifics. The whole suite also runs on SQLite with KELVYRON_STORAGE=sqlite.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, mkdirSync } from 'node:fs';
@@ -10,7 +10,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { tempDir, scriptedEnv, makeRuntime, cli, REPO } from '../helpers.mjs';
 import { testPaths } from '../helpers.mjs';
 
-const sqliteRt = (dir) => makeRuntime(dir, scriptedEnv(dir, [], { BOOTSTRAP_STORAGE: 'sqlite' }));
+const sqliteRt = (dir) => makeRuntime(dir, scriptedEnv(dir, [], { KELVYRON_STORAGE: 'sqlite' }));
 
 test('sqlite: incremental writes, revisions, deletes, validation, no file until first write', async () => {
   const t = tempDir();
@@ -57,7 +57,7 @@ test('sqlite: 6 processes x 40 updates, no lost update', async () => {
       const rt = createRuntime(process.argv[1], { env: { ...process.env }, overrides: { storage: { backend: 'sqlite' } } });
       for (let i = 0; i < 40; i++) rt.state.transact(['counters'], (s) => { const c = s.counters.c ?? { id: 'c', n: 0 }; c.n += 1; s.counters.c = c; });
     `;
-    const env = scriptedEnv(t.dir, [], { BOOTSTRAP_STORAGE: 'sqlite' });
+    const env = scriptedEnv(t.dir, [], { KELVYRON_STORAGE: 'sqlite' });
     await Promise.all(Array.from({ length: 6 }, () => new Promise((res, rej) => {
       const p = spawn(process.execPath, ['--input-type=module', '-e', script, t.dir], { env, stdio: ['ignore', 'ignore', 'pipe'] });
       let err = ''; p.stderr.on('data', (d) => { err += d; });
@@ -83,15 +83,15 @@ test('sqlite: dependency changes stay fast with 2000 tasks', () => {
 test('default backend: new projects get sqlite (pinned in config), existing JSON state stays on file', async () => {
   const t = tempDir(); const u = tempDir();
   try {
-    const env = scriptedEnv(t.dir, []); delete env.BOOTSTRAP_STORAGE;
+    const env = scriptedEnv(t.dir, []); delete env.KELVYRON_STORAGE;
     assert.equal(cli(['init', '--mode', 'GENERIC_MODE'], { cwd: t.dir, env }).code, 0);
     assert.equal(JSON.parse(readFileSync(join(t.dir, '.kelvyron/config.json'), 'utf8')).storage.backend, 'sqlite');
     assert.ok(existsSync((await testPaths(t.dir)).stateDb));
     assert.equal(existsSync(join((await testPaths(t.dir)).state, 'project.json')), false);
     // An older project: JSON state and no storage key in its config.
-    const envU = scriptedEnv(u.dir, []); delete envU.BOOTSTRAP_STORAGE;
+    const envU = scriptedEnv(u.dir, []); delete envU.KELVYRON_STORAGE;
     mkdirSync(join(u.dir, '.bootstrap/state'), { recursive: true });
-    const legacy = makeRuntime(u.dir, { ...envU, BOOTSTRAP_STORAGE: 'file' });
+    const legacy = makeRuntime(u.dir, { ...envU, KELVYRON_STORAGE: 'file' });
     legacy.state.put('notes', { id: 'n', v: 1 });
     assert.equal(makeRuntime(u.dir, envU).state.storage.kind ?? 'file', 'file');
     assert.equal(makeRuntime(u.dir, envU).state.get('notes', 'n').v, 1);
@@ -102,7 +102,7 @@ test('CLI: storage migrate file to sqlite and back, moving stale copies aside', 
   const t = tempDir();
   try {
     const env = scriptedEnv(t.dir, []);
-    delete env.BOOTSTRAP_STORAGE;
+    delete env.KELVYRON_STORAGE;
     // Start from file storage, as an existing project would be.
     assert.equal(cli(['config', 'set', 'storage.backend', 'file'], { cwd: t.dir, env }).code, 0);
     assert.equal(cli(['init', '--mode', 'GENERIC_MODE'], { cwd: t.dir, env }).code, 0);

@@ -284,7 +284,7 @@ test('install and uninstall scripts: bash -n syntax check', () => {
 test('install script --dry-run prints every action and changes nothing; uninstall --dry-run likewise', () => {
   const prefix = mkdtempSync(join('/tmp', 'bs-apd-prefix-'));
   try {
-    const env = { PATH: process.env.PATH, BOOTSTRAP_APPROVER_PREFIX: prefix };
+    const env = { PATH: process.env.PATH, KELVYRON_APPROVER_PREFIX: prefix };
     const realAction = (out) => { for (const line of out.split('\n')) if (/^(\+|\[dry-run\])/.test(line)) assert.ok(line.startsWith('[dry-run]'), `real action in dry-run: ${line}`); };
     // Host independent: account names that exist nowhere, so every creation step is planned whatever
     // this machine has installed (the real approver identity may well be installed here).

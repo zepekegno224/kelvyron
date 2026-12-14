@@ -15,7 +15,7 @@ import { randomUUID } from 'node:crypto';
 
 const [kind, ...argv] = process.argv.slice(2);
 const mode = process.env.FAKE_MODE ?? 'ok';
-if (process.env.FAKE_ARGS_LOG) appendFileSync(process.env.FAKE_ARGS_LOG, `${JSON.stringify({ kind, argv, cwd: process.cwd(), mission: process.env.BOOTSTRAP_MISSION_ID ?? null, agentSession: process.env.BOOTSTRAP_AGENT_SESSION ?? null, hasClaudeCodeMarker: Boolean(process.env.CLAUDECODE) })}\n`);
+if (process.env.FAKE_ARGS_LOG) appendFileSync(process.env.FAKE_ARGS_LOG, `${JSON.stringify({ kind, argv, cwd: process.cwd(), mission: process.env.KELVYRON_MISSION_ID ?? null, agentSession: process.env.KELVYRON_AGENT_SESSION ?? null, hasClaudeCodeMarker: Boolean(process.env.CLAUDECODE) })}\n`);
 const out = (o) => process.stdout.write(`${JSON.stringify(o)}\n`);
 const flag = (name) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : undefined; };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -66,7 +66,7 @@ async function work() {
   writeFileSync('src/feature.txt', `implemented: ${objective}\n`);
   return { summary: 'Added src/feature.txt', criteria: criteria.map((c) => ({ criterion: c, met: true, evidence: 'src/feature.txt written' })), filesChanged: ['src/feature.txt'], testsRun: [], limitations: [] };
 }
-const block = (r) => `Done.\nBOOTSTRAP_RESULT_BEGIN\n${JSON.stringify(r)}\nBOOTSTRAP_RESULT_END`;
+const block = (r) => `Done.\nKELVYRON_RESULT_BEGIN\n${JSON.stringify(r)}\nKELVYRON_RESULT_END`;
 
 if (kind === 'claude') {
   const session = flag('--resume') ?? randomUUID();

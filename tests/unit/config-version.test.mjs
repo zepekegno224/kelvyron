@@ -22,8 +22,8 @@ test('config format: a global config under "1" or "2.1" is applied, another vers
     const t = tempDir();
     try {
       const env = bareEnv(t.dir);
-      mkdirSync(env.BOOTSTRAP_HOME, { recursive: true });
-      writeFileSync(join(env.BOOTSTRAP_HOME, 'config.json'), JSON.stringify({ configVersion: version, resources: { maxConcurrency: 3 } }));
+      mkdirSync(env.KELVYRON_HOME, { recursive: true });
+      writeFileSync(join(env.KELVYRON_HOME, 'config.json'), JSON.stringify({ configVersion: version, resources: { maxConcurrency: 3 } }));
       const { config, warnings } = loadConfig(t.dir, { env });
       assert.equal(config.configVersion, '1', 'the loaded config is always the current format');
       assert.equal(config.resources.maxConcurrency === 3, true, `${version}: global settings are read`);
