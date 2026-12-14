@@ -17,6 +17,31 @@ export function gatesForTask(task, config = {}, profile = null) {
   // agent's report (INDEPENDENTLY_VERIFIED).
   const paths = (task.acceptanceCriteria ?? []).map((c) => /^\s*([\w@./-]+\.[\w-]+|[\w@./-]+\/)\s+exists\s*$/i.exec(c)?.[1]).filter((p) => p && !p.includes('..') && !p.startsWith('/'));
   if (paths.length) checks.push({ method: 'files', paths, root: task.inputs?.workdir ?? '.', mandatory: true, gateId: 'criteria:files-exist', verification: 'INDEPENDENTLY_VERIFIED' });
+  // Criteria Bootstrap can check itself, also verified independently:
+  //   <path> contains "<text>"      the file holds that text (read by Bootstrap, never echoed);
+  //   `<command>` passes            the command exits 0, run like the test command: in the
+  //                                 validation sandbox on a disposable copy, never on the host.
+  (task.acceptanceCriteria ?? []).forEach((c, i) => {
+    const has = criterionContains(c);
+    if (has) checks.push({ method: 'contains', path: has.path, text: has.text, root: task.inputs?.workdir ?? '.', mandatory: true, gateId: `criteria:contains:${i + 1}`, verification: 'INDEPENDENTLY_VERIFIED' });
+    const cmd = criterionCommand(c);
+    if (cmd) checks.push({ method: 'command', command: cmd, writable: 'copy', mandatory: true, gateId: `criteria:command:${i + 1}`, verification: 'INDEPENDENTLY_VERIFIED' });
+  });
   for (const req of task.validation?.requirements ?? []) checks.push({ mandatory: true, gateId: `task:${req.method}`, ...req });
   return checks;
+}
+
+const safePath = (p) => Boolean(p) && !p.startsWith('/') && !p.split('/').includes('..');
+
+/** "<path> contains "<text>"" (quotes, single quotes or backticks around the text), else null. */
+export function criterionContains(criterion) {
+  const m = /^\s*`?([\w@./-]+)`?\s+contains\s+(?:"([^"\n]+)"|'([^'\n]+)'|`([^`\n]+)`)\s*\.?\s*$/i.exec(String(criterion ?? ''));
+  if (!m || !safePath(m[1])) return null;
+  return { path: m[1], text: m[2] ?? m[3] ?? m[4] };
+}
+
+/** "`<command>` passes" (or succeeds, or exits 0; optionally "the command" or "running" before), else null. */
+export function criterionCommand(criterion) {
+  const m = /^\s*(?:(?:the\s+)?command\s+|running\s+)?`([^`\n]{1,500})`\s+(?:passes|succeeds|exits\s+(?:with\s+)?(?:code\s+)?0)\s*\.?\s*$/i.exec(String(criterion ?? ''));
+  return m && m[1].trim() ? m[1].trim() : null;
 }

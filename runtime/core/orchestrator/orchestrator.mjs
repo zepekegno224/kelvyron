@@ -362,7 +362,7 @@ export class Orchestrator {
     rt.tasks.transition(task.id, 'REVIEW', { by: actor, reason: 'execution finished' });
     const fresh = rt.tasks.get(task.id);
     const workdir = out.verification?.worktree ?? rt.root;
-    const checks = [...gatesForTask(fresh, rt.config, this.profile()).map((c) => (c.method === 'command' ? { ...c, cwd: c.cwd ?? workdir } : c.method === 'files' && c.gateId === 'criteria:files-exist' ? { ...c, root: workdir } : c)), ...(out.checks ?? [])];
+    const checks = [...gatesForTask(fresh, rt.config, this.profile()).map((c) => (c.method === 'command' ? { ...c, cwd: c.cwd ?? workdir } : (c.method === 'files' || c.method === 'contains') && String(c.gateId).startsWith('criteria:') ? { ...c, root: workdir } : c)), ...(out.checks ?? [])];
     const result = await rt.validation.run(`task:${task.id}`, checks, out.output);
     rt.tasks.setValidation(task.id, { status: result.status, results: result.results, validatedAt: now() });
     if (task.assignedAgent) rt.bus.send({ type: 'VALIDATION_RESULT', from: 'orchestrator', to: task.assignedAgent, taskId: task.id, payload: { status: result.status } });

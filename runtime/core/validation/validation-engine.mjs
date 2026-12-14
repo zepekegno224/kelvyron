@@ -1,7 +1,7 @@
 // Validation Engine. Every check yields a record with target, method, execution status, result,
 // evidence, timestamp, validator and limitations. A check that did not execute is never PASS.
-import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { closeSync, existsSync, fstatSync, lstatSync, openSync, readSync, realpathSync, constants as FS } from 'node:fs';
+import { relative, resolve, sep } from 'node:path';
 import { validate as schemaValidate } from '../util/schema.mjs';
 import { now } from '../util/ids.mjs';
 import { containsSecret, redactString } from '../../security/secret-redaction.mjs';
@@ -62,6 +62,36 @@ const METHODS = {
   files(target, { paths = [], root = '.' }) {
     const missing = paths.filter((p) => !existsSync(resolve(root, p)));
     return record(target, 'files', true, missing.length ? 'FAIL' : 'PASS', missing.length ? { missing } : { present: paths });
+  },
+
+  // A criterion "<path> contains "<text>"": Bootstrap reads the file itself. Only a regular file
+  // inside the workspace is read (no link followed, no "..", at most 2 MB); the result says whether
+  // the text was found, never what the file holds.
+  contains(target, { path: p, text, root = '.' }) {
+    const base = resolve(root);
+    const fail = (why) => record(target, 'contains', true, 'FAIL', { path: p, found: false, reason: why });
+    if (typeof p !== 'string' || !p || typeof text !== 'string' || !text) return record(target, 'contains', false, 'UNKNOWN', 'invalid criterion');
+    const file = resolve(base, p);
+    const rel = relative(base, file);
+    if (!rel || rel.startsWith('..') || rel.split(sep).includes('..')) return fail('outside the workspace');
+    let real;
+    try { real = realpathSync(resolve(file, '..')); } catch { return fail('missing'); }
+    let baseReal; try { baseReal = realpathSync(base); } catch { return fail('missing'); }
+    if (real !== baseReal && !real.startsWith(baseReal + sep)) return fail('outside the workspace');
+    let st; try { st = lstatSync(file); } catch { return fail('missing'); }
+    if (!st.isFile()) return fail(st.isSymbolicLink() ? 'a link, not a file' : 'not a regular file');
+    const MAX = 2 * 1024 * 1024;
+    let fd;
+    try {
+      fd = openSync(file, FS.O_RDONLY | (FS.O_NOFOLLOW ?? 0));
+      const fs2 = fstatSync(fd);
+      if (!fs2.isFile()) return fail('not a regular file');
+      if (fs2.size > MAX) return record(target, 'contains', false, 'UNKNOWN', { path: p, reason: 'file larger than 2 MB: not read' }, ['large files are not searched']);
+      const buf = Buffer.alloc(fs2.size);
+      let off = 0; while (off < buf.length) { const n = readSync(fd, buf, off, buf.length - off, off); if (!n) break; off += n; }
+      const found = buf.subarray(0, off).toString('utf8').includes(text);
+      return record(target, 'contains', true, found ? 'PASS' : 'FAIL', { path: p, found });
+    } catch { return fail('unreadable'); } finally { if (fd !== undefined) closeSync(fd); }
   },
 
   nonEmpty(target, _opts, output) {
