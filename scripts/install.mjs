@@ -237,9 +237,11 @@ async function configure(found) {
     const user = process.env.USER || run('id', ['-un']).stdout.trim();
     const script = join(REPO, 'scripts', 'install-approver-identity.sh');
     if (!installed && interactive && !CHECK && !DRY && await yesNo('The approval daemon is not installed. Install it now? (runs sudo: your password is asked)', true)) {
-      const r = run('sudo', [script, '--client-user', user], { stdio: 'inherit', timeout: 0 });
+      // sudo resets PATH (secure_path), so a Node.js installed with nvm is not found: pass it explicitly
+      // (the script copies it root-owned into /opt; the daemon never runs a binary the user can change).
+      const r = run('sudo', [script, '--client-user', user, '--node', process.execPath], { stdio: 'inherit', timeout: 0 });
       installed = r.status === 0 && existsSync(DAEMON.publicKeyFile);
-      report(installed ? 'ok' : 'bad', installed ? 'approval daemon installed' : 'approval daemon installation failed', installed ? '' : `exit ${r.status}; you can run it yourself: sudo ${script} --client-user ${user}`);
+      report(installed ? 'ok' : 'bad', installed ? 'approval daemon installed' : 'approval daemon installation failed', installed ? '' : `exit ${r.status}; you can run it yourself: sudo ${script} --client-user ${user} --node ${process.execPath}`);
       if (installed) {
         console.log('  Now choose the approval daemon passphrase (asked for every protected decision; the daemon keeps it, Bootstrap never sees its hash):');
         const p = run('sudo', ['-u', 'bootstrap-approver', DAEMON.node, DAEMON.cli, 'set-passphrase', '--home', DAEMON.home], { stdio: 'inherit', timeout: 0 });
@@ -248,7 +250,7 @@ async function configure(found) {
     }
     if (!installed || !groups.includes(DAEMON.group)) {
       report('todo', installed ? `last step for the daemon: log out of your desktop session and log back in (your account was added to the "${DAEMON.group}" group), then run this installer again with --approver daemon` : 'approval daemon not installed',
-        installed ? 'a new terminal is not enough: the group applies from the next login' : `run this installer in your terminal and answer yes, or: sudo ${script} --client-user ${user}, then ${DAEMON.setPassphrase}, log out and back in, and run this installer again with --approver daemon`);
+        installed ? 'a new terminal is not enough: the group applies from the next login' : `run this installer in your terminal and answer yes, or: sudo ${script} --client-user ${user} --node ${process.execPath}, then ${DAEMON.setPassphrase}, log out and back in, and run this installer again with --approver daemon`);
       mode = current;
       if (getPath(c.cfg, 'security.web.allowInProcessDecisions') !== true && interactive && !CHECK && !DRY && await yesNo('Until then, allow approvals from the web UI in simple mode? (switched to the daemon on the next run)', true)) want('security.web.allowInProcessDecisions', true);
     } else {
@@ -423,7 +425,7 @@ async function main() {
   rl?.close();
   const bad = results.filter((r) => r.level === 'bad').length; const todo = results.filter((r) => r.level === 'todo' || r.level === 'warn').length;
   section(bad ? `${C.bad}Done with ${bad} problem(s)${C.off}` : todo ? `${C.warn}Done; ${todo} item(s) to look at above${C.off}` : `${C.ok}Everything is in place${C.off}`);
-  if (svc?.started) console.log(`  Web UI: http://localhost:${svc.port}/   (service: systemctl --user status bootstrap-web)\n  Update later: git pull && node scripts/install.mjs   Diagnose: node scripts/install.mjs --check`);
+  if (svc?.started) console.log(`  Web UI: http://localhost:${svc.port}/   (service: systemctl --user status bootstrap-web)\n  Update after a code change: node scripts/install.mjs   Diagnose: node scripts/install.mjs --check`);
   return bad ? 1 : 0;
 }
 
