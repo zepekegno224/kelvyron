@@ -36,39 +36,47 @@ function RiskRail({ cls }: { cls: ApprovalClass }) {
 }
 
 /** Shown when the runtime reports that the stored approval record fails its signature check. */
-export function IntegrityWarning() {
+export function IntegrityWarning({ className = 'mx-4 mb-2 ml-5' }: { className?: string }) {
   return (
-    <p role="alert" data-integrity="TAMPERED" className="mx-4 mb-2 ml-5 rounded-md bg-danger/12 px-2 py-1 text-xs font-semibold text-danger">
+    <p role="alert" data-integrity="TAMPERED" className={`${className} rounded-md bg-danger/12 px-2 py-1 text-xs font-semibold text-danger`}>
       Integrity check failed: this record was modified outside the approval broker. Do not grant it; inspect it with bootstrap approval list in a terminal.
     </p>
   );
 }
 
-/** Pending request card: risk class, exact action, target and scope are the most legible things. */
+/** Expiry text, urgent (danger) under 30 minutes. */
+export function expiryOf(expiresAt: string | null, now = Date.now()): { text: string; urgent: boolean } {
+  if (!expiresAt) return { text: 'no expiry', urgent: false };
+  const left = Date.parse(expiresAt) - now;
+  return { text: left <= 0 ? 'expired' : `expires ${relativeTime(expiresAt)}`, urgent: left < 30 * 60 * 1000 };
+}
+
+/**
+ * Pending request as one row of the decision queue: risk class, exact action and target, why it was
+ * asked (context, else scope), who asked and when, expiry (red when close), and the Review button.
+ */
 export function ApprovalCard({ approval: a, selected, onOpen }: { approval: Approval; selected: boolean; onOpen: () => void }) {
-  const high = isHighRisk(a.class);
+  const exp = expiryOf(a.expiresAt);
   return (
     <article data-approval={a.id}
-      className={`relative overflow-hidden rounded-[var(--radius-card)] border bg-surface transition-colors hover:border-border-strong ${selected ? 'border-primary/60' : high ? (a.class === 'DESTRUCTIVE' ? 'border-danger/30' : 'border-warning/30') : 'border-border'}`}>
+      className={`relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 px-4 py-3 pl-5 transition-colors hover:bg-surface-2 sm:grid-cols-[6.5rem_minmax(0,1fr)_auto] ${selected ? 'bg-primary/[0.06]' : ''}`}>
       <RiskRail cls={a.class} />
-      <div className="flex items-start justify-between gap-3 px-4 pb-2 pl-5 pt-3.5">
-        <div className="min-w-0">
-          <RiskTag cls={a.class} size="md" />
-          <p className="mt-1.5 text-xs text-muted">{CLASS_HELP[a.class]}</p>
-        </div>
-        <span className="shrink-0 text-xs tabular-nums text-faint">{a.expiresAt ? `expires ${relativeTime(a.expiresAt)}` : 'no expiry'}</span>
+      <span className="hidden sm:block"><RiskTag cls={a.class} /></span>
+      <div className="min-w-0">
+        <p className="flex min-w-0 items-baseline gap-2">
+          <span className="sm:hidden"><RiskTag cls={a.class} /></span>
+          <span className="shrink-0 font-mono text-[13px] font-semibold">{a.action}</span>
+          <span className="min-w-0 truncate font-mono text-[12px] text-muted" title={a.target}>{a.target}</span>
+        </p>
+        <p className="mt-0.5 truncate text-xs text-muted" title={a.context ?? a.scope}>{a.context || a.scope || 'No context provided by the requester.'}</p>
+        {a.integrity === 'TAMPERED' && <IntegrityWarning className="mt-1.5" />}
       </div>
-      {a.integrity === 'TAMPERED' && <IntegrityWarning />}
-      <dl className="grid grid-cols-[4.5rem_1fr] gap-x-3 gap-y-1.5 px-4 pb-3.5 pl-5 text-[13px]">
-        <dt className="text-faint">Action</dt><dd className="min-w-0 font-mono text-[12.5px] font-semibold">{a.action}</dd>
-        <dt className="text-faint">Target</dt><dd className="min-w-0 break-all font-mono text-[12.5px]">{a.target}</dd>
-        <dt className="text-faint">Scope</dt><dd className="min-w-0 text-muted">{a.scope || 'not specified'}</dd>
-      </dl>
-      <div className="flex items-center justify-between gap-3 border-t border-border px-4 py-2 pl-5 text-xs text-faint">
-        <span className="truncate">{a.requestedBy} in <span className="font-mono text-[11.5px]">{a.environment}</span></span>
-        <button type="button" onClick={onOpen} aria-current={selected}
-          className="shrink-0 font-medium text-primary after:absolute after:inset-0 after:content-[''] hover:underline">
-          Review request
+      <div className="flex items-center gap-4 text-xs">
+        <span className="hidden w-44 truncate text-faint xl:block" title={`${a.requestedBy} in ${a.environment}`}>{a.requestedBy} · {relativeTime(a.requestedAt)}</span>
+        <span className={`hidden w-28 whitespace-nowrap text-right tabular-nums md:block ${exp.urgent ? 'font-medium text-danger' : 'text-faint'}`}>{exp.text}</span>
+        <button type="button" onClick={onOpen} aria-current={selected} aria-label={`Review ${a.action} on ${a.target}`}
+          className="h-8 shrink-0 rounded-md border border-border-strong bg-surface px-3 text-[13px] font-medium text-text hover:bg-surface-3 after:absolute after:inset-0 after:content-['']">
+          Review
         </button>
       </div>
     </article>

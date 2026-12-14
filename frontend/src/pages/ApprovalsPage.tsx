@@ -14,10 +14,11 @@ import { StatusBadge } from '../components/shared/StatusBadge';
 import { EmptyState } from '../components/shared/states';
 import { PageIntro } from '../components/shared/PageHeader';
 import { ApprovalDecision } from '../components/approvals/ApprovalDecision';
-import { ApprovalCard, CLASS_HELP, RiskTag, isHighRisk } from '../components/approvals/ApprovalCard';
+import { ApprovalCard, CLASS_HELP, IntegrityWarning, RiskTag, expiryOf, isHighRisk } from '../components/approvals/ApprovalCard';
 import { ApproverIdentityNotice } from '../components/security/ApproverIdentityNotice';
 import { useAuthState } from '../hooks/useAuthState';
 import { dateTime, humanize, matches, relativeTime } from '../utils/format';
+import { decisionOrder } from '../utils/brief';
 
 const columns: Column<Approval>[] = [
   { key: 'action', header: 'Action', sortValue: (a) => a.action, render: (a) => (<div><p className="font-mono text-[12.5px] font-medium">{a.action}</p><p className="max-w-xs truncate font-mono text-[11.5px] text-faint">{a.target}</p></div>) },
@@ -54,8 +55,8 @@ export function ApprovalsPage() {
         </h2>
         <Resource state={approvals} label="Loading approvals">
           {() => pending.length === 0 ? <Card><EmptyState title="No pending approvals">Requests appear here when an agent needs a human decision.</EmptyState></Card> : (
-            <ul className="grid gap-3 lg:grid-cols-2 2xl:grid-cols-3">
-              {[...pending].sort((x, y) => Number(isHighRisk(y.class)) - Number(isHighRisk(x.class))).map((a) => (
+            <ul aria-label="Pending approvals, highest risk and soonest expiry first" className="divide-y divide-border overflow-hidden rounded-[var(--radius-card)] border border-border bg-surface">
+              {[...pending].sort(decisionOrder).map((a) => (
                 <li key={a.id}><ApprovalCard approval={a} selected={selected === a.id} onOpen={() => select(a.id)} /></li>
               ))}
             </ul>
@@ -79,9 +80,16 @@ export function ApprovalsPage() {
       </Card>
       {current && (
         <DetailPanel title={<span className="font-mono text-[14px]">{current.action}</span>} subtitle={<span className="font-mono">{current.id}</span>} onClose={() => select(null)}>
+          {current.integrity === 'TAMPERED' && <IntegrityWarning className="" />}
           <div className={`relative overflow-hidden rounded-lg border p-3.5 pl-4 ${current.class === 'DESTRUCTIVE' ? 'border-danger/35 bg-danger/[0.06]' : isHighRisk(current.class) ? 'border-warning/35 bg-warning/[0.06]' : 'border-border bg-surface-2'}`}>
             <div className="flex items-center justify-between gap-2"><RiskTag cls={current.class} size="md" /><StatusBadge status={current.status} /></div>
             <p className="mt-2 text-[13px]"><strong>{humanize(current.class)}:</strong> {CLASS_HELP[current.class]}</p>
+            <p className="mt-2 text-[13px]"><span className="text-faint">Why: </span>{current.context ?? 'No context provided by the requester.'}</p>
+            <p className="mt-1.5 text-xs text-muted">
+              Asked by {current.requestedBy} {relativeTime(current.requestedAt)}
+              {current.status === 'PENDING' && <> · <span className={expiryOf(current.expiresAt).urgent ? 'font-medium text-danger' : ''}>{expiryOf(current.expiresAt).text}</span></>}
+              {current.taskId && <> · task <Link to={`/tasks?id=${encodeURIComponent(current.taskId)}`} className="font-mono text-primary hover:underline">{current.taskId}</Link></>}
+            </p>
           </div>
           <div>
             <SectionLabel>Exact request</SectionLabel>
@@ -92,17 +100,19 @@ export function ApprovalsPage() {
               <dt className="text-faint">Environment</dt><dd className="min-w-0 font-mono text-[12.5px]">{current.environment}</dd>
             </dl>
           </div>
-          <dl className="grid grid-cols-2 gap-x-4 gap-y-3">
-            <Field label="Requested by">{current.requestedBy}</Field>
-            <Field label="Requested at"><span className="tabular-nums">{dateTime(current.requestedAt)}</span></Field>
-            <Field label="Expires"><span className="tabular-nums">{current.expiresAt ? `${dateTime(current.expiresAt)} (${relativeTime(current.expiresAt)})` : 'no expiry'}</span></Field>
-            <Field label="Task">{current.taskId ? <Link to={`/tasks?id=${encodeURIComponent(current.taskId)}`} className="font-mono text-[12.5px] text-primary hover:underline">{current.taskId}</Link> : 'none'}</Field>
-            <Field label="Audit reference">{current.auditRef ? <Mono>{current.auditRef}</Mono> : 'none'}</Field>
-            <Field label="Decided by">{current.decidedBy ?? (current.status === 'PENDING' ? 'pending' : 'unknown')}</Field>
-            <Field label="Record integrity"><span data-integrity={current.integrity} className={current.integrity === 'TAMPERED' ? 'font-semibold text-danger' : undefined}>{current.integrity === 'VALID' ? 'Signature verified' : current.integrity === 'TAMPERED' ? 'Tampered: do not grant' : 'Not verified'}</span></Field>
-          </dl>
-          <Field label="Context">{current.context ?? 'No context provided by the requester.'}</Field>
           {(current.status === 'PENDING' || current.status === 'APPROVED') && <ApprovalDecision key={`${current.id}:${current.status}`} approval={current} onDecided={() => { approvals.reload(); paged.reload(); }} />}
+          <div>
+            <SectionLabel>Record</SectionLabel>
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-3">
+              <Field label="Requested by">{current.requestedBy}</Field>
+              <Field label="Requested at"><span className="tabular-nums">{dateTime(current.requestedAt)}</span></Field>
+              <Field label="Expires"><span className="tabular-nums">{current.expiresAt ? `${dateTime(current.expiresAt)} (${relativeTime(current.expiresAt)})` : 'no expiry'}</span></Field>
+              <Field label="Task">{current.taskId ? <Link to={`/tasks?id=${encodeURIComponent(current.taskId)}`} className="font-mono text-[12.5px] text-primary hover:underline">{current.taskId}</Link> : 'none'}</Field>
+              <Field label="Audit reference">{current.auditRef ? <Mono>{current.auditRef}</Mono> : 'none'}</Field>
+              <Field label="Decided by">{current.decidedBy ?? (current.status === 'PENDING' ? 'pending' : 'unknown')}</Field>
+              <Field label="Record integrity"><span data-integrity={current.integrity} className={current.integrity === 'TAMPERED' ? 'font-semibold text-danger' : undefined}>{current.integrity === 'VALID' ? 'Signature verified' : current.integrity === 'TAMPERED' ? 'Tampered: do not grant' : 'Not verified'}</span></Field>
+            </dl>
+          </div>
         </DetailPanel>
       )}
     </>
