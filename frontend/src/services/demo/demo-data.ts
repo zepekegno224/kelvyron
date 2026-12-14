@@ -1,7 +1,7 @@
 // DEMONSTRATION DATA. Not produced by a Bootstrap Runtime.
 // Shapes follow schemas/*.schema.json; agent ids, workflow ids, provider ids and security
 // capability names mirror the real runtime. Values (counts, times, outcomes) are illustrative.
-import type { UsageGroup, ProviderSettings,
+import type { UsageGroup, ProviderSettings, AttentionWorkItem,
   ActivityEvent, Agent, Approval, CriterionStatusValue, Deliverable, Mission, Project, Provider, RuntimeStatus, SecurityReport, Task, TaskComment, TaskStatus, WorkflowRun,
 } from '../../types/domain';
 
@@ -289,3 +289,9 @@ export const demoProviderSettings: ProviderSettings = {
   writable: false, notWritableReason: 'Demo mode: provider keys and settings cannot be changed.', storeError: null, storeWarning: null, keyStorage: null,
   note: 'Keys are write-only: only whether one is set, at most its last 4 characters and when it changed are ever shown.',
 };
+
+// What waits for a person besides approvals (GET /attention "work"), consistent with the tasks above.
+export const demoAttentionWork: AttentionWorkItem[] = [
+  { kind: 'failed', needsYou: true, runId: 'run-cr-0031', taskId: 'task-cr-review', title: 'Independent review of policy update', reason: 'Failed: codex mission failed closed: nested sandbox unavailable. Not retried automatically: the error (PERMISSION_DENIED) is not a passing one.', since: at(66), until: null, command: 'bootstrap task retry task-cr-review', runSpentUsd: 0.84 },
+  { kind: 'review', needsYou: true, runId: 'run-sl-0007', taskId: 'task-sl-gate-idea', title: 'Business idea validation gate', reason: 'Waiting for a human review of its result.', since: at(30), until: null, command: 'bootstrap task review task-sl-gate-idea --accept|--reject', runSpentUsd: 1.12 },
+];

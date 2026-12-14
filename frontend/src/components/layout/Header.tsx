@@ -1,4 +1,5 @@
-import { attentionFromSummary } from '../../utils/attention';
+import { WORK_KIND_LABEL, attentionFromSummary, workHref } from '../../utils/attention';
+import { useDesktopNotifications } from '../../hooks/useDesktopNotifications';
 import { CONNECTION_LABEL } from '../../utils/labels';
 import { Bell, ChevronRight, LogIn, LogOut, Menu, Monitor, Moon, Search, Sun, UserCircle2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -49,7 +50,8 @@ export function Header({ onMenu, sidebarOpen, onSearch }: { onMenu: () => void; 
   const user = useDisclosure();
   const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
 
-  const { pending, failing, count, label } = attentionFromSummary(attention.data);
+  const { pending, failing, work, approvalsCount, count, label } = attentionFromSummary(attention.data);
+  useDesktopNotifications(attention.data);
   const MENU_MAX = 20;
   const subPath = pathname.split('/').filter(Boolean).slice(1);
 
@@ -118,11 +120,21 @@ export function Header({ onMenu, sidebarOpen, onSearch }: { onMenu: () => void; 
                 <span className="mt-0.5 block truncate font-mono text-[11.5px] text-faint">{a.target}</span>
               </Link>
             ))}
-            {count - failing.length > MENU_MAX && (
+            {approvalsCount > MENU_MAX && (
               <Link role="menuitem" to="/approvals" onClick={() => notes.setOpen(false)} className="block rounded-md px-2.5 py-2 text-[13px] text-primary hover:bg-surface-2">
-                See all {count - failing.length} waiting approvals
+                See all {approvalsCount} waiting approvals
               </Link>
             )}
+            {work.slice(0, MENU_MAX).map((w) => {
+              const href = workHref(w) ?? '/';
+              return (
+                <Link role="menuitem" key={`${w.kind}:${w.taskId ?? w.runId ?? w.reason}`} to={href} onClick={() => notes.setOpen(false)} className="block rounded-md px-2.5 py-2 hover:bg-surface-2">
+                  <span className="block text-[12.5px] font-medium text-warning">{WORK_KIND_LABEL[w.kind]}</span>
+                  <span className="mt-0.5 block truncate text-[12.5px]">{w.title ?? w.taskId ?? w.runId}</span>
+                </Link>
+              );
+            })}
+            {work.length > 0 && <Link role="menuitem" to="/?tab=needs" onClick={() => notes.setOpen(false)} className="block rounded-md px-2.5 py-2 text-[13px] text-primary hover:bg-surface-2">See what waits for you on Home</Link>}
             {failing.map((c) => (
               <Link role="menuitem" key={c.id} to="/security" onClick={() => notes.setOpen(false)} className="flex items-center gap-2 rounded-md px-2.5 py-2 text-[13px] hover:bg-surface-2">
                 <StatusBadge status="FAIL" /> <span>{c.name}</span>

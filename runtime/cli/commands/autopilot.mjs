@@ -2,6 +2,7 @@ import { runtime, requireArg, table, agentContext } from './util.mjs';
 import { Autopilot, autopilotConfig, autopilotOf, runSpend, setAutopilot } from '../../core/orchestrator/autopilot.mjs';
 import { BootstrapError } from '../../core/util/errors.mjs';
 import { terminalText } from '../../core/util/terminal.mjs';
+import { attentionItems } from '../../core/orchestrator/retry-policy.mjs';
 
 const ACTIVE = new Set(['COMPLETED', 'CANCELLED', 'FAILED']);
 const humanOnly = (ctx, what) => {
@@ -16,7 +17,32 @@ const budgetFlag = (v) => {
 };
 const money = (v) => (v === null ? 'none' : `$${v}`);
 
+const KIND_LABEL = { stalled: 'STALLED', failed: 'FAILED', paused: 'PAUSED RUN', 'stale-approval': 'OLD APPROVAL', review: 'REVIEW', 'retry-scheduled': 'RETRY SCHEDULED' };
+
 export const autopilotCommands = {
+  attention: {
+    group: 'Work', class: 'READ_ONLY', summary: 'What waits for you (approvals, failed tasks, reviews, paused runs, stalled executions) and the retries Bootstrap scheduled', agentRoot: true,
+    usage: 'bootstrap attention',
+    async run(ctx) {
+      const rt = runtime(ctx);
+      const approvals = rt.approvals.list().filter((a) => a.status === 'PENDING');
+      const items = attentionItems(rt);
+      const needs = items.filter((i) => i.needsYou);
+      const later = items.filter((i) => !i.needsYou);
+      const t = (v) => terminalText(String(v ?? ''));
+      const lines = [];
+      lines.push(approvals.length ? `Approvals waiting for you (${approvals.length}):` : 'No approval waiting for you.');
+      for (const a of approvals) lines.push(`  ${a.id}  ${t(a.action)} on ${t(a.target)}  ${t(a.reason ?? '').slice(0, 160)}\n    bootstrap approval grant ${a.id}`);
+      lines.push('', needs.length ? `Other work waiting for you (${needs.length}):` : 'No other work waiting for you.');
+      for (const i of needs) lines.push(`  ${KIND_LABEL[i.kind]}  ${t(i.taskId ?? i.runId)}  ${t(i.title)}\n    ${t(i.reason)}\n    ${i.command}`);
+      if (later.length) {
+        lines.push('', `Bootstrap retries by itself (${later.length}):`);
+        for (const i of later) lines.push(`  ${t(i.taskId)}  ${t(i.title)}  next at ${i.until ?? '-'}\n    ${t(i.reason)}`);
+      }
+      return { data: { approvals: approvals.map((a) => ({ id: a.id, action: a.action, target: a.target, requestedAt: a.requestedAt })), items }, text: lines.join('\n') };
+    },
+  },
+
   'autopilot status': {
     group: 'Work', class: 'READ_ONLY', summary: 'Show which workflow runs advance by themselves, their budget and spend, and why one is paused', agentRoot: true,
     usage: 'bootstrap autopilot status [--all]',

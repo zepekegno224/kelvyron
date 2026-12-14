@@ -5,7 +5,7 @@ import {
   APPROVAL_CLASSES, APPROVAL_STATUSES, PROJECT_TYPES, TASK_STATUSES, VERIFICATION_STATUSES,
   type ActivityEvent, type Agent, type Approval, type ApprovalClass, type AuthStatus, type Availability,
   type EventCategory, type OperatingMode, type Project, type Provider, type RuntimeStatus, type SecurityCapability,
-  type AttentionSummary, type CriterionStatus, type TaskComment, type TaskIntervention, CRITERION_STATUSES, type Deliverable, type Mission, type Page, type TaskDetail, type TaskGraph, type TaskHistoryItem, type TaskRef, type SecurityReport, type Session, type WebAuthState, type DecisionBinding, type MissionActionResult, type MissionDetail, type Severity, type Task, type TaskStatus, type VerificationStatus, type WorkflowRun,
+  type AttentionSummary, type AttentionWorkItem, ATTENTION_KINDS, type CriterionStatus, type TaskComment, type TaskIntervention, CRITERION_STATUSES, type Deliverable, type Mission, type Page, type TaskDetail, type TaskGraph, type TaskHistoryItem, type TaskRef, type SecurityReport, type Session, type WebAuthState, type DecisionBinding, type MissionActionResult, type MissionDetail, type Severity, type Task, type TaskStatus, type VerificationStatus, type WorkflowRun,
   type WorkflowRunStatus, type WorkflowStage, type WorkflowChain, type WorkflowChainResult, type RunAutopilot,
   ATTEMPT_STATUSES, EXECUTION_STATUSES, STARTABILITY_CODES, type ExecutionAttempt, type ExecutionPlan, type TaskExecution, type TaskStartability,
   type UsageGroupBy, type UsageTotals, type UsageReport, type BudgetLevel, type ProviderSettings, type ProviderSettingKind, type ProviderConfigBinding,
@@ -393,10 +393,29 @@ export function mapAttention(raw: unknown): AttentionSummary {
   const pendingApprovals = list(r.pendingApprovals).map(mapApproval).filter((a) => a.status === 'PENDING');
   const failedChecks = list(r.failedChecks).map(mapCapability).filter((c) => c.status === 'FAIL');
   const whole = (v: unknown, min: number) => (typeof v === 'number' && Number.isInteger(v) && v >= min ? v : min);
+  const work = list(r.work).map(mapWorkItem).filter((w): w is AttentionWorkItem => w !== null);
   return {
     pendingApprovals, pendingTotal: whole(r.pendingTotal, pendingApprovals.length),
+    work, workTotal: whole(r.workTotal, work.length), needsYouTotal: whole(r.needsYouTotal, work.filter((w) => w.needsYou).length),
     failedChecks, failedTotal: whole(r.failedTotal, failedChecks.length),
     truncated: r.truncated === true, generatedAt: str(r.generatedAt),
+  };
+}
+
+const ATTENTION_RUN_RE = /^run-[A-Za-z0-9-]{1,80}$/;
+// Terminal commands shown to copy: printable ASCII only, bounded.
+const commandOrNull = (v: unknown): string | null => (typeof v === 'string' && /^bootstrap [\x20-\x7e]{1,200}$/.test(v) ? v : null);
+
+/** One attention work item, or null when its kind is unknown (never shown as something else). */
+export function mapWorkItem(raw: Json): AttentionWorkItem | null {
+  if (!(ATTENTION_KINDS as readonly unknown[]).includes(raw.kind)) return null;
+  const runId = typeof raw.runId === 'string' && ATTENTION_RUN_RE.test(raw.runId) ? raw.runId : null;
+  const taskId = typeof raw.taskId === 'string' && TASK_ID_RE.test(raw.taskId) ? raw.taskId : null;
+  const spent = numOrNull(raw.runSpentUsd);
+  return {
+    kind: raw.kind as AttentionWorkItem['kind'], needsYou: raw.kind === 'retry-scheduled' ? false : raw.needsYou !== false,
+    runId, taskId, title: shownOrNull(raw.title), reason: shown(raw.reason).slice(0, 600),
+    since: isoOrNull(raw.since), until: isoOrNull(raw.until), command: commandOrNull(raw.command), runSpentUsd: spent !== null && spent >= 0 ? spent : null,
   };
 }
 

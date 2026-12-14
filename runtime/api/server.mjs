@@ -6,6 +6,7 @@
 // decision needs its own passkey assertion with user verification bound to that decision. The bearer
 // token never authorizes a write. docs/security.md, "Web authentication and decisions".
 import { createServer } from 'node:http';
+import { attentionItems } from '../core/orchestrator/retry-policy.mjs';
 import { autopilotOf } from '../core/orchestrator/autopilot.mjs';
 import { randomBytes, timingSafeEqual, createHash, createHmac } from 'node:crypto';
 import { lstatSync, mkdirSync, chmodSync, unlinkSync, openSync, fstatSync, readSync, closeSync, realpathSync, constants as fsConstants } from 'node:fs';
@@ -496,8 +497,18 @@ function attention(rt) {
   const cmp = tupleCmp([-1, -1]);
   pending.sort((x, y) => cmp([str0(x.requestedAt), str0(x.id)], [str0(y.requestedAt), str0(y.id)]));
   const failed = securityReport(rt).capabilities.filter((c) => c.status === 'FAIL');
+  // Work waiting for a person besides approvals (failed tasks, reviews, paused autopilots, stalled
+  // executions, old approvals) and the automatic retries Bootstrap scheduled, with each run's spend.
+  const tasks = rt.tasks.list();
+  const work = attentionItems(rt, { tasks });
+  const idsOf = new Map();
+  for (const t of tasks) if (t.workflowRunId) idsOf.set(t.workflowRunId, [...(idsOf.get(t.workflowRunId) ?? []), t.id]);
+  const spent = new Map();
+  const spendFor = (runId) => { if (!runId) return null; if (!spent.has(runId)) spent.set(runId, spendOf(rt, idsOf.get(runId) ?? []).usd); return spent.get(runId); };
   return {
     pendingApprovals: pending.slice(0, PAGING.maxAttention).map((a) => approvalView(refs, a)), pendingTotal: pending.length,
+    work: work.slice(0, PAGING.maxAttention).map((i) => ({ ...i, runSpentUsd: spendFor(i.runId) })), workTotal: work.length,
+    needsYouTotal: work.filter((i) => i.needsYou).length,
     failedChecks: failed, failedTotal: failed.length, truncated: pending.length > PAGING.maxAttention,
     limit: PAGING.maxAttention, generatedAt: new Date().toISOString(),
   };

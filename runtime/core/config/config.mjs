@@ -44,7 +44,10 @@ export const DEFAULTS = Object.freeze({
   // (or "bootstrap autopilot watch") runs; each run stops at gates, reviews and failures, and is
   // paused when its spend reaches budgetUsd (reported or estimated cost of its calls). Not settable
   // from an untrusted project file (not in UNTRUSTED_ALLOW).
-  autopilot: { enabledByDefault: true, budgetUsd: 5, intervalMs: 5000, maxIdleChains: 3, idleBackoffMs: 30000, maxParallelRuns: 2 },
+  // retry: passing provider errors (rate limit, timeout, unavailable) of tasks that change nothing
+  // are retried by the supervisor after baseDelayMs, doubled each time (docs/autopilot.md).
+  autopilot: { enabledByDefault: true, budgetUsd: 5, intervalMs: 5000, maxIdleChains: 3, idleBackoffMs: 30000, maxParallelRuns: 2,
+    retry: { enabled: true, maxAuto: 2, baseDelayMs: 60000, maxDelayMs: 900000 }, stallGraceMs: 300000, staleApprovalHours: 24 },
 });
 
 const clone = (v) => JSON.parse(JSON.stringify(v));

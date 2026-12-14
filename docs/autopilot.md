@@ -24,6 +24,20 @@ A workflow run on autopilot advances by itself. You give the objective, decide a
 
 Spend is the cost of the run's calls from the usage ledger: the cost the provider reported (Claude Code reports one; on a subscription it is the provider's estimate, not a charge), else Bootstrap's estimate from token counts and configured prices. Calls with neither (a local model without pricing) count as $0 and are shown as "calls without a cost".
 
+## Errors, retries and what waits for you
+
+| Failure | What happens |
+| --- | --- |
+| A passing provider error (rate limit, timeout, provider unavailable) of a task that changes nothing (AI task, read-only agent mission, code review) | Retried by itself after 1 minute, then 2 minutes (doubled, at most 15), up to 2 times and within the task's own retry budget. A retried read-only mission uses another agent provider when one can run it (never instead of a provider a person chose for the task). Audited `task.retry.scheduled` and `task.retry.auto`. |
+| The same error after the automatic retries, or any other error (authentication, an output the model could not get right, a failed validation) | The task waits for you, with the reason and `bootstrap task retry`. |
+| A task that may have changed files (implementation, operation) | Never retried automatically: you look at it first. |
+| An execution still running beyond its time limit plus 5 minutes | Listed as stalled. |
+| An approval pending for more than 24 hours | Listed again as waiting for long. |
+
+Within one attempt the AI layer already retries a passing error and falls back to the next configured model or provider.
+
+`bootstrap attention` lists what waits for you: approvals, failed tasks (and why they are not retried), reviews, paused runs with the reason, stalled executions, old approvals, then the retries scheduled. The web Home page ("Needs you now") and the header bell show the same list. In Settings, "Turn on desktop notifications" shows a browser notification for each new item while the interface is open (nothing leaves the computer).
+
 ## Commands
 
 ```
@@ -47,6 +61,12 @@ autopilot.intervalMs         5000      supervisor pass interval
 autopilot.maxIdleChains      3         chains without progress before pausing
 autopilot.idleBackoffMs      30000     first back-off, doubled each time
 autopilot.maxParallelRuns    2         runs advanced at the same time by one supervisor
+autopilot.retry.enabled      true      automatic retries of passing provider errors
+autopilot.retry.maxAuto      2         automatic retries per task
+autopilot.retry.baseDelayMs  60000     first delay, doubled each time
+autopilot.retry.maxDelayMs   900000    longest delay
+autopilot.stallGraceMs       300000    beyond the task time limit before an execution is listed as stalled
+autopilot.staleApprovalHours 24        before a pending approval is listed again
 ```
 
 Concurrency inside a run stays bounded by `resources.maxConcurrency` and the per-provider limits.

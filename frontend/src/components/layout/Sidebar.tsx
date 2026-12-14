@@ -29,7 +29,7 @@ export function Sidebar({ open, onNavigate, compact = false }: { open: boolean; 
   const status = useResource(selectors.status);
   const attention = useResource(selectors.attention);
   // Exact server total (GET /attention), so the badge never undercounts because of paging.
-  const pending = attentionFromSummary(attention.data).count - (attention.data?.failedTotal ?? 0);
+  const pending = attentionFromSummary(attention.data).approvalsCount;
 
   return (
     <aside

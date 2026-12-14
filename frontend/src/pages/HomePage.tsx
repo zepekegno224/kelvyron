@@ -4,6 +4,7 @@ import { AlertTriangle, Check, Copy, Printer } from 'lucide-react';
 import type { ActivityEvent, Approval, Provider, RuntimeStatus, SecurityReport, Task, WorkflowRun } from '../types/domain';
 import { selectors, useResource, type ResourceState } from '../hooks/useResource';
 import { ErrorState, Loading } from '../components/shared/states';
+import { WorkItemList } from '../components/shared/AttentionWork';
 import { StatusBadge } from '../components/shared/StatusBadge';
 import { RiskTag, isHighRisk } from '../components/approvals/ApprovalCard';
 import { deriveStageStates } from '../components/workflows/stageState';
@@ -324,6 +325,11 @@ export function HomePage() {
     agents: agents.data, providers: providers.data, lastVisit,
   });
   const partial = core.some((s) => s.status === 'error');
+  // Other work waiting for a person (GET /attention "work") and the retries Bootstrap scheduled.
+  const workItems = approvals.data?.work ?? [];
+  const needsWork = workItems.filter((w) => w.needsYou);
+  const retries = workItems.filter((w) => !w.needsYou);
+  const needsWorkTotal = Math.max(approvals.data?.needsYouTotal ?? 0, needsWork.length);
   // Decision figures (formerly the Console): the complete attention summary, highest risk first.
   const pending = [...(m.pending ?? [])].sort(decisionOrder);
   const high = pending.filter((a) => isHighRisk(a.class)).length;
@@ -362,7 +368,7 @@ export function HomePage() {
           <Actions onCopy={copy} copied={copied} className="shrink-0 lg:pt-1" />
         </header>
         <div className="mt-6">
-          <HomeTabs active={tab} onSelect={select} counts={{ needs: m.needCount, projects: m.projects?.length ?? null, changes: m.changes?.length ?? null }} />
+          <HomeTabs active={tab} onSelect={select} counts={{ needs: m.needCount + needsWorkTotal, projects: m.projects?.length ?? null, changes: m.changes?.length ?? null }} />
         </div>
 
         <div data-testid="home-panels" className="mt-6 print:block">
@@ -377,7 +383,7 @@ export function HomePage() {
           <div className="grid gap-x-10 gap-y-4 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
           <div className="min-w-0 space-y-4">
           {!m.pending && <Empty>Requests waiting for a decision could not be read. Check the Approvals page.</Empty>}
-          {m.pending && m.needCount === 0 ? <Empty>Nothing needs you right now. New requests will appear here first.</Empty> : m.needCount > 0 && (
+          {m.pending && m.needCount === 0 && needsWorkTotal === 0 ? <Empty>Nothing needs you right now. New requests will appear here first.</Empty> : m.needCount > 0 && (
             <ol aria-label="Requests waiting for a decision" className="space-y-5">
               {pending.map((a) => <DecisionItem key={a.id} a={a} task={a.taskId ? taskById.get(a.taskId) : undefined} />)}
               {m.pending && m.pendingTotal > m.pending.length && (
@@ -395,6 +401,20 @@ export function HomePage() {
                 </NeedItem>
               )}
             </ol>
+          )}
+          {needsWork.length > 0 && (
+            <div data-testid="home-work">
+              <h3 className="font-semibold">Other work waiting for you</h3>
+              <WorkItemList items={needsWork} label="Other work waiting for you" />
+              {needsWorkTotal > needsWork.length && <p role="note" className="mt-2 text-[14px] text-warning">{needsWorkTotal - needsWork.length} more items wait than this page lists. Run <code className="font-mono text-[0.9em]">bootstrap attention</code> for all of them.</p>}
+            </div>
+          )}
+          {retries.length > 0 && (
+            <div data-testid="home-retries">
+              <h3 className="font-semibold">Retried by itself</h3>
+              <p className="text-[14px] text-muted">Passing provider errors. Nothing to do unless it fails again.</p>
+              <WorkItemList items={retries} label="Retries scheduled by Bootstrap" />
+            </div>
           )}
           </div>
           <div className="min-w-0 space-y-4">

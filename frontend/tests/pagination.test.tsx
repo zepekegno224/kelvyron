@@ -46,7 +46,7 @@ describe('page envelope mapper', () => {
 
 describe('counters from the attention summary', () => {
   it('counts the exact server totals, even when the list is capped', () => {
-    const a = attentionFromSummary({ pendingApprovals: [], pendingTotal: 1500, failedChecks: [], failedTotal: 2, truncated: true, generatedAt: '' });
+    const a = attentionFromSummary({ pendingApprovals: [], pendingTotal: 1500, work: [], workTotal: 0, needsYouTotal: 0, failedChecks: [], failedTotal: 2, truncated: true, generatedAt: '' });
     expect(a.count).toBe(1502);
     expect(a.label).toBe('1500 approvals waiting, 2 safety checks failed');
     expect(a.truncated).toBe(true);

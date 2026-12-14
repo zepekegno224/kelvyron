@@ -124,7 +124,8 @@ describe('Home layout', () => {
     expect(screen.getByTestId('home-band').closest('article')!.querySelector('a[href^="#"]')).toBeNull();
     expect(screen.queryByRole('navigation', { name: 'Home sections' })).toBeNull();
     const needs = within(tablist).getByRole('tab', { name: /Needs you now/ });
-    expect(needs).toHaveTextContent(/Needs you now\s*4$/);
+    // 4 approvals and failed checks, plus 2 other items waiting for a person (a failed task, a review).
+    expect(needs).toHaveTextContent(/Needs you now\s*6$/);
     expect(tablist).not.toHaveTextContent(/High risk|Failed safety checks/);
   });
 

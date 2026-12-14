@@ -308,7 +308,7 @@ In live mode with no server, every section shows "Runtime API unavailable" with 
 
 ## Security notes
 
-- No credentials in source or browser storage (the only stored value is the theme preference, key `bootstrap.theme`); same-origin cookie session expected, never an Authorization header.
+- No credentials in source or browser storage (the stored values are the theme preference, key `bootstrap.theme`, the time of the last visit to Home, and whether desktop notifications are on, key `bootstrap.notifications`); same-origin cookie session expected, never an Authorization header.
 - Approval decisions are sent only if the runtime advertises `capabilities.approvalDecisions` and a human session exists; provider changes only with `capabilities.providerConfig`. Each needs a passkey assertion over a binding the page recomputes and shows first; the UI shows only the state returned by the server.
 - The CSRF token of the session is kept in memory only; write requests carry it with `X-Bootstrap-Intent`. A provider key typed in the page is sent once, in the confirmation request, and is never stored by the page or shown back.
 - Security status is PASS only when every capability was verified PASS; any FAIL gives FAIL; anything else stays UNKNOWN.
@@ -318,7 +318,7 @@ In live mode with no server, every section shows "Runtime API unavailable" with 
 
 ## Known limitations
 
-- The Settings page is informational; provider settings are edited on the Providers page, every other runtime setting stays CLI and config file only.
+- The Settings page is informational, except desktop notifications (a browser preference: a notification for each new item waiting for a person while the interface is open); provider settings are edited on the Providers page, every other runtime setting stays CLI and config file only.
 - Answering a question a running agent asks is not possible (not supported by the runtime).
 - Usage covers the one project the server serves.
 - The demo data module is included in the live bundle (it is not loaded unless demo mode is set).

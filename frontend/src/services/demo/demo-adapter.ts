@@ -53,7 +53,8 @@ export class DemoRuntimeAdapter implements RuntimeAdapter {
   getAttention = async (): Promise<AttentionSummary> => {
     const pending = approvals.filter((a) => a.status === 'PENDING').sort((x, y) => y.requestedAt.localeCompare(x.requestedAt));
     const failed = data.demoSecurityReport.capabilities.filter((c) => c.status === 'FAIL');
-    return clone({ pendingApprovals: pending, pendingTotal: pending.length, failedChecks: failed, failedTotal: failed.length, truncated: false, generatedAt: new Date().toISOString() });
+    const work = data.demoAttentionWork;
+    return clone({ pendingApprovals: pending, pendingTotal: pending.length, work, workTotal: work.length, needsYouTotal: work.filter((w) => w.needsYou).length, failedChecks: failed, failedTotal: failed.length, truncated: false, generatedAt: new Date().toISOString() });
   };
 
   getTask = async (id: string) => {

@@ -68,7 +68,7 @@ List endpoints (`/projects`, `/tasks`, `/workflow-runs`, `/agents`, `/approvals`
 | GET /approvals | Approval[] | approval engine (approval.schema.json plus `taskId`, `context`, `auditRef`, `decidedBy`) |
 | GET /security/report | SecurityReport | sandbox self-test, doctor, audit verify |
 | GET /activity | ActivityEvent[] | keyed audit log, mapped to display events |
-| GET /attention | AttentionSummary | approval engine (every pending approval) plus failed checks of the security report |
+| GET /attention | AttentionSummary | approval engine (every pending approval), failed checks of the security report, and other work waiting for a person (retry policy, docs/autopilot.md) |
 | GET /tasks/{id} | TaskDetail | task engine, approvals, missions, deliverables |
 | GET /tasks/{id}/history | TaskHistoryItem[] (paged) | task state transitions plus audit entries naming the task |
 | GET /tasks/graph | TaskGraph | task engine dependencies |
@@ -120,10 +120,16 @@ Items are redacted as before; the `page` block is built by the server and is not
 
 ```
 { "pendingApprovals": Approval[], "pendingTotal": number, "failedChecks": SecurityCapability[], "failedTotal": number,
+  "work": WorkItem[], "workTotal": number, "needsYouTotal": number,
   "truncated": boolean, "limit": 1000, "generatedAt": ISO date }
+WorkItem = { kind: "stalled"|"failed"|"paused"|"stale-approval"|"review"|"retry-scheduled", needsYou: boolean,
+  runId: string|null, taskId: string|null, title: string|null, reason: string, since: ISO date|null,
+  until: ISO date|null (retry-scheduled: when it runs), command: string (equivalent CLI command), runSpentUsd: number|null }
 ```
 
 `pendingApprovals` lists every pending approval, newest first, up to 1000; `pendingTotal` is always exact and `truncated` is true when more are pending than listed. `failedChecks` are the `FAIL` capabilities of the security report.
+
+`work` (most urgent first, up to 1000; `workTotal` and `needsYouTotal` exact) is what else waits for a person: a failed task that is not retried automatically (with why), a task waiting for a human review, a run whose autopilot was paused (with the reason), an execution running beyond its time limit plus `autopilot.stallGraceMs`, an approval pending for more than `autopilot.staleApprovalHours`. `retry-scheduled` items (`needsYou: false`) are the passing errors Bootstrap retries by itself. `runSpentUsd` is the spend of the item's run so far. A runtime without these fields is read as having no work items.
 
 ## Control center read models
 

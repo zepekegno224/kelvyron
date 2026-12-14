@@ -289,7 +289,7 @@ export class Orchestrator {
         rt.tasks.block(taskId, out.blocked, actor);
         outcome = { taskId, status: 'BLOCKED', reason: out.blocked };
       } else if (out.failed) {
-        rt.tasks.setResult(taskId, { executor, output: out.output ?? null, error: out.failed, ...(out.provider ? { provider: out.provider } : {}), finishedAt: now() });
+        rt.tasks.setResult(taskId, { executor, output: out.output ?? null, error: out.failed, errorClass: out.errorClass ?? null, ...(out.provider ? { provider: out.provider } : {}), finishedAt: now() });
         rt.tasks.transition(taskId, 'FAILED', { by: actor, reason: out.failed });
         outcome = { taskId, status: 'FAILED', reason: out.failed, ...(out.budgetExceeded ? { budgetExceeded: true } : {}) };
         errorInfo = { errorClass: out.errorClass ?? null, error: out.failed };
@@ -338,7 +338,7 @@ export class Orchestrator {
       rt.tasks.block(task.id, `provider unavailable: ${e.message}`, actor);
       return { taskId: task.id, status: 'BLOCKED', reason: e.message };
     }
-    rt.tasks.setResult(task.id, { error: e.message, details: e.details ?? null, finishedAt: now() });
+    rt.tasks.setResult(task.id, { error: e.message, details: e.details ?? null, errorClass: e.code === 'PROVIDER' ? e.details?.kind ?? null : null, finishedAt: now() });
     rt.tasks.transition(task.id, 'FAILED', { by: actor, reason: e.message.slice(0, 300) });
     rt.audit.record('task.failed', { id: task.id, error: e.message }, actor);
     return { taskId: task.id, status: 'FAILED', reason: e.message };
@@ -805,7 +805,7 @@ export class Orchestrator {
     const res = await rt.missions.execute(mission, { actor, signal, timeoutMs: task.timeoutMs, task });
     if (res.status === 'CANCELLED') return { failed: 'mission cancelled' };
     if (res.status === 'BUDGET_EXCEEDED') return { failed: `mission ${mission.id} BUDGET_EXCEEDED: ${res.mission.history.at(-1)?.reason ?? ''}`, output: res.result ?? null, budgetExceeded: true };
-    if (res.status !== 'COLLECTED') return { failed: `mission ${mission.id} ${res.status}: ${res.mission.history.at(-1)?.reason ?? ''}`, output: res.result ?? null };
+    if (res.status !== 'COLLECTED') return { failed: `mission ${mission.id} ${res.status}: ${res.mission.history.at(-1)?.reason ?? ''}`, output: res.result ?? null, errorClass: res.mission.errorClass ?? res.status, provider: { provider: res.mission.provider ?? null } };
     const v = res.verification;
     const checks = [{ method: 'scope', mandatory: true, observedChanges: v.observedChanges, outOfScope: v.outOfScope }];
     if (review) {

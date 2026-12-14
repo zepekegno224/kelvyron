@@ -16,6 +16,7 @@
 //   - AGENT_FIRST mode: the supervisor does nothing (an unconfined agent session drives).
 import { BootstrapError } from '../util/errors.mjs';
 import { now } from '../util/ids.mjs';
+import { applyRetries } from './retry-policy.mjs';
 
 const FINISHED = new Set(['COMPLETED', 'CANCELLED', 'FAILED']);
 const WAITING = new Set(['BLOCKED', 'REVIEW', 'APPROVAL_REQUIRED', 'WAITING_APPROVAL']);
@@ -164,6 +165,8 @@ export class Autopilot {
           const over = budgetReason(rt, run.id, ap.budgetUsd);
           if (over) { this.pauseFor(rt, run.id, over); continue; }
           rt.orchestrator.unblockApproved(run.id);
+          // Passing provider errors: due retries go back to READY (docs/autopilot.md).
+          if (applyRetries(rt, run.id, { actor: this.actor, clock: this.clock }).length) rt.workflows.refresh(run.id);
           const ready = rt.tasks.ready(run.id).filter((t) => !(rt.orchestrator.executorFor(t) === 'agent' && rt.config.interaction === 'AGENT_FIRST'));
           if (!ready.length) continue;
           if (this.chains.size >= cfg.maxParallelRuns) break;

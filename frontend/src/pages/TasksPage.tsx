@@ -104,7 +104,11 @@ function TasksBody() {
     && (!blockedOnly || isBlocked(t, byId))), [searched, agent, priority, blockedOnly, byId]);
   // Requests for intervention: the same complete source as Home and the header (GET /attention),
   // plus tasks waiting for a human review (server count).
-  const need = attentionFromSummary(attention.data);
+  // Reviews are counted from the server's REVIEW count just after, not twice.
+  const need = attentionFromSummary(attention.data && (() => {
+    const reviews = attention.data.work.filter((w) => w.kind === 'review').length;
+    return { ...attention.data, work: attention.data.work.filter((w) => w.kind !== 'review'), needsYouTotal: Math.max(0, attention.data.needsYouTotal - reviews) };
+  })());
   const inReview = tasks.statusCounts?.REVIEW ?? null;
   // Without a search, chips show the server's complete count per status; with a search, the matches
   // among the loaded tasks (the search scope note says so).

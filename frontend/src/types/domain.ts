@@ -477,10 +477,34 @@ export interface Page<T> {
   statusCounts: Record<string, number> | null;
 }
 
+export const ATTENTION_KINDS = ['stalled', 'failed', 'paused', 'stale-approval', 'review', 'retry-scheduled'] as const;
+export type AttentionKind = (typeof ATTENTION_KINDS)[number];
+/** Work waiting for a person besides approvals, or a retry Bootstrap scheduled (needsYou false). */
+export interface AttentionWorkItem {
+  kind: AttentionKind;
+  needsYou: boolean;
+  runId: string | null;
+  taskId: string | null;
+  title: string | null;
+  reason: string;
+  since: string | null;
+  /** retry-scheduled: when the retry runs. */
+  until: string | null;
+  /** Equivalent terminal command. */
+  command: string | null;
+  /** Spend of the item's run so far (US dollars), null outside a run. */
+  runSpentUsd: number | null;
+}
+
 /** GET /attention: what needs a person, complete regardless of list paging. */
 export interface AttentionSummary {
   pendingApprovals: Approval[];
   pendingTotal: number;
+  /** Empty with a runtime that predates work items. */
+  work: AttentionWorkItem[];
+  workTotal: number;
+  /** Work items that need a person (exact, even when work is truncated). */
+  needsYouTotal: number;
   failedChecks: SecurityCapability[];
   failedTotal: number;
   /** True when more approvals are pending than the summary returns (pendingTotal stays exact). */

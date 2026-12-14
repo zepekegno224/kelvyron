@@ -111,6 +111,14 @@ Execute a task, or all ready tasks of a workflow run (guarded per operation)
 - Security class: SENSITIVE
 - Each operation inside a task is classified and checked by the Execution Guard. Tasks needing approval are BLOCKED with a pending approval request.
 
+### bootstrap attention
+
+What waits for you (approvals, failed tasks, reviews, paused runs, stalled executions) and the retries Bootstrap scheduled
+
+- Usage: `bootstrap attention`
+- Security class: READ_ONLY
+- Each item says why and gives the command that handles it. Same list as the web Home page and the header bell.
+
 ### bootstrap recover
 
 Detect interrupted executions and restore a safe state

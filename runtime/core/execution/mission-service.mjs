@@ -88,14 +88,27 @@ export class MissionService {
   missingCapabilities(p, required = []) { return required.filter((c) => !p.supports(c)); }
 
   // Returns { provider, selection } or throws PROVIDER with every reason considered.
+  // task.autoRetry.avoidProvider (an automatic retry after a passing error of that provider): the
+  // provider is tried last, after the configured fallbacks or the other usable providers, unless a
+  // person chose it for this mission or this task.
   resolveProvider({ task = {}, preferred } = {}) {
+    const avoid = typeof task.autoRetry?.avoidProvider === 'string' ? task.autoRetry.avoidProvider : null;
+    if (avoid) {
+      try { return this.resolveProviderAvoiding({ task, preferred, avoid }); } catch { /* no other provider: the same one below */ }
+    }
+    return this.resolveProviderAvoiding({ task, preferred, avoid: null });
+  }
+
+  resolveProviderAvoiding({ task = {}, preferred, avoid = null } = {}) {
     const cfg = this.agentsConfig();
     const required = task.executionPolicy?.requiredCapabilities ?? [];
     const pinned = [
       ['explicit', preferred], ['task', task.executionPolicy?.provider], ['agent', task.assignedAgent ? cfg.assignments?.[task.assignedAgent] : null], ['default', cfg.default],
     ].find(([, v]) => v);
     const tried = [];
+    const skip = pinned && ['explicit', 'task'].includes(pinned[0]) ? null : avoid;
     const usable = (id) => {
+      if (skip && id === skip) { tried.push(`${id} failed with a passing error on the last attempt`); return null; }
       const p = this.providers.get(id);
       const h = this.health(id);
       if (!h.usable) { tried.push(h.reason); return null; }

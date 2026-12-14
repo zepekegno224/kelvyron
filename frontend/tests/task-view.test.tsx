@@ -193,7 +193,8 @@ describe('Tasks view modes (demo)', () => {
   });
   it('the intervention counter uses the attention summary, like the Brief', async () => {
     renderApp(new DemoRuntimeAdapter(), '/tasks');
-    expect(await screen.findByTestId('intervention-count')).toHaveTextContent('3 approvals waiting, 1 safety check failed, 1 task waiting for a human review');
+    expect(await screen.findByTestId('intervention-count')).toHaveTextContent('3 approvals waiting, 1 safety check failed, 1 other item waiting, 1 task waiting for a human review');
+    // The review waiting in GET /attention "work" is the one counted from REVIEW: not counted twice.
   });
 });
 
