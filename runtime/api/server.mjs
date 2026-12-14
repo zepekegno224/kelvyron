@@ -5,6 +5,7 @@
 // from a human web session (passkey or TOTP sign-in) with CSRF protection, and every approval
 // decision needs its own passkey assertion with user verification bound to that decision. The bearer
 // token never authorizes a write. docs/security.md, "Web authentication and decisions".
+import { knownProjects, resolveProject } from '../core/projects-registry.mjs';
 import { createServer } from 'node:http';
 import { attentionItems } from '../core/orchestrator/retry-policy.mjs';
 import { autopilotOf } from '../core/orchestrator/autopilot.mjs';
@@ -94,18 +95,28 @@ function status(rt, capabilities = CAPABILITIES) {
   };
 }
 
+// Multi-project: every project this server knows (runtime/core/projects-registry.mjs), its own first.
+// "served": the folder the server was started in; "current": the project this request acts on.
 function projects(rt) {
-  const p = rt.state.getSingleton('project');
-  if (!p) return [];
-  const profile = rt.state.getSingleton('profile');
-  const types = profile?.classification?.types ?? [];
-  return [{
-    id: rt.paths.projectId, name: String(p.name ?? rt.paths.projectId), root: rt.paths.root, mode: p.mode ?? null,
-    type: types.length === 1 ? types[0] : types.length > 1 ? 'MIXED_PROJECT' : 'UNKNOWN_PROJECT',
-    classificationConfidence: typeof profile?.classification?.confidence === 'number' ? profile.classification.confidence : null,
-    status: p.activeWorkflowRun ? 'ACTIVE' : 'IDLE', objective: p.objective ?? null,
-    activeWorkflowRun: p.activeWorkflowRun ?? null, lastActivityAt: iso(p.updatedAt),
-  }];
+  const known = rt.knownProjects?.() ?? [{ id: rt.paths.projectId, root: rt.paths.root, served: true }];
+  const rows = [];
+  for (const k of known) {
+    let prt = null;
+    try { prt = k.id === rt.paths.projectId ? rt : rt.openProject(k.root); } catch { continue; }
+    const p = prt.state.getSingleton('project');
+    if (!p) continue;
+    const profile = prt.state.getSingleton('profile');
+    const types = profile?.classification?.types ?? [];
+    rows.push({
+      id: k.id, name: String(p.name ?? k.id), root: prt.paths.root, mode: p.mode ?? null,
+      type: types.length === 1 ? types[0] : types.length > 1 ? 'MIXED_PROJECT' : 'UNKNOWN_PROJECT',
+      classificationConfidence: typeof profile?.classification?.confidence === 'number' ? profile.classification.confidence : null,
+      status: p.activeWorkflowRun ? 'ACTIVE' : 'IDLE', objective: p.objective ?? null,
+      activeWorkflowRun: p.activeWorkflowRun ?? null, lastActivityAt: iso(p.updatedAt),
+      served: k.served === true, current: k.id === rt.paths.projectId,
+    });
+  }
+  return rows;
 }
 
 // Annotation summaries carried by every task read model (lists, detail, graph nodes).
@@ -1127,9 +1138,10 @@ export function createApiServer({ root, env = process.env, token, allowedHosts =
   let inFlight = 0;
   const codec = createCursorCodec();
   const viewRuntime = () => createRuntime(root, { env, overrides });
+  let servedReal = root; try { servedReal = realpathSync(root); } catch { /* not created yet */ }
   const web = webOptions.enabled === false ? null : createWebLayer({
     root, env, overrides, clock, log, logLine, safeMessage, options: webOptions,
-    approvalView: (a) => redact(approvalView(approvalAuditRefs(viewRuntime()), a), { env }),
+    approvalView: (a, rt) => redact(approvalView(approvalAuditRefs(rt ?? viewRuntime()), a), { env }),
     missionView: (m) => redact(missionView(m), { env }),
   });
   const ui = uiDir ? createStaticUi(uiDir) : null;
@@ -1167,12 +1179,23 @@ export function createApiServer({ root, env = process.env, token, allowedHosts =
     const meta = sockets.get(req.socket);
     const markAuthed = () => { if (meta) meta.authed = true; };
     const path = url.pathname.slice(API_BASE.length);
+    // Multi-project: the project this request acts on, named by its id (X-Bootstrap-Project; the
+    // "project" query parameter on the event stream, which a browser opens without headers). Only a
+    // project of the registry is opened; without one, the server's own.
+    let projectRoot = root;
+    const named = path === '/events' && url.searchParams.has('project') ? url.searchParams.get('project') : req.headers['x-bootstrap-project'];
+    if (named !== undefined) {
+      const r = resolveProject(root, String(named), env);
+      if (!r) return fail(res, 404, 'PROJECT_NOT_FOUND', 'This server does not know that project.');
+      // The server's own project keeps the folder it was started with (one autopilot per project).
+      projectRoot = r === servedReal ? root : r;
+    }
     const tokenOk = tokenMatches(req.headers.authorization, token);
 
     // Write side and sign-in ceremonies (web-layer.mjs). The bearer token never authorizes a write.
     const webRoute = web?.route(req.method, path) ?? null;
     if (webRoute) {
-      const ctx = { tokenOk, markAuthed, send: (code, body, extra) => send(res, code, body, extra) };
+      const ctx = { tokenOk, markAuthed, projectRoot, send: (code, body, extra) => send(res, code, body, extra) };
       return web.dispatch(webRoute, req, res, url, ctx).catch((e) => {
         if (res.headersSent) { res.destroy(); return; }
         const h = web.errorStatus(e);
@@ -1258,7 +1281,11 @@ export function createApiServer({ root, env = process.env, token, allowedHosts =
     if (inFlight >= LIMITS.maxInFlight) return fail(res, 503, 'BUSY', 'Too many concurrent requests.', { 'Retry-After': '1' });
     inFlight++;
     try {
-      const rt = createRuntime(root, { env, overrides });
+      const rt = createRuntime(projectRoot, { env, overrides });
+      // A signed-in person looking at another project: its autopilot runs from now on.
+      if (session) web?.openProject(projectRoot);
+      rt.knownProjects = () => knownProjects(root, env);
+      rt.openProject = (r) => createRuntime(r, { env, overrides });
       rt.executionHeld = (id) => web?.executionHeld(id) ?? false;
       rt.workflowChain = (id) => web?.chainOf(id) ?? null;
       if (path === '/runtime/status') route = (r) => status(r, web?.capabilities() ?? { ...CAPABILITIES, events: false, approvalDecisions: false, missions: false, webAuth: false, providerConfig: false, taskRuns: false, executionCancel: false, workflowRuns: false });

@@ -1,0 +1,69 @@
+// The projects one server can show (multi-project web UI). A project is known by its protected data
+// directory, <BOOTSTRAP_HOME>/projects/<projectId>/, whose "project-root" file names its folder
+// (written by "bootstrap init" and "bootstrap security relocate"). The home is out of reach of
+// sandboxed agents, but its content is still checked before a folder is opened:
+//   - the directory name is a project id (20 hex characters);
+//   - "project-root" is a small regular file (no link) naming an absolute folder;
+//   - that folder exists, resolves to a real directory, holds a ".bootstrap" directory, and its
+//     project id (the hash of its real path) is the directory name: a file naming another folder
+//     than the one it belongs to is ignored.
+// The server's own project (the folder it was started in) is always first, whatever its layout.
+// A client names a project only by its id; a folder path is never taken from a request.
+import { join, isAbsolute } from 'node:path';
+import { lstatSync, readdirSync, realpathSync, statSync } from 'node:fs';
+import { globalHome, projectId } from './paths.mjs';
+import { readRegularFile } from './util/fs.mjs';
+
+export const PROJECT_ID_RE = /^[0-9a-f]{20}$/;
+const MAX_PROJECTS = 200;
+const MAX_ROOT_FILE = 4096;
+
+function isDir(p) { try { return statSync(p).isDirectory(); } catch { return false; } }
+
+/** The folder a protected directory belongs to, or null when anything does not check out. */
+export function rootOf(home, id) {
+  if (!PROJECT_ID_RE.test(id)) return null;
+  const dir = join(home, 'projects', id);
+  try { const st = lstatSync(dir); if (st.isSymbolicLink() || !st.isDirectory()) return null; } catch { return null; }
+  const r = readRegularFile(join(dir, 'project-root'), { maxBytes: MAX_ROOT_FILE, noFollow: true });
+  if (!r?.buf) return null;
+  const named = r.buf.toString('utf8').trim();
+  if (!named || named.includes('\n') || named.includes('\0') || !isAbsolute(named)) return null;
+  let real;
+  try { real = realpathSync(named); } catch { return null; }
+  if (!isDir(real) || !isDir(join(real, '.bootstrap'))) return null;
+  if (projectId(real) !== id) return null;
+  return real;
+}
+
+/**
+ * The projects this server can show: its own first, then every registered project that checks out,
+ * by id. Returns [{ id, root, served }].
+ */
+export function knownProjects(primaryRoot, env = process.env) {
+  const home = globalHome(env);
+  let primary = primaryRoot;
+  try { primary = realpathSync(primaryRoot); } catch { /* not created yet */ }
+  const out = [{ id: projectId(primary), root: primary, served: true }];
+  const seen = new Set([out[0].id]);
+  let names = [];
+  try { names = readdirSync(join(home, 'projects')).filter((n) => PROJECT_ID_RE.test(n)).sort(); } catch { /* no registry yet */ }
+  for (const id of names) {
+    if (out.length >= MAX_PROJECTS) break;
+    if (seen.has(id)) continue;
+    const root = rootOf(home, id);
+    if (!root) continue;
+    seen.add(id);
+    out.push({ id, root, served: false });
+  }
+  return out;
+}
+
+/** The folder of a project named by a client (its id), or null when this server does not know it. */
+export function resolveProject(primaryRoot, id, env = process.env) {
+  if (typeof id !== 'string' || !PROJECT_ID_RE.test(id)) return null;
+  let primary = primaryRoot;
+  try { primary = realpathSync(primaryRoot); } catch { /* not created yet */ }
+  if (projectId(primary) === id) return primary;
+  return rootOf(globalHome(env), id);
+}

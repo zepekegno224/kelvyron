@@ -52,6 +52,12 @@ Two principals (cycle 2.15):
 - `401` means missing or expired session (`SESSION_REQUIRED`) or a refused sign-in or step-up; `403` a refused origin, intent, CSRF token or policy; `429` the sign-in limiter (5 failures in 15 minutes lock sign-in for 15 minutes; 20 attempts per minute), with `Retry-After`.
 - Agent sessions cannot obtain a web session: `bootstrap web enroll` refuses agent sessions and non-interactive terminals, enrollment also needs the approver passphrase, and mission sandboxes have no network route to the serve port (separate network namespace).
 
+## Projects (multi-project)
+
+One server shows every project of its Bootstrap home (`runtime/core/projects-registry.mjs`). A request names the project it acts on by its id (the 20 hexadecimal characters of the hash of its folder): the `X-Bootstrap-Project` header on every request, or the `project` query parameter on `GET /events` (a browser opens an event stream without headers). Without it, a request acts on the project the server was started in. A project id the server does not know answers `404 PROJECT_NOT_FOUND`; a folder path is never accepted. Reads, web writes, passkey step-ups (a confirmation prepared in one project is refused in another), the autopilot and the event stream all follow the project named. Sessions, passkeys and the decision window belong to the server, not to a project.
+
+`GET /projects` lists every known project, the server's own first. Each item adds `served` (the folder the server was started in) and `current` (the project this request acts on) to the fields below.
+
 ## Read endpoints
 
 List endpoints (`/projects`, `/tasks`, `/workflow-runs`, `/agents`, `/approvals`, `/activity`, `/audit`, `/knowledge`, `/tasks/{id}/history`) return the page envelope described in "Pagination". `/providers` (a small fixed set) still returns a bare array. The frontend mapper also accepts a bare array or `{ "items": [...] }` from an older server and treats it as one complete page.

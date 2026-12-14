@@ -11,6 +11,7 @@ import { selectors, useResource } from '../../hooks/useResource';
 import { StatusBadge } from '../shared/StatusBadge';
 import { visibleText } from '../../utils/visible';
 import { BrandSymbol, PRODUCT_NAME } from './BrandLogo';
+import { ProjectSwitcher } from './ProjectSwitcher';
 
 function useDisclosure() {
   const [open, setOpen] = useState(false);
@@ -70,6 +71,13 @@ export function Header({ onMenu, sidebarOpen, onSearch }: { onMenu: () => void; 
               <span className="hidden sm:inline">{PRODUCT_NAME}</span>
             </Link>
           </li>
+          {/* Multi-project: the project shown, and the switch to another one (not in demo mode). */}
+          {adapter.setProject && (
+            <li className="flex min-w-0 shrink items-center gap-1.5">
+              <ChevronRight aria-hidden className="hidden size-3.5 text-faint/70 sm:block" />
+              <ProjectSwitcher />
+            </li>
+          )}
           <li className="flex min-w-0 items-center gap-1.5">
             <ChevronRight aria-hidden className="hidden size-3.5 text-faint/70 sm:block" />
             <Link to={item.path} aria-current={subPath.length ? undefined : 'page'} className={subPath.length ? 'text-faint transition-colors hover:text-text' : 'font-medium text-text'}>{item.label}</Link>

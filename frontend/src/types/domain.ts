@@ -269,6 +269,10 @@ export interface Project {
   objective: string | null;
   activeWorkflowRun: string | null;
   lastActivityAt: string | null;
+  /** Multi-project: the project the server was started in. */
+  served: boolean;
+  /** Multi-project: the project the page is showing (the one requests act on). */
+  current: boolean;
 }
 
 export interface Task {

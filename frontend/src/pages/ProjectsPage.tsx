@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { runHref } from '../components/control/trace';
+import { useRuntime } from '../app/providers';
 import { Link } from 'react-router-dom';
 import { PROJECT_TYPES, type OperatingMode, type Project, type ProjectType } from '../types/domain';
 import { selectors, useResource } from '../hooks/useResource';
@@ -17,7 +18,7 @@ import { humanize, matches, relativeTime } from '../utils/format';
 const MODES: OperatingMode[] = ['GENERIC_MODE', 'PROJECT_MODE', 'STARTUP_MODE', 'CUSTOM_MODE'];
 
 const columns: Column<Project>[] = [
-  { key: 'name', header: 'Project', sortValue: (p) => p.name, render: (p) => (<div><p className="font-medium">{p.name}</p><p className="font-mono text-[11.5px] text-faint">{p.root}</p></div>) },
+  { key: 'name', header: 'Project', sortValue: (p) => p.name, render: (p) => (<div><p className="flex items-center gap-1.5 font-medium">{p.name}{p.current && <span className="rounded border border-primary/40 px-1 text-[10.5px] font-normal text-primary">shown</span>}{p.served && <span className="rounded border border-border px-1 text-[10.5px] font-normal text-faint">served here</span>}</p><p className="font-mono text-[11.5px] text-faint">{p.root}</p></div>) },
   { key: 'type', header: 'Classification', sortValue: (p) => p.type, render: (p) => <span className="text-muted">{humanize(p.type)}</span>, hideOnMobile: true },
   { key: 'mode', header: 'Mode', sortValue: (p) => p.mode, render: (p) => <span className="font-mono text-xs">{p.mode}</span>, hideOnMobile: true },
   { key: 'status', header: 'Status', sortValue: (p) => p.status, render: (p) => <StatusBadge status={p.status} /> },
@@ -31,6 +32,8 @@ export function ProjectsPage() {
   const [type, setType] = useState<ProjectType | 'ALL'>('ALL');
   const [mode, setMode] = useState<OperatingMode | 'ALL'>('ALL');
   const [selected, select] = useSelection();
+  const { adapter, setProject } = useRuntime();
+  const switchable = Boolean(adapter.setProject);
 
   const filtered = useMemo(() => (projects.data ?? []).filter((p) =>
     matches(query, p.name, p.id, p.root, p.objective) && (type === 'ALL' || p.type === type) && (mode === 'ALL' || p.mode === mode),
@@ -39,7 +42,7 @@ export function ProjectsPage() {
 
   return (
     <>
-      <PageIntro>Workspaces registered with the runtime, with their discovery classification and operating mode. Register new projects with <Mono>bootstrap init</Mono>.</PageIntro>
+      <PageIntro>Workspaces registered with the runtime, with their discovery classification and operating mode. The other pages show one project at a time: switch from the header, or open a project here. Register new projects with <Mono>bootstrap init</Mono>.</PageIntro>
       <div>
         <Card bodyClassName="">
           <Toolbar>
@@ -65,6 +68,14 @@ export function ProjectsPage() {
               <Field label="Active workflow">{current.activeWorkflowRun ? <Link className="text-primary hover:underline" to={runHref(current.activeWorkflowRun)}>{current.activeWorkflowRun}</Link> : 'none'}</Field>
               <Field label="Last activity">{relativeTime(current.lastActivityAt)}</Field>
             </dl>
+            {/* Multi-project: another project of this runtime is opened to see its tasks and runs. */}
+            {switchable && !current.current ? (
+              <div className="space-y-2">
+                <p className="text-[13px] text-muted">The pages show one project at a time. Open this one to see its objectives, tasks, runs and approvals.</p>
+                <button type="button" data-testid="open-project" onClick={() => { select(null); setProject(current.served ? null : current.id); }}
+                  className="h-8 rounded-md bg-primary-strong px-3 text-[13px] font-medium text-on-primary">Show this project</button>
+              </div>
+            ) : (
             <div>
               <p className="mb-1.5 text-xs font-medium text-faint">Tasks</p>
               {tasks.status === 'success' ? (
@@ -76,6 +87,7 @@ export function ProjectsPage() {
                 </ul>
               ) : <p className="text-[13px] text-muted">{tasks.status === 'loading' ? 'Loading tasks...' : 'Tasks unavailable.'}</p>}
             </div>
+            )}
           </DetailPanel>
         )}
       </div>

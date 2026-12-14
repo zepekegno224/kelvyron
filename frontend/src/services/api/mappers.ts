@@ -186,6 +186,9 @@ export function mapProject(raw: unknown): Project {
     status: oneOf(['ACTIVE', 'IDLE', 'ARCHIVED'] as const, r.status, 'IDLE'),
     objective: strOrNull(r.objective), activeWorkflowRun: strOrNull(r.activeWorkflowRun),
     lastActivityAt: strOrNull(r.lastActivityAt ?? r.updatedAt),
+    // Older runtimes serve one project and send neither: it is both.
+    served: r.served === undefined ? true : r.served === true,
+    current: r.current === undefined ? true : r.current === true,
   };
 }
 

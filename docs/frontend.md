@@ -313,6 +313,7 @@ Spacing: 4px grid; cards use 16px padding, sections are 20px apart, table rows a
 Components:
 - Sidebar grouped as Pilot, Plan, Execute, Govern, System, with a 2px accent bar on the active item and the pending approval count.
 - Header: breadcrumbs, a search trigger (Cmd/Ctrl+K) that opens the command palette, runtime health (labelled "Demo runtime" in demo mode, never "online"), notifications, session menu with the theme switch.
+- Projects (multi-project): the pages show one project at a time. The header breadcrumb names it (KELVYRON, the project, the page); with several projects on the runtime it is a menu of the projects (the one the server was started in is marked "served here"), and the Projects page can open one (`src/components/layout/ProjectSwitcher.tsx`). The choice is kept in this browser (`kelvyron.project`, the id only) and sent on every request (`X-Bootstrap-Project`, `?project=` on the event stream). Switching goes back to the top of the current section and rebuilds every page, so nothing of the previous project stays shown. A project the runtime no longer knows falls back to the served one. Not in demo mode, which shows every project at once.
 - Command palette: jumps to any page, and to workflow runs, tasks, approvals, projects and agents present in the loaded data. Arrow keys, Enter, Escape.
 - Metric strip: number first, label, and a sub line with real derived context (blocked, destructive), no decorative charts.
 - Tables: dense rows, sticky header, hover, sortable headers, right aligned numbers, row click opens the detail drawer. Below the md breakpoint the same column definitions render as stacked cards (first column primary, status top right, other columns as labelled fields) with a Sort by control; selection and row opening work the same.
@@ -344,5 +345,5 @@ In live mode with no server, every section shows "Runtime API unavailable" with 
 
 - The Settings page is informational, except desktop notifications (a browser preference: a notification for each new item waiting for a person while the interface is open); provider settings are edited on the Providers page, every other runtime setting stays CLI and config file only.
 - Answering a question a running agent asks is not possible (not supported by the runtime).
-- Usage covers the one project the server serves.
+- Usage covers the project shown.
 - The demo data module is included in the live bundle (it is not loaded unless demo mode is set).

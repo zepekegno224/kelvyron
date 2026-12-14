@@ -7,6 +7,7 @@
 // human session cookie plus a CSRF token bound to that session sent both as a header and a cookie.
 // The bearer token is read-only and never authorizes a write.
 import { openSync, fstatSync, readSync, closeSync, lstatSync, constants as fsConstants } from 'node:fs';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { Autopilot, autopilotOf, setAutopilot } from '../core/orchestrator/autopilot.mjs';
 import { MANDATE_DAYS } from '../core/orchestrator/autonomy.mjs';
 import { join } from 'node:path';
@@ -143,7 +144,12 @@ export function auditToEvent(e, env) {
 // ------------------------------------------------------------------ the layer
 
 export function createWebLayer({ root, env = process.env, overrides = {}, clock = () => Date.now(), log = () => {}, logLine, approvalView, missionView, safeMessage, options = {} }) {
-  const runtime = () => createRuntime(root, { env, overrides });
+  // Multi-project: each request acts on the project it names (resolved by the server from the
+  // registry, never from a client path), kept for the whole request, its awaits included. Sessions,
+  // passkeys and the decision window belong to the server, not to a project.
+  const scope = new AsyncLocalStorage();
+  const here = () => scope.getStore()?.root ?? root;
+  const runtime = () => createRuntime(here(), { env, overrides });
   let cfgRt = null;
   try { cfgRt = runtime(); } catch (e) { log(`web authentication unavailable: ${e?.code ?? 'ERROR'}`); }
   const webCfg = cfgRt?.config.security?.web ?? {};
@@ -378,14 +384,16 @@ export function createWebLayer({ root, env = process.env, overrides = {}, clock 
     const now = clock();
     for (const [k, v] of stepUps) if (v.expiresAt <= now) stepUps.delete(k);
     while (stepUps.size >= WEB.maxStepUps) stepUps.delete(stepUps.keys().next().value);
-    stepUps.set(nonce, entry);
+    stepUps.set(nonce, { ...entry, root: here() });
   }
+  // A step-up is used only in the project it was prepared for.
+  const stepUpOf = (id) => { const p = stepUps.get(id); return p && p.root === here() ? p : null; };
 
   async function decide(s, id, body) {
     if (!decisionsEnabled) throw decisionsOff();
     const d = parseDecision(body, MANDATE_MIN);
     const stepUpId = typeof body.stepUpId === 'string' ? body.stepUpId : '';
-    const p = stepUps.get(stepUpId);
+    const p = stepUpOf(stepUpId);
     stepUps.delete(stepUpId); // single use, whatever happens next
     if (!p || p.session !== s.rec.hash || p.approvalId !== id || p.expiresAt <= clock()) {
       audit('web.step_up.failed', { id, decision: d.decision, reason: 'missing, expired, reused or foreign step-up' });
@@ -433,7 +441,7 @@ export function createWebLayer({ root, env = process.env, overrides = {}, clock 
     if (mandateRun) { try { const st = await runWorkflowWeb(s, mandateRun); workflowResumed = st.status === 'RUNNING' ? mandateRun : null; } catch (e) { audit('web.workflow.resume.failed', { runId: mandateRun, reason: terminalText(String(e?.message ?? e)).slice(0, 200) }); } }
     else if (d.decision === 'APPROVE') workflowResumed = await resumeAfterApproval(id);
     const fresh = runtime().approvals.list().find((x) => x.id === id);
-    return { ...approvalView(fresh), workflowResumed };
+    return { ...approvalView(fresh, runtime()), workflowResumed };
   }
 
   // Phase 7: several pending requests approved with one confirmation. In-process mode only (in
@@ -477,7 +485,7 @@ export function createWebLayer({ root, env = process.env, overrides = {}, clock 
     if (authority.mode !== 'in-process') throw http(409, 'BATCH_UNAVAILABLE', 'With the separate approver identity each request is approved on its own.');
     const b = parseBatch(body);
     const stepUpId = typeof body.stepUpId === 'string' ? body.stepUpId : '';
-    const p = stepUps.get(stepUpId);
+    const p = stepUpOf(stepUpId);
     stepUps.delete(stepUpId);
     if (!p || p.session !== s.rec.hash || p.batch !== b.ids.join(',') || p.expiresAt <= clock()) {
       audit('web.step_up.failed', { ids: b.ids, decision: 'APPROVE', reason: 'missing, expired, reused or foreign batch step-up' });
@@ -517,7 +525,7 @@ export function createWebLayer({ root, env = process.env, overrides = {}, clock 
     const resumed = [];
     for (const id of granted) { const r = await resumeAfterApproval(id); if (r && !resumed.includes(r)) resumed.push(r); }
     const all = runtime().approvals.list();
-    return { decided: granted.map((id) => approvalView(all.find((x) => x.id === id))), workflowsResumed: resumed, ...(failure ? { stopped: failure } : {}) };
+    return { decided: granted.map((id) => approvalView(all.find((x) => x.id === id), runtime())), workflowsResumed: resumed, ...(failure ? { stopped: failure } : {}) };
   }
 
   // ---------------------------------------------------------------- missions
@@ -597,9 +605,19 @@ export function createWebLayer({ root, env = process.env, overrides = {}, clock 
   // looks at the run at once; Stop pauses it (persisted) and aborts its chain here. The periodic
   // pass (options.autopilot, on in "bootstrap serve") also picks up approvals granted with the CLI
   // and resumes runs after a restart.
-  const pilot = new Autopilot({ runtime, clock, onEvent: (e) => { if (e.type === 'paused') audit('web.autopilot.paused', { runId: e.runId, reason: String(e.reason).slice(0, 200) }); } });
-  if (options.autopilot) pilot.start();
-  const chainOf = (runId) => pilot.chainOf(runId);
+  // One autopilot per project: the server's own from the start, another project's from the first
+  // time a signed-in person opens it (openProject) or acts on it.
+  const pilots = new Map();
+  function pilotFor(r = here()) {
+    let p = pilots.get(r);
+    if (p) return p;
+    p = new Autopilot({ runtime: () => createRuntime(r, { env, overrides }), clock, onEvent: (e) => { if (e.type === 'paused') scope.run({ root: r }, () => audit('web.autopilot.paused', { runId: e.runId, reason: String(e.reason).slice(0, 200) })); } });
+    pilots.set(r, p);
+    if (options.autopilot) p.start();
+    return p;
+  }
+  pilotFor(root);
+  const chainOf = (runId) => { for (const p of pilots.values()) { const c = p.chainOf(runId); if (c) return c; } return null; };
   /** Why nothing starts now: a fixed, actionable sentence (no request data echoed). */
   function chainBlocker(rt, runId) {
     const list = rt.tasks.list({ workflowRunId: runId });
@@ -617,8 +635,8 @@ export function createWebLayer({ root, env = process.env, overrides = {}, clock 
     let run; try { run = rt.workflows.getRun(id); } catch (e) { if (e?.code === 'NOT_FOUND') throw http(404, 'NOT_FOUND', 'Workflow run not found.'); throw e; }
     if (rt.config.interaction === 'AGENT_FIRST') throw http(409, 'AGENT_FIRST', 'AGENT_FIRST mode: tasks are claimed by the agent session, not started from the web UI.');
     if (['COMPLETED', 'CANCELLED', 'FAILED'].includes(rt.workflows.refresh(id).status)) throw http(409, 'NOT_STARTABLE', chainBlocker(rt, id) === 'Every task of this run is finished.' ? 'Every task of this run is finished.' : `This run is ${run.status}.`);
-    const st = await pilot.resume(id, `web:${principal}`, { only: id });
-    const chain = pilot.chainOf(id);
+    const st = await pilotFor().resume(id, `web:${principal}`, { only: id });
+    const chain = pilotFor().chainOf(id);
     const fresh = runtime();
     if (chain) {
       return { status: 'RUNNING', runId: id, startedAt: chain.startedAt, readyTaskIds: [], autopilot: st, reason: null };
@@ -629,7 +647,7 @@ export function createWebLayer({ root, env = process.env, overrides = {}, clock 
   function stopWorkflowWeb(s, id) {
     const rt = runtime();
     try { rt.workflows.getRun(id); } catch (e) { if (e?.code === 'NOT_FOUND') throw http(404, 'NOT_FOUND', 'Workflow run not found.'); throw e; }
-    const st = pilot.pause(id, `web:${principal}`, 'paused from the web UI');
+    const st = pilotFor().pause(id, `web:${principal}`, 'paused from the web UI');
     return { status: 'PAUSED', runId: id, startedAt: null, readyTaskIds: [], autopilot: st, reason: null };
   }
   // ---------------------------------------------------------------- objectives (phase 8)
@@ -682,7 +700,7 @@ export function createWebLayer({ root, env = process.env, overrides = {}, clock 
     if (o.agentsDecide) mandateAllowed(rt);
     if (o.agentsDecide && !later) {
       const stepUpId = typeof body.stepUpId === 'string' ? body.stepUpId : '';
-      p = stepUps.get(stepUpId);
+      p = stepUpOf(stepUpId);
       stepUps.delete(stepUpId);
       if (!p || p.session !== s.rec.hash || !p.objective || p.expiresAt <= clock()) {
         audit('web.step_up.failed', { action: 'run.autonomy', reason: 'missing, expired, reused or foreign step-up' });
@@ -777,15 +795,15 @@ export function createWebLayer({ root, env = process.env, overrides = {}, clock 
         const ap = autopilotOf(rt.workflows.getRun(runId));
         if (ap && !ap.enabled) continue;
         if (!ap) setAutopilot(rt, runId, { enabled: true, by: `web:${principal}` });
-        await pilot.tick('approval', { only: runId });
-        if (pilot.chainOf(runId)) return runId;
+        await pilotFor().tick('approval', { only: runId });
+        if (pilotFor().chainOf(runId)) return runId;
       }
     } catch (e) { audit('web.workflow.resume.failed', { approvalId, reason: terminalText(String(e?.message ?? e)).slice(0, 200) }); }
     return null;
   }
 
   /** Whether this server process runs the execution (so it can cancel it). */
-  const holders = () => [...runs, ...pilot.holders()];
+  const holders = () => [...runs, ...[...pilots.values()].flatMap((p) => p.holders())];
   const executionHeld = (id) => holders().some((e) => e.rt.orchestrator?.executions?.holds(id));
 
   function cancelExecution(s, id) {
@@ -838,9 +856,10 @@ export function createWebLayer({ root, env = process.env, overrides = {}, clock 
   // ---------------------------------------------------------------- SSE
 
   const streams = new Set();
-  const auditFile = projectPaths(root, env).audit;
-  let auditOffset = null; let timer = null;
-  const missionsDir = projectPaths(root, env).missions;
+  // Each stream follows the audit log of its project; the offsets are kept per project.
+  const tails = new Map();
+  let timer = null;
+  const tailOf = (r) => { let t = tails.get(r); if (!t) { t = { file: projectPaths(r, env).audit, offset: null }; tails.set(r, t); } return t; };
 
   function writeEvent(st, ev) {
     let json = JSON.stringify(ev);
@@ -860,20 +879,21 @@ export function createWebLayer({ root, env = process.env, overrides = {}, clock 
     if (!streams.size && timer) { clearInterval(timer); timer = null; }
   }
   function tick() {
-    if (auditOffset === null) auditOffset = fileSize(auditFile);
-    const r = readFrom(auditFile, auditOffset, WEB.maxReadPerTick);
-    if (r?.reset) auditOffset = r.size;
-    else if (r && r.buf.length) {
+    for (const pr of new Set([...streams].map((st) => st.root))) {
+      const t = tailOf(pr);
+      if (t.offset === null) t.offset = fileSize(t.file);
+      const r = readFrom(t.file, t.offset, WEB.maxReadPerTick);
+      if (r?.reset) { t.offset = r.size; continue; }
+      if (!r || !r.buf.length) continue;
       const last = r.buf.lastIndexOf(0x0a);
-      if (last >= 0) {
-        const chunk = r.buf.subarray(0, last + 1);
-        auditOffset += chunk.length;
-        for (const line of chunk.toString('utf8').split('\n')) {
-          if (!line.trim()) continue;
-          let e; try { e = JSON.parse(line); } catch { continue; }
-          const ev = auditToEvent(e, env);
-          if (ev) for (const st of streams) writeEvent(st, ev);
-        }
+      if (last < 0) continue;
+      const chunk = r.buf.subarray(0, last + 1);
+      t.offset += chunk.length;
+      for (const line of chunk.toString('utf8').split('\n')) {
+        if (!line.trim()) continue;
+        let e; try { e = JSON.parse(line); } catch { continue; }
+        const ev = auditToEvent(e, env);
+        if (ev) for (const st of streams) if (st.root === pr) writeEvent(st, ev);
       }
     }
     for (const st of streams) {
@@ -897,14 +917,15 @@ export function createWebLayer({ root, env = process.env, overrides = {}, clock 
 
   function openStream(req, res, url, sendHeaders) {
     const keys = [...url.searchParams.keys()];
-    if (keys.some((k) => !['mission', 'after'].includes(k)) || new Set(keys).size !== keys.length) throw http(400, 'VALIDATION', 'Allowed query parameters: mission, after.');
+    // "project" was resolved by the server (it is the scope of this request).
+    if (keys.some((k) => !['mission', 'after', 'project'].includes(k)) || new Set(keys).size !== keys.length) throw http(400, 'VALIDATION', 'Allowed query parameters: mission, after, project.');
     let mission = null;
     const mid = url.searchParams.get('mission');
     if (mid !== null) {
       if (!MISSION_ID.test(mid)) throw http(400, 'VALIDATION', 'Invalid mission id.');
       const rt = runtime();
       if (!rt.state.get('missions', mid)) throw http(404, 'NOT_FOUND', 'Mission not found.');
-      const dir = join(missionsDir, mid);
+      const dir = join(projectPaths(here(), env).missions, mid);
       let dst = null; try { dst = lstatSync(dir); } catch { /* no output yet */ }
       if (dst && (dst.isSymbolicLink() || !dst.isDirectory())) throw http(500, 'INTEGRITY', 'The mission output directory is not a plain directory.');
       const file = join(dir, 'events.jsonl');
@@ -919,7 +940,9 @@ export function createWebLayer({ root, env = process.env, overrides = {}, clock 
     if (streams.size >= WEB.maxStreams) throw http(429, 'TOO_MANY_STREAMS', `At most ${WEB.maxStreams} event streams at once.`, { 'Retry-After': '10' });
     req.socket.setTimeout(0);
     sendHeaders();
-    const st = { res, mission };
+    const st = { res, mission, root: here() };
+    const tl = tailOf(st.root);
+    if (tl.offset === null) tl.offset = fileSize(tl.file);
     streams.add(st);
     st.heartbeat = setInterval(() => { try { res.write(': ping\n\n'); } catch { closeStream(st); } }, WEB.heartbeatMs);
     st.lifetime = setTimeout(() => closeStream(st), WEB.streamLifetimeMs);
@@ -927,7 +950,7 @@ export function createWebLayer({ root, env = process.env, overrides = {}, clock 
     res.write(`retry: 5000\n: bootstrap events, bounded to ${WEB.streamLifetimeMs / 60000} minutes; reconnect after\n\n`);
     req.on('close', () => closeStream(st));
     res.on('error', () => closeStream(st));
-    if (!timer) { if (auditOffset === null) auditOffset = fileSize(auditFile); timer = setInterval(() => { try { tick(); } catch (e) { log(`events tick failed: ${e?.code ?? 'ERROR'}`); } }, WEB.tickMs); timer.unref?.(); }
+    if (!timer) { timer = setInterval(() => { try { tick(); } catch (e) { log(`events tick failed: ${e?.code ?? 'ERROR'}`); } }, WEB.tickMs); timer.unref?.(); }
   }
 
   // ---------------------------------------------------------------- provider configuration
@@ -960,13 +983,13 @@ export function createWebLayer({ root, env = process.env, overrides = {}, clock 
     const binding = configBinding({ change, nonce: ch.nonce, rpId: authority.rpId, issuedAt: new Date(now).toISOString(), notAfter: new Date(notAfter).toISOString() });
     for (const [k, v] of stepUps) if (v.expiresAt <= now) stepUps.delete(k);
     while (stepUps.size >= WEB.maxStepUps) stepUps.delete(stepUps.keys().next().value);
-    stepUps.set(ch.nonce, { session: s.rec.hash, kind: 'config', binding, expiresAt: notAfter });
+    stepUps.set(ch.nonce, { session: s.rec.hash, kind: 'config', binding, expiresAt: notAfter, root: here() });
     return { stepUpId: ch.nonce, binding, publicKey: { challenge: bindingChallenge(binding), rpId: authority.rpId, allowCredentials: creds.map((c) => ({ type: 'public-key', id: c.id })), userVerification: 'required', timeout: STEP_UP_MS } };
   }
 
   function providerConfig(s, body) {
     const stepUpId = typeof body.stepUpId === 'string' ? body.stepUpId : '';
-    const p = stepUps.get(stepUpId);
+    const p = stepUpOf(stepUpId);
     stepUps.delete(stepUpId); // single use
     const rt = runtime();
     requireWritable(rt);
@@ -1057,7 +1080,13 @@ export function createWebLayer({ root, env = process.env, overrides = {}, clock 
     return null;
   }
 
-  async function dispatch(r, req, res, url, { send, markAuthed, tokenOk }) {
+  // The server resolved the project of the request (projectRoot); everything below acts on it.
+  function dispatch(r, req, res, url, ctx) {
+    return scope.run({ root: ctx.projectRoot ?? root }, () => dispatchIn(r, req, res, url, ctx));
+  }
+  /** A signed-in person opened another project: its autopilot runs from now on (as the server's own does). */
+  function openProject(r) { if (r && r !== root) pilotFor(r); }
+  async function dispatchIn(r, req, res, url, { send, markAuthed, tokenOk }) {
     if (r.kind === 'public') {
       if (req.method !== 'GET' && req.method !== 'HEAD') throw http(405, 'METHOD_NOT_ALLOWED', 'Only GET and HEAD are allowed.', { Allow: 'GET, HEAD' });
       return send(200, authStatus(req));
@@ -1133,12 +1162,12 @@ export function createWebLayer({ root, env = process.env, overrides = {}, clock 
   function close() {
     for (const st of [...streams]) closeStream(st);
     for (const e of runs) e.ac.abort();
-    pilot.close();
+    for (const p of pilots.values()) p.close();
     if (timer) clearInterval(timer);
   }
 
   return {
-    route, dispatch, readSession, close, sessions, limiter, authority, streams, runs, providerWritable, executionHeld, chainOf,
+    route, dispatch, openProject, readSession, close, sessions, limiter, authority, streams, runs, providerWritable, executionHeld, chainOf,
     setPort(p) { port = p; },
     report() { let n = 0; try { n = credentials().length; } catch { /* unreadable: reported as none */ } return { decisions: decisionsEnabled, credentials: n, mode: authority.mode, approverDaemonRequired: daemonRequired, storeIntegrity: authority.integrity() }; },
     capabilities: () => ({ events: true, approvalDecisions: decisionsEnabled, missions: true, webAuth: true, agentQuestions: false, usage: true, providerConfig: true, taskRuns: true, executionCancel: true, workflowRuns: true, approverDaemonRequired: daemonRequired }),

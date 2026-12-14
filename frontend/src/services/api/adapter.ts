@@ -181,6 +181,13 @@ export interface RuntimeAdapter {
    * At the acceptance of the delivered work, `tasks` names the tasks the agents redo (their keys).
    */
   requestChanges(runId: string, feedback: string, tasks?: string[]): Promise<void>;
+  /**
+   * Multi-project: chooses the project every request acts on (its id; null: the server's own).
+   * Absent in demo mode. `onProjectLost` is called when the server no longer knows the chosen one.
+   */
+  setProject?(id: string | null): void;
+  readonly currentProject?: string | null;
+  onProjectLost?: (() => void) | null;
   /** Cancels a running AI-provider run held by the serving runtime (POST /executions/{id}/cancel, cycle 2.17). */
   cancelExecution(executionId: string): Promise<TaskExecution>;
   /** Runs of the AI executor, newest first (GET /executions, cycle 2.17). */

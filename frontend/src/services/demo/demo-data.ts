@@ -25,7 +25,8 @@ export const demoRuntimeStatus: RuntimeStatus = {
   checkedAt: at(1),
 };
 
-export const demoProjects: Project[] = [
+// The demo shows every project at once: none is the one a server serves, none is chosen.
+const DEMO_PROJECTS: Omit<Project, 'served' | 'current'>[] = [
   { id: 'billing-api', name: 'Billing API', root: '~/workspaces/billing-api', mode: 'PROJECT_MODE', type: 'SOFTWARE_PROJECT', classificationConfidence: 0.92, status: 'ACTIVE', objective: 'Ship invoice export endpoint', activeWorkflowRun: 'run-sd-0142', lastActivityAt: at(4) },
   { id: 'launch-lab', name: 'Launch Lab', root: '~/workspaces/launch-lab', mode: 'STARTUP_MODE', type: 'STARTUP_PROJECT', classificationConfidence: 0.81, status: 'ACTIVE', objective: 'Validate a B2B scheduling idea', activeWorkflowRun: 'run-sl-0007', lastActivityAt: at(22) },
   { id: 'ops-handbook', name: 'Ops Handbook', root: '~/workspaces/ops-handbook', mode: 'GENERIC_MODE', type: 'DOCUMENTATION_PROJECT', classificationConfidence: 0.88, status: 'IDLE', objective: null, activeWorkflowRun: null, lastActivityAt: at(60 * 26) },
@@ -33,6 +34,7 @@ export const demoProjects: Project[] = [
   { id: 'web-shop', name: 'Web Shop', root: '~/workspaces/web-shop', mode: 'CUSTOM_MODE', type: 'MIXED_PROJECT', classificationConfidence: 0.55, status: 'IDLE', objective: null, activeWorkflowRun: null, lastActivityAt: at(60 * 24 * 6) },
   { id: 'scratch', name: 'Scratch', root: '~/workspaces/scratch', mode: 'GENERIC_MODE', type: 'EMPTY_WORKSPACE', classificationConfidence: null, status: 'IDLE', objective: null, activeWorkflowRun: null, lastActivityAt: null },
 ];
+export const demoProjects: Project[] = DEMO_PROJECTS.map((p) => ({ ...p, served: false, current: false }));
 
 // What each demo task is asked to do (its description), as a breakdown step would write it.
 const OBJECTIVES: Record<string, string> = {

@@ -8,6 +8,8 @@ import {
 
 const MANDATE_MINUTES = 7 * 24 * 60;
 const RUN_ID_RE = /^run-[A-Za-z0-9-]{1,80}$/;
+// A project id: the hash of its folder (runtime/core/paths.mjs).
+const PROJECT_ID_RE = /^[0-9a-f]{20}$/;
 // The key of a task of an objective's breakdown (runtime/core/orchestrator/work-schema.mjs).
 const TASK_KEY_RE = /^[a-z0-9][a-z0-9-]{0,40}$/;
 import type { BatchDecisionBinding, CreatedObjective, ObjectiveBinding, DecidedApproval, WorkflowChainResult, AttentionSummary, MissionActionResult, MissionDetail, Page, PageQuery, ProviderSettings, RuntimeStatus, Session, TaskExecution, UsageReport, WebAuthState } from '../../types/domain';
@@ -46,6 +48,27 @@ export class HttpRuntimeAdapter implements RuntimeAdapter {
   private readonly timeoutMs: number;
   private readonly passkeys: PasskeyClient;
   private csrf: string | null = null;
+  /** Multi-project: the project every request acts on (its id), or null for the server's own. */
+  private project: string | null = null;
+  /** Called when the server no longer knows the chosen project (it falls back to its own). */
+  onProjectLost: (() => void) | null = null;
+
+  get currentProject(): string | null { return this.project; }
+  setProject(id: string | null): void {
+    if (id !== null && !PROJECT_ID_RE.test(id)) throw new OperationUnavailableError('Invalid project id.');
+    this.project = id;
+  }
+  private projectHeader(): Record<string, string> { return this.project ? { 'X-Bootstrap-Project': this.project } : {}; }
+  /** The chosen project is unknown to the server: forget it, tell the page, and refuse this request. */
+  private async projectLost(response: Response): Promise<void> {
+    if (response.status !== 404 || !this.project) return;
+    let body: unknown = null;
+    try { body = await response.clone().json(); } catch { /* not JSON */ }
+    if (obj(obj(body).error).code !== 'PROJECT_NOT_FOUND') return;
+    this.project = null;
+    this.onProjectLost?.();
+    throw new ApiResponseError('This project is no longer known to the runtime: showing the project it serves.', 404, 'PROJECT_NOT_FOUND');
+  }
 
   constructor(private readonly options: HttpAdapterOptions) {
     this.fetchImpl = options.fetchImpl ?? ((...args) => globalThis.fetch(...args));
@@ -67,13 +90,14 @@ export class HttpRuntimeAdapter implements RuntimeAdapter {
     try {
       response = await this.fetchImpl(this.url(path), {
         method: 'POST', credentials: 'same-origin', signal: controller.signal, body: JSON.stringify(body ?? {}),
-        headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-Bootstrap-Intent': intent, ...(session && this.csrf ? { 'X-CSRF-Token': this.csrf } : {}) },
+        headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-Bootstrap-Intent': intent, ...(session && this.csrf ? { 'X-CSRF-Token': this.csrf } : {}), ...this.projectHeader() },
       });
     } catch {
       throw new ApiUnavailableError('The runtime did not answer. Nothing was changed.', path);
     } finally {
       clearTimeout(timer);
     }
+    await this.projectLost(response);
     let raw: unknown = null;
     try { raw = await response.json(); } catch { /* not JSON */ }
     if (!response.ok) {
@@ -106,7 +130,7 @@ export class HttpRuntimeAdapter implements RuntimeAdapter {
       response = await this.fetchImpl(this.url(path), {
         ...init,
         credentials: 'same-origin',
-        headers: { Accept: 'application/json', ...(init.body ? { 'Content-Type': 'application/json' } : {}), ...init.headers },
+        headers: { Accept: 'application/json', ...(init.body ? { 'Content-Type': 'application/json' } : {}), ...init.headers, ...this.projectHeader() },
         signal: controller.signal,
       });
     } catch {
@@ -117,6 +141,7 @@ export class HttpRuntimeAdapter implements RuntimeAdapter {
     } finally {
       clearTimeout(timer);
     }
+    await this.projectLost(response);
     if (response.status === 401) throw new ApiAuthError('Your session is missing or expired. Sign in again through the runtime.', 401);
     if (response.status === 403) throw new ApiAuthError('The runtime refused this request for your session.', 403);
     if (gap && response.status === 404) {
@@ -529,7 +554,9 @@ export class HttpRuntimeAdapter implements RuntimeAdapter {
       .then((status) => {
         if (closed) return;
         if (!status.capabilities.events) return onState('unsupported');
-        inner = connectEventStream(this.url(`/events${query}`), onEvent, onState, this.options.eventSourceFactory);
+        // A browser opens an event stream without headers: the project goes in the query.
+        const withProject = this.project ? `${query}${query ? '&' : '?'}project=${encodeURIComponent(this.project)}` : query;
+        inner = connectEventStream(this.url(`/events${withProject}`), onEvent, onState, this.options.eventSourceFactory);
       })
       .catch(() => !closed && onState('unsupported'));
     return { close: () => { closed = true; inner?.close(); onState('closed'); } };
