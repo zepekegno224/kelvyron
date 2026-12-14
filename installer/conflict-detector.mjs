@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Inspects target files before any change: existence, ownership (Bootstrap block or user content),
 // parse validity and conflicts with the planned strategy.
 import { existsSync, readFileSync, statSync } from 'node:fs';

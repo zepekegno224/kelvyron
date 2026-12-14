@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 import { useState, type ReactNode } from 'react';
 import { PlugZap } from 'lucide-react';
 import { isBackendGap } from '../../services/api/errors';

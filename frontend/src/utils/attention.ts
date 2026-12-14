@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 import type { Approval, AttentionSummary, AttentionWorkItem, SecurityCapability, SecurityReport } from '../types/domain';
 
 export interface Attention {

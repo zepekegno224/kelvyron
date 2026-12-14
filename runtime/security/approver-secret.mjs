@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Human approver passphrase (audit N-05). Terminal detection and environment markers do not prove
 // that a human is present: an unconfined agent can unset markers and fake a terminal (script(1)).
 // Protected decisions therefore require a passphrase that only the human knows. It is stored as a

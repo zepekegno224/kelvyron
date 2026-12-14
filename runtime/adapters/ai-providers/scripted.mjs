@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Deterministic TEST DOUBLE. Not an AI provider. It replays responses from a JSON script file and is
 // only registered when BOOTSTRAP_ENABLE_SCRIPTED_PROVIDER=1. Used by the automated test suite to
 // exercise orchestration paths without network access. Reports always label it "scripted".

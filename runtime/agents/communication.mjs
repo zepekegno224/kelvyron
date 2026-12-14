@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Structured agent communication. Messages are typed, validated and persisted; free text is only
 // carried inside a typed envelope.
 import { newId, now } from '../core/util/ids.mjs';

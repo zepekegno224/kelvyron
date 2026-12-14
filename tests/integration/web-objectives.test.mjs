@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Phase 8: objectives started from the web UI (runtime/api/web-layer.mjs).
 // - POST /objectives creates the run of an objective. With agentsDecide the person also grants the
 //   autonomy mandate of the run, confirmed with the passkey (a binding holding the SHA-256 of the

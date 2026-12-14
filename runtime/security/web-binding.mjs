@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // What a web approval decision signs. Shared by the API server (which builds and checks it), the
 // approval daemon (which recomputes it from the grant it is asked to sign) and the browser (which
 // recomputes the digest before asking the authenticator, frontend/src/services/auth/webauthn.ts).

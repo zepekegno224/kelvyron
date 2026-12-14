@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // The projects one server can show (multi-project web UI). A project is known by its protected data
 // directory, <BOOTSTRAP_HOME>/projects/<projectId>/, whose "project-root" file names its folder
 // (written by "bootstrap init" and "bootstrap security relocate"). The home is out of reach of

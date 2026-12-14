@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Autopilot (runtime/core/orchestrator/autopilot.mjs): persisted per run, on by default for new runs,
 // advanced by a supervisor that picks up approvals granted on any channel and runs left after a
 // restart; paused at the run budget, after repeated chains without progress, and by a person; inert

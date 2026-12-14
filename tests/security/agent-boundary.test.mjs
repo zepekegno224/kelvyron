@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Adversarial tests of the agent trust boundary, with REAL process isolation: a hostile agent
 // (tests/fixtures/hostile-agent.mjs) is launched by Bootstrap as an ordinary agent mission, under
 // the same system user and the same sandbox as Claude Code or Codex, and tries to read the keys,

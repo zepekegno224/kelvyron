@@ -23,6 +23,9 @@
 // Options: --yes (no questions, defaults), --project DIR (serve that folder's project by default), --port N,
 // --approver simple|daemon, --no-service, --no-build, --bin-dir DIR, --dry-run, --force.
 // Never: sudo, editing shell rc files, touching ~/.claude or ~/.codex, deleting BOOTSTRAP_HOME.
+
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync, mkdirSync, statSync, readdirSync, renameSync, chmodSync, copyFileSync, unlinkSync, accessSync, constants } from 'node:fs';
 import { join, resolve, dirname, delimiter } from 'node:path';

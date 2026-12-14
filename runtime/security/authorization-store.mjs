@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Persistent approval store. Every record is HMAC-signed with a key kept in the user's global
 // Bootstrap home (mode 0600), outside the project, so edits to the project file by a process that
 // cannot read that key are detected. This protects integrity; it does NOT prove human identity.

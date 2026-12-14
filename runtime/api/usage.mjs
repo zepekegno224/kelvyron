@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // GET /usage (cycle 2.15): token and cost consumption from the usage ledger (ResourceManager), per
 // provider, project, task, mission, model or day, with budgets against actuals.
 //

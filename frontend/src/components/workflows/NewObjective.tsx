@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Fingerprint, Plus, ShieldAlert, Sparkles } from 'lucide-react';

@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // TEST AGENT used by the automated suite through the generic command agent provider. It reads the
 // mission prompt from stdin, performs a real file change, and reports a result block. Behavior is
 // selected with TEST_AGENT_MODE: ok | out-of-scope | no-result | fail.

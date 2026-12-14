@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Configurable task prioritization. Factors are 0-5 scales; weights are configurable. A priority
 // locked by a human (priority.locked) is never recomputed and cannot be changed by AI input.
 export const DEFAULT_WEIGHTS = Object.freeze({ businessImpact: 3, technicalImportance: 2, urgency: 3, risk: 2, effort: 1, criticalPath: 2, resourceAvailability: 1 });

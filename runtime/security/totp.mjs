@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // TOTP (RFC 6238 over RFC 4226 HOTP), node:crypto only. Opt-in login fallback for the web UI,
 // always combined with the approver passphrase. A TOTP code cannot bind the content of a decision,
 // so a TOTP session can never decide an approval (that needs a passkey step-up).

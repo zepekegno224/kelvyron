@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Test worker: tries to take the workspace lock until it succeeds, holds it, reports the interval.
 // argv: workspace holdMs [crash]
 import { tryLockWorkspace } from '../../runtime/security/workspace-lock.mjs';

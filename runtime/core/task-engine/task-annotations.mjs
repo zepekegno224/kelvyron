@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Task annotations: due date, comments and decisions, per acceptance criterion status, and the link
 // between a blocked task and the approval request it waits for. All fields are optional on stored
 // tasks: a task written before they existed simply has none (backward compatible, never an error).

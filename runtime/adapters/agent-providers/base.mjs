@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Agent Execution Provider contract, shared by Claude Code, Codex and configured command agents.
 // Providers launch an external agent to carry out a mission and report what happened. They never
 // decide success: Bootstrap validates the result independently. Capabilities are declared

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // DEMO ADAPTER. Isolated from production services. Serves static demonstration data,
 // never executes operations and never emits a fake live event stream.
 import type { ConnectionState, EventSubscription, RuntimeAdapter, UsageQuery } from '../api/adapter';

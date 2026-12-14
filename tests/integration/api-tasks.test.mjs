@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Task detail, history and dependency graph endpoints of the read-only HTTP API
 // (runtime/api/server.mjs): shapes, dependencies both ways, id validation, bounds, no secrets.
 import { test, before, after } from 'node:test';

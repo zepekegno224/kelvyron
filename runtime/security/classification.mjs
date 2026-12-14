@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Execution security classes and the operation catalog. Unknown operations default to SENSITIVE.
 export const CLASSES = Object.freeze({
   READ_ONLY: 'READ_ONLY', LOCAL_WRITE: 'LOCAL_WRITE', SENSITIVE: 'SENSITIVE', DESTRUCTIVE: 'DESTRUCTIVE', EXTERNAL: 'EXTERNAL',

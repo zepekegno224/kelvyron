@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 import { memo, useCallback, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { FileText, Layers } from 'lucide-react';
 import type { TaskGraph, TaskGraphNode } from '../../../types/domain';

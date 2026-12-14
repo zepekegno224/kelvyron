@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // The 15 acceptance scenarios required by the specification, exercised through the real CLI.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

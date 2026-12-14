@@ -2,7 +2,7 @@
 
 A provider-neutral orchestration and governance runtime for AI models, coding agents, software projects, business operations and startup creation.
 
-Bootstrap is the orchestrator. AI providers (Anthropic, OpenAI, Gemini, Ollama) supply intelligence, agent execution providers (Claude Code, Codex, any configured CLI agent) carry out missions, and every protected action goes through one deterministic Execution Guard backed by human approvals.
+Bootstrap is the orchestrator. AI providers (Anthropic, OpenAI, Gemini, xAI, Ollama) supply intelligence, agent execution providers (Claude Code, Codex, any configured CLI agent) carry out missions, and every protected action goes through one deterministic Execution Guard backed by human approvals.
 
 Status of every capability, with its verification result, is in [docs/implementation-status.md](docs/implementation-status.md).
 
@@ -72,12 +72,26 @@ This adds a skill, a PreToolUse guard hook (merged into `.claude/settings.json`)
 ## Tests
 
 ```bash
-npm test              # 522 tests, no network; security tests need bubblewrap (SKIP otherwise)
-npm run test:live     # opt-in live runs: BOOTSTRAP_LIVE_CLAUDE=1, BOOTSTRAP_LIVE_CODEX=1
+npm test              # 614 tests, no network; security tests need bubblewrap (SKIP otherwise)
+npm run test:live     # opt-in live runs: BOOTSTRAP_LIVE_CLAUDE=1, BOOTSTRAP_LIVE_CODEX=1, XAI_API_KEY
 ```
 
 The automated suite uses a clearly labeled scripted test double for AI responses and a small test agent CLI for agent missions. Real-provider behavior is verified only by the live tests; see the status document for what was actually run.
 
 ## Documentation
 
-[Architecture](docs/architecture.md) · [Installation](docs/installation.md) · [Governance](docs/governance.md) · [Security](docs/security.md) · [Agents](docs/agent-reference.md) · [Providers](docs/provider-reference.md) · [Runtime](docs/runtime-reference.md) · [Startup mode](docs/startup-mode.md) · [CLI](docs/cli-reference.md) · [Migration](docs/migration-v2-to-v2.1.md) · [Implementation status](docs/implementation-status.md)
+[Architecture](docs/architecture.md) · [Installation](docs/installation.md) · [Governance](docs/governance.md) · [Security](docs/security.md) · [Agents](docs/agent-reference.md) · [Providers](docs/provider-reference.md) · [Runtime](docs/runtime-reference.md) · [Startup mode](docs/startup-mode.md) · [CLI](docs/cli-reference.md) · [Migration](docs/migration-v2-to-v2.1.md) · [Implementation status](docs/implementation-status.md) · [Publishing](docs/publishing.md)
+
+## Contributing
+
+Contributions are welcome: read [CONTRIBUTING.md](CONTRIBUTING.md) first. Every commit is signed off under the [Developer Certificate of Origin](https://developercertificate.org/) (`git commit -s`). Be respectful: [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md). Report vulnerabilities privately: [SECURITY.md](SECURITY.md).
+
+## License
+
+Copyright (C) 2026 Moussa Traore and the KELVYRON authors ([AUTHORS.md](AUTHORS.md)).
+
+KELVYRON is free software: you can redistribute it and/or modify it under the terms of the GNU Affero General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version. It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See [LICENSE](LICENSE) for the full text.
+
+Running a modified version for others over a network (the web UI) obliges you to offer them its source (AGPL-3.0 section 13): set `repository` in `package.json` to where your modified source is published, and the web UI shows a "Source code" link to it on every page, the sign-in page included.
+
+The KELVYRON name and logos are not covered by this license: see [TRADEMARKS.md](TRADEMARKS.md). Third-party components and their licenses: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

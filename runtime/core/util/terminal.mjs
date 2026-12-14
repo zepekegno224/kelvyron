@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Terminal-safe output (audit A410-03). Runtime text can carry agent- or user-written content
 // (task titles, acceptance criteria, comments, provider output). Before it reaches a terminal,
 // characters that a terminal may interpret instead of display are neutralized: C0 controls other

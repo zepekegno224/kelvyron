@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Web decisions in daemon mode (cycle 2.15): the approval daemon owns the passkeys, issues every
 // challenge and verifies every assertion itself; a grant is signed only after the daemon checked a
 // passkey proof over exactly that grant. The daemon runs as the SAME user here (separate identity

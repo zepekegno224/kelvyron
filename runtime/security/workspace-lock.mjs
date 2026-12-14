@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Inter-process workspace lock (audit N-04). One writing mission per workspace across every
 // Bootstrap process of this user, whatever its BOOTSTRAP_HOME. The lock is a file created with
 // O_EXCL (atomic) in a per-user directory under /tmp, keyed by the workspace's real path.

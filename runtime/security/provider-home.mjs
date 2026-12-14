@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Per-mission provider home and environment (audit findings V-03, V-05, V-06). Shared by every
 // Agent Execution Provider: an adapter only DECLARES its needs through isolationProfile():
 //   { egress: [hosts], env: [variable names passed through when set on the host],

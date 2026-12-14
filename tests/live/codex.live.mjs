@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // LIVE test: real missions executed by the real Codex CLI through the runtime (NOT a mock).
 // Not part of "npm test". It uses your existing Codex login and may incur usage.
 // Run explicitly: BOOTSTRAP_LIVE_CODEX=1 node --test tests/live/codex.live.mjs

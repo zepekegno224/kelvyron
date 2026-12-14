@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Shared steps for the LIVE agent CLI tests (real Claude Code / real Codex, not mocks).
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Web authentication and approval decisions (cycle 2.15, runtime/api/web-layer.mjs, web-auth.mjs,
 // security/webauthn.mjs). A software authenticator (tests/fixtures/soft-authenticator.mjs) builds
 // real ES256/Ed25519 assertions; no browser and no real authenticator are involved. In-process

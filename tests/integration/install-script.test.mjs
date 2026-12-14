@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // scripts/install.mjs (user-level installer): never overwrites what it did not write, merges the
 // global config with a backup, is idempotent, and uninstalls only its own files. Runs in a temp HOME
 // with systemctl disabled (BOOTSTRAP_INSTALL_NO_SYSTEMCTL=1): no real service, no real ~/.bootstrap.

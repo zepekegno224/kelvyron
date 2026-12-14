@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Evidence-based project classification with confidence. Multiple classifications are allowed.
 import { extname, basename } from 'node:path';
 import { DOC_EXT, OFFICE_EXT } from './detectors.mjs';

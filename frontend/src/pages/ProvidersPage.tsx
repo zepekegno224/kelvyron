@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 import type { Provider } from '../types/domain';
 import { selectors, useResource } from '../hooks/useResource';
 import { Card, Field, Mono } from '../components/shared/Card';

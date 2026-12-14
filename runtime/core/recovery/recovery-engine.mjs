@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Recovery Engine: detects interrupted executions (dead owner process or expired lease), returns
 // tasks to a safe state within their retry budget, marks interrupted missions and operations, and
 // reports what it did. It never re-runs a completed external operation (see IdempotencyStore).

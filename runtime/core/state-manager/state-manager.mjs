@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Canonical persistent state. One JSON document per collection under .bootstrap/state, written
 // atomically, guarded by a cross-process lock, schema-validated, revisioned and checksummed.
 // Checkpoints are full snapshots that can be listed, verified and restored.

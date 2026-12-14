@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Minimal JSON Schema validator (draft-07 subset) with no external dependencies.
 // Supported: type, required, properties, additionalProperties(false|schema), enum, const,
 // items, minItems, minLength, maxLength, pattern, minimum, maximum, format(date-time), oneOf, $ref (local #/definitions).

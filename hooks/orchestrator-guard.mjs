@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Shared git hook entry point: node hooks/orchestrator-guard.mjs <pre-commit|commit-msg|pre-push> [args]
 // Exit code 0 allows the git operation; non-zero blocks it.
 import { join, dirname } from 'node:path';

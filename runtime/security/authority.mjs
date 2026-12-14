@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Authority hierarchy. Lower number = higher authority. AI recommendations rank last and can never
 // override a directive from a higher level.
 export const AUTHORITY = Object.freeze({

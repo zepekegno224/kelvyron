@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Generates docs/cli-reference.md from the CLI command table so the reference matches the code.
 import { writeFileSync } from 'node:fs';
 import { COMMANDS } from '../runtime/cli/commands/index.mjs';

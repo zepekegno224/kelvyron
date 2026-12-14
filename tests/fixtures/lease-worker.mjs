@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Test worker (Cycle 2.15): takes the workspace lease exactly as MissionService does
 // (acquireWorkspaceLease: per-user lock plus the workspace writer lock), with the BOOTSTRAP_HOME
 // and BOOTSTRAP_LOCK_DIR of its own environment, holds it, and reports the interval.

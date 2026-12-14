@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Agent execution lifecycle: mission creation, provider selection, health and authentication
 // checks, authorization, execution with live event monitoring, result collection, independent
 // verification, persistence, audit, continuation and cancellation. Success is never reported on

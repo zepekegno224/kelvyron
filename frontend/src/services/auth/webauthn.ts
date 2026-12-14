@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Browser side of the web sign-in and decision step-up (docs/security.md, "Web authentication and
 // decisions"). No dependency: base64url, the canonical JSON the runtime uses (sorted keys), the
 // SHA-256 digest of a decision binding through SubtleCrypto, and the conversion between the JSON

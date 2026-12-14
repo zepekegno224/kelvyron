@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Autopilot: workflow runs that advance by themselves (docs/autopilot.md).
 //
 // The setting is persisted on the run (run.autopilot), so it survives restarts and is honored

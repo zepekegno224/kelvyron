@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Human authentication for the web UI served by `bootstrap serve` (docs/security.md, "Web
 // authentication and decisions"): server-side sessions, CSRF tokens, login rate limiting and the
 // two web authorities that hold the passkey public keys.

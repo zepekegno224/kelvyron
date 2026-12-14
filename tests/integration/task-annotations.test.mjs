@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Task annotations (due date, comments and decisions, acceptance criterion status, approval link):
 // CLI writes through the execution guard and audit log, read-only exposure over the HTTP API, input
 // validation, bounds, secret redaction and backward compatibility, on both storage backends.

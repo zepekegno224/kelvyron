@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Codex ChatGPT-login credential copy (live failure 2026-12-13): Codex 0.177.3 refuses an auth.json
 // without tokens.refresh_token ("failed to deserialize CLI auth", reported by `codex exec` as "Not
 // logged in"), so the minimal copy keeps the field with an empty value instead of deleting it. The

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Pure functions for the cross-cutting task view: dependency graph building (same rules as
 // GET /tasks/graph and GET /tasks/{id}, used by the demo adapter), cycle detection, a layered DAG
 // layout for the SVG graph, upstream and downstream paths, and the "why is it blocked" explanation.

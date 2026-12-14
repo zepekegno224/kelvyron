@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Approval broker: the only channel from a sandboxed agent back to Bootstrap's governance.
 // One broker per mission, served by the orchestrating process (outside the sandbox) on a Unix
 // socket in a private 0700 directory that is bind-mounted into the sandbox.

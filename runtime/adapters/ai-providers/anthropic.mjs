@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 import { AIProvider, httpJson, streamLines, ProviderError } from './base.mjs';
 
 const VERSION_HEADER = '2023-06-01';

@@ -4,3 +4,7 @@ node_modules/
 .playwright-mcp/
 frontend/dist/
 *.tsbuildinfo
+.env
+.env.*
+*.key
+*.pem

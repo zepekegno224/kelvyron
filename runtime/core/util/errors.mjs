@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Structured error type shared by every module. Codes are stable and map to CLI exit codes.
 export const EXIT_CODES = Object.freeze({
   OK: 0, ERROR: 1, USAGE: 2, VALIDATION: 3, UNAUTHORIZED: 4, NOT_FOUND: 5,

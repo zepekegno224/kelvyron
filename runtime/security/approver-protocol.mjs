@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Separate approver identity: wire protocol and signed token format shared by the approval daemon
 // (bootstrap-approverd, runs as its own system user) and the orchestrator runtime (runs as the user).
 //

@@ -1,8 +1,11 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 import { attentionFromSummary } from '../../utils/attention';
 import { NavLink } from 'react-router-dom';
 import { NAV_GROUPS, SIDEBAR_ITEMS } from '../../app/navigation';
 import { useResource, selectors } from '../../hooks/useResource';
 import { BrandLogo, BrandSymbol, PRODUCT_NAME } from './BrandLogo';
+import { LICENSE_ID, SOURCE_URL } from '../../app/source';
 
 /**
  * Primary navigation. `compact` (the control room) collapses it to an icon rail on wide screens so
@@ -66,6 +69,11 @@ export function Sidebar({ open, onNavigate, compact = false }: { open: boolean; 
         <span>{PRODUCT_NAME} runtime</span>
         <span className="font-mono text-[11px]">{status.status === 'success' ? `v${status.data.version}` : ''}</span>
       </div>
+      {/* AGPL-3.0 section 13: the source of the version in use is offered to every user. */}
+      <p className={`px-4 pb-3 text-[11px] text-faint ${compact ? 'lg:hidden' : ''}`} data-testid="license-notice">
+        Free software, <span className="font-mono">{LICENSE_ID}</span>
+        {SOURCE_URL && <>{' · '}<a className="underline hover:text-muted" href={SOURCE_URL} target="_blank" rel="noopener noreferrer">Source code</a></>}
+      </p>
     </aside>
   );
 }

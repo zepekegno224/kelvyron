@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Workspaces: every project of the runtime has its own address (/p/<id>/...), and the pages under it
 // read and act on that project only. The adapter names it on every request (X-Bootstrap-Project) and
 // on the event stream (?project=). "/" lists the projects; an address without a project (an old

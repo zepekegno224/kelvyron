@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 # Installs the dedicated bubblewrap copy and the bootstrap_bwrap AppArmor profile that let Codex
 # start its own bubblewrap sandbox inside Bootstrap's sandbox. See docs/security.md,
 # "Codex nested sandbox (dedicated AppArmor profile)".

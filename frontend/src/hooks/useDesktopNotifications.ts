@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 import { useEffect, useRef } from 'react';
 import type { AttentionSummary, Project } from '../types/domain';
 import { WORK_KIND_LABEL } from '../utils/attention';

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 import type { ReactNode } from 'react';
 import type { ResourceState } from '../../hooks/useResource';
 import { ErrorState, Loading } from './states';

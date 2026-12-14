@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 import { Eye, FilePen, Globe, KeyRound, Trash2, type LucideIcon } from 'lucide-react';
 import type { Approval, ApprovalClass } from '../../types/domain';
 import { humanize, relativeTime } from '../../utils/format';

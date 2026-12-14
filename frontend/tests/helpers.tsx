@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 import { render } from '@testing-library/react';
 import { vi } from 'vitest';
 import { App } from '../src/app/App';

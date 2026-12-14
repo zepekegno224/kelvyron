@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 import { AIProvider, httpJson, streamLines, ProviderError } from './base.mjs';
 
 // The OpenAI chat completions API. Providers with a compatible API (xai.mjs) extend this class with

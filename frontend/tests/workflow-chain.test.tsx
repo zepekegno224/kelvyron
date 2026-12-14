@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Autopilot of a run ("Turn autopilot on" / "Pause autopilot") and the automatic resumption after a web
 // approval: mappers, adapter calls and the run page control. Backend is a route table.
 import { describe, expect, it, vi } from 'vitest';

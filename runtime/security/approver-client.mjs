@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Runtime side of the separate approver identity (security.approver.mode = "daemon").
 //
 // The runtime holds only the daemon's public key. It verifies every grant before honouring it and

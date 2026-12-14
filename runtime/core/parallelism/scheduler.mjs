@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Adaptive parallelism. Decides which ready tasks may run together and how they are isolated.
 // Rules: never exceed maxConcurrency (default 5, an upper bound not a target); tasks that touch the
 // same files, or that both write to the working tree without declared files, never run concurrently

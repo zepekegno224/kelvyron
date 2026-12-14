@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // AI Provider contract. Every adapter exposes identity, version, capabilities (detected, never
 // assumed), configuration status, health, model discovery and generate(). Errors are normalized
 // to ProviderError with a kind and a retryable flag.

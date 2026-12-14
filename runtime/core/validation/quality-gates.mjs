@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Quality gates. Gates come from configuration (qualityGates.gates) and from the task itself.
 // A task whose mandatory gates do not PASS cannot be COMPLETED (enforced by the Task Engine)
 // unless a human records an exception through a trusted approval.

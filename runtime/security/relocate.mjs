@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Moves a project's protected Bootstrap data (state, approvals, audit log, missions, checkpoints)
 // from the legacy workspace layout (<root>/.bootstrap) to the protected directory under
 // BOOTSTRAP_HOME, out of reach of sandboxed agents. Human-only (see the CLI command).

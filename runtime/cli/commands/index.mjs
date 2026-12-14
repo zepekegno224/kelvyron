@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 import { coreCommands } from './core.mjs';
 import { workCommands } from './work.mjs';
 import { governanceCommands } from './governance.mjs';

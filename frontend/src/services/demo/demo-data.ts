@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // DEMONSTRATION DATA. Not produced by a Bootstrap Runtime.
 // Shapes follow schemas/*.schema.json; agent ids, workflow ids, provider ids and security
 // capability names mirror the real runtime. Values (counts, times, outcomes) are illustrative.

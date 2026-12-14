@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // xAI API (Grok models). The API is compatible with OpenAI chat completions: same request, response,
 // tool calls and json_schema structured output. Differences handled here: the destination, the key
 // variable (XAI_API_KEY), models that do not generate text (image and video generation) left out of

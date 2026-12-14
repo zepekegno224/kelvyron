@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Agent Registry: discovery of contracts (built-in + project custom), registration, selective
 // activation, lifecycle transitions, capability matching, workload-aware assignment and scope checks.
 import { readdirSync, existsSync, statSync } from 'node:fs';

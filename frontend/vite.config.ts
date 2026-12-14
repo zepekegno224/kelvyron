@@ -1,7 +1,19 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 /// <reference types="vitest/config" />
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
+import rootPackage from '../package.json';
+
+// AGPL-3.0 section 13: people who use the web UI over a network are offered the source of the
+// version they use. The link comes from "repository" in the root package.json: whoever runs a
+// modified version sets it to where their modified source is published. https only.
+function sourceUrl(pkg: { repository?: string | { url?: string } }): string {
+  const raw = typeof pkg.repository === 'string' ? pkg.repository : pkg.repository?.url ?? '';
+  const url = raw.replace(/^git\+/, '').replace(/\.git$/, '');
+  try { return new URL(url).protocol === 'https:' ? url : ''; } catch { return ''; }
+}
 
 // Live mode: point the dev proxy at a running `bootstrap serve` with BOOTSTRAP_API_TARGET.
 // Reads accept the bearer token (BOOTSTRAP_HOME/api/token). The proxy adds it from
@@ -15,6 +27,7 @@ const apiToken = env.BOOTSTRAP_API_TOKEN?.trim();
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  define: { __KELVYRON_SOURCE_URL__: JSON.stringify(sourceUrl(rootPackage as { repository?: string | { url?: string } })) },
   // The dev server listens on loopback only, and the token is added only to requests the browser
   // marks as coming from this page (Sec-Fetch-Site: same-origin). A request from another local
   // process without that header reaches the API without the token (audit A48-03). A local process

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Client-side cursor paging with the same sort orders as the API (runtime/api/server.mjs, LISTS).
 // Used by the demo adapter so demo mode exercises the same "Load more" flow as live mode.
 import type { ActivityEvent, Approval, Page, PageQuery, Task, WorkflowRun } from '../../types/domain';

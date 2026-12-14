@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Generic agent provider for any CLI agent. No CLI conventions are assumed: the configuration states
 // the command, argument template and how the mission prompt is delivered ({prompt} placeholder or
 // stdin), plus the capabilities it supports. Anything not declared is reported as unsupported.

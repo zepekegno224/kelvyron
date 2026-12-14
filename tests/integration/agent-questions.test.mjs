@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Agent questions: an agent that cannot go on without a decision of the person stops and asks
 // ("question" in its result block). The task waits, BLOCKED, with the question shown in the task and
 // in what needs attention; the person answers from the web (or "bootstrap task answer"), and the

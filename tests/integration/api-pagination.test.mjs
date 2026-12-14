@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Cursor pagination of the read-only HTTP API (runtime/api/server.mjs, docs/frontend-api-contract.md):
 // complete and duplicate-free walks over more than 2000 items, stable order with concurrent inserts,
 // strict limit and cursor validation, the complete /attention summary, auth and secret hygiene.

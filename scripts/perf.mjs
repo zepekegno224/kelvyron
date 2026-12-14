@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Load and endurance (soak) testing for the runtime, with the scripted AI provider so results
 // measure Bootstrap itself, not a model. Usage:
 //   node scripts/perf.mjs load            sized scenarios with thresholds (exit 1 on breach)

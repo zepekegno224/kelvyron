@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Local store of the web UI authentication (in-process approver mode): passkey public keys, the
 // optional TOTP secret, the one-time enrollment code (hashed) and the session revocation epoch.
 //

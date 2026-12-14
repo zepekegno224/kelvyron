@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 import { runtime } from './util.mjs';
 import { Installer } from '../../../installer/installer.mjs';
 import { planMigration, applyMigration, rollbackMigration } from '../../../installer/migration/migration.mjs';

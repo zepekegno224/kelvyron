@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Control center endpoints of the read-only HTTP API (runtime/api/server.mjs): workflow definition,
 // mission index and log, deliverables index, detail and version content. Auth, id validation,
 // bounds, size caps, path confinement, redaction and 404s.

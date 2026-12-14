@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // xAI provider (Grok models) against a fake local server: no real key, no network. The live test is
 // tests/live/xai.live.mjs.
 import { test } from 'node:test';

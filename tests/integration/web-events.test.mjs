@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // GET /api/v1/events (cycle 2.15): authenticated, bounded server-sent events of redacted audit and
 // mission output; and the mission sandbox has no network route to the serve port.
 import { test, before, after } from 'node:test';

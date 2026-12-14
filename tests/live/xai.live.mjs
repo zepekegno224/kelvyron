@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // LIVE test: the xAI API (Grok models) with a real key. Not part of "npm test"; may incur usage.
 // Run: XAI_API_KEY=... node --test tests/live/xai.live.mjs
 //   BOOTSTRAP_LIVE_XAI_MODEL picks the model (default: the first text model the API lists that

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Model Registry: provider, model id, capabilities, context window, input/output types, tool and
 // structured output support, cost (only when known), availability and configuration status.
 // Data is either DECLARED (catalog or user config) or DISCOVERED (provider API). Unknown values

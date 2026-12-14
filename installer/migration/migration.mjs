@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Migration framework, v2 -> v2.1. Detects the installed version, analyzes compatibility, builds a
 // plan, previews it, and applies it only with an explicit approval (migration.apply on the
 // workspace). Applying backs up every touched file, validates the result, writes a report, and can

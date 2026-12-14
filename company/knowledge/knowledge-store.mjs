@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Company memory and knowledge: versioned entries with ownership, provenance, access scope and
 // status. AI-generated statements enter as UNVERIFIED and only a human on a trusted channel can
 // mark them VERIFIED.

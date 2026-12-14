@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Resource and cost management: usage ledger, per-task and per-provider reports, budgets and
 // in-process concurrency limits. Cost is only estimated when the provider reported token usage AND
 // pricing is known (user-configured). Budgets are enforced by Bootstrap refusing new calls; this is a

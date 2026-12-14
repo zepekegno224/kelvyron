@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // "bootstrap projects forget": the owner stops the web UI from showing a project and the server from
 // running its autopilot, without deleting anything; "remember" brings it back. Refused inside agent
 // sessions (an agent must not hide a project from its owner).

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Universal, read-only project discovery. Produces a project profile with every fact tagged
 // DETECTED, VERIFIED, ASSUMED, UNKNOWN or UNAVAILABLE.
 import { existsSync } from 'node:fs';

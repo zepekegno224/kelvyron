@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // LIVE test: real missions executed by the real Claude Code CLI through the runtime (NOT a mock).
 // Not part of "npm test". It uses your existing Claude Code login and may incur usage.
 // Run explicitly: BOOTSTRAP_LIVE_CLAUDE=1 node --test tests/live/claude-code.live.mjs

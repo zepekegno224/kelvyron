@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Delegation Engine: decomposes a task into subtasks, matches agents by capability and workload,
 // records delegation contracts, aggregates results, detects conflicts and escalates or reassigns.
 // The delegator stays responsible: a delegated result is accepted only after validation.

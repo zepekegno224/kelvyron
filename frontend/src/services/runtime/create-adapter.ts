@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 import type { RuntimeAdapter } from '../api/adapter';
 import { HttpRuntimeAdapter } from '../api/http-adapter';
 import { DemoRuntimeAdapter } from '../demo/demo-adapter';

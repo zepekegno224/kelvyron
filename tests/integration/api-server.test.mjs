@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Read-only HTTP API (runtime/api/server.mjs): shapes expected by frontend/src/services/api/mappers.ts,
 // authentication, DNS rebinding defense, method restrictions, secret hygiene and hostile state files.
 import { test, before, after } from 'node:test';

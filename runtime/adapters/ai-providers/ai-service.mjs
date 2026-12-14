@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // AI Service: the only path from the orchestrator to AI providers. Selects models, enforces
 // authorization and budgets, redacts prompts, applies retry/fallback/escalation policy, validates
 // output and records usage and audit events.

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 import { AlertOctagon, CloudOff, Inbox, Lock, RefreshCw } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { describeError } from '../../services/api/errors';

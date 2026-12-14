@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Automatic retries and attention (docs/autopilot.md, "Errors, retries and what waits for you").
 //
 // A task of a run on autopilot that failed for a passing reason (the provider was rate limited,

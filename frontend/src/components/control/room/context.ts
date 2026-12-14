@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 import { createContext, useContext } from 'react';
 
 /** Edges of the canvas covered by overlays, in pixels: the camera fits into what is left. */

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Capability Registry. A capability is what the environment can actually do. Availability is
 // verified by executing a harmless version probe where possible; a configuration file mentioning a
 // tool only makes a capability DETECTED, never VERIFIED.

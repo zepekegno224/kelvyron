@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Web research adapter. Every outbound request is EXTERNAL (it sends the query or URL to a third
 // party) and goes through the Execution Guard: approval per host, or "research.web" pre-authorized
 // in the GLOBAL security config. Private, loopback and link-local addresses are refused unless the

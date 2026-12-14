@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Rollback of an installation using the protected manifest: restores backups of modified files and
 // removes files Bootstrap created, only when they are unchanged since installation. Every path from
 // the manifest is confined to the project root and every backup reference to the backups directory

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Autonomy mandate with the separate approver identity (daemon mode). The person signs the mandate
 // with the approval daemon (passphrase here); the daemon itself signs every grant derived from it
 // (op "derive"), after checking the parent in its own ledger and the shared table (DERIVABLE). These

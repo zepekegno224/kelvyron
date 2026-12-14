@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // MOCK of the Claude Code and Codex CLIs for the automated suite. It reproduces the argument
 // conventions and the output formats observed from the real CLIs (claude 2.1.x stream-json events,
 // codex 0.153.x exec --json JSONL events), and performs real file changes so verification can be

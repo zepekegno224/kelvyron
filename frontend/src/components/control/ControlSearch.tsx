@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 import { forwardRef, useId, useMemo, useState } from 'react';
 import { Bot, GitBranch, ListChecks, Search, type LucideIcon } from 'lucide-react';
 import { selectors, useResource } from '../../hooks/useResource';

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Who may grant what, whatever the channel (CLI terminal or web passkey step-up).
 // AGENT_FIRST (audit N-05): the agent runs unconfined as the same user, so no channel on this machine
 // can prove a human decision for high-risk classes. Also refused while the project config is

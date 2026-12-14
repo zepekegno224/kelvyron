@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Universal non-destructive installer. Modes: INSPECT and PREVIEW (read-only), INSTALL, UPDATE
 // (see migration/), REPAIR and UNINSTALL. Existing user files are never overwritten: Bootstrap
 // appends marked blocks, merges JSON additively, or refuses and reports the conflict. Every applied

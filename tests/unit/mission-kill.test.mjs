@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Cancelling a mission stops every process of it, even when the signal arrives while bubblewrap is
 // still setting up its namespaces: bwrap dies, but the process inside (its own session and PID
 // namespace) used to survive and keep the output open until it finished by itself. runProcess now

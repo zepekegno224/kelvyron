@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Model Selection Engine. Ranks configured models by requirements (complexity, tools, structured
 // output, context size, locality, cost policy, provider order and availability) and returns a
 // primary model plus ordered fallbacks and escalation targets.

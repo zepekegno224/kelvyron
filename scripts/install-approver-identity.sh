@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 # Installs the separate approver identity for Bootstrap Orchestrator (opt-in, run as root).
 #
 # Creates: the system user bootstrap-approver, the group bootstrap-approval (the human account is

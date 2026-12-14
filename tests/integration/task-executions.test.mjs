@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Cycle 2.17: visibility and cancellation of AI-provider task runs, analysis tasks executed as a
 // read-only agent mission (providers.ai.useAgentsForAnalysis), and why a task cannot start.
 // AI calls use the scripted TEST DOUBLE; the agent is the MOCK Claude Code CLI

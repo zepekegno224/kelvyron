@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Software WebAuthn authenticator for the automated suite (cycle 2.15). It builds what a browser and
 // a platform authenticator would send: clientDataJSON, authenticatorData (rpIdHash, flags, signature
 // counter, attested credential data with a COSE key) and an attestation object encoded in CBOR

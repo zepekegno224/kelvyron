@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Validation Engine. Every check yields a record with target, method, execution status, result,
 // evidence, timestamp, validator and limitations. A check that did not execute is never PASS.
 import { closeSync, existsSync, fstatSync, lstatSync, openSync, readSync, realpathSync, constants as FS } from 'node:fs';

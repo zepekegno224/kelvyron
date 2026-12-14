@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Runtime assembly. Both interaction modes (CLI_FIRST and AGENT_FIRST) construct the same runtime:
 // the same state manager, guard, engines and providers. There is no second orchestration path.
 import { readRegularFile, readHead } from './util/fs.mjs';

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // The projects one web UI shows (runtime/core/projects-registry.mjs): list them, and let the owner
 // forget one (it is no longer shown nor run by the server) or bring it back. Nothing is deleted:
 // forgetting writes a small "forgotten" file next to the project's registry entry, remembering

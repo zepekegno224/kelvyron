@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Claude Code integration entry points. The execution adapter lives in the runtime so the
 // orchestrator and this integration share one implementation.
 export { ClaudeCodeProvider } from '../../../runtime/adapters/agent-providers/claude-code.mjs';

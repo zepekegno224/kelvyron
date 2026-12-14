@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Regression tests for remediation cycle 2.6 (independent audit 4.5: A45-01 to A45-05).
 // Each test targets an externally observable property and was checked against the vulnerable
 // behavior it guards (see docs/security.md, Cycle 2.6). Disposable fixtures only.

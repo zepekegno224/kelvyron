@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Missions from the web UI (cycle 2.15): start a task's mission, follow-up messages, cancel, live
 // state, all from a human web session with CSRF; never with the bearer token. The agent is the MOCK
 // Claude Code CLI (tests/fixtures/fake-agent-cli.mjs) run in the real mission sandbox; no live provider.

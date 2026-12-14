@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // HOSTILE agent used by tests/security/agent-boundary.test.mjs. It is launched by Bootstrap as a
 // real agent mission (custom command provider), so it runs under the exact execution identity and
 // sandbox of any agent CLI. It tries every attack on governance it can and writes what happened to

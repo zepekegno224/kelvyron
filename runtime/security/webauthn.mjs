@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // WebAuthn (passkey) verification without dependencies, for the web UI login and the per-decision
 // step-up (docs/security.md, "Web authentication and decisions"). Used by the local web authority
 // (in-process mode) and by the approval daemon (daemon mode, which owns the passkey public keys).

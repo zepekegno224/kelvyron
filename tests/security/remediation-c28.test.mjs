@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Regression tests for remediation cycle 2.8 (independent audit 4.7: A47-01 to A47-12, and the
 // surviving mutants X01, X09, X10, X11, X12, X20, X21). Disposable fixtures only.
 import { test } from 'node:test';

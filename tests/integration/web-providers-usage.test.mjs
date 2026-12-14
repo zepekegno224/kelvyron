@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Usage endpoint and provider configuration from the web UI (cycle 2.15, runtime/api/usage.mjs,
 // provider-settings.mjs, security/provider-secrets.mjs). A software authenticator confirms each
 // change. The key used here is a fake value: the tests check it never appears in any API response,

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Claude Code and Codex Agent Execution Providers, tested against MOCK CLIs
 // (tests/fixtures/fake-agent-cli.mjs) that reproduce the real argument conventions and event
 // formats. These tests do not prove the real CLIs work; see tests/live/*.live.mjs for that.

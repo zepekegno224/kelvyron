@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Web research adapter against a local HTTP server standing in for SearXNG and web pages.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Web UI authentication management (cycle 2.15, docs/security.md "Web authentication and decisions").
 // Enrollment codes, passkey listing and revocation, the TOTP fallback and session revocation are
 // managed here, in the human's own terminal; the web UI cannot add a second passkey or revoke one.

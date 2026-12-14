@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Objective delivery: the run lists the tasks created from an approved breakdown after the steps of
 // its definition (keys "work:<key>"), and each decision gate of a real run finds its approval, whose
 // target is "gate:<runId>:<gate>", so a gate waiting for a person shows as pending.

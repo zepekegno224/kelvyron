@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Task scope matching (cycle 2.14, campaign finding R-2). One implementation for every place that
 // compares observed changes with task.files (managed missions, AGENT_FIRST submissions).
 //

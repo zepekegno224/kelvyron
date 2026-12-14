@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Agent questions: an agent asked the person instead of guessing; the task page shows the question
 // and, to a signed-in person on a runtime that offers it, a form whose answer resumes the agent's
 // session (POST /tasks/{id}/answer, CSRF and the "mission" intent). Backend is a route table.

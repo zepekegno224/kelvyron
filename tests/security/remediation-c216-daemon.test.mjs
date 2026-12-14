@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Cycle 2.16, item 2a: in daemon mode the approval daemon holds the provider keys. A key change is
 // stored by the daemon after it verified a passkey assertion over exactly that change (including the
 // key digest); the runtime asks the daemon for a key only when a provider call needs it; every

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Phase 8: a new objective from the web UI ("let the agents decide", checked by default), the
 // agents' deliberation on the Objective page, "request changes" instead of rejecting, and the
 // mandate the person can take back. The authenticator is a fake; the backend is a route table.

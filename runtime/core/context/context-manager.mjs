@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // AI Context Management: collects candidate context items, filters secrets and secret files, ranks
 // by relevance to the task, compresses to a character budget, and records a versioned, hashed
 // context package so prompts are reproducible and auditable. Whole repositories are never sent.

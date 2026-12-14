@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Regression tests for remediation cycle 2.2 (independent audit 4.1, findings C41-01 to C41-06).
 // Disposable fixtures, harmless marker files and local listeners only.
 import { test } from 'node:test';

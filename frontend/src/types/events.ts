@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Typed real-time event contract. See docs/frontend-api-contract.md.
 // GET /api/v1/events (cycle 2.15) streams these when capabilities.events is true; mission.output
 // lines are only sent on a stream opened for one mission (?mission=ID).

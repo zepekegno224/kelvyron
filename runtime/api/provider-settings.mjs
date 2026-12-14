@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Provider configuration from the web UI (cycle 2.15): the read model of providers with their key
 // state (never a key), and the closed list of non-secret settings the UI may change. Settings are
 // written to the human-owned global config (<BOOTSTRAP_HOME>/config.json, never the project file);

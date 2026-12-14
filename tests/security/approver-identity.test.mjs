@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Separate approver identity (bootstrap-approverd). The daemon runs as the SAME user here: the
 // separate identity is simulated by a private temp home; the owner checks that a real install
 // relies on are lifted with insecureAllowSameUid, and are tested separately. The install and

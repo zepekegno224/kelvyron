@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 import { describe, expect, it, vi } from 'vitest';
 import { DemoRuntimeAdapter } from '../src/services/demo/demo-adapter';
 import { OperationUnavailableError } from '../src/services/api/errors';

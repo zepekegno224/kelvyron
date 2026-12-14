@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Task annotations in the UI: due dates, comments and decisions, acceptance criterion status and the
 // link from a blocked task to its approval request. Mapping is defensive and comment text is only
 // ever rendered as text.

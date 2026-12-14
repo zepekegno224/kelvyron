@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { List, PanelRightOpen, Search, Text } from 'lucide-react';
 import { FacetTrack, FACET_PANEL_ID, facetTabId } from '../components/control/FacetTrack';

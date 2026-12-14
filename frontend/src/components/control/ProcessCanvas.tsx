@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 import { memo, useMemo, type KeyboardEvent } from 'react';
 import { FileText, Flag, GitFork, Play, ShieldCheck, ShieldQuestion, ShieldX } from 'lucide-react';
 import type { Approval, Task, WorkflowRun, WorkflowStage } from '../../types/domain';

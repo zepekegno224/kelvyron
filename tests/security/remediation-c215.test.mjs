@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Cycle 2.15: workspace-resident writer lock (residual "two different Bootstrap homes on one
 // workspace are not coordinated"). The lock lives with the workspace (.git, the worktree git dir,
 // or .bootstrap/workspace-lock), so every Bootstrap process that reaches the workspace sees it,

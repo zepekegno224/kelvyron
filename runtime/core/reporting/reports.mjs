@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Reporting: ACTIVE.md (generated view of canonical state, never a source of truth) and the
 // project, workflow, task, agent, provider, resource, security, validation and startup reports.
 // Reports separate facts (state), estimates, assumptions and recommendations.

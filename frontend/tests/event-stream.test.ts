@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { connectEventStream, parseEvent } from '../src/services/events/event-stream';
 import { HttpRuntimeAdapter } from '../src/services/api/http-adapter';

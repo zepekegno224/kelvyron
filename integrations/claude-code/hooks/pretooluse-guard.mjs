@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Claude Code PreToolUse hook. Reads the tool call from stdin, classifies it, and blocks (exit 2)
 // protected operations that lack a valid Bootstrap approval. It also blocks writes to Bootstrap's
 // governance store and approval key, and attempts to grant approvals from inside the agent.

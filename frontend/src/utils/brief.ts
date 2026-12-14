@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 import type { ActivityEvent, Agent, Approval, ApprovalClass, Project, Provider, SecurityCapability, SecurityReport, WorkflowRun } from '../types/domain';
 import { deriveStageStates } from '../components/workflows/stageState';
 

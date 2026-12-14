@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Child helper for approverRequestSync: reads { socket, msg, timeoutMs } on stdin, prints the reply.
 import { approverRequest } from './approver-client.mjs';
 

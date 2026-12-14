@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 import {
   Activity, BookMarked, Bot, Coins, FolderKanban, GitBranch, Home, ListChecks, LogIn, Radar, Scale, ScrollText, Server, Settings, ShieldCheck, Stamp, Target, TerminalSquare,
   type LucideIcon,

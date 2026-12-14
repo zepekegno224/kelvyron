@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Regression tests for remediation cycle 2.13 (independent audit 4.12: A412-01 to A412-05, and the
 // surviving mutants X05, X10, X15, X16, X21 and X26). Invisible characters are built with
 // String.fromCodePoint so that this file itself contains none of them. No command given to the

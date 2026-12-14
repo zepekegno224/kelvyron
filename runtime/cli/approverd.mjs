@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // bootstrap-approverd: entry point of the approval daemon (separate approver identity, opt-in).
 // Meant to run as the dedicated system user created by scripts/install-approver-identity.sh.
 //   bootstrap-approverd init            create the private home and the Ed25519 key pair (idempotent)

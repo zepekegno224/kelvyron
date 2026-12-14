@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 import { createContext, useContext, useState, type ReactNode } from 'react';
 import { Link, Navigate, useParams } from 'react-router-dom';
 import { AlertTriangle, ArrowLeft, Check, CircleDashed, Hand, Loader2, PauseCircle, PartyPopper, PlayCircle, Radar, Target, XCircle } from 'lucide-react';

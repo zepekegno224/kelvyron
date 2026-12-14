@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Layered graph layout (Sugiyama style), written for the control room; no dependency library.
 //
 // 1. Cycle breaking: a DFS reverses back edges (marked, so they are drawn as cycles).

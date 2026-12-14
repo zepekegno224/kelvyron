@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // SQLite storage backend (node:sqlite, no external dependency). Same interface as FileStorage, plus
 // writeItems(): only changed records are written, so write cost no longer grows with collection size.
 // Integrity: each row stores the sha256 of its JSON, checked whenever the row is read.

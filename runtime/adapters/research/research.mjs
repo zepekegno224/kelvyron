@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Research adapters. Bootstrap never fabricates research. Two adapters exist:
 //  - "manual-sources": sources recorded by a human (title, URL or reference, retrieval date, excerpt).
 //  - "none": no research capability; research tasks produce a research plan instead of findings.

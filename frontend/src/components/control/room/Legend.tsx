@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 import { useState } from 'react';
 import { ChevronDown, CircleCheck, CircleDot, CircleSlash, CircleX, Eye, Circle } from 'lucide-react';
 import { TONE_COLOR, type Tone } from './tone';

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 import { AIProvider, httpJson, streamLines, ProviderError, extractJson } from './base.mjs';
 
 // Local models through Ollama. Configured when a base URL is set; availability is verified by health().

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Task Engine: creation, validated state transitions, dependency resolution, cycle detection,
 // idempotent creation, execution claims (no duplicate execution) and bounded retries.
 import { BootstrapError } from '../util/errors.mjs';

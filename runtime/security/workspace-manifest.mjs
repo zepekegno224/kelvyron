@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Workspace integrity manifest (audit findings H1/V-10, V-04, H5).
 //
 // A manifest is taken before and after every mission, from the host, with lstat (symlinks are

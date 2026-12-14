@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Adversarial regression tests for the P0/P1 security remediation (independent audit of
 // 2026-12-12). Every scenario runs a HOSTILE agent (tests/fixtures/hostile-agent-2.mjs) through the
 // normal orchestration path (runTask / MissionService), inside the real bubblewrap sandbox, under

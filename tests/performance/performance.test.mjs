@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Performance smoke tests with generous bounds; they catch accidental quadratic behavior.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

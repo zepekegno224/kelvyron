@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // LIVE test: the cross-provider workflow with the real CLIs (NOT mocks): Claude Code implements,
 // Codex reviews read-only, Bootstrap consolidates. Uses both accounts and may incur usage.
 // Run explicitly: BOOTSTRAP_LIVE_CROSS=1 node --test tests/live/cross-provider.live.mjs

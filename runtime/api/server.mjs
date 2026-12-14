@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Local HTTP API for the web frontend (docs/frontend-api-contract.md).
 // node:http only, no dependencies. Reads are a thin read model over the same runtime the CLI builds,
 // authorized by the bearer token or a signed-in human session. Since cycle 2.15 a small write side

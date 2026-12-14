@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // "Run the workflow" from the web (turns the run's autopilot on), Stop (pauses it, persisted) and the
 // automatic resumption after a web approval. The chain is orchestrator.runWorkflow (the loop of
 // "bootstrap run --workflow") run by the autopilot hosted in the server, started from a signed-in

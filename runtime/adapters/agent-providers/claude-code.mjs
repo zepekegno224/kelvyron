@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Claude Code Agent Execution Provider (the `claude` CLI, not the Anthropic API provider).
 // Non-interactive missions run `claude -p --output-format stream-json --verbose`; events are parsed
 // live. Bootstrap's PreToolUse guard hook is injected through --settings, so protected operations

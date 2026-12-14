@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // The "Objective" page (phase 6): one run read as the journey of what a person asked for. Pure
 // functions over the run, its tasks and approvals, so the page and its tests share one reading.
 import type { Approval, Task, WorkflowRun, WorkflowStage } from '../types/domain';

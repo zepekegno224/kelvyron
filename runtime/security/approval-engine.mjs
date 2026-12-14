@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Approval Engine: requests, grants, rejections, revocations, expiration, scope matching and history.
 // Grants are only accepted through a trusted channel (an interactive terminal by default). An AI
 // actor can request an approval but can never grant one.

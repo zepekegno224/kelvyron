@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 # Removes the separate approver identity installed by install-approver-identity.sh (run as root).
 # Before running it, set "security.approver.mode" back to "in-process" (or remove the key) in
 # ~/.bootstrap/config.json: in daemon mode Bootstrap fails closed without the daemon.

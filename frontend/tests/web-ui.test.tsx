@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Cycle 2.15: sign-in page, approval decision dialog with passkey step-up, mission console.
 // The authenticator is a fake (no browser WebAuthn in jsdom); the backend is a route table.
 import { afterEach, describe, expect, it, vi } from 'vitest';

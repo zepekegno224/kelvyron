@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Versioned business deliverables linked to the task, workflow run, provider and evidence that
 // produced them. Each version is stored as JSON (canonical) and rendered Markdown (view).
 import { join } from 'node:path';

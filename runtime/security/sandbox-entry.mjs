@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Runs INSIDE the agent sandbox, before the provider CLI. The sandbox has its own network
 // namespace (loopback only), so the CLI reaches its API through HTTPS_PROXY=http://127.0.0.1:<port>,
 // which this process relays to the orchestrator's egress proxy socket (runtime/security/

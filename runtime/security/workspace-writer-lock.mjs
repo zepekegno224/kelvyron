@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Workspace-resident writer lock (Cycle 2.15). One writing mission per writable workspace path,
 // seen by EVERY Bootstrap process that can reach the workspace, whatever its BOOTSTRAP_HOME,
 // BOOTSTRAP_LOCK_DIR, TMPDIR or mount namespace: the lock lives with the workspace itself.

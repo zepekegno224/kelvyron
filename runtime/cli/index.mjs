@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // KELVYRON CLI (command: bootstrap). Every command declares a security classification, validates input,
 // prints a human summary or JSON (--json), returns structured errors and stable exit codes.
 import { terminalText, terminalJson } from '../core/util/terminal.mjs';

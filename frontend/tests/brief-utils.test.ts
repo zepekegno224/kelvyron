@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 import { describe, expect, it } from 'vitest';
 import { demoActivity, demoAgents, demoApprovals, demoProjects, demoProviders, demoSecurityReport, demoWorkflowRuns } from '../src/services/demo/demo-data';
 import { briefToText, buildBrief } from '../src/utils/brief';

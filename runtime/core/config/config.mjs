@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Versioned, layered configuration. Precedence (lowest to highest):
 //   defaults < global (~/.bootstrap/config.json) < project (.bootstrap/config.json) < runtime overrides.
 // Exception: the "security" section is taken from defaults + global only. A project file cannot

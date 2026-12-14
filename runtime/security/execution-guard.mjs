@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Execution Guard: the single enforcement point for every classified operation. The Orchestrator,
 // adapters, CLI and agent hooks all call check()/authorize() before acting.
 import { BootstrapError } from '../core/util/errors.mjs';

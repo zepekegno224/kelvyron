@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Execution records of task runs that are not agent missions (cycle 2.17): tasks executed by the AI
 // provider layer, and analysis tasks executed as a read-only agent mission instead. One record per
 // run (the task's execution id), in the "executions" collection, with the executor chosen and why,

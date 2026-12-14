@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Codex nested sandbox through a dedicated bubblewrap path (security.sandbox.bwrapPath) and the
 // bootstrap_bwrap AppArmor profile. Everything here is mocked or read-only: no live Codex, no
 // network, no root, and the install scripts only run with --dry-run (or are refused as non-root).

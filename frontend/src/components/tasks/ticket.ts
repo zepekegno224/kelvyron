@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 import { CircleCheck, CircleDashed, CircleDot, Circle, CircleMinus, CircleSlash, CircleX, Eye, type LucideIcon } from 'lucide-react';
 import type { ActivityEvent, Approval, Task, TaskStatus, WorkflowRun, WorkflowStage } from '../../types/domain';
 

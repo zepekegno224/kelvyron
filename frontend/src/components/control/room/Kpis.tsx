@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 import { useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { CircleDot, CircleSlash, CircleX, ShieldQuestion, type LucideIcon } from 'lucide-react';

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 import { promises as fsp, statSync, linkSync, openSync, closeSync, writeSync, readFileSync, readSync, fstatSync, lstatSync, readdirSync, realpathSync, constants as fsConstants, unlinkSync, existsSync, mkdirSync, renameSync, fsyncSync, fchmodSync } from 'node:fs';
 import { isMainThread } from 'node:worker_threads';
 import { dirname, join, isAbsolute, basename } from 'node:path';

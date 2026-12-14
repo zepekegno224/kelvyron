@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Adversarial regression tests for remediation cycle 2 (independent post-remediation audit,
 // findings N-01 to N-11). Synthetic credentials and disposable fixtures only; host services used as
 // targets are started by the tests themselves.

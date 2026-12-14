@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Acceptance criteria Bootstrap checks itself (runtime/core/validation/quality-gates.mjs): besides
 // "<path> exists", "<path> contains "<text>"" is read by Bootstrap (a regular file inside the
 // workspace, no link followed, never echoed) and "`<command>` passes" runs like the task test

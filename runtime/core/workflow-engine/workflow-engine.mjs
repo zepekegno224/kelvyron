@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Workflow Engine: versioned, schema-validated workflow definitions instantiated into task graphs.
 // Supports sequential and parallel steps (via dependsOn), conditional steps, human approval gates,
 // nested/reusable sub-workflows and resumable runs (run state is persisted; tasks are idempotent).

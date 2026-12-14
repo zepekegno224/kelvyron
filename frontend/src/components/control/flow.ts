@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Pure analysis of a dependency graph for the Dependency Explorer: execution waves (which
 // unfinished tasks can progress together) and blockers ranked by how much work they hold back.
 import type { TaskGraph, TaskGraphNode } from '../../types/domain';

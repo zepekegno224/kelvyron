@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Phase 6: the Objective page reads one run as the journey of what a person asked for: Understand,
 // Plan, Tasks, Work, Acceptance, with the one thing that matters now (a decision to take with what
 // to read first, a review, a failure, a pause, or what Bootstrap is doing).

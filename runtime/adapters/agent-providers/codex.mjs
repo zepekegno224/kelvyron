@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // OpenAI Codex CLI Agent Execution Provider (the `codex` CLI, not the OpenAI API provider).
 // Non-interactive missions run `codex exec --json`; JSONL events are parsed live and the final
 // message is captured with --output-last-message. Continuation uses `codex exec resume <thread_id>`.

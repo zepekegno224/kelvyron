@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Cycle 2.17: visible AI task runs (live panel, attempts, cancel), the start control disabled with the
 // runtime's precise reason, and the mapping of executions and startability. Backend is a route table.
 import { describe, expect, it, vi } from 'vitest';

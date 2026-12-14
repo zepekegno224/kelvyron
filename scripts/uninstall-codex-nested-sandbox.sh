@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 # Removes what scripts/install-codex-nested-sandbox.sh installed: unloads the bootstrap_bwrap
 # AppArmor profile, deletes /etc/apparmor.d/bootstrap-bwrap and /usr/local/lib/bootstrap/bwrap.
 # Idempotent. Usage: sudo scripts/uninstall-codex-nested-sandbox.sh [--dry-run]

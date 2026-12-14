@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Idempotency keys for retryable operations. A completed operation is never repeated; an operation
 // interrupted mid-flight becomes UNCERTAIN, and UNCERTAIN external operations are not retried
 // automatically: they require verification by a human.

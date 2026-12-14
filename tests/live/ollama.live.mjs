@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // LIVE test: real AI-assisted analysis through a local Ollama model. Not part of "npm test".
 // Run: node --test tests/live/ollama.live.mjs   (requires a running Ollama with a pulled chat model)
 import { test } from 'node:test';

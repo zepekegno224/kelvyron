@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 import { readFileSync, existsSync, mkdirSync, renameSync, readdirSync } from 'node:fs';
 import { runtime, requireArg, intFlag, table, humanApprover, agentContext } from './util.mjs';
 import { MANDATE_SCOPE, MANDATE_DAYS } from '../../core/orchestrator/autonomy.mjs';

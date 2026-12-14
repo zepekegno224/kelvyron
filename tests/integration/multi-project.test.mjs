@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Multi-project web UI: one server shows every project of the Bootstrap home
 // (runtime/core/projects-registry.mjs). A request names its project by id (X-Bootstrap-Project, or
 // "project" on the event stream); the server opens only a project of the registry whose

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Provider key store (cycle 2.15, runtime/security/provider-secrets.mjs) and the usage totals.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

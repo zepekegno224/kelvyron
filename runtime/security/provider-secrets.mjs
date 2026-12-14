@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Provider API keys entered from the web UI (cycle 2.15, docs/security.md "Provider keys and
 // settings from the web UI"). Credentials from environment variables still work and take precedence
 // over a stored key.

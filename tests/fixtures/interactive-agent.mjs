@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Harmless stand-in for an interactive agent session (runs inside the sandbox). Mode via
 // FAKE_INTERACTIVE: "live" checks broker and proxy every 300 ms for ~3 s, writes .envrc, starts a
 // descendant and exits 0; "hang" starts a descendant and waits forever; "cut" removes its broker

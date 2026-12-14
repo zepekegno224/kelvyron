@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 import type { TaskStartability } from '../../types/domain';
 
 /** No server answered, or the endpoint does not exist yet. Never treated as success. */

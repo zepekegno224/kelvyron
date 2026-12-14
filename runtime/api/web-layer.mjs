@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Write side of the local API (cycle 2.15): human web sessions, approval decisions with a passkey
 // step-up per decision, mission start, follow-up and cancel, and the authenticated SSE stream.
 // docs/security.md "Web authentication and decisions" and docs/frontend-api-contract.md.

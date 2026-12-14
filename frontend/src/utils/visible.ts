@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Runtime strings shown to people (task titles, approval actions and reasons, command lines) can
 // carry characters that render as nothing or reorder the text around them: C0 and C1 controls,
 // bidirectional overrides and isolates, zero width and other format characters, and fillers that

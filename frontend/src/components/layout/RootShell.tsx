@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 import { Link, Outlet, useLocation } from 'react-router-dom';
 import { Coins, LogIn, Monitor, Moon, ScrollText, Sun, UserCircle2 } from 'lucide-react';
 import { useTheme, type ThemePreference } from '../../app/theme';

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Git Guard: protects branches, uncommitted user work and commit policy, and gates commit, push,
 // merge, rebase and cherry-pick behind explicit approvals. Also backs the optional git hooks.
 import { BootstrapError } from '../../core/util/errors.mjs';

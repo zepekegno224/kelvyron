@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 import { AlertTriangle, CheckCircle2, CircleDashed, CircleHelp, Info, Loader, MinusCircle, XCircle } from 'lucide-react';
 import { toneFor, type Tone } from '../../utils/status';
 import { humanize } from '../../utils/format';

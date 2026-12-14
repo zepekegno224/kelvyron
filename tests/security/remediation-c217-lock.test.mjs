@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Cycle 2.17: the integrity manifest of a non-git workspace leaves out the short-lived files another
 // Bootstrap process creates next to the writer lock while it waits, and nothing else.
 import { test } from 'node:test';

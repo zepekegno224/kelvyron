@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 import { runtime, requireArg, table, agentContext } from './util.mjs';
 import { Autopilot, autopilotConfig, autopilotOf, runSpend, setAutopilot } from '../../core/orchestrator/autopilot.mjs';
 import { BootstrapError } from '../../core/util/errors.mjs';

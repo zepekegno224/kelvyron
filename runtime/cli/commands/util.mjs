@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 import { userInfo } from 'node:os';
 import { createRuntime } from '../../core/runtime.mjs';
 import { BootstrapError } from '../../core/util/errors.mjs';

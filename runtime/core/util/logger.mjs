@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Structured JSON-lines logger and telemetry sink. All payloads are redacted before writing.
 import { appendFileSync } from 'node:fs';
 import { dirname } from 'node:path';

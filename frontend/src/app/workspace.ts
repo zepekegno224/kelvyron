@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 /**
  * Workspaces: every project of the runtime has its own address, /p/<project id>/..., and the pages
  * under it read and act on that project only (the adapter names it on every request). The address

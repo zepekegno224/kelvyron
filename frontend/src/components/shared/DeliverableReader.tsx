@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 import { useState } from 'react';
 import type { Deliverable } from '../../types/domain';
 import { useAdapterQuery } from '../control/useQuery';

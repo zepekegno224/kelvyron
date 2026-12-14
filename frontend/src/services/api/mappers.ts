@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Mapping from untrusted backend JSON to domain read models.
 // Unknown enum values collapse to a safe default (UNKNOWN for security and provider status).
 // Only whitelisted fields are copied, so credentials or extra fields are never carried to the UI.

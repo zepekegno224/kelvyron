@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Execution boundary for code Bootstrap does not trust: agent CLIs (missions) and every command
 // whose behavior can come from the workspace (quality gates, detected tests). Shared by every Agent
 // Execution Provider and by the validation engine; no provider-specific security logic lives in

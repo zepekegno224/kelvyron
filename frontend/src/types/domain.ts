@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Domain types for the Bootstrap Runtime, aligned with schemas/*.schema.json in the repository.
 // These are read models for display. The frontend never computes orchestration decisions.
 

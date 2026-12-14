@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 import { mkdirSync } from 'node:fs';
 import { readWorkspaceText, atomicWrite } from '../runtime/core/util/fs.mjs';
 import { join, dirname, relative } from 'node:path';

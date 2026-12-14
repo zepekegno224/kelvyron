@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Session gate (src/app/SessionGate.tsx): without a session, or once it has expired, every page but
 // the sign-in page gives way to the sign-in page, which brings the person back afterwards (next).
 // The runtime being unreachable is not a sign-out. Backend is a route table.
