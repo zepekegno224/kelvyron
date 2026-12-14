@@ -4,7 +4,7 @@
 // End-to-end check of the web UI in a real browser (cycle 2.16, item 4a). NOT part of "npm test".
 //
 // Drives headless Google Chrome through the Chrome DevTools Protocol with Node's built-in WebSocket
-// (no Playwright, no installs) against a real "bootstrap serve" that serves the built frontend, with
+// (no Playwright, no installs) against a real "kelvyron serve" that serves the built frontend, with
 // the approval daemon (kelvyron-approverd) running under a private temp home as the same user
 // (insecureAllowSameUid, the documented test setting). Passkeys come from the CDP WebAuthn virtual
 // authenticator (CTAP2, user verification). The agent is the scripted fake Claude Code CLI
@@ -14,7 +14,7 @@
 // Everything lives under one temp directory (KELVYRON_HOME, project, daemon home, Chrome profile,
 // fake keyring). Steps that would need a terminal passphrase use the documented test hooks:
 // initApproverHome + setDaemonPassphrase (instead of "kelvyron-approverd set-passphrase") and
-// createEnrollmentCode (instead of "bootstrap web enroll").
+// createEnrollmentCode (instead of "kelvyron web enroll").
 //
 // Usage: npm --prefix frontend run build && node tests/e2e/web-e2e.mjs [--out DIR] [--keep] [--chrome PATH]
 // Output: DIR/result.json and DIR/NN-step.png screenshots (default DIR: a new temp directory).
@@ -72,7 +72,7 @@ function freePort() {
 }
 function cli(argv, { json = true } = {}) {
   const r = spawnSync(process.execPath, [CLI, ...argv, ...(json ? ['--json'] : [])], { cwd: dirs.project, env: ENV, encoding: 'utf8', timeout: 60000 });
-  if (r.status !== 0) throw new Error(`bootstrap ${argv.join(' ')} failed (${r.status}): ${r.stderr || r.stdout}`);
+  if (r.status !== 0) throw new Error(`kelvyron ${argv.join(' ')} failed (${r.status}): ${r.stderr || r.stdout}`);
   if (!json) return r.stdout;
   const parsed = JSON.parse(r.stdout);
   return parsed.data ?? parsed;
@@ -233,21 +233,21 @@ async function main() {
     providers: { agents: { order: ['claude-code'], default: 'claude-code', 'claude-code': { command: process.execPath, commandArgs: [FAKE_AGENT, 'claude'] } } },
   }, null, 2)}\n`, { mode: 0o600 });
 
-  // Temp project: git repo, bootstrap init, one implementation task, one pending deploy approval.
+  // Temp project: git repo, kelvyron init, one implementation task, one pending deploy approval.
   writeFileSync(join(dirs.project, 'README.md'), '# e2e fixture\n'); mkdirSync(join(dirs.project, 'src')); writeFileSync(join(dirs.project, 'src', '.keep'), '');
   const git = (...a) => { const r = spawnSync('git', a, { cwd: dirs.project, encoding: 'utf8', env: { ...ENV, GIT_AUTHOR_NAME: 'e2e', GIT_AUTHOR_EMAIL: 'e2e@example.invalid', GIT_COMMITTER_NAME: 'e2e', GIT_COMMITTER_EMAIL: 'e2e@example.invalid' } }); if (r.status !== 0) throw new Error(r.stderr); };
   git('init', '-q', '-b', 'main'); git('add', '-A'); git('commit', '-q', '-m', 'Initial commit');
   cli(['init', '--name', 'e2e-web', '--objective', 'End-to-end web check']);
   const task = cli(['task', 'create', '--title', 'Add feature file', '--objective', 'Create src/feature.txt', '--type', 'implementation', '--agent', 'senior-engineer', '--criteria', 'src/feature.txt exists', '--files', 'src/']);
   const deploy = cli(['approval', 'request', 'deploy', 'staging-site', '--env', 'staging', '--reason', 'e2e: decide this one from the browser']);
-  // A second project in the same Bootstrap home, for the project switcher.
+  // A second project in the same KELVYRON home, for the project switcher.
   writeFileSync(join(dirs.project2, 'README.md'), '# second e2e project\n');
   const second = spawnSync(process.execPath, [CLI, 'init', '--name', 'e2e-second', '--objective', 'Second project of the web check'], { cwd: dirs.project2, env: ENV, encoding: 'utf8', timeout: 60000 });
   if (second.status !== 0) throw new Error(`init of the second project failed: ${second.stderr}`);
   result.fixture = { taskId: task.id, deployApprovalId: deploy.id };
 
   const serveArgs = [CLI, 'serve', '--port', String(port), '--origin', origin];
-  let serve = await start('serve-1', process.execPath, serveArgs, { cwd: dirs.project, ready: /Bootstrap API listening/ });
+  let serve = await start('serve-1', process.execPath, serveArgs, { cwd: dirs.project, ready: /KELVYRON API listening/ });
 
   // Chrome: headless, private profile, no network beyond localhost.
   const chrome = await start('chrome', CHROME, [
@@ -289,7 +289,7 @@ async function main() {
   });
 
   await step('enroll-passkey', async () => {
-    const { code } = createEnrollmentCode(ENV); // test hook for "bootstrap web enroll" (TTY only)
+    const { code } = createEnrollmentCode(ENV); // test hook for "kelvyron web enroll" (TTY only)
     await goto('/login');
     await type('Enrollment code', code, { formLabel: 'Enroll a passkey' });
     await type('Approver passphrase', PASS, { formLabel: 'Enroll a passkey' });
@@ -415,7 +415,7 @@ async function main() {
   await step('restart-serve-session-survives', async () => {
     const before = await apiSession();
     await stop(serve);
-    serve = await start('serve-2', process.execPath, serveArgs, { cwd: dirs.project, ready: /Bootstrap API listening/ });
+    serve = await start('serve-2', process.execPath, serveArgs, { cwd: dirs.project, ready: /KELVYRON API listening/ });
     await goto('/login');
     await waitFor('still signed in after the restart', `document.body.innerText.includes('Signed in as')`, 20000);
     const after = await apiSession();

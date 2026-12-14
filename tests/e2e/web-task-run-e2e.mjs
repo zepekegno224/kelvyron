@@ -12,7 +12,7 @@
 // and then its outcome.
 //
 // Default: the scripted fake Claude Code CLI (no paid provider). --live: the real Claude Code CLI with
-// the user's existing login (read-only copy made by Bootstrap), capped by maxBudgetUsd (default 1);
+// the user's existing login (read-only copy made by KELVYRON), capped by maxBudgetUsd (default 1);
 // only with explicit authorization, it spends real money.
 //
 // Usage: npm --prefix frontend run build && TMPDIR=/tmp node tests/e2e/web-task-run-e2e.mjs [--live] [--budget USD] [--out DIR] [--keep] [--chrome PATH]
@@ -73,7 +73,7 @@ function freePort() {
 }
 function cli(argv, { json = true } = {}) {
   const r = spawnSync(process.execPath, [CLI, ...argv, ...(json ? ['--json'] : [])], { cwd: dirs.project, env: ENV, encoding: 'utf8', timeout: 60000 });
-  if (r.status !== 0) throw new Error(`bootstrap ${argv.join(' ')} failed (${r.status}): ${r.stderr || r.stdout}`);
+  if (r.status !== 0) throw new Error(`kelvyron ${argv.join(' ')} failed (${r.status}): ${r.stderr || r.stdout}`);
   if (!json) return r.stdout;
   const parsed = JSON.parse(r.stdout);
   return parsed.data ?? parsed;
@@ -224,7 +224,7 @@ async function main() {
   result.fixture = { taskId: task.id, type: 'analysis' };
   const filesBefore = spawnSync('git', ['status', '--porcelain'], { cwd: dirs.project, encoding: 'utf8' }).stdout;
 
-  await start('serve', process.execPath, [CLI, 'serve', '--port', String(port), '--origin', origin], { cwd: dirs.project, ready: /Bootstrap API listening/ });
+  await start('serve', process.execPath, [CLI, 'serve', '--port', String(port), '--origin', origin], { cwd: dirs.project, ready: /KELVYRON API listening/ });
 
   const chrome = await start('chrome', CHROME, [
     '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${dirs.chrome}`, '--no-first-run', '--no-default-browser-check',
@@ -312,7 +312,7 @@ async function main() {
     const m = await waitFor('the mission', `fetch('/api/v1/missions/${x.missionId}', { credentials: 'same-origin' }).then((r) => r.json()).then((m) => m.status ? m : null)`, 20000);
     await sleep(800);
     const filesAfter = spawnSync('git', ['status', '--porcelain'], { cwd: dirs.project, encoding: 'utf8' }).stdout;
-    const changed = filesAfter.split('\n').filter((l) => l && !l.includes('.bootstrap'));
+    const changed = filesAfter.split('\n').filter((l) => l && !/\.(kelvyron|bootstrap)\b/.test(l));
     if (changed.length && filesBefore !== filesAfter) throw new Error(`the read-only mission changed project files: ${changed.join(', ')}`);
     await goto('/usage');
     await waitFor('usage page', `document.body.innerText.length > 200 && !document.body.innerText.includes('Loading')`);
