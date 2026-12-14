@@ -263,7 +263,7 @@ Serve the local HTTP API and the built web UI (127.0.0.1 only by default)
 
 - Usage: `kelvyron serve [--no-project] [--port N] [--host LOOPBACK_ADDR] [--origin URL[,URL]] [--no-autopilot]`
 - Security class: READ_ONLY
-- Reads use a bearer token (written to BOOTSTRAP_HOME/api/token, mode 0600, new at each start, never printed) or a signed-in web session. Writes (approval decisions, mission start, follow-up, cancel) need a human web session signed in with a passkey (or the opt-in TOTP fallback) plus a CSRF token, and each approval decision needs its own passkey confirmation; the bearer token never writes. Allowed browser origins default to http://localhost:PORT and http://localhost:5173 (security.web.origins or --origin to change). Only loopback addresses are accepted: there is no remote mode. The web UI shows every project registered on this machine ("kelvyron init" registers one), each at its own address (/p/PROJECT_ID/). Started in a project folder, the server also serves that project by default; with --no-project it has no project of its own (start it from any folder, for example as the user service), and every project is equal. The autopilot of every project runs while the server runs (unless --no-autopilot).
+- Reads use a bearer token (written to KELVYRON_HOME/api/token, mode 0600, new at each start, never printed) or a signed-in web session. Writes (approval decisions, mission start, follow-up, cancel) need a human web session signed in with a passkey (or the opt-in TOTP fallback) plus a CSRF token, and each approval decision needs its own passkey confirmation; the bearer token never writes. Allowed browser origins default to http://localhost:PORT and http://localhost:5173 (security.web.origins or --origin to change). Only loopback addresses are accepted: there is no remote mode. The web UI shows every project registered on this machine ("kelvyron init" registers one), each at its own address (/p/PROJECT_ID/). Started in a project folder, the server also serves that project by default; with --no-project it has no project of its own (start it from any folder, for example as the user service), and every project is equal. The autopilot of every project runs while the server runs (unless --no-autopilot).
 
 ## Governance
 
@@ -700,7 +700,7 @@ Enable or disable the TOTP sign-in fallback (human, interactive terminal, approv
 
 - Usage: `kelvyron web totp enable | kelvyron web totp disable`
 - Security class: SENSITIVE
-- Opt-in. TOTP sign-in also asks for the approver passphrase. A TOTP session can read and start or message missions, but every approval decision still needs a passkey confirmation. The secret is shown once on this terminal and kept in BOOTSTRAP_HOME/web (0600).
+- Opt-in. TOTP sign-in also asks for the approver passphrase. A TOTP session can read and start or message missions, but every approval decision still needs a passkey confirmation. The secret is shown once on this terminal and kept in KELVYRON_HOME/web (0600).
 
 ### kelvyron web sessions
 

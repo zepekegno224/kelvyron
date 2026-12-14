@@ -86,7 +86,7 @@ Parallelism: at most `resources.maxAgentSessions` agent missions at once and `pr
 
 - Every mission, continuation and interactive session needs an `agent.execute` approval on `task:<id>`.
 - Native modes that disable the CLI's own protections (`bypassPermissions`, `danger-full-access`) are refused unless the global security config sets `allowAgentPermissionBypass`.
-- Mission files (`<BOOTSTRAP_HOME>/projects/<id>/missions/<mission>/`: stdout, stderr, events, result) are private (0600, folder 0700) and redacted for secrets. Agents run without a shell, in their own process group, so cancellation and timeouts stop everything they started.
+- Mission files (`<KELVYRON_HOME>/projects/<id>/missions/<mission>/`: stdout, stderr, events, result) are private (0600, folder 0700) and redacted for secrets. Agents run without a shell, in their own process group, so cancellation and timeouts stop everything they started.
 - Only one mission per task can be active. Missions are never retried automatically; a mission is marked `retryable` only for provider-side failures (rate limit, server error) that left no file change. Interrupted missions keep their session id so a human can continue them.
 - Read-only missions (reviews) run with the workspace mounted read-only; any change is also detected by the workspace manifest.
 
@@ -117,4 +117,4 @@ Claude Code implements, Codex reviews in read-only mode, and the tech lead's con
 
 `providers.agents.custom.<id> = { command, commandArgs, args, versionArgs, capabilities }`: result block on stdout; only declared capabilities are reported as supported.
 
-Missions require the agent to print a `BOOTSTRAP_RESULT_BEGIN ... BOOTSTRAP_RESULT_END` JSON block. KELVYRON compares git status before and after the run, flags unclaimed, out-of-scope and read-only violations, and runs the task's validation.
+Missions require the agent to print a `KELVYRON_RESULT_BEGIN ... KELVYRON_RESULT_END` JSON block. KELVYRON compares git status before and after the run, flags unclaimed, out-of-scope and read-only violations, and runs the task's validation.

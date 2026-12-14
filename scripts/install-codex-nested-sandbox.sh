@@ -26,7 +26,7 @@ DEST_BWRAP=$DEST_DIR/bwrap
 PROFILE_NAME=bootstrap_bwrap
 PROFILE_DEST=/etc/apparmor.d/bootstrap-bwrap
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-PROFILE_SRC=${BOOTSTRAP_AA_PROFILE_SRC:-$SCRIPT_DIR/../installer/apparmor/bootstrap-bwrap}
+PROFILE_SRC=${KELVYRON_AA_PROFILE_SRC:-${BOOTSTRAP_AA_PROFILE_SRC:-$SCRIPT_DIR/../installer/apparmor/bootstrap-bwrap}}
 PARSER=$(command -v apparmor_parser || echo /sbin/apparmor_parser)
 
 DRY_RUN=0; SELF_TEST=0; GROUP=root
@@ -116,7 +116,7 @@ say "== done$([ "$DRY_RUN" = 1 ] && echo ' (dry run: nothing was changed)')"
 cat <<MSG
 Next steps (as your normal user):
   1. Self-test:  $SCRIPT_DIR/install-codex-nested-sandbox.sh --self-test     (must print PASS)
-  2. Add to the GLOBAL KELVYRON config (\${BOOTSTRAP_HOME:-~/.bootstrap}/config.json), inside "security":
+  2. Add to the GLOBAL KELVYRON config (\${KELVYRON_HOME:-\${BOOTSTRAP_HOME:-~/.bootstrap}}/config.json), inside "security":
        "sandbox": { "bwrapPath": "$DEST_BWRAP" }
      Project config cannot set it. KELVYRON refuses to start sandboxes if the file is not
      root-owned, writable by group/other, or a symbolic link.

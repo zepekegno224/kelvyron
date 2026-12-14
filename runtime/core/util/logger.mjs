@@ -6,9 +6,10 @@ import { dirname } from 'node:path';
 import { ensureDir } from './fs.mjs';
 import { redact } from '../../security/secret-redaction.mjs';
 import { now } from './ids.mjs';
+import { envValue } from './env.mjs';
 
 export class Logger {
-  constructor(file, { level = process.env.BOOTSTRAP_LOG_LEVEL || 'info' } = {}) { this.file = file; this.level = level; }
+  constructor(file, { level = envValue(process.env, 'LOG_LEVEL') || 'info' } = {}) { this.file = file; this.level = level; }
   write(level, event, data = {}) {
     const order = { debug: 0, info: 1, warn: 2, error: 3 };
     if (order[level] < order[this.level]) return;

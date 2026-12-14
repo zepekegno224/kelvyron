@@ -4,7 +4,7 @@
       {
         "matcher": "Bash|Write|Edit|MultiEdit|NotebookEdit",
         "hooks": [
-          { "type": "command", "command": "node {{BOOTSTRAP_ROOT}}/integrations/claude-code/hooks/pretooluse-guard.mjs", "timeout": 30 }
+          { "type": "command", "command": "node {{KELVYRON_ROOT}}/integrations/claude-code/hooks/pretooluse-guard.mjs", "timeout": 30 }
         ]
       }
     ]

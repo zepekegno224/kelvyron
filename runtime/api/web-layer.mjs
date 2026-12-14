@@ -56,7 +56,7 @@ const RUN_ID = /^run-[A-Za-z0-9-]{1,80}$/;
 const UNSAFE_ONE = new RegExp(TERMINAL_UNSAFE.source, 'v');
 const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/;
 // Agent-session markers: a serve process started from inside an agent session never changes provider configuration.
-const AGENT_ENV = ['BOOTSTRAP_SANDBOX', 'BOOTSTRAP_BROKER_SOCKET', 'CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'BOOTSTRAP_MISSION_ID', 'BOOTSTRAP_AGENT_SESSION', 'CODEX_SANDBOX', 'CODEX_SANDBOX_NETWORK_DISABLED', 'CODEX_THREAD_ID'];
+const AGENT_ENV = ['KELVYRON_SANDBOX', 'BOOTSTRAP_SANDBOX', 'KELVYRON_BROKER_SOCKET', 'BOOTSTRAP_BROKER_SOCKET', 'CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'KELVYRON_MISSION_ID', 'BOOTSTRAP_MISSION_ID', 'KELVYRON_AGENT_SESSION', 'BOOTSTRAP_AGENT_SESSION', 'CODEX_SANDBOX', 'CODEX_SANDBOX_NETWORK_DISABLED', 'CODEX_THREAD_ID'];
 
 export class HttpError extends Error {
   // body: extra top-level fields of the error answer (cycle 2.17: the startability of a task that

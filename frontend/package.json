@@ -6,9 +6,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "dev:demo": "VITE_BOOTSTRAP_MODE=demo vite",
+    "dev:demo": "VITE_KELVYRON_MODE=demo vite",
     "build": "tsc -b && vite build",
-    "build:demo": "tsc -b && VITE_BOOTSTRAP_MODE=demo vite build",
+    "build:demo": "tsc -b && VITE_KELVYRON_MODE=demo vite build",
     "typecheck": "tsc -b",
     "test": "vitest run",
     "preview": "vite preview"

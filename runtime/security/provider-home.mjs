@@ -31,7 +31,7 @@ import { KelvyronError } from '../core/util/errors.mjs';
 
 export const BASE_ENV = ['PATH', 'LANG', 'LANGUAGE', 'LC_ALL', 'LC_CTYPE', 'LC_MESSAGES', 'TERM', 'COLORTERM', 'TZ', 'NO_COLOR', 'FORCE_COLOR', 'USER', 'LOGNAME'];
 // Never passed, whatever a profile or the configuration says.
-export const NEVER_PASS = /^(SSH_AUTH_SOCK|SSH_AGENT_PID|GPG_AGENT_INFO|XAUTHORITY|DISPLAY|WAYLAND_DISPLAY|DBUS_SESSION_BUS_ADDRESS|XDG_RUNTIME_DIR|BOOTSTRAP_HOME|DOCKER_HOST|KUBECONFIG|AWS_.*|GOOGLE_APPLICATION_CREDENTIALS|AZURE_.*|GH_TOKEN|GITHUB_TOKEN|GIT_ASKPASS|SSH_ASKPASS|NPM_TOKEN|ORCA_.*|CLAUDE_CODE_MESSAGING_TOKEN|CLAUDECODE|CLAUDE_CODE_ENTRYPOINT|CODEX_THREAD_ID|CODEX_SANDBOX.*|LD_PRELOAD|LD_LIBRARY_PATH|NODE_OPTIONS)$/;
+export const NEVER_PASS = /^(SSH_AUTH_SOCK|SSH_AGENT_PID|GPG_AGENT_INFO|XAUTHORITY|DISPLAY|WAYLAND_DISPLAY|DBUS_SESSION_BUS_ADDRESS|XDG_RUNTIME_DIR|KELVYRON_HOME|BOOTSTRAP_HOME|DOCKER_HOST|KUBECONFIG|AWS_.*|GOOGLE_APPLICATION_CREDENTIALS|AZURE_.*|GH_TOKEN|GITHUB_TOKEN|GIT_ASKPASS|SSH_ASKPASS|NPM_TOKEN|ORCA_.*|CLAUDE_CODE_MESSAGING_TOKEN|CLAUDECODE|CLAUDE_CODE_ENTRYPOINT|CODEX_THREAD_ID|CODEX_SANDBOX.*|LD_PRELOAD|LD_LIBRARY_PATH|NODE_OPTIONS)$/;
 
 const pick = (obj, path) => path.reduce((o, k) => (o == null ? undefined : o[k]), obj);
 const nameMatches = (name, pattern) => (pattern.endsWith('*') ? name.startsWith(pattern.slice(0, -1)) : name === pattern);
@@ -131,7 +131,7 @@ export function removeMissionHome(dir) { if (dir) rmSync(dir, { recursive: true,
 // Session state for continuations (M3). The private home is deleted after every mission, so a
 // provider's own session transcript would be lost and "continue" could not resume it. An adapter
 // may DECLARE sessionState: ['relative/dir', ...] inside the private home. Only those directories
-// are saved, into a protected per-task store under BOOTSTRAP_HOME (unreachable from the sandbox),
+// are saved, into a protected per-task store under KELVYRON_HOME (unreachable from the sandbox),
 // and restored only into a later mission of the SAME task that resumes a session. The content is
 // agent-written: it is never placed in the user's real provider directories and never read by
 // KELVYRON itself. Copy rules: lstat traversal, regular files and directories only (symlinks,

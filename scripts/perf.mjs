@@ -5,7 +5,7 @@
 // measure KELVYRON itself, not a model. Usage:
 //   node scripts/perf.mjs load            sized scenarios with thresholds (exit 1 on breach)
 //   node scripts/perf.mjs soak [seconds]  repeated workflow cycles; checks memory, locks, integrity
-// Sizes can be raised with BOOTSTRAP_PERF_SCALE (default 1). Writes a JSON report to stdout.
+// Sizes can be raised with KELVYRON_PERF_SCALE (default 1). Writes a JSON report to stdout.
 import { mkdtempSync, rmSync, writeFileSync, readdirSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -13,10 +13,11 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createRuntime, createStorage } from '../runtime/core/runtime.mjs';
 import { StateManager } from '../runtime/core/state-manager/state-manager.mjs';
-const BACKEND = process.env.BOOTSTRAP_STORAGE || 'file';
+import { envValue, envPairs } from '../runtime/core/util/env.mjs';
+const BACKEND = envValue(process.env, 'STORAGE') || 'file';
 const stateAt = (root) => new StateManager({ storage: createStorage(BACKEND, { base: root, state: join(root, 'state'), locks: join(root, 'locks'), checkpoints: join(root, 'checkpoints') }) });
 
-const SCALE = Number(process.env.BOOTSTRAP_PERF_SCALE ?? 1);
+const SCALE = Number(envValue(process.env, 'PERF_SCALE') ?? 1);
 const WORK_OK = { summary: 'done', content: '# Result\n\nDone.', findings: [], criteria: [{ criterion: 'done', met: true, evidence: 'scripted' }] };
 const ms = (t) => Math.round(Number(process.hrtime.bigint() - t) / 1e6);
 const clock = () => process.hrtime.bigint();
@@ -25,7 +26,7 @@ function workspace() {
   const dir = mkdtempSync(join(tmpdir(), 'bootstrap-perf-'));
   const file = join(dir, 'scripted.json');
   writeFileSync(file, JSON.stringify({ rules: [], default: { json: WORK_OK } }));
-  const env = { ...process.env, CLAUDECODE: '', CLAUDE_CODE_ENTRYPOINT: '', BOOTSTRAP_MISSION_ID: '', BOOTSTRAP_AGENT_SESSION: '', CODEX_THREAD_ID: '', BOOTSTRAP_HOME: `${dir}.home`, BOOTSTRAP_ENABLE_SCRIPTED_PROVIDER: '1', BOOTSTRAP_SCRIPTED_FILE: file, OLLAMA_HOST: 'http://127.0.0.1:9', ANTHROPIC_API_KEY: '', OPENAI_API_KEY: '', GEMINI_API_KEY: '', XAI_API_KEY: '' };
+  const env = { ...process.env, CLAUDECODE: '', CLAUDE_CODE_ENTRYPOINT: '', CODEX_THREAD_ID: '', OLLAMA_HOST: 'http://127.0.0.1:9', ANTHROPIC_API_KEY: '', OPENAI_API_KEY: '', GEMINI_API_KEY: '', XAI_API_KEY: '', ...envPairs({ MISSION_ID: '', AGENT_SESSION: '', HOME: `${dir}.home`, ENABLE_SCRIPTED_PROVIDER: '1', SCRIPTED_FILE: file }) };
   return { dir, env, cleanup: () => { rmSync(dir, { recursive: true, force: true }); rmSync(`${dir}.home`, { recursive: true, force: true }); } };
 }
 

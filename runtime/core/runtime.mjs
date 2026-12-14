@@ -41,6 +41,7 @@ import { KnowledgeStore } from '../../company/knowledge/knowledge-store.mjs';
 import { DeliverableStore } from '../../company/deliverables/deliverable-store.mjs';
 import { Orchestrator } from './orchestrator/orchestrator.mjs';
 import { createSecretSource, migrateProviderSecrets, localSecretCount, LOCAL_SECRETS_IGNORED } from '../security/provider-secrets.mjs';
+import { envFlag, envValue } from './util/env.mjs';
 
 export const VERSION = '0.1.0';
 
@@ -49,15 +50,15 @@ export function createRuntime(root, { env = process.env, overrides = {} } = {}) 
   const { config, warnings, sources } = loadConfig(root, { env, overrides });
   const home = globalHome(env);
   // Inside an agent sandbox the KELVYRON home is an empty tmpfs: keys are never created there.
-  const insideSandbox = env.BOOTSTRAP_SANDBOX === '1';
+  const insideSandbox = envFlag(env, 'SANDBOX');
   // Every signed audit line carries a MAC, so the first line is enough: read only the head of the
 // file, whatever its size (audit A47-12: a large signed log is never mistaken for unsigned data).
   const hasSigned = (file, marker) => readHead(file, 64 * 1024).includes(marker);
   const anchorDir = join(home, 'audit-anchors');
   const audit = new AuditLog(paths.audit, insideSandbox ? null : loadSigningKey(home, 'audit', { signedData: () => existsSync(join(dirname(paths.audit), 'head.json')) || existsSync(join(anchorDir, `${paths.projectId}.json`)) || hasSigned(paths.audit, '"mac"') }), { anchor: { dir: anchorDir, projectId: paths.projectId } });
   const logger = new Logger(join(paths.base, 'logs', 'runtime.jsonl'));
-  // BOOTSTRAP_STORAGE overrides the configured backend (used to run the test suite on both).
-  const backend = resolveBackend(env.BOOTSTRAP_STORAGE || config.storage?.backend, paths);
+  // KELVYRON_STORAGE (or BOOTSTRAP_STORAGE) overrides the configured backend (used to run the test suite on both).
+  const backend = resolveBackend(envValue(env, 'STORAGE') || config.storage?.backend, paths);
   config.storage = { ...config.storage, resolved: backend };
   const storage = createStorage(backend, paths);
   const state = new StateManager({

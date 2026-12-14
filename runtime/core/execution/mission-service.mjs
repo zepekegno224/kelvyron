@@ -39,6 +39,7 @@ import { openAgentBoundary } from '../../security/execution-boundary.mjs';
 import { takeManifest, diffManifests } from '../../security/workspace-manifest.mjs';
 import { realpathSync } from 'node:fs';
 import { outOfScope as outOfScopeOf } from '../validation/scope.mjs';
+import { envNames } from '../util/env.mjs';
 
 const realOf = (p) => { try { return realpathSync(p); } catch { return p; } };
 // Writable workspaces held by missions of this process (H5): two writing missions never share one.
@@ -177,7 +178,7 @@ export class MissionService {
   //     user's KELVYRON processes sharing a lock directory;
   //   - the workspace writer lock of Cycle 2.15, stored with the workspace (.git, the worktree git
   //     dir, or .bootstrap/workspace-lock): across every KELVYRON process whatever its
-  //     BOOTSTRAP_HOME or lock directory. Read-only inside mission sandboxes.
+  //     KELVYRON_HOME or lock directory. Read-only inside mission sandboxes.
   // Bounded wait (resources.workspaceWaitMs), then CONFLICT. Wait, acquire, reap, refusal and
   // conflict are audited (mission.workspace.*).
   async acquireWorkspace(mission, { signal, timeoutMs = 900000 } = {}) {
@@ -442,9 +443,9 @@ export class MissionService {
   list() { return this.state.list('missions').sort((a, b) => a.createdAt.localeCompare(b.createdAt)); }
 }
 
-// Only signal processes that carry the BOOTSTRAP_MISSION_ID marker in their environment.
+// Only signal processes that carry the KELVYRON_MISSION_ID (or BOOTSTRAP_MISSION_ID) marker in their environment.
 function isOurAgent(pid) {
   const f = `/proc/${pid}/environ`;
   if (!existsSync(f)) return false;
-  try { return readFileSync(f, 'utf8').includes('BOOTSTRAP_MISSION_ID='); } catch { return false; }
+  try { const text = readFileSync(f, 'utf8'); return envNames('MISSION_ID').some((k) => text.includes(`${k}=`)); } catch { return false; }
 }

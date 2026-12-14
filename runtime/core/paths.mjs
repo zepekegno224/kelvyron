@@ -4,12 +4,13 @@ import { join, resolve } from 'node:path';
 import { homedir } from 'node:os';
 import { createHash } from 'node:crypto';
 import { existsSync, realpathSync } from 'node:fs';
+import { envValue } from './util/env.mjs';
 
 // Layout of KELVYRON data.
 //
 // Protected data (task state, approvals, audit log, mission records, checkpoints, locks) lives
-// OUTSIDE the project, in <BOOTSTRAP_HOME>/projects/<projectId>/. Agent missions run in a sandbox
-// in which BOOTSTRAP_HOME is hidden, so an agent with full write access to its workspace cannot
+// OUTSIDE the project, in <KELVYRON_HOME>/projects/<projectId>/. Agent missions run in a sandbox
+// in which KELVYRON_HOME is hidden, so an agent with full write access to its workspace cannot
 // read the approval key or touch governance data. See docs/security.md, "Agent trust boundary".
 //
 // Workspace data (<root>/.bootstrap: project config, ACTIVE.md, reports, deliverables, worktrees,
@@ -19,7 +20,7 @@ import { existsSync, realpathSync } from 'node:fs';
 // workspace layout"); they keep working for human-driven commands, but agent missions refuse to
 // run until "kelvyron security relocate" moves the data out.
 export function globalHome(env = process.env) {
-  return resolve(env.BOOTSTRAP_HOME || join(homedir(), '.bootstrap'));
+  return resolve(envValue(env, 'HOME') || join(homedir(), '.bootstrap'));
 }
 
 export function projectId(root) {

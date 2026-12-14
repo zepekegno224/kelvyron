@@ -12,6 +12,7 @@ import { DEFAULT_EGRESS } from '../../security/egress-proxy.mjs';
 import { appendFileSync } from 'node:fs';
 import { AgentProvider, detectCommand, runProcess, missionPrompt, readText, missionFiles, runQuick, agentEnv, classifyFromText, errorInfo, unsupported } from './base.mjs';
 import { redactString } from '../../security/secret-redaction.mjs';
+import { envPairs } from '../../core/util/env.mjs';
 
 const HOOK = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'integrations', 'claude-code', 'hooks', 'pretooluse-guard.mjs');
 // Modes that skip Claude Code's own permission checks. Refused unless the global security config
@@ -90,7 +91,7 @@ export class ClaudeCodeProvider extends AgentProvider {
       nonInteractiveExecution: { supported: true, via: 'claude -p (stdin prompt)' },
       interactiveExecution: { supported: true, via: 'claude "<prompt>" in a terminal (human driven)' },
       structuredEvents: { supported: true, via: 'stream-json events, parsed live' },
-      structuredResult: { supported: true, via: 'result event + BOOTSTRAP_RESULT block' },
+      structuredResult: { supported: true, via: 'result event + KELVYRON_RESULT block' },
       sessionTracking: { supported: true, via: 'session_id' },
       sessionContinuation: this.config.sessionPersistence === false ? unsupported('sessionPersistence is false in config') : { supported: true, via: 'claude -p --resume <session_id>' },
       cancellation: { supported: true, via: 'signal to the process group' },
@@ -121,7 +122,7 @@ export class ClaudeCodeProvider extends AgentProvider {
   }
 
   settings(projectRoot) {
-    return JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'Bash|Write|Edit|MultiEdit|NotebookEdit', hooks: [{ type: 'command', command: `node ${JSON.stringify(HOOK).slice(1, -1)}`, timeout: 30 }] }] }, env: { BOOTSTRAP_PROJECT_ROOT: projectRoot } });
+    return JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'Bash|Write|Edit|MultiEdit|NotebookEdit', hooks: [{ type: 'command', command: `node ${JSON.stringify(HOOK).slice(1, -1)}`, timeout: 30 }] }] }, env: envPairs({ PROJECT_ROOT: projectRoot }) });
   }
 
   permissionMode(readOnly) {

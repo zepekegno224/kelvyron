@@ -10,7 +10,7 @@
 
 <!-- Paste the summary lines. Say what you could not verify. -->
 
-- [ ] Runtime tests: `BOOTSTRAP_HOME=$(mktemp -d) node --test --test-concurrency=1 "tests/**/*.test.mjs"`
+- [ ] Runtime tests: `KELVYRON_HOME=$(mktemp -d) node --test --test-concurrency=1 "tests/**/*.test.mjs"`
 - [ ] Web UI: `npx tsc --noEmit -p . && npx vitest run && npx vite build` (in `frontend/`), if the UI changed
 - [ ] Documentation updated (`docs/`, `docs/cli-reference.md` regenerated after a CLI change)
 - [ ] No security test removed or weakened; only synthetic credentials and data

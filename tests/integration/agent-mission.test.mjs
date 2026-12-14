@@ -84,7 +84,7 @@ test('AGENT_FIRST: the agent session claims and submits through the same runtime
     const r = await rt.orchestrator.runTask(task.id);
     assert.match(r.note, /AGENT_FIRST/);
     const { brief } = rt.orchestrator.startTask(task.id, { by: 'claude-code-session' });
-    assert.match(brief, /BOOTSTRAP_RESULT_BEGIN/);
+    assert.match(brief, /KELVYRON_RESULT_BEGIN/);
     assert.throws(() => rt.orchestrator.startTask(task.id), /already running/);
     mkdirSync(join(t.dir, 'src'), { recursive: true });
     (await import('node:fs')).writeFileSync(join(t.dir, 'src/a.txt'), 'a');

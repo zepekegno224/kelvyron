@@ -6,6 +6,7 @@ import { GeminiProvider } from './gemini.mjs';
 import { OllamaProvider } from './ollama.mjs';
 import { XAIProvider } from './xai.mjs';
 import { ScriptedProvider } from './scripted.mjs';
+import { envValue } from '../../core/util/env.mjs';
 
 // Provider factories. New providers register here (or through registerAIProvider) without any
 // change to the orchestration core.
@@ -18,6 +19,6 @@ export const registerAIProvider = (id, factory) => FACTORIES.set(id, factory);
 export function createAIProviders(config, env = process.env, { secrets = null } = {}) {
   const providers = new Map();
   for (const [id, f] of FACTORIES) providers.set(id, f({ config: config.providers?.ai?.[id] ?? {}, env, secrets }));
-  if (env.BOOTSTRAP_ENABLE_SCRIPTED_PROVIDER === '1') providers.set('scripted', new ScriptedProvider({ env }));
+  if (envValue(env, 'ENABLE_SCRIPTED_PROVIDER') === '1') providers.set('scripted', new ScriptedProvider({ env }));
   return providers;
 }

@@ -8,6 +8,7 @@ import { selectModels } from './model-selection.mjs';
 import { redactString } from '../../security/secret-redaction.mjs';
 import { validate as schemaValidate } from '../../core/util/schema.mjs';
 import { KelvyronError } from '../../core/util/errors.mjs';
+import { envValue } from '../../core/util/env.mjs';
 
 // Waits between retries; a cancellation ends the wait at once (the loop then stops).
 const sleep = (ms, signal) => new Promise((r) => {
@@ -26,14 +27,14 @@ export class AIService {
   plan(requirements = {}) {
     return selectModels(this.registry.entries(), requirements, {
       order: this.config.providers?.ai?.order, preferredModel: this.config.providers?.ai?.preferredModel,
-      allowTestDouble: this.env.BOOTSTRAP_ENABLE_SCRIPTED_PROVIDER === '1',
+      allowTestDouble: envValue(this.env, 'ENABLE_SCRIPTED_PROVIDER') === '1',
     });
   }
 
   redactionEnv(chain = []) {
     if (!this.secrets) return this.env;
     for (const m of chain) { try { if (this.providers.get(m.provider)?.remote) this.providers.get(m.provider).key?.(); } catch { /* reported by the call itself */ } }
-    const extra = Object.fromEntries(this.secrets.knownValues().map((v, i) => [`BOOTSTRAP_STORED_API_KEY_${i}`, v]));
+    const extra = Object.fromEntries(this.secrets.knownValues().map((v, i) => [`KELVYRON_STORED_API_KEY_${i}`, v]));
     return { ...this.env, ...extra };
   }
 

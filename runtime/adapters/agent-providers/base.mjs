@@ -15,6 +15,7 @@
 //   classifyError(raw)            -> { class, retryable, detail }
 // RawOutcome: { exitCode, signal, timedOut, cancelled, error, errorClass, text, sessionId, usage,
 //               events: count, stderrTail }
+import { envNames, envPairs, envValue } from '../../core/util/env.mjs';
 import { readUntrustedText } from '../../core/util/fs.mjs';
 import { homedir } from 'node:os';
 import { spawn, spawnSync } from 'node:child_process';
@@ -22,8 +23,10 @@ import { createWriteStream, existsSync, readFileSync, readdirSync, chmodSync } f
 import { join } from 'node:path';
 import { redactString } from '../../security/secret-redaction.mjs';
 
-export const RESULT_BEGIN = 'BOOTSTRAP_RESULT_BEGIN';
-export const RESULT_END = 'BOOTSTRAP_RESULT_END';
+export const RESULT_BEGIN = 'KELVYRON_RESULT_BEGIN';
+export const RESULT_END = 'KELVYRON_RESULT_END';
+// The former names, still read: a mission started before the rename, or an agent that kept them.
+const LEGACY_RESULT = /\bBOOTSTRAP_RESULT_(BEGIN|END)\b/g;
 
 export const CAPABILITY_KEYS = [
   'nonInteractiveExecution', 'interactiveExecution', 'structuredEvents', 'structuredResult', 'sessionTracking',
@@ -75,6 +78,7 @@ export function missionPrompt(mission) {
 
 export function parseResultBlock(text) {
   if (typeof text !== 'string') return null;
+  text = text.replace(LEGACY_RESULT, 'KELVYRON_RESULT_$1');
   const i = text.lastIndexOf(RESULT_BEGIN);
   const j = text.lastIndexOf(RESULT_END);
   if (i < 0 || j < i) return null;
@@ -100,11 +104,10 @@ export function detectCommand(command, versionArgs = ['--version'], { prefixArgs
 export function agentEnv(env, { missionId, projectRoot }) {
   const out = { ...env };
   for (const k of ['CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'CODEX_THREAD_ID', 'CODEX_SANDBOX', 'CODEX_SANDBOX_NETWORK_DISABLED']) delete out[k];
-  out.BOOTSTRAP_PROJECT_ROOT = projectRoot; out.BOOTSTRAP_MISSION_ID = missionId; out.BOOTSTRAP_AGENT_SESSION = '1';
-  return out;
+  return Object.assign(out, envPairs({ PROJECT_ROOT: projectRoot, MISSION_ID: missionId, AGENT_SESSION: '1' }));
 }
 
-// Processes of one mission, found by the BOOTSTRAP_MISSION_ID entry of their environment (Linux
+// Processes of one mission, found by the KELVYRON_MISSION_ID entry (or BOOTSTRAP_MISSION_ID, its former name) of their environment (Linux
 // /proc). A signal sent while bubblewrap is still setting up its namespaces kills bwrap but can leave
 // the process inside running, in its own session and PID namespace, out of reach of the process
 // group: it is found here. Only processes of this user whose environment names exactly this mission
@@ -112,7 +115,7 @@ export function agentEnv(env, { missionId, projectRoot }) {
 const MISSION_RE = /^msn-[A-Za-z0-9-]{1,80}$/;
 export function missionProcesses(missionId) {
   if (process.platform !== 'linux' || !MISSION_RE.test(String(missionId ?? ''))) return [];
-  const entry = `BOOTSTRAP_MISSION_ID=${missionId}`;
+  const entries = envNames('MISSION_ID').map((k) => `${k}=${missionId}`);
   const out = [];
   let dirs = [];
   try { dirs = readdirSync('/proc'); } catch { return []; }
@@ -120,7 +123,8 @@ export function missionProcesses(missionId) {
     if (!/^\d+$/.test(d) || Number(d) === process.pid) continue;
     let env;
     try { env = readFileSync(`/proc/${d}/environ`, 'latin1'); } catch { continue; }
-    if (env.split('\0').includes(entry)) out.push(Number(d));
+    const vars = env.split('\0');
+    if (entries.some((e) => vars.includes(e))) out.push(Number(d));
   }
   return out;
 }
@@ -136,7 +140,7 @@ export function signalMission(missionId, sig) {
 // When `sandbox` is given (agent missions), the command is launched through it: see
 // runtime/security/agent-sandbox.mjs. The provider never chooses whether it is sandboxed.
 export function runProcess({ command, args, cwd, env, outFile, errFile, timeoutMs, onSpawn, stdin, onLine, signal, sandbox }) {
-  const missionId = env?.BOOTSTRAP_MISSION_ID ?? null;
+  const missionId = envValue(env, 'MISSION_ID') ?? null;
   if (sandbox) ({ command, args, env } = sandbox.wrap({ command, args, cwd, env }));
   return new Promise((resolve) => {
     let child;

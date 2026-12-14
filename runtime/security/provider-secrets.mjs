@@ -8,7 +8,7 @@
 //   daemon mode     in the approval daemon's home (separate system user, 0600); this process asks
 //                   the daemon for a key only when a provider call needs it (secret-release, audited
 //                   and rate limited by the daemon). Nothing is written to the user's disk.
-//   in-process mode <BOOTSTRAP_HOME>/secrets/providers.json (directory 0700, file 0600, owner
+//   in-process mode <KELVYRON_HOME>/secrets/providers.json (directory 0700, file 0600, owner
 //                   checked, never a link, bounded read, cross-process lock, atomic write). Each key
 //                   is encrypted with AES-256-GCM under a random 256-bit wrapping key kept in the
 //                   desktop keyring (libsecret, through `secret-tool`). Without a usable keyring a
@@ -23,7 +23,7 @@
 // its last 4 characters (only for keys of 20 characters or more) and when it was changed. The value
 // is only read by a SecretSource (createSecretSource), which hands it to the AI providers and web
 // research at call time (not to agent CLIs, which keep their own login, and not to workspace
-// commands). Sandboxed agents cannot see BOOTSTRAP_HOME and never get a source.
+// commands). Sandboxed agents cannot see KELVYRON_HOME and never get a source.
 import { mkdirSync, lstatSync, chmodSync, openSync, fstatSync, readSync, closeSync, statSync, constants as fsConstants } from 'node:fs';
 import { join, delimiter, isAbsolute } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -31,6 +31,7 @@ import { randomBytes, createHash, createCipheriv, createDecipheriv } from 'node:
 import { globalHome } from '../core/paths.mjs';
 import { atomicWriteJson, withLock } from '../core/util/fs.mjs';
 import { KelvyronError } from '../core/util/errors.mjs';
+import { envValue } from '../core/util/env.mjs';
 
 // Provider id -> default environment variable. The variable actually used is the provider's
 // apiKeyEnv (defaults or global config only), as for keys from the environment.
@@ -72,12 +73,12 @@ const attrs = (env, service = KEYRING_SERVICE) => ['service', service, 'purpose'
 const keyIdOf = (key) => sha256hex(Buffer.concat([Buffer.from('bootstrap-wrap-id\u0000'), key])).slice(0, 16);
 
 /**
- * The secret-tool binary: BOOTSTRAP_SECRET_TOOL (absolute path, or "off" to never use a keyring),
+ * The secret-tool binary: KELVYRON_SECRET_TOOL or BOOTSTRAP_SECRET_TOOL (absolute path, or "off" to never use a keyring),
  * else `secret-tool` found on this environment's PATH. Only the given environment is searched (an
  * environment without PATH has no keyring).
  */
 export function keyringTool(env = process.env) {
-  const forced = env.BOOTSTRAP_SECRET_TOOL;
+  const forced = envValue(env, 'SECRET_TOOL');
   if (forced === 'off') return null;
   if (typeof forced === 'string' && forced) return isAbsolute(forced) ? forced : null;
   for (const dir of String(env.PATH ?? '').split(delimiter)) {
@@ -92,7 +93,7 @@ const CREDENTIAL_NAME = /(api[_-]?key|access[_-]?key|private[_-]?key|token|passw
 const toolEnv = (env) => Object.fromEntries(Object.entries(env).filter(([k, v]) => typeof v === 'string' && !CREDENTIAL_NAME.test(k)));
 function runTool(env, args, input) {
   const tool = keyringTool(env);
-  if (!tool) return { error: env.BOOTSTRAP_SECRET_TOOL === 'off' ? 'the keyring is turned off (BOOTSTRAP_SECRET_TOOL=off)' : 'secret-tool (libsecret) is not installed' };
+  if (!tool) return { error: envValue(env, 'SECRET_TOOL') === 'off' ? 'the keyring is turned off (KELVYRON_SECRET_TOOL=off)' : 'secret-tool (libsecret) is not installed' };
   const viaNode = /\.(mjs|js)$/.test(tool);
   const r = spawnSync(viaNode ? process.execPath : tool, viaNode ? [tool, ...args] : args, { input: input ?? '', encoding: 'utf8', timeout: KEYRING_TIMEOUT_MS, env: toolEnv(env), maxBuffer: 64 * 1024 });
   if (r.error) return { error: `secret-tool could not run (${r.error.code ?? r.error.message})` };
@@ -251,7 +252,7 @@ function wrapForWrite(env, raw) {
   }
   return w;
 }
-const PLAIN_WARNING = (reason) => `Provider keys are stored UNENCRYPTED in BOOTSTRAP_HOME/secrets/providers.json (mode 0600) because the desktop keyring is not usable: ${reason}. They will be encrypted automatically once the keyring works.`;
+const PLAIN_WARNING = (reason) => `Provider keys are stored UNENCRYPTED in KELVYRON_HOME/secrets/providers.json (mode 0600) because the desktop keyring is not usable: ${reason}. They will be encrypted automatically once the keyring works.`;
 
 /** Encrypts clear entries in place when the keyring is usable. Returns { migrated, warning }. */
 function migrateIn(env, raw) {
@@ -341,7 +342,7 @@ export function describeSecrets(env, config, { remote = null } = {}) {
   });
   return { slots: out, error, warning, storage: remote ? 'daemon' : 'local' };
 }
-export const LOCAL_SECRETS_IGNORED = 'Daemon mode: provider keys in BOOTSTRAP_HOME/secrets/providers.json are ignored (keys are held by the approval daemon). Enter them again in the web UI, then delete that file.';
+export const LOCAL_SECRETS_IGNORED = 'Daemon mode: provider keys in KELVYRON_HOME/secrets/providers.json are ignored (keys are held by the approval daemon). Enter them again in the web UI, then delete that file.';
 /** Number of entries in the local store (0 when missing or unreadable). */
 export const localSecretCount = (env) => { try { return Object.keys(readRawStore(env).secrets).length; } catch { return 0; } };
 

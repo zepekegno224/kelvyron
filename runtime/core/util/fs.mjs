@@ -64,7 +64,7 @@ export function confinedPath(root, rel) {
   if (typeof rel !== 'string' || !rel || rel.includes('\0') || isAbsolute(rel)) throw new KelvyronError('VALIDATION', `refused path ${JSON.stringify(rel)}: must be relative to ${root}`);
   const parts = rel.split(/[\\/]+/).filter((p) => p && p !== '.');
   if (!parts.length || parts.some((p) => p === '..')) throw new KelvyronError('VALIDATION', `refused path ${JSON.stringify(rel)}: it leaves ${root}`);
-  // Callers anchor the check at a trusted root (the project root, or a directory of BOOTSTRAP_HOME);
+  // Callers anchor the check at a trusted root (the project root, or a directory of KELVYRON_HOME);
   // every component below it, including intermediate directories such as .bootstrap/backups, is
   // checked (audit A47-06). The root is resolved, so a project reached through a link still works.
   try { root = realpathSync(root); } catch { /* not created yet */ }

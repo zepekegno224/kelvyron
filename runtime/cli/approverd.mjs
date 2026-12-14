@@ -14,6 +14,7 @@ import { initApproverHome, setDaemonPassphrase, startApproverDaemon, MIN_PASSPHR
 import { readSync, writeSync } from 'node:fs';
 import { isatty } from 'node:tty';
 import { spawnSync } from 'node:child_process';
+import { envValue } from '../core/util/env.mjs';
 
 // Reads a secret from standard input, which must be a terminal, with echo off. /dev/tty is not
 // used: under "sudo -u bootstrap-approver" the daemon user cannot open the human's terminal device,
@@ -33,8 +34,8 @@ function readSecret(prompt) {
 const argv = process.argv.slice(2);
 const cmd = argv[0];
 const opt = (name, def) => { const i = argv.indexOf(`--${name}`); return i > 0 && argv[i + 1] ? argv[i + 1] : def; };
-const home = opt('home', process.env.BOOTSTRAP_APPROVER_HOME || '/var/lib/bootstrap-approver');
-const socket = opt('socket', process.env.BOOTSTRAP_APPROVER_SOCKET || '/run/bootstrap-approver/approverd.sock');
+const home = opt('home', envValue(process.env, 'APPROVER_HOME') || '/var/lib/bootstrap-approver');
+const socket = opt('socket', envValue(process.env, 'APPROVER_SOCKET') || '/run/bootstrap-approver/approverd.sock');
 const log = (m) => process.stderr.write(`bootstrap-approverd: ${m}\n`);
 
 try {

@@ -2,4 +2,4 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 # KELVYRON commit-msg hook (installed non-destructively by "kelvyron install --git-hooks").
-exec node "{{BOOTSTRAP_ROOT}}/hooks/orchestrator-guard.mjs" commit-msg "$@"
+exec node "{{KELVYRON_ROOT}}/hooks/orchestrator-guard.mjs" commit-msg "$@"

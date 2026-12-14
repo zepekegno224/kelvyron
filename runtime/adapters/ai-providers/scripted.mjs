@@ -1,18 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Deterministic TEST DOUBLE. Not an AI provider. It replays responses from a JSON script file and is
-// only registered when BOOTSTRAP_ENABLE_SCRIPTED_PROVIDER=1. Used by the automated test suite to
+// only registered when KELVYRON_ENABLE_SCRIPTED_PROVIDER=1 (or BOOTSTRAP_ENABLE_SCRIPTED_PROVIDER=1). Used by the automated test suite to
 // exercise orchestration paths without network access. Reports always label it "scripted".
 import { readFileSync, existsSync } from 'node:fs';
 import { AIProvider, ProviderError } from './base.mjs';
+import { envValue } from '../../core/util/env.mjs';
 
 export class ScriptedProvider extends AIProvider {
   constructor(opts) { super({ id: 'scripted', ...opts }); this.calls = 0; }
   get remote() { return false; }
-  file() { return this.env.BOOTSTRAP_SCRIPTED_FILE; }
+  file() { return envValue(this.env, 'SCRIPTED_FILE'); }
   isConfigured() { return Boolean(this.file() && existsSync(this.file())); }
   capabilities() { return { textGeneration: true, structuredOutput: 'json-schema', streaming: false, toolCalling: false, modelDiscovery: true, usageReporting: false, cancellation: true, testDouble: true }; }
-  async health() { return this.isConfigured() ? { status: 'HEALTHY', detail: 'scripted test double' } : { status: 'NOT_CONFIGURED', detail: 'BOOTSTRAP_SCRIPTED_FILE not set' }; }
+  async health() { return this.isConfigured() ? { status: 'HEALTHY', detail: 'scripted test double' } : { status: 'NOT_CONFIGURED', detail: 'KELVYRON_SCRIPTED_FILE not set' }; }
   async listModels() { return [{ id: 'scripted-basic', tier: 'low' }, { id: 'scripted-strong', tier: 'high' }]; }
   async generate(req) {
     this.requireConfigured();

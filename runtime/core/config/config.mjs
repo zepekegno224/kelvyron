@@ -140,7 +140,7 @@ function stripDestinations(cfg) {
 }
 // Trust levels (audit C41-01):
 //   internal  DEFAULTS above, shipped with KELVYRON.
-//   user      the global config in BOOTSTRAP_HOME, written by the human owner.
+//   user      the global config in KELVYRON_HOME, written by the human owner.
 //   trusted   a project file in the protected layout whose digest a human trusted ("config trust",
 //             passphrase) or that "kelvyron init" itself created. Network destinations and
 //             security settings are still taken from internal + user only.

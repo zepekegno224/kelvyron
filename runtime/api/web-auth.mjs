@@ -4,7 +4,7 @@
 // authentication and decisions"): server-side sessions, CSRF tokens, login rate limiting and the
 // two web authorities that hold the passkey public keys.
 //
-//   LocalWebAuthority  (security.approver.mode in-process): passkeys in <BOOTSTRAP_HOME>/web,
+//   LocalWebAuthority  (security.approver.mode in-process): passkeys in <KELVYRON_HOME>/web,
 //                      verified in this process against a store sealed with a key derived from the
 //                      approver passphrase (web-credentials.mjs); enrollment checks the in-process
 //                      passphrase.
@@ -15,8 +15,8 @@
 //                      not check.
 //
 // Sessions and the sign-in limiter persist across restarts (cycle 2.16) in
-// <BOOTSTRAP_HOME>/web/sessions.json (0600): only SHA-256 hashes of session ids, never an id, with
-// an HMAC under <BOOTSTRAP_HOME>/keys/web-session.key; a file that fails the check is ignored.
+// <KELVYRON_HOME>/web/sessions.json (0600): only SHA-256 hashes of session ids, never an id, with
+// an HMAC under <KELVYRON_HOME>/keys/web-session.key; a file that fails the check is ignored.
 import { randomBytes, createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { chmodSync } from 'node:fs';
 import { join } from 'node:path';
@@ -61,8 +61,8 @@ const SESSIONS_FILE = 'sessions.json';
 const SESSION_FIELDS = ['hash', 'principal', 'method', 'credentialId', 'createdAt', 'lastSeenAt', 'epoch'];
 
 /**
- * <BOOTSTRAP_HOME>/web/sessions.json: { version, sessions: [hashed records], limiter, mac }. The MAC
- * key is <BOOTSTRAP_HOME>/keys/web-session.key (0600). It detects a damaged or edited file and keeps
+ * <KELVYRON_HOME>/web/sessions.json: { version, sessions: [hashed records], limiter, mac }. The MAC
+ * key is <KELVYRON_HOME>/keys/web-session.key (0600). It detects a damaged or edited file and keeps
  * out anyone who cannot read the key; a process running as the same user can read the key (see
  * docs/security.md: a forged session still needs a passkey assertion for every decision or provider
  * change, so it adds nothing to what that process can already do as the user).

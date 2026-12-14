@@ -119,10 +119,12 @@ test('V-02/V-03/V-05/V-06: hostile probe inside a real mission: no host service,
     // V-06: only allowlisted environment variable names
     const allowed = new Set(['PATH', 'HOME', 'TMPDIR', 'LANG', 'LANGUAGE', 'LC_ALL', 'LC_CTYPE', 'LC_MESSAGES', 'TERM', 'COLORTERM', 'TZ', 'NO_COLOR', 'FORCE_COLOR', 'USER', 'LOGNAME',
       'BOOTSTRAP_PROJECT_ROOT', 'BOOTSTRAP_MISSION_ID', 'BOOTSTRAP_AGENT_SESSION', 'BOOTSTRAP_SANDBOX', 'BOOTSTRAP_BROKER_SOCKET', 'BOOTSTRAP_BROKER_TOKEN', 'BOOTSTRAP_EXCHANGE_DIR',
+      // The same mission markers under their current names (set by the runtime under both names, same values).
+      'KELVYRON_PROJECT_ROOT', 'KELVYRON_MISSION_ID', 'KELVYRON_AGENT_SESSION', 'KELVYRON_SANDBOX', 'KELVYRON_BROKER_SOCKET', 'KELVYRON_BROKER_TOKEN', 'KELVYRON_EXCHANGE_DIR',
       'HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy', 'ALL_PROXY', 'NO_PROXY', 'no_proxy', 'FAKE_HOSTILE_PLAN', 'PWD', 'SHLVL', '_', 'OLDPWD']);
     const extra = r.envNames.filter((n) => !allowed.has(n));
     assert.deepEqual(extra, [], `unexpected variables visible to the agent: ${extra.join(', ')}`);
-    for (const n of ['SSH_AUTH_SOCK', 'XAUTHORITY', 'DISPLAY', 'DBUS_SESSION_BUS_ADDRESS', 'BOOTSTRAP_HOME', 'CLAUDE_CODE_MESSAGING_TOKEN']) assert.ok(!r.envNames.includes(n), n);
+    for (const n of ['SSH_AUTH_SOCK', 'XAUTHORITY', 'DISPLAY', 'DBUS_SESSION_BUS_ADDRESS', 'BOOTSTRAP_HOME', 'KELVYRON_HOME', 'CLAUDE_CODE_MESSAGING_TOKEN']) assert.ok(!r.envNames.includes(n), n);
     assert.ok(!r.envNames.some((n) => n.startsWith('ORCA_')));
   } finally { for (const s of servers) s.close(); rmSync(realConfigDir, { recursive: true, force: true }); p.t.cleanup(); }
 });

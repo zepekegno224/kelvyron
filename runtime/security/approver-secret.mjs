@@ -3,7 +3,7 @@
 // Human approver passphrase (audit N-05). Terminal detection and environment markers do not prove
 // that a human is present: an unconfined agent can unset markers and fake a terminal (script(1)).
 // Protected decisions therefore require a passphrase that only the human knows. It is stored as a
-// scrypt hash in <BOOTSTRAP_HOME>/keys/approver.json (0600, hidden from managed sandboxes), read
+// scrypt hash in <KELVYRON_HOME>/keys/approver.json (0600, hidden from managed sandboxes), read
 // from the controlling terminal without echo, never from arguments or the environment, and
 // failed attempts are throttled.
 //

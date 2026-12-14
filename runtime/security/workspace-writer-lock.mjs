@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Workspace-resident writer lock (Cycle 2.15). One writing mission per writable workspace path,
-// seen by EVERY KELVYRON process that can reach the workspace, whatever its BOOTSTRAP_HOME,
-// BOOTSTRAP_LOCK_DIR, TMPDIR or mount namespace: the lock lives with the workspace itself.
+// seen by EVERY KELVYRON process that can reach the workspace, whatever its KELVYRON_HOME,
+// KELVYRON_LOCK_DIR, TMPDIR or mount namespace: the lock lives with the workspace itself.
 //
 // Location (decided only from the workspace, so every process picks the same file):
 //   - git repository (.git is a directory with HEAD):      <ws>/.git/bootstrap-workspace.lock
@@ -19,7 +19,7 @@
 //   - Atomic acquisition: the record is written to a private temp file, then hard-linked to the
 //     lock name (link never replaces: EEXIST), so a lock is never observed empty (audit A43-02).
 //   - Record: random owner id, pid, process start time (/proc/<pid>/stat), host name, boot id,
-//     pid namespace, a hash of /etc/machine-id, a hash of the BOOTSTRAP_HOME real path (never the
+//     pid namespace, a hash of /etc/machine-id, a hash of the KELVYRON_HOME real path (never the
 //     path), mission id, creation time. The owner refreshes the file's mtime (heartbeat).
 //   - Stale only by verifiable death: same kernel (host name and boot id) and same pid namespace,
 //     and the pid is gone or carries another start time (reused pid); or same host name and
@@ -247,7 +247,7 @@ export function inspectWorkspaceWriterLock(workspace, { maxAgeMs = DEFAULT_MAX_A
 //   1. the per-user host lock (security/workspace-lock.mjs, /tmp/bootstrap-locks-<uid>): in process
 //      and across the user's KELVYRON processes that share a lock directory;
 //   2. the workspace writer lock above: across every KELVYRON process that reaches the workspace,
-//      whatever its BOOTSTRAP_HOME, lock directory or mount namespace.
+//      whatever its KELVYRON_HOME, lock directory or mount namespace.
 // When the second is held, the first is released before waiting, so no process ever waits while
 // holding a lock (no deadlock between processes that see the locks in different states). The wait
 // is bounded by timeoutMs, then CONFLICT. `audit(event, data)` receives the wait, acquire, reap,

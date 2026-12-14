@@ -50,7 +50,7 @@ export const isLoopbackAddress = (h) => LOOPBACK_HOSTS.has(String(h).toLowerCase
 
 // ---------------------------------------------------------------- token
 
-// A fresh random token per server start, stored 0600 in BOOTSTRAP_HOME/api/token (directory 0700).
+// A fresh random token per server start, stored 0600 in KELVYRON_HOME/api/token (directory 0700).
 // The token is never printed or logged; only its file path is.
 export function tokenFile(env = process.env) { return join(globalHome(env), 'api', 'token'); }
 export function createToken(env = process.env, token) {
@@ -361,7 +361,7 @@ function securityReport(rt, web = null) {
   const list = rt.approvals.list();
   const tampered = list.filter((x) => x.integrity === 'TAMPERED');
   add('approval-signatures', 'Approval record signatures', 'approvals', tampered.length ? 'FAIL' : 'PASS', tampered.length ? `${tampered.length} tampered record(s)` : `${list.length} record(s) verified`);
-  // Daemon mode: the passphrase lives with the approval daemon, not in BOOTSTRAP_HOME, so the local
+  // Daemon mode: the passphrase lives with the approval daemon, not in KELVYRON_HOME, so the local
   // check would report a false failure (found by the browser e2e run, cycle 2.16).
   const remote = rt.approvals.remote;
   const daemon = remote ? remote.status() : null;
@@ -1168,7 +1168,7 @@ export function hostAllowed(hostHeader, allowedNames) {
 function safeMessage(e, env) {
   let msg = redactString(String(e?.message ?? 'error'), { env });
   const home = globalHome(env);
-  if (home) msg = msg.split(home).join('$BOOTSTRAP_HOME');
+  if (home) msg = msg.split(home).join('$KELVYRON_HOME');
   return msg.slice(0, 300);
 }
 
@@ -1195,7 +1195,7 @@ export function createApiServer({ root: served = null, env = process.env, token,
   const codec = createCursorCodec();
   // Without a project of its own ("kelvyron serve --no-project"), the server still needs a place
   // for what belongs to it and not to a project: the global configuration (read through a runtime)
-  // and the audit of sign-ins. That is <BOOTSTRAP_HOME>/server, which holds no task and is never
+  // and the audit of sign-ins. That is <KELVYRON_HOME>/server, which holds no task and is never
   // listed as a project (it has no registry entry). Every other request names its project.
   const root = served ?? serverHome(env);
   const viewRuntime = () => createRuntime(root, { env, overrides });

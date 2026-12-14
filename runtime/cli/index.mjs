@@ -11,6 +11,7 @@ import { KelvyronError, EXIT_CODES } from '../core/util/errors.mjs';
 import { redact, redactString } from '../security/secret-redaction.mjs';
 import { COMMANDS } from './commands/index.mjs';
 import { VERSION } from '../core/runtime.mjs';
+import { envFlag, envValue } from '../core/util/env.mjs';
 
 export function parseArgs(argv) {
   const positional = []; const flags = {};
@@ -58,8 +59,8 @@ export async function main(argv = process.argv.slice(2), io = { out: (s) => proc
   if (flags.help) { io.out(helpText(found.name)); return 0; }
   // Inside a KELVYRON agent sandbox, protected state is not reachable: the only governance
   // operations available are those the mission's approval broker offers (request, check).
-  if (env.BOOTSTRAP_SANDBOX === '1') return sandboxCommand(found, { flags, io, json, env });
-  const cwd = resolve(typeof flags.cwd === 'string' ? flags.cwd : env.BOOTSTRAP_PROJECT_ROOT && found.cmd.agentRoot ? env.BOOTSTRAP_PROJECT_ROOT : process.cwd());
+  if (envFlag(env, 'SANDBOX')) return sandboxCommand(found, { flags, io, json, env });
+  const cwd = resolve(typeof flags.cwd === 'string' ? flags.cwd : envValue(env, 'PROJECT_ROOT') && found.cmd.agentRoot ? envValue(env, 'PROJECT_ROOT') : process.cwd());
   try {
     const ctx = { args: found.args, flags, cwd, env, io, json, name: found.name };
     const result = await found.cmd.run(ctx);
@@ -75,7 +76,7 @@ export async function main(argv = process.argv.slice(2), io = { out: (s) => proc
       io.err(terminalText(redactString(`Error [${err.code}]: ${err.message}`)));
       if (err.details?.errors) io.err(terminalText(redactString(err.details.errors.map((x) => `  - ${x}`).join('\n'))));
       if (err.details?.hint) io.err(terminalText(`Hint: ${err.details.hint}`));
-      if (env.BOOTSTRAP_DEBUG) io.err(terminalText(redactString(String(e.stack))));
+      if (envValue(env, 'DEBUG')) io.err(terminalText(redactString(String(e.stack))));
     }
     return err.exitCode;
   }

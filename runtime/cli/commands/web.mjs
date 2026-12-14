@@ -99,7 +99,7 @@ export const webCommands = {
   'web totp': {
     group: 'Web UI', class: 'SENSITIVE', summary: 'Enable or disable the TOTP sign-in fallback (human, interactive terminal, approver passphrase)',
     usage: 'kelvyron web totp enable | kelvyron web totp disable',
-    details: 'Opt-in. TOTP sign-in also asks for the approver passphrase. A TOTP session can read and start or message missions, but every approval decision still needs a passkey confirmation. The secret is shown once on this terminal and kept in BOOTSTRAP_HOME/web (0600).',
+    details: 'Opt-in. TOTP sign-in also asks for the approver passphrase. A TOTP session can read and start or message missions, but every approval decision still needs a passkey confirmation. The secret is shown once on this terminal and kept in KELVYRON_HOME/web (0600).',
     async run(ctx) {
       const sub = requireArg(ctx.args[0], 'enable or disable', this.usage);
       if (!['enable', 'disable'].includes(sub)) throw new KelvyronError('USAGE', `Unknown subcommand ${terminalText(sub)}. Usage: ${this.usage}`);

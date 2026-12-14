@@ -9,6 +9,11 @@ import { fileURLToPath } from 'node:url';
 export const REPO = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const CLI = join(REPO, 'runtime', 'cli', 'index.mjs');
 
+// Variables are named KELVYRON_*; the suite sets their former names, BOOTSTRAP_*, which are still read
+// (tests/unit/env-names.test.mjs covers the current names). A KELVYRON_* variable inherited from the
+// shell would take precedence over every BOOTSTRAP_* the suite sets (KELVYRON_HOME pointing at a real
+// home, for one): none is kept.
+for (const k of Object.keys(process.env)) if (k.startsWith('KELVYRON_')) delete process.env[k];
 // Tests never touch the real ~/.bootstrap: code that runs in-process (or a child that inherits
 // process.env) without an explicit BOOTSTRAP_HOME gets a disposable per-process home.
 if (!process.env.BOOTSTRAP_HOME) process.env.BOOTSTRAP_HOME = mkdtempSync(join(tmpdir(), 'bs-test-home-'));

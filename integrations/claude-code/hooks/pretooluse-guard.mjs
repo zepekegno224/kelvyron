@@ -6,7 +6,7 @@
 // governance store and approval key, and attempts to grant approvals from inside the agent.
 // Coverage: Bash, Write, Edit, MultiEdit, NotebookEdit tool calls. Tools not routed through this
 // hook (for example MCP tools) are NOT covered; see docs/security.md.
-// Inside a KELVYRON agent sandbox (BOOTSTRAP_SANDBOX=1), protected data and keys are not even
+// Inside a KELVYRON agent sandbox (KELVYRON_SANDBOX=1, or BOOTSTRAP_SANDBOX=1, its former name), protected data and keys are not even
 // visible; this hook then asks the mission's approval broker, which cannot grant anything, and
 // denies on any broker failure (fail closed).
 import { readFileSync, existsSync, realpathSync, lstatSync } from 'node:fs';
@@ -14,6 +14,7 @@ import { resolve, join, relative, isAbsolute, dirname, basename, sep } from 'nod
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
+import { envValue, envFlag, envAny } from '../../../runtime/core/util/env.mjs';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const runtimeRoot = resolve(here, '..', '..', '..');
@@ -25,7 +26,7 @@ try { input = JSON.parse(readFileSync(0, 'utf8') || '{}'); } catch { deny('could
 const tool = input.tool_name ?? '';
 const ti = input.tool_input ?? {};
 const cwd = input.cwd ?? process.cwd();
-const projectRoot = process.env.BOOTSTRAP_PROJECT_ROOT ?? findRoot(cwd) ?? cwd;
+const projectRoot = envValue(process.env, 'PROJECT_ROOT') || findRoot(cwd) || cwd;
 
 function findRoot(dir) {
   let d = resolve(dir);
@@ -64,7 +65,7 @@ if (tool === 'Bash') {
     if (action === 'decision.approve') deny('approvals can only be granted by a human in a separate interactive terminal.');
     if (!REQUIRES_APPROVAL.has(cls)) continue;
     if (!existsSync(join(projectRoot, '.bootstrap'))) deny(`"${seg}" is ${cls} (${action}) and this workspace has no KELVYRON governance; ask the human to run it.`);
-    const sandboxed = process.env.BOOTSTRAP_SANDBOX === '1' || Boolean(process.env.BOOTSTRAP_BROKER_SOCKET);
+    const sandboxed = envFlag(process.env, 'SANDBOX') || envAny(process.env, 'BROKER_SOCKET');
     if (sandboxed) {
       const target = targetFor(action, seg, { git: { status: () => ({ branch: currentBranch() }) } });
       const { brokerCall } = await import(join(runtimeRoot, 'runtime/security/approval-broker.mjs'));
@@ -115,7 +116,7 @@ function writeRefusal(p) {
 }
 async function auditDenied(target, reason) {
   try {
-    if (process.env.BOOTSTRAP_SANDBOX === '1' || process.env.BOOTSTRAP_BROKER_SOCKET) {
+    if (envFlag(process.env, 'SANDBOX') || envAny(process.env, 'BROKER_SOCKET')) {
       // The broker's guard records guard.denied: fs.write.outside is not a catalogued operation (SENSITIVE)
       // and a mission never holds a bound approval for it. The hook denies whatever the broker answers.
       const { brokerCall } = await import(join(runtimeRoot, 'runtime/security/approval-broker.mjs'));

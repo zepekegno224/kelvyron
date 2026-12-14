@@ -64,7 +64,7 @@ export class CodexProvider extends AgentProvider {
       nonInteractiveExecution: { supported: true, via: 'codex exec (stdin prompt)' },
       interactiveExecution: { supported: true, via: 'codex "<prompt>" in a terminal (human driven)' },
       structuredEvents: { supported: true, via: 'codex exec --json JSONL events, parsed live' },
-      structuredResult: { supported: true, via: '--output-last-message + BOOTSTRAP_RESULT block' },
+      structuredResult: { supported: true, via: '--output-last-message + KELVYRON_RESULT block' },
       sessionTracking: { supported: true, via: 'thread_id' },
       sessionContinuation: this.config.sessionPersistence === false ? unsupported('sessionPersistence is false in config (runs use --ephemeral)') : { supported: true, via: 'codex exec resume <thread_id>' },
       cancellation: { supported: true, via: 'signal to the process group' },

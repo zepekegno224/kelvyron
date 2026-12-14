@@ -25,7 +25,7 @@ the temp tree for inspection), `--chrome PATH`. Exit code 0 when every step pass
 
 ## What it does
 
-Everything runs under one new temp directory: `BOOTSTRAP_HOME`, a temp git project, the approval
+Everything runs under one new temp directory: `KELVYRON_HOME`, a temp git project, the approval
 daemon home, the Chrome profile and a fake keyring (`tests/fixtures/fake-bin/secret-tool`). It never
 reads or writes `~/.bootstrap` or the desktop keyring. The browser is started with
 `--host-resolver-rules` that resolve only `localhost` and `127.0.0.1`, so no request leaves the
@@ -56,7 +56,7 @@ Steps (one screenshot each, plus the two confirmation dialogs):
     shows only "held by the approval daemon, ending in XXXX".
 12. `fake-key-never-exposed`: the key is in none of: the DOM and input values, web storage and
     cookies, every captured API response body, the serve, daemon and Chrome logs, any file under
-    `BOOTSTRAP_HOME` or the project, the fake keyring. It is only in the daemon store
+    `KELVYRON_HOME` or the project, the fake keyring. It is only in the daemon store
     (`state/provider-secrets.json`, mode 0600).
 13. `restart-serve-session-survives`: stop and start `bootstrap serve`; the browser session is still
     signed in and the decision controls stay enabled (`web/sessions.json`, mode 0600).

@@ -12,7 +12,7 @@ export class CommandAgentProvider extends AgentProvider {
     const declared = this.config.capabilities ?? {};
     const base = {
       nonInteractiveExecution: { supported: true, via: 'configured command' },
-      structuredResult: { supported: true, via: 'BOOTSTRAP_RESULT block in stdout' },
+      structuredResult: { supported: true, via: 'KELVYRON_RESULT block in stdout' },
       cancellation: { supported: true, via: 'signal to the process group' },
       worktreeIsolation: { supported: true, via: 'runs in the mission working directory' },
       nativePermissions: this.config.sandbox ? { supported: true, via: this.config.sandbox } : unsupported('no sandbox declared'),

@@ -16,11 +16,11 @@ import { backupFile } from './backup.mjs';
 import { rollback } from './rollback.mjs';
 import { BLOCK_BEGIN, BLOCK_END, readManifest, loadManifest, writeManifest } from './manifest.mjs';
 
-const BOOTSTRAP_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const tpl = (p) => readFileSync(join(BOOTSTRAP_ROOT, p), 'utf8').replaceAll('{{BOOTSTRAP_ROOT}}', BOOTSTRAP_ROOT);
+const KELVYRON_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const tpl = (p) => readFileSync(join(KELVYRON_ROOT, p), 'utf8').replaceAll('{{KELVYRON_ROOT}}', KELVYRON_ROOT);
 const SKILL_PATH = '.claude/skills/kelvyron/SKILL.md';
 const LEGACY_SKILL_PATH = '.claude/skills/bootstrap-orchestrator/SKILL.md';
-const HOOK_CMD = `node ${join(BOOTSTRAP_ROOT, 'integrations/claude-code/hooks/pretooluse-guard.mjs')}`;
+const HOOK_CMD = `node ${join(KELVYRON_ROOT, 'integrations/claude-code/hooks/pretooluse-guard.mjs')}`;
 
 function block(kind, body) { return `${BLOCK_BEGIN(kind)}\n${body.trim()}\n${BLOCK_END(kind)}\n`; }
 function replaceBlock(text, kind, body) {

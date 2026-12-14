@@ -30,14 +30,15 @@ export function ofMission(list: readonly Deliverable[], missionId: string): (Del
   return mine.sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? '') || b.version - a.version)[0] ?? null;
 }
 
-const RESULT_BEGIN = 'BOOTSTRAP_RESULT_BEGIN';
+// KELVYRON_RESULT_BEGIN, or BOOTSTRAP_RESULT_BEGIN (its former name) in older missions.
+const RESULT_BEGIN = /\b(KELVYRON|BOOTSTRAP)_RESULT_BEGIN\b/;
 
 /**
  * A line of the agent's output, for a person: the result block the agent ends with (raw JSON, cut by
  * the runtime) is replaced by a pointer to the formatted result.
  */
 export function readableOutput(text: string): { text: string; result: boolean } {
-  const at = text.indexOf(RESULT_BEGIN);
+  const at = text.search(RESULT_BEGIN);
   if (at < 0) return { text, result: false };
   return { text: text.slice(0, at).trimEnd(), result: true };
 }

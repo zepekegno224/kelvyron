@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Provider configuration from the web UI (cycle 2.15): the read model of providers with their key
 // state (never a key), and the closed list of non-secret settings the UI may change. Settings are
-// written to the human-owned global config (<BOOTSTRAP_HOME>/config.json, never the project file);
+// written to the human-owned global config (<KELVYRON_HOME>/config.json, never the project file);
 // keys go to the provider secret store (runtime/security/provider-secrets.mjs).
 //
 // Security-relevant settings (sandbox, approver mode, bwrapPath, trusted channels, any command,
@@ -205,7 +205,7 @@ export function providerSettingsView(rt, { writable }) {
     storeError: error, storeWarning: warning ?? null,
     keyStorage: storage === 'daemon'
       ? 'Stored keys are held by the approval daemon (separate system user) and fetched for each provider call; the daemon records every release. Never written to your disk.'
-      : 'Stored keys are encrypted (AES-256-GCM) in BOOTSTRAP_HOME/secrets with a key kept in your desktop keyring. This protects copies of the file (backups, disk access, other accounts), not a program running as you while you are logged in.',
+      : 'Stored keys are encrypted (AES-256-GCM) in KELVYRON_HOME/secrets with a key kept in your desktop keyring. This protects copies of the file (backups, disk access, other accounts), not a program running as you while you are logged in.',
     note: 'Keys are write-only: only whether one is set, at most its last 4 characters and when it changed are ever shown. An environment variable takes precedence over a stored key. Agent CLIs (Claude Code, Codex) keep their own login. Security settings are not editable here.',
   };
 }

@@ -29,7 +29,7 @@ If you contribute as part of your job, check that your employer agrees, or ask f
 Always run the tests with a throwaway home so they never touch your real configuration:
 
 ```bash
-BOOTSTRAP_HOME=$(mktemp -d) node --test --test-concurrency=1 "tests/**/*.test.mjs"
+KELVYRON_HOME=$(mktemp -d) node --test --test-concurrency=1 "tests/**/*.test.mjs"
 cd frontend && npx tsc --noEmit -p . && npx vitest run && npx vite build
 ```
 

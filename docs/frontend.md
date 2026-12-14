@@ -12,13 +12,13 @@ React 19, TypeScript, Vite, Tailwind CSS 4, React Router 7, lucide-react, self-h
 cd frontend
 npm install
 npm run dev:demo     # demonstration data, clearly labeled on every screen
-npm run dev          # live mode: talks to /api/v1 (set BOOTSTRAP_API_TARGET to proxy to a runtime API)
+npm run dev          # live mode: talks to /api/v1 (set KELVYRON_API_TARGET to proxy to a runtime API)
 npm run typecheck
 npm test
 npm run build        # live build; npm run build:demo for a demo build
 ```
 
-Mode is chosen at start or build time with `VITE_BOOTSTRAP_MODE` (`demo` or anything else for live). It cannot be switched from the browser. Live mode is the default.
+Mode is chosen at start or build time with `VITE_KELVYRON_MODE` (`demo` or anything else for live). It cannot be switched from the browser. Live mode is the default.
 
 ## Live mode
 
@@ -30,13 +30,13 @@ Mode is chosen at start or build time with `VITE_BOOTSTRAP_MODE` (`demo` or anyt
 
    It shows every project registered on this machine (`kelvyron init` in a folder registers it). Started in a project folder without `--no-project`, it also serves that project by default.
 
-   It writes a new random bearer token to `$BOOTSTRAP_HOME/api/token` (mode 0600) at each start and prints only the file path, never the token. Stop it with Ctrl+C (the token file is removed).
+   It writes a new random bearer token to `$KELVYRON_HOME/api/token` (mode 0600) at each start and prints only the file path, never the token. Stop it with Ctrl+C (the token file is removed).
 
 2. Start the frontend with the dev proxy pointed at it:
 
    ```
    cd frontend
-   BOOTSTRAP_API_TARGET=http://127.0.0.1:7878 BOOTSTRAP_API_TOKEN="$(cat "$BOOTSTRAP_HOME/api/token")" npm run dev
+   KELVYRON_API_TARGET=http://127.0.0.1:7878 KELVYRON_API_TOKEN="$(cat "$KELVYRON_HOME/api/token")" npm run dev
    ```
 
    The Vite proxy adds the `Authorization` header on the server side. The token never reaches the browser bundle, `localStorage` or cookies. Requests stay same origin (`/api/v1` through the proxy); the API sends no CORS headers and accepts only loopback `Host` and `Origin` values.

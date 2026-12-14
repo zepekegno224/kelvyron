@@ -16,6 +16,7 @@ import { tmpdir } from 'node:os';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { classify, REQUIRES_APPROVAL } from './classification.mjs';
 import { makePrivateDir } from './agent-sandbox.mjs';
+import { envPairs, envValue } from '../core/util/env.mjs';
 
 const MAX_REQUESTS = 20;
 const MAX_LINE = 16 * 1024;
@@ -74,13 +75,13 @@ export async function startBroker({ guard, approvals, audit, mission }) {
   chmodSync(socket, 0o600);
   return {
     dir, socket, token,
-    env: { BOOTSTRAP_BROKER_SOCKET: socket, BOOTSTRAP_BROKER_TOKEN: token },
+    env: envPairs({ BROKER_SOCKET: socket, BROKER_TOKEN: token }),
     close: () => new Promise((r) => { server.close(() => { rmSync(dir, { recursive: true, force: true }); r(); }); }),
   };
 }
 
 // Client used by the guard hook and the CLI inside a sandbox. Never throws: errors are denials.
-export function brokerCall(msg, { socket = process.env.BOOTSTRAP_BROKER_SOCKET, token = process.env.BOOTSTRAP_BROKER_TOKEN, timeoutMs = 8000 } = {}) {
+export function brokerCall(msg, { socket = envValue(process.env, 'BROKER_SOCKET'), token = envValue(process.env, 'BROKER_TOKEN'), timeoutMs = 8000 } = {}) {
   return new Promise((resolve) => {
     if (!socket || !token) { resolve({ ok: false, error: 'approval broker not configured' }); return; }
     let done = false; let buf = '';

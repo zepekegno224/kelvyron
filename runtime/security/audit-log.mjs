@@ -10,7 +10,7 @@
 //   size, legacy-entry count, integrity incidents) binds the file. Its MAC also covers the project
 //   identity, so a log and head taken from another project never verify (audit C41-03).
 // - The authoritative copy of that state, the "anchor", lives OUTSIDE the audit directory, in
-//   <BOOTSTRAP_HOME>/audit-anchors/<projectId>.json. head.json next to the log is a mirror. Restoring
+//   <KELVYRON_HOME>/audit-anchors/<projectId>.json. head.json next to the log is a mirror. Restoring
 //   an older head and the matching log prefix (rollback), or deleting the log and its head together,
 //   no longer matches the anchor. A latched violation is stored in the anchor, so it survives any
 //   restore of the audit directory.

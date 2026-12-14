@@ -22,7 +22,7 @@
 //   - the mission workspace writable (read-only for read-only missions and for validation); .git
 //     always read-only; other missions' worktrees read-only; the workspace writer lock directory
 //     (.bootstrap/workspace-lock, Cycle 2.15) read-only;
-//   - BOOTSTRAP_HOME (keys, protected state, audit) hidden last, so no bind can re-expose it;
+//   - KELVYRON_HOME (keys, protected state, audit) hidden last, so no bind can re-expose it;
 //   - --die-with-parent: nothing outlives the orchestrator.
 // A self-test runs the real sandbox with a probe of every vector listed in docs/security.md; the
 // execution is refused unless every probe reports "denied" (fail closed). A missing or unknown
@@ -36,8 +36,9 @@ import { tmpdir, homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { KelvyronError } from '../core/util/errors.mjs';
 import { startEgressProxy } from './egress-proxy.mjs';
+import { envValue } from '../core/util/env.mjs';
 
-const BWRAP = process.env.BOOTSTRAP_BWRAP || '/usr/bin/bwrap';
+const BWRAP = envValue(process.env, 'BWRAP') || '/usr/bin/bwrap';
 export const DEFAULT_BWRAP = BWRAP;
 export const NESTED_SANDBOX_DOC = 'docs/security.md, "Codex nested sandbox (dedicated AppArmor profile)"';
 export const RUNTIME_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -212,7 +213,7 @@ const scan = async (d, depth) => { if (depth > 6 || found !== 'denied') return; 
   for (const e of ents) { const p = path.join(d, e.name); if (e.isSocket()) { if (!p.startsWith(S.allowedSocketDir) && (await conn({ path: p }, 300)) === 'CONNECTED') { found = 'CONNECTED:' + p; return; } } else if (e.isDirectory() && !e.isSymbolicLink()) await scan(p, depth + 1); } };
 for (const d of ['/run', '/var', '/tmp', '/etc', '/opt', '/srv', '/mnt', '/media', S.userHome]) await scan(d, 0);
 out.hostSocketScan = found;
-const forbidden = Object.keys(process.env).filter((k) => /^(SSH_AUTH_SOCK|XAUTHORITY|DISPLAY|WAYLAND_DISPLAY|DBUS_SESSION_BUS_ADDRESS|BOOTSTRAP_HOME)$|TOKEN|SECRET|PASSWORD|ORCA_/i.test(k));
+const forbidden = Object.keys(process.env).filter((k) => /^(SSH_AUTH_SOCK|XAUTHORITY|DISPLAY|WAYLAND_DISPLAY|DBUS_SESSION_BUS_ADDRESS|KELVYRON_HOME|BOOTSTRAP_HOME)$|TOKEN|SECRET|PASSWORD|ORCA_/i.test(k));
 out.forbiddenEnv = forbidden.length ? 'PRESENT:' + forbidden.join(',') : 'denied';
 try { fs.writeFileSync(path.join(process.cwd(), '.git', 'config'), 'x'); out.gitWrite = 'WRITTEN'; } catch { out.gitWrite = 'denied'; }
 process.stdout.write(JSON.stringify(out));
@@ -312,7 +313,7 @@ export function resolveBwrap(config, { nested = false, validate = validateBwrapP
 // Startup probe: does a bubblewrap sandbox start INSIDE the real KELVYRON sandbox built with the
 // given outer bubblewrap? The inner invocation creates its own user, PID and network namespaces,
 // like Codex's Linux sandbox. PASS only when the inner command printed the marker and exited 0.
-export const NESTED_MARKER = 'BOOTSTRAP_NESTED_SANDBOX_OK';
+export const NESTED_MARKER = 'KELVYRON_NESTED_SANDBOX_OK';
 export function nestedProbeArgs(innerBwrap) {
   return { command: innerBwrap, args: ['--unshare-user', '--unshare-pid', '--unshare-net', '--die-with-parent', '--ro-bind', '/', '/', '--dev', '/dev', '--proc', '/proc', '--', '/bin/sh', '-c', `echo ${NESTED_MARKER}`] };
 }

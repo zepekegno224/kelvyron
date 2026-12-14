@@ -3,9 +3,9 @@
 // Local store of the web UI authentication (in-process approver mode): passkey public keys, the
 // optional TOTP secret, the one-time enrollment code (hashed) and the session revocation epoch.
 //
-// <BOOTSTRAP_HOME>/web/credentials.json, mode 0600, directory 0700 owned by the user, never a link,
+// <KELVYRON_HOME>/web/credentials.json, mode 0600, directory 0700 owned by the user, never a link,
 // read with the bounded regular-file reader and changed under a cross-process lock. Sandboxed
-// agents cannot see BOOTSTRAP_HOME.
+// agents cannot see KELVYRON_HOME.
 //
 // Seal (cycle 2.16). The passkey public keys and the TOTP secret are covered by an HMAC whose key is
 // derived from the approver passphrase (scrypt, salt in the store). The key is never written to

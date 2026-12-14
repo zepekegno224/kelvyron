@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Moves a project's protected KELVYRON data (state, approvals, audit log, missions, checkpoints)
 // from the legacy workspace layout (<root>/.bootstrap) to the protected directory under
-// BOOTSTRAP_HOME, out of reach of sandboxed agents. Human-only (see the CLI command).
+// KELVYRON_HOME, out of reach of sandboxed agents. Human-only (see the CLI command).
 //
 // Non-destructive: data is copied, every copied file is compared byte for byte, the protected
 // directory is marked, and only then are the workspace originals MOVED (not deleted) into

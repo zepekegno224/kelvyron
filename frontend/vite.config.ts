@@ -17,15 +17,17 @@ function sourceUrl(pkg: { repository?: string | { url?: string } }): string {
   try { return new URL(url).protocol === 'https:' ? url : ''; } catch { return ''; }
 }
 
-// Live mode: point the dev proxy at a running `kelvyron serve` with BOOTSTRAP_API_TARGET.
-// Reads accept the bearer token (BOOTSTRAP_HOME/api/token). The proxy adds it from
-// BOOTSTRAP_API_TOKEN on the server side: the token never reaches the browser bundle or storage.
+// Live mode: point the dev proxy at a running `kelvyron serve` with KELVYRON_API_TARGET.
+// Reads accept the bearer token (KELVYRON_HOME/api/token). The proxy adds it from
+// KELVYRON_API_TOKEN on the server side: the token never reaches the browser bundle or storage.
 // The token is read-only: decisions and mission actions need a passkey sign-in on this page
 // (open it at http://localhost:5173, the default allowed origin; passkeys refuse IP addresses).
 // `kelvyron serve` also serves the built UI itself (npm run build), with no token in the browser.
 const env = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
-const apiTarget = env.BOOTSTRAP_API_TARGET;
-const apiToken = env.BOOTSTRAP_API_TOKEN?.trim();
+// KELVYRON_<NAME> wins; BOOTSTRAP_<NAME>, the former name, is still read.
+const setting = (name: string) => env[`KELVYRON_${name}`] || env[`BOOTSTRAP_${name}`];
+const apiTarget = setting('API_TARGET');
+const apiToken = setting('API_TOKEN')?.trim();
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],

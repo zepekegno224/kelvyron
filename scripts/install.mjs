@@ -9,7 +9,7 @@
 //   1. prerequisites: Node.js, git, bubblewrap (and that it works), Claude Code / Codex (optional);
 //   2. the web UI: builds frontend/dist when it is missing or older than the sources;
 //   3. the "kelvyron" command and "bootstrap", its former name kept as an alias: small launchers in ~/.local/bin (never replaces a file it did not write);
-//   4. the global config (BOOTSTRAP_HOME/config.json): merged, never overwritten, backed up first;
+//   4. the global config (KELVYRON_HOME/config.json): merged, never overwritten, backed up first;
 //      approval mode "simple" (approvals from the web UI with your passphrase and a passkey) or
 //      "daemon" (the separate approval identity, installed with sudo by you);
 //   5. the approver passphrase (asked on your terminal if none is set);
@@ -22,7 +22,7 @@
 // every project registered on this machine ("kelvyron init" in a folder registers it).
 // Options: --yes (no questions, defaults), --project DIR (serve that folder's project by default), --port N,
 // --approver simple|daemon, --no-service, --no-build, --bin-dir DIR, --dry-run, --force.
-// Never: sudo, editing shell rc files, touching ~/.claude or ~/.codex, deleting BOOTSTRAP_HOME.
+// Never: sudo, editing shell rc files, touching ~/.claude or ~/.codex, deleting KELVYRON_HOME.
 
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
@@ -32,13 +32,14 @@ import { join, resolve, dirname, delimiter, basename } from 'node:path';
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline/promises';
+import { envValue, envPairs } from '../runtime/core/util/env.mjs';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const CLI = join(REPO, 'runtime', 'cli', 'index.mjs');
 // Kept as written: it is how existing installs are recognized. Renaming it would make the installer treat them as foreign.
 const MARKER = '# Installed by Bootstrap Orchestrator scripts/install.mjs';
 const UNIT = 'bootstrap-web.service';
-const AGENT_ENV = ['BOOTSTRAP_SANDBOX', 'CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'BOOTSTRAP_MISSION_ID', 'BOOTSTRAP_AGENT_SESSION', 'CODEX_SANDBOX', 'CODEX_THREAD_ID'];
+const AGENT_ENV = ['KELVYRON_SANDBOX', 'BOOTSTRAP_SANDBOX', 'CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'KELVYRON_MISSION_ID', 'BOOTSTRAP_MISSION_ID', 'KELVYRON_AGENT_SESSION', 'BOOTSTRAP_AGENT_SESSION', 'CODEX_SANDBOX', 'CODEX_THREAD_ID'];
 
 const argv = process.argv.slice(2);
 const has = (f) => argv.includes(f);
@@ -53,7 +54,7 @@ if (has('--help') || has('-h')) { console.log(readFileSync(fileURLToPath(import.
 // Configuration format version, as in runtime/core/config/config.mjs (this script imports nothing from the runtime).
 const CONFIG_VERSION = '1';
 const HOME = process.env.HOME || homedir();
-const BHOME = process.env.BOOTSTRAP_HOME || join(HOME, '.bootstrap');
+const BHOME = envValue(process.env, 'HOME') || join(HOME, '.bootstrap');
 const BIN_DIR = resolve(opt('--bin-dir', join(HOME, '.local', 'bin')));
 const LAUNCHER = join(BIN_DIR, 'kelvyron');
 // The same CLI under its former name. Optional: a foreign file there is reported, never blocks the install.
@@ -64,8 +65,8 @@ const PORT = Number(opt('--port', '7878'));
 const DRY = has('--dry-run');
 const YES = has('--yes');
 const CHECK = has('--check');
-const NO_SYSTEMCTL = process.env.BOOTSTRAP_INSTALL_NO_SYSTEMCTL === '1'; // tests only
-const OS = process.env.BOOTSTRAP_INSTALL_PLATFORM || process.platform; // override: tests only
+const NO_SYSTEMCTL = envValue(process.env, 'INSTALL_NO_SYSTEMCTL') === '1'; // tests only
+const OS = envValue(process.env, 'INSTALL_PLATFORM') || process.platform; // override: tests only
 const LINUX = OS === 'linux';
 const OS_NAME = { linux: 'Linux', darwin: 'macOS', win32: 'Windows' }[OS] ?? OS;
 const inAgent = AGENT_ENV.find((k) => process.env[k]);
@@ -331,7 +332,7 @@ async function passkeyStore(mode) {
   let state; let creds = [];
   try {
     const { readWebStore, storeIntegrity } = await import('../runtime/security/web-credentials.mjs');
-    const s = readWebStore({ ...process.env, BOOTSTRAP_HOME: BHOME });
+    const s = readWebStore({ ...process.env, ...envPairs({ HOME: BHOME }) });
     state = storeIntegrity(s); creds = (s.credentials ?? []).map((c) => `${c.label} (enrolled ${String(c.createdAt).slice(0, 16).replace('T', ' ')})`);
   } catch (e) { report('warn', 'passkey store', `could not be read: ${e.message}`); return; }
   if (state === 'EMPTY') { report('info', 'no passkey enrolled yet'); return; }
@@ -350,7 +351,7 @@ async function passphrase(mode) {
   section('5. Approver passphrase');
   if (mode === 'daemon') { report('info', 'held by the approval daemon', `change it with: ${DAEMON.setPassphrase}`); return; }
   let set = false;
-  try { const { isApproverConfigured } = await import('../runtime/security/approver-secret.mjs'); set = isApproverConfigured({ ...process.env, BOOTSTRAP_HOME: BHOME }); } catch (e) { report('warn', 'could not read the passphrase state', e.message); }
+  try { const { isApproverConfigured } = await import('../runtime/security/approver-secret.mjs'); set = isApproverConfigured({ ...process.env, ...envPairs({ HOME: BHOME }) }); } catch (e) { report('warn', 'could not read the passphrase state', e.message); }
   if (set) { report('ok', 'an approver passphrase is set'); return; }
   if (CHECK || DRY || !interactive) { report('todo', 'no approver passphrase yet', 'run in your terminal: kelvyron approval passphrase'); return; }
   console.log('  Choose the approver passphrase: it is asked for every protected decision (and when enrolling a passkey).');
@@ -363,7 +364,7 @@ async function passphrase(mode) {
 const SERVER_DIR = join(BHOME, 'server');
 function unitText(project) {
   const env = [`PATH=${process.env.PATH}`];
-  if (process.env.BOOTSTRAP_HOME) env.push(`BOOTSTRAP_HOME=${process.env.BOOTSTRAP_HOME}`);
+  if (envValue(process.env, 'HOME')) env.push(`KELVYRON_HOME=${envValue(process.env, 'HOME')}`);
   if (process.env.CLAUDE_CONFIG_DIR) env.push(`CLAUDE_CONFIG_DIR=${process.env.CLAUDE_CONFIG_DIR}`);
   if (process.env.CODEX_HOME) env.push(`CODEX_HOME=${process.env.CODEX_HOME}`);
   const q = (s) => `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
@@ -455,7 +456,7 @@ async function verify(svc, mode) {
 
 // ---------------------------------------------------------------------------------------------
 async function uninstall() {
-  section('Uninstall (your projects, BOOTSTRAP_HOME and the global config are kept)');
+  section('Uninstall (your projects, KELVYRON_HOME and the global config are kept)');
   if (existsSync(UNIT_FILE)) {
     if (!readFileSync(UNIT_FILE, 'utf8').includes(MARKER)) report('warn', UNIT_FILE, 'not written by this installer; left untouched');
     else if (DRY) report('info', `would stop, disable and remove ${UNIT}`);
@@ -476,7 +477,7 @@ async function uninstall() {
 }
 
 async function main() {
-  console.log(`${C.b}KELVYRON installer${C.off} ${C.dim}(${REPO}; BOOTSTRAP_HOME ${BHOME})${C.off}${CHECK ? ' -- check only, nothing is changed' : DRY ? ' -- dry run' : ''}`);
+  console.log(`${C.b}KELVYRON installer${C.off} ${C.dim}(${REPO}; KELVYRON_HOME ${BHOME})${C.off}${CHECK ? ' -- check only, nothing is changed' : DRY ? ' -- dry run' : ''}`);
   if (inAgent && !CHECK && !DRY) {
     console.error(`\nRun the installer in your own terminal, not inside an agent session (${inAgent} is set): it asks for your passphrase and starts the web UI.`);
     return 2;

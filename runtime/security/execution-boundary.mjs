@@ -25,6 +25,7 @@ import { startBroker } from './approval-broker.mjs';
 import { startEgressProxy, egressAllowlist } from './egress-proxy.mjs';
 import { createMissionHome, buildIsolatedEnv, proxyEnv, removeMissionHome, BASE_ENV, saveSessionState, restoreSessionState, passthroughEnv } from './provider-home.mjs';
 import { redactString } from './secret-redaction.mjs';
+import { envPairs } from '../core/util/env.mjs';
 
 export const EXECUTION_CLASS = Object.freeze({ WORKSPACE_DERIVED: 'WORKSPACE_DERIVED_EXECUTION', TRUSTED_BOOTSTRAP: 'TRUSTED_BOOTSTRAP_EXECUTION' });
 
@@ -52,7 +53,7 @@ export async function openAgentBoundary({ config, paths, audit, guard, mission, 
     }
     const exchangeDir = makeExchangeDir(); opened.push(() => rmSync(exchangeDir, { recursive: true, force: true }));
     const markers = { ...(profile.setEnv ?? {}), ...broker.env, ...(proxy ? proxyEnv(RELAY_PORT) : {}),
-      BOOTSTRAP_PROJECT_ROOT: paths.root, BOOTSTRAP_MISSION_ID: mission.id, BOOTSTRAP_AGENT_SESSION: '1', BOOTSTRAP_SANDBOX: '1', BOOTSTRAP_EXCHANGE_DIR: exchangeDir };
+      ...envPairs({ PROJECT_ROOT: paths.root, MISSION_ID: mission.id, AGENT_SESSION: '1', SANDBOX: '1', EXCHANGE_DIR: exchangeDir }) };
     const { env, notes } = buildIsolatedEnv({ hostEnv, profile, missionHome, config, markers });
     const cleanups = [];
     const sandbox = {

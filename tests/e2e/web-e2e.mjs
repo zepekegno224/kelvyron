@@ -11,7 +11,7 @@
 // (tests/fixtures/fake-agent-cli.mjs): no paid provider is ever called, and the browser cannot
 // resolve anything but localhost.
 //
-// Everything lives under one temp directory (BOOTSTRAP_HOME, project, daemon home, Chrome profile,
+// Everything lives under one temp directory (KELVYRON_HOME, project, daemon home, Chrome profile,
 // fake keyring). Steps that would need a terminal passphrase use the documented test hooks:
 // initApproverHome + setDaemonPassphrase (instead of "bootstrap-approverd set-passphrase") and
 // createEnrollmentCode (instead of "bootstrap web enroll").
@@ -58,11 +58,11 @@ let shot = 0;
 
 const ENV = {
   PATH: process.env.PATH, HOME: process.env.HOME, LANG: 'C.UTF-8', TMPDIR: process.env.TMPDIR || '/tmp',
-  BOOTSTRAP_HOME: dirs.home, CLAUDE_CONFIG_DIR: join(dirs.home, 'claude-config'), CODEX_HOME: join(dirs.home, 'codex-home'),
+  KELVYRON_HOME: dirs.home, CLAUDE_CONFIG_DIR: join(dirs.home, 'claude-config'), CODEX_HOME: join(dirs.home, 'codex-home'),
   // No live provider: Ollama points at a closed port and no API key is in the environment.
   OLLAMA_HOST: 'http://127.0.0.1:9', ANTHROPIC_API_KEY: '', OPENAI_API_KEY: '', GEMINI_API_KEY: '', XAI_API_KEY: '', BRAVE_API_KEY: '',
   // The fake keyring (never the real one), and the fake agent stays busy until cancelled.
-  BOOTSTRAP_SECRET_TOOL: FAKE_SECRET_TOOL, FAKE_SECRET_TOOL_STORE: join(base, 'fake-keyring.json'), FAKE_MODE: 'slow',
+  KELVYRON_SECRET_TOOL: FAKE_SECRET_TOOL, FAKE_SECRET_TOOL_STORE: join(base, 'fake-keyring.json'), FAKE_MODE: 'slow',
 };
 function freePort() {
   return new Promise((ok, ko) => {
@@ -227,7 +227,7 @@ async function main() {
   const socket = join(dirs.run, 'approverd.sock');
   const daemon = await start('approverd', process.execPath, [APPROVERD, 'serve', '--home', dirs.daemon, '--socket', socket, '--rp-id', 'localhost', '--origin', origin], { ready: /listening/ });
 
-  // Global config (BOOTSTRAP_HOME/config.json): daemon approver, fake agent as Claude Code.
+  // Global config (KELVYRON_HOME/config.json): daemon approver, fake agent as Claude Code.
   writeFileSync(join(dirs.home, 'config.json'), `${JSON.stringify({
     security: { approver: { mode: 'daemon', socket, publicKeyFile: pubFile, insecureAllowSameUid: true }, agentEnvPassthrough: ['FAKE_*'] },
     providers: { agents: { order: ['claude-code'], default: 'claude-code', 'claude-code': { command: process.execPath, commandArgs: [FAKE_AGENT, 'claude'] } } },
