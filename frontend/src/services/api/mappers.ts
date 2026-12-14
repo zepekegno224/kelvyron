@@ -5,7 +5,7 @@ import {
   APPROVAL_CLASSES, APPROVAL_STATUSES, PROJECT_TYPES, TASK_STATUSES, VERIFICATION_STATUSES,
   type ActivityEvent, type Agent, type Approval, type ApprovalClass, type AuthStatus, type Availability,
   type EventCategory, type OperatingMode, type Project, type Provider, type RuntimeStatus, type SecurityCapability,
-  type AttentionSummary, type AttentionWorkItem, ATTENTION_KINDS, type CriterionStatus, type TaskComment, type TaskIntervention, CRITERION_STATUSES, type Deliverable, type Mission, type Page, type TaskDetail, type TaskGraph, type TaskHistoryItem, type TaskRef, type SecurityReport, type Session, type WebAuthState, type DecisionBinding, type MissionActionResult, type MissionDetail, type Severity, type Task, type TaskStatus, type VerificationStatus, type WorkflowRun,
+  type AttentionSummary, type AttentionWorkItem, ATTENTION_KINDS, type AuditEntry, type AuditIntegrity, type KnowledgeEntry, KNOWLEDGE_STATUSES, type PolicySet, type CriterionStatus, type TaskComment, type TaskIntervention, CRITERION_STATUSES, type Deliverable, type Mission, type Page, type TaskDetail, type TaskGraph, type TaskHistoryItem, type TaskRef, type SecurityReport, type Session, type WebAuthState, type DecisionBinding, type MissionActionResult, type MissionDetail, type Severity, type Task, type TaskStatus, type VerificationStatus, type WorkflowRun,
   type WorkflowRunStatus, type WorkflowStage, type WorkflowChain, type WorkflowChainResult, type RunAutopilot,
   ATTEMPT_STATUSES, EXECUTION_STATUSES, STARTABILITY_CODES, type ExecutionAttempt, type ExecutionPlan, type TaskExecution, type TaskStartability,
   type UsageGroupBy, type UsageTotals, type UsageReport, type BudgetLevel, type ProviderSettings, type ProviderSettingKind, type ProviderConfigBinding,
@@ -345,6 +345,57 @@ export function mapSecurityReport(raw: unknown): SecurityReport {
     capabilities: list(r.capabilities).map(mapCapability),
     knownVulnerabilities: strList(r.knownVulnerabilities), residualRisks: strList(r.residualRisks),
     selfTestAt: strOrNull(r.selfTestAt),
+  };
+}
+
+const count = (v: unknown): number => (typeof v === 'number' && Number.isInteger(v) && v >= 0 ? v : 0);
+const hex16 = (v: unknown): string | null => (typeof v === 'string' && /^[0-9a-f]{1,64}$/.test(v) ? v : null);
+
+/** One audit entry (GET /audit). Text is display text; the data stays JSON text, shown as text. */
+export function mapAuditEntry(raw: unknown): AuditEntry {
+  const r = obj(raw);
+  const seq = count(r.seq);
+  return {
+    id: strOrNull(r.id) ?? `seq-${seq}`, seq, at: isoOrNull(r.at) ?? '', type: shown(r.type, 'unknown').slice(0, 120), actor: shown(r.actor, 'unknown').slice(0, 200),
+    data: shown(r.data).slice(0, 4100), hash: hex16(r.hash), prev: hex16(r.prev), signed: r.signed === true,
+  };
+}
+
+/** GET /audit/integrity. Anything not reported as valid is invalid. */
+export function mapAuditIntegrity(raw: unknown): AuditIntegrity {
+  const r = obj(raw);
+  if (typeof r.valid !== 'boolean') throw new TypeError('expected an audit integrity report');
+  return {
+    valid: r.valid === true, entries: count(r.entries), reason: shownOrNull(r.reason), brokenAt: typeof r.brokenAt === 'number' && Number.isInteger(r.brokenAt) && r.brokenAt > 0 ? r.brokenAt : null,
+    signed: r.signed === true, anchored: r.anchored === true, unauthenticatedLegacyEntries: count(r.unauthenticatedLegacyEntries),
+    acknowledgedIncidents: count(r.acknowledgedIncidents), pendingRecovery: r.pendingRecovery === true, lastEntryAt: isoOrNull(r.lastEntryAt), checkedAt: isoOrNull(r.checkedAt) ?? '',
+  };
+}
+
+/** One decision or memory entry (GET /knowledge). */
+export function mapKnowledge(raw: unknown): KnowledgeEntry {
+  const r = obj(raw);
+  const ref = (v: unknown, re: RegExp) => (typeof v === 'string' && re.test(v) ? v : null);
+  return {
+    id: str(r.id), kind: typeof r.kind === 'string' && /^[a-z][a-z-]{0,40}$/.test(r.kind) ? r.kind : 'unknown',
+    statement: shown(r.statement).slice(0, 4000), status: oneOf(KNOWLEDGE_STATUSES, r.status, 'UNVERIFIED'),
+    source: typeof r.source === 'string' && /^[a-z]{1,20}$/.test(r.source) ? r.source : 'unknown', by: shownOrNull(r.by),
+    approvalId: ref(r.approvalId, APPROVAL_REF_RE), taskId: ref(r.taskId, TASK_ID_RE), runId: ref(r.runId, /^run-[A-Za-z0-9-]{1,80}$/),
+    verifiedBy: shownOrNull(r.verifiedBy), version: Math.max(1, count(r.version)), createdAt: isoOrNull(r.createdAt), updatedAt: isoOrNull(r.updatedAt),
+    history: list(r.history).slice(0, 20).map((h) => ({ at: isoOrNull(h.at), event: shown(h.event).slice(0, 40), by: shown(h.by).slice(0, 200) })),
+  };
+}
+
+/** GET /policies. An unknown class reads as SENSITIVE, as the guard does. */
+export function mapPolicies(raw: unknown): PolicySet {
+  const r = obj(raw);
+  if (!Array.isArray(r.operations) || !Array.isArray(r.classes)) throw new TypeError('expected a policy set');
+  const action = (v: unknown) => (typeof v === 'string' && /^[a-z][a-z0-9._-]{0,80}$/.test(v) ? v : null);
+  return {
+    unknownClass: toApprovalClass(r.unknownClass), neverPreauthorizable: strList(r.neverPreauthorizable).map(toApprovalClass),
+    classes: list(r.classes).map((c) => ({ class: toApprovalClass(c.class), requiresApproval: c.requiresApproval !== false, description: shown(c.description).slice(0, 400), operations: count(c.operations) })),
+    operations: list(r.operations).flatMap((o) => { const a = action(o.action); return a ? [{ action: a, class: toApprovalClass(o.class), requiresApproval: o.requiresApproval !== false, preAuthorized: o.preAuthorized === true }] : []; }),
+    preAuthorized: strList(r.preAuthorized).map((x) => action(x)).filter((x): x is string => x !== null),
   };
 }
 

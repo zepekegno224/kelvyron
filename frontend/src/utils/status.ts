@@ -14,6 +14,8 @@ const TONES: Record<string, Tone> = {
   APPROVED: 'success', REJECTED: 'danger', REVOKED: 'neutral', CONSUMED: 'neutral', EXPIRED: 'neutral',
   // approval class
   READ_ONLY: 'neutral', LOCAL_WRITE: 'info', SENSITIVE: 'warning', DESTRUCTIVE: 'danger', EXTERNAL: 'warning',
+  // knowledge (decisions and memory)
+  VERIFIED: 'success', UNVERIFIED: 'warning', DEPRECATED: 'neutral',
   // availability and auth
   AVAILABLE: 'success', UNAVAILABLE: 'danger', NOT_CONFIGURED: 'neutral', AUTHENTICATED: 'success',
   NOT_AUTHENTICATED: 'warning', NOT_REQUIRED: 'neutral',

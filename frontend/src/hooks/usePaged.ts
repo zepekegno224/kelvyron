@@ -32,10 +32,16 @@ type Loader<T> = (adapter: RuntimeAdapter, query: PageQuery) => Promise<Page<T>>
  * changes and when live events arrive (then the list restarts from the first page). Later pages are
  * appended by loadMore; items already shown are never replaced by a later page.
  */
-export function usePaged<T extends { id: string }>(load: Loader<T>, { status, limit = PAGE_SIZE, run: scope }: { status?: readonly string[]; limit?: number; run?: string } = {}): PagedState<T> {
+export function usePaged<T extends { id: string }>(load: Loader<T>, { status, limit = PAGE_SIZE, run: scope, type, actor, kind }: { status?: readonly string[]; limit?: number; run?: string; type?: string; actor?: string; kind?: string } = {}): PagedState<T> {
   const { adapter, revision } = useRuntime();
   const run = useCallback(load, []); // `load` is expected to be a stable module-level selector.
   const statusKey = status?.join(',') ?? '';
+  // Audit and knowledge scopes (type, actor, kind): part of the server filter, so a change restarts the list.
+  const scopeKey = JSON.stringify([type ?? '', actor ?? '', kind ?? '']);
+  const scopes = useCallback((): Pick<PageQuery, 'type' | 'actor' | 'kind'> => {
+    const [t, a, k] = JSON.parse(scopeKey) as string[];
+    return { ...(t ? { type: t } : {}), ...(a ? { actor: a } : {}), ...(k ? { kind: k } : {}) };
+  }, [scopeKey]);
   const [nonce, setNonce] = useState(0);
   const [state, setState] = useState<{ status: 'loading' | 'success' | 'error'; error: unknown; items: T[]; page: Page<T> | null }>({ status: 'loading', error: undefined, items: [], page: null });
   const [loadingMore, setLoadingMore] = useState(false);
@@ -49,11 +55,11 @@ export function usePaged<T extends { id: string }>(load: Loader<T>, { status, li
     const mine = ++gen.current;
     setState({ status: 'loading', error: undefined, items: [], page: null });
     setMoreError(undefined); setLoadingMore(false);
-    run(adapter, { limit, status: statusKey ? statusKey.split(',') : undefined, run: scope }).then(
+    run(adapter, { limit, status: statusKey ? statusKey.split(',') : undefined, run: scope, ...scopes() }).then(
       (page) => { if (gen.current === mine) setState({ status: 'success', error: undefined, items: page.items, page }); },
       (error: unknown) => { if (gen.current === mine) setState({ status: 'error', error, items: [], page: null }); },
     );
-  }, [adapter, run, revision, nonce, statusKey, limit, scope]);
+  }, [adapter, run, revision, nonce, statusKey, limit, scope, scopes]);
 
   const fetchNext = useCallback(async (): Promise<boolean> => {
     const cur = latest.current;
@@ -62,7 +68,7 @@ export function usePaged<T extends { id: string }>(load: Loader<T>, { status, li
     const mine = gen.current;
     setLoadingMore(true); setMoreError(undefined);
     try {
-      const page = await run(adapter, { limit, cursor, status: statusKey ? statusKey.split(',') : undefined, run: scope });
+      const page = await run(adapter, { limit, cursor, status: statusKey ? statusKey.split(',') : undefined, run: scope, ...scopes() });
       if (gen.current !== mine) return false;
       const seen = new Set(cur.items.map((x) => x.id));
       const next = { status: 'success' as const, error: undefined, items: [...cur.items, ...page.items.filter((x) => !seen.has(x.id))], page };
@@ -75,7 +81,7 @@ export function usePaged<T extends { id: string }>(load: Loader<T>, { status, li
     } finally {
       if (gen.current === mine) setLoadingMore(false);
     }
-  }, [adapter, run, statusKey, limit, scope]);
+  }, [adapter, run, statusKey, limit, scope, scopes]);
 
   const loadMore = useCallback(async () => { await fetchNext(); }, [fetchNext]);
   const loadAll = useCallback(async () => {
@@ -98,4 +104,6 @@ export const pagedSelectors = {
   workflows: (a: RuntimeAdapter, q: PageQuery) => a.pageWorkflowRuns(q),
   approvals: (a: RuntimeAdapter, q: PageQuery) => a.pageApprovals(q),
   activity: (a: RuntimeAdapter, q: PageQuery) => a.pageActivity(q),
+  audit: (a: RuntimeAdapter, q: PageQuery) => a.pageAudit(q),
+  knowledge: (a: RuntimeAdapter, q: PageQuery) => a.pageKnowledge(q),
 };

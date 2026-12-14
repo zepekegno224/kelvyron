@@ -460,8 +460,14 @@ export interface PageQuery {
   cursor?: string | null;
   /** Server-side status filter (tasks and approvals only). */
   status?: readonly string[];
-  /** Server-side scope to one workflow run (activity only): the run's events and its tasks'. */
+  /** Server-side scope to one workflow run (activity and audit): the run's events and its tasks'. */
   run?: string;
+  /** Audit only: an event type and its sub-types (task keeps task.*). */
+  type?: string;
+  /** Audit only: one actor. */
+  actor?: string;
+  /** Knowledge only: one kind. */
+  kind?: string;
 }
 
 /** One page of a list, with the server's count of every item matching the query. */
@@ -656,4 +662,66 @@ export interface ProviderConfigBinding {
     | { type: 'SET_KEY'; provider: string; variable: string; valueSha256: string; length: number; last4: string | null }
     | { type: 'REMOVE_KEY'; provider: string; variable: string }
     | { type: 'SETTINGS'; values: Record<string, string | number | string[] | null> };
+}
+
+/** GET /audit: one entry of the hash-chained audit log, newest first. */
+export interface AuditEntry {
+  id: string;
+  /** Position in the log, from 1 (oldest). */
+  seq: number;
+  at: string;
+  type: string;
+  actor: string;
+  /** The entry's data as recorded (redacted), JSON text. */
+  data: string;
+  hash: string | null;
+  prev: string | null;
+  /** Authenticated with the audit key. */
+  signed: boolean;
+}
+
+/** GET /audit/integrity: the chain check of "bootstrap audit verify". */
+export interface AuditIntegrity {
+  valid: boolean;
+  entries: number;
+  reason: string | null;
+  /** Position of the first broken entry, from 1. */
+  brokenAt: number | null;
+  signed: boolean;
+  anchored: boolean;
+  unauthenticatedLegacyEntries: number;
+  acknowledgedIncidents: number;
+  pendingRecovery: boolean;
+  lastEntryAt: string | null;
+  checkedAt: string;
+}
+
+export const KNOWLEDGE_STATUSES = ['VERIFIED', 'UNVERIFIED', 'DEPRECATED'] as const;
+export type KnowledgeStatus = (typeof KNOWLEDGE_STATUSES)[number];
+/** GET /knowledge: a decision or an entry of the operational memory. */
+export interface KnowledgeEntry {
+  id: string;
+  kind: string;
+  statement: string;
+  status: KnowledgeStatus;
+  /** human, ai, research, or unknown. */
+  source: string;
+  by: string | null;
+  approvalId: string | null;
+  taskId: string | null;
+  runId: string | null;
+  verifiedBy: string | null;
+  version: number;
+  createdAt: string | null;
+  updatedAt: string | null;
+  history: { at: string | null; event: string; by: string }[];
+}
+
+/** GET /policies: the Execution Guard rules and the global pre-authorizations. */
+export interface PolicySet {
+  unknownClass: ApprovalClass;
+  neverPreauthorizable: ApprovalClass[];
+  classes: { class: ApprovalClass; requiresApproval: boolean; description: string; operations: number }[];
+  operations: { action: string; class: ApprovalClass; requiresApproval: boolean; preAuthorized: boolean }[];
+  preAuthorized: string[];
 }

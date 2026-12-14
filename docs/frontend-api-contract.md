@@ -54,7 +54,7 @@ Two principals (cycle 2.15):
 
 ## Read endpoints
 
-List endpoints (`/projects`, `/tasks`, `/workflow-runs`, `/agents`, `/approvals`, `/activity`, `/tasks/{id}/history`) return the page envelope described in "Pagination". `/providers` (a small fixed set) still returns a bare array. The frontend mapper also accepts a bare array or `{ "items": [...] }` from an older server and treats it as one complete page.
+List endpoints (`/projects`, `/tasks`, `/workflow-runs`, `/agents`, `/approvals`, `/activity`, `/audit`, `/knowledge`, `/tasks/{id}/history`) return the page envelope described in "Pagination". `/providers` (a small fixed set) still returns a bare array. The frontend mapper also accepts a bare array or `{ "items": [...] }` from an older server and treats it as one complete page.
 
 | Method and path | Returns | Source in runtime |
 | --- | --- | --- |
@@ -68,6 +68,10 @@ List endpoints (`/projects`, `/tasks`, `/workflow-runs`, `/agents`, `/approvals`
 | GET /approvals | Approval[] | approval engine (approval.schema.json plus `taskId`, `context`, `auditRef`, `decidedBy`) |
 | GET /security/report | SecurityReport | sandbox self-test, doctor, audit verify |
 | GET /activity | ActivityEvent[] | keyed audit log, mapped to display events |
+| GET /audit | AuditEntry[] (paged) | the audit log itself, see "Visible governance" |
+| GET /audit/integrity | AuditIntegrity | the chain check of `bootstrap audit verify` |
+| GET /knowledge | KnowledgeEntry[] (paged) | decisions and operational memory (company/knowledge) |
+| GET /policies | PolicySet | Execution Guard classes and operations (runtime/security/classification.mjs), global pre-authorizations |
 | GET /attention | AttentionSummary | approval engine (every pending approval), failed checks of the security report, and other work waiting for a person (retry policy, docs/autopilot.md) |
 | GET /tasks/{id} | TaskDetail | task engine, approvals, missions, deliverables |
 | GET /tasks/{id}/history | TaskHistoryItem[] (paged) | task state transitions plus audit entries naming the task |
@@ -94,11 +98,12 @@ Every list endpoint answers:
 
 - `limit`: optional query parameter, an integer from 1 to 500 (digits only), default 100. Anything else answers 400 `VALIDATION`.
 - `cursor`: optional, the `nextCursor` of the previous page. `nextCursor` is null on the last page.
-- `status`: optional, on `/tasks` and `/approvals` only, a comma separated list of allowlisted statuses (task statuses, or `PENDING, APPROVED, REJECTED, REVOKED, CONSUMED, EXPIRED`).
-- `run`: optional, on `/activity` only, a workflow run id (letters, digits, `.`, `_`, `:`, `-`, at most 128 characters). The page then holds only the events whose subject (`id`, `taskId`, `runId`, `missionId` or `approvalId`) is that run or one of its tasks, and `total` counts them. The run id is bound into the cursor like a status filter, so a cursor from another run or from the unscoped list answers 400. An unknown run answers an empty page; a malformed one answers 400 `VALIDATION`. The run page and the Control center run sheet use it for their "Execution events" list.
+- `status`: optional, on `/tasks`, `/approvals` and `/knowledge` only, a comma separated list of allowlisted statuses (task statuses, `PENDING, APPROVED, REJECTED, REVOKED, CONSUMED, EXPIRED`, or `VERIFIED, UNVERIFIED, DEPRECATED`).
+- `run`: optional, on `/activity` and `/audit` only, a workflow run id (letters, digits, `.`, `_`, `:`, `-`, at most 128 characters). The page then holds only the events whose subject (`id`, `taskId`, `runId`, `missionId` or `approvalId`) is that run or one of its tasks, and `total` counts them. The run id is bound into the cursor like a status filter, so a cursor from another run or from the unscoped list answers 400. An unknown run answers an empty page; a malformed one answers 400 `VALIDATION`. The run page and the Control center run sheet use it for their "Execution events" list.
+- `type` and `actor`: optional, on `/audit` only. `type` (`[a-z][a-z0-9._-]{0,79}`) keeps that type and its sub-types (`task` keeps `task.*`); `actor` (`[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}`) keeps one actor. `kind`: optional, on `/knowledge` only (`[a-z][a-z-]{0,40}`, for example `strategic-decision`). Like `run`, each is bound into the cursor.
 - Unknown or repeated query parameters answer 400 `VALIDATION`. Error messages are fixed strings: the request is never echoed. Authentication, Host and Origin checks run before validation.
-- `total`: number of items matching the query across all pages. `statusCounts` (tasks and approvals): count per status over the unfiltered list, so filter chips can show complete counts.
-- `truncated`: false unless a hard cap made some items unreachable. Only `/activity` has one: it pages over the newest 50000 audit entries and says `truncated: true` beyond, instead of dropping entries silently. The former silent caps (2000 items, 300 events) are gone.
+- `total`: number of items matching the query across all pages. `statusCounts` (tasks, approvals and knowledge): count per status over the unfiltered list, so filter chips can show complete counts.
+- `truncated`: false unless a hard cap made some items unreachable. Only `/activity` and `/audit` have one: they page over the newest 50000 audit entries and says `truncated: true` beyond, instead of dropping entries silently. The former silent caps (2000 items, 300 events) are gone.
 
 Sort orders (total and deterministic, the id breaks ties):
 
@@ -109,6 +114,8 @@ Sort orders (total and deterministic, the id breaks ties):
 | /agents, /projects | `id` ascending |
 | /approvals | `PENDING` first, then newest requested first (`requestedAt` desc, then `id` desc) |
 | /activity, /tasks/{id}/history | newest first (`at` desc, then `id` desc) |
+| /audit | newest first (position in the chain, `seq` desc) |
+| /knowledge | most recently updated first (`updatedAt` desc, then `id` desc) |
 
 Cursor format: `base64url(JSON) "." base64url(HMAC-SHA256, first 16 bytes)`. The JSON is `{ "v": 1, "r": list tag, "f": filter, "k": sort key of the last item }`. The HMAC key is random per server process and held in memory only: there is no server-side paging state, and cursors stop working when the server restarts (the client then reloads from the first page). A cursor is at most 512 characters, its key values at most 200 characters each; a malformed, tampered, foreign (another endpoint, filter, task or server instance) or oversized cursor answers 400 `VALIDATION`. The next page starts strictly after the cursor's key, so a removed item never breaks paging and no item appears twice. Items created during a walk that sort before the cursor (newer tasks, newer events) are not part of that walk; they appear when the list is loaded again from the first page. Clients must treat cursors as opaque.
 
@@ -130,6 +137,29 @@ WorkItem = { kind: "stalled"|"failed"|"paused"|"stale-approval"|"review"|"retry-
 `pendingApprovals` lists every pending approval, newest first, up to 1000; `pendingTotal` is always exact and `truncated` is true when more are pending than listed. `failedChecks` are the `FAIL` capabilities of the security report.
 
 `work` (most urgent first, up to 1000; `workTotal` and `needsYouTotal` exact) is what else waits for a person: a failed task that is not retried automatically (with why), a task waiting for a human review, a run whose autopilot was paused (with the reason), an execution running beyond its time limit plus `autopilot.stallGraceMs`, an approval pending for more than `autopilot.staleApprovalHours`. `retry-scheduled` items (`needsYou: false`) are the passing errors Bootstrap retries by itself. `runSpentUsd` is the spend of the item's run so far. A runtime without these fields is read as having no work items.
+
+## Visible governance
+
+Read only, for the Audit, Decisions and Policies pages (Govern group). Nothing here changes the log, the memory or the rules.
+
+```
+AuditEntry = { id, seq: number (position in the chain, from 1), at, type, actor, data: string (the entry's data as JSON text,
+  redacted, at most 4000 characters, paths under the home directory shown from ~), hash: string|null (first 16 hex), prev: string|null,
+  signed: boolean (authenticated with the audit key) }
+AuditIntegrity = { valid: boolean, entries: number, reason: string|null, brokenAt: number|null (position, from 1), signed, anchored,
+  unauthenticatedLegacyEntries: number, acknowledgedIncidents: number, pendingRecovery: boolean, lastEntryAt: ISO date|null, checkedAt: ISO date }
+KnowledgeEntry = { id, kind, statement, status: "VERIFIED"|"UNVERIFIED"|"DEPRECATED", source: "human"|"ai"|"research"|..., by: string|null,
+  approvalId: string|null, taskId: string|null, runId: string|null (the task's run), verifiedBy: string|null, version: number,
+  createdAt, updatedAt, history: { at, event, by, version }[] (the last 20) }
+PolicySet = { unknownClass: "SENSITIVE", neverPreauthorizable: ["DESTRUCTIVE"],
+  classes: { class, requiresApproval, description, operations: number }[],
+  operations: { action, class, requiresApproval (false when pre-authorized), preAuthorized }[] (sorted by action), preAuthorized: string[] }
+```
+
+- `GET /audit/integrity` runs the same check as `bootstrap audit verify` at each call. The interface says "intact" only when `valid` is true; anything else, a missing field included, is shown as a broken or unverified chain.
+- A decision is a knowledge entry whose kind ends in `-decision`. Approving a plan records a `strategic-decision` with the approval id; the interface separates decisions from the rest of the memory on that rule. Only `VERIFIED` entries (stated or confirmed by a person) are given to agents as context.
+- `GET /policies` reflects the code's catalog: any operation not listed is `SENSITIVE`, and `DESTRUCTIVE` operations can never be pre-authorized. `bootstrap policy list` prints the same table.
+- A runtime without these endpoints answers 404 "Unknown endpoint"; the pages then show the error and invent nothing.
 
 ## Control center read models
 

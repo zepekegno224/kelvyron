@@ -5,7 +5,7 @@ import { isApproverConfigured, verifyApproverPassphrase, setApproverPassphrase, 
 import { grantRefusal } from '../../security/decision-policy.mjs';
 import { resealWebStore } from '../../security/web-credentials.mjs';
 import { BootstrapError } from '../../core/util/errors.mjs';
-import { classify } from '../../security/classification.mjs';
+import { classify, OPERATIONS, REQUIRES_APPROVAL } from '../../security/classification.mjs';
 import { checkCommitMessage } from '../../adapters/git/git-guard.mjs';
 import { researchCapability } from '../../adapters/research/research.mjs';
 
@@ -114,6 +114,15 @@ export const governanceCommands = {
   'approval revoke': {
     group: 'Governance', class: 'SENSITIVE', summary: 'Revoke an approval (human, interactive terminal only)', usage: 'bootstrap approval revoke APPROVAL_ID',
     async run(ctx) { const id = requireArg(ctx.args[0], 'APPROVAL_ID', this.usage); const rt = runtime(ctx); const approver = await humanApprover(ctx, id.slice(-6), `Revoke ${id}`); const r = rt.approvals.revoke(id, { approver, reason: ctx.flags.reason ?? '' }); return { data: r, text: `${id} REVOKED` }; },
+  },
+  'policy list': {
+    group: 'Governance', class: 'READ_ONLY', summary: 'List the operations the Execution Guard knows, their class and whether they need a person\'s approval', agentRoot: true, usage: 'bootstrap policy list',
+    async run(ctx) {
+      const pre = runtime(ctx).guard.preAuthorized;
+      const rows = Object.entries(OPERATIONS).sort(([a], [b]) => a.localeCompare(b)).map(([action, cls]) => ({ action, class: cls, approval: pre.has(action) ? 'pre-authorized' : REQUIRES_APPROVAL.has(cls) ? 'required' : 'no' }));
+      return { data: { operations: rows, preAuthorized: [...pre].sort(), unknownClass: 'SENSITIVE' },
+        text: `${table(rows, [['action', 'OPERATION'], ['class', 'CLASS'], ['approval', 'APPROVAL']])}\n\nAny operation not listed is SENSITIVE and needs an approval. DESTRUCTIVE operations can never be pre-authorized (security.preAuthorized, global config only).` };
+    },
   },
   'guard check': {
     group: 'Governance', class: 'READ_ONLY', summary: 'Check whether an operation is currently allowed (no side effects)', agentRoot: true, usage: 'bootstrap guard check ACTION [TARGET] [--env ENV]',

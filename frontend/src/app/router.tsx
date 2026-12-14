@@ -16,6 +16,9 @@ import { NotFoundPage } from '../pages/NotFoundPage';
 import { LoginPage } from '../pages/LoginPage';
 import { MissionConsolePage } from '../pages/MissionConsolePage';
 import { UsagePage } from '../pages/UsagePage';
+import { AuditPage } from '../pages/AuditPage';
+import { DecisionsPage } from '../pages/DecisionsPage';
+import { PoliciesPage } from '../pages/PoliciesPage';
 import { RouteErrorBoundary } from '../components/shared/ErrorBoundary';
 
 /**
@@ -58,6 +61,9 @@ export const routes: RouteObject[] = [
       { path: 'providers', element: <ProvidersPage /> },
       { path: 'security', element: <SecurityPage /> },
       { path: 'activity', element: <ActivityPage /> },
+      { path: 'audit', element: <AuditPage /> },
+      { path: 'decisions', element: <DecisionsPage /> },
+      { path: 'policies', element: <PoliciesPage /> },
       { path: 'settings', element: <SettingsPage /> },
       { path: 'usage', element: <UsagePage /> },
       { path: 'login', element: <LoginPage /> },

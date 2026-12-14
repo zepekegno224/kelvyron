@@ -13,6 +13,8 @@ import { lstatSync, mkdirSync, chmodSync, unlinkSync, openSync, fstatSync, readS
 import { join, basename, sep, extname } from 'node:path';
 import { createRuntime, VERSION } from '../core/runtime.mjs';
 import { globalHome } from '../core/paths.mjs';
+import { homedir } from 'node:os';
+import { CLASSES, OPERATIONS, REQUIRES_APPROVAL } from '../security/classification.mjs';
 import { atomicWrite, confinedPath } from '../core/util/fs.mjs';
 import { terminalText } from '../core/util/terminal.mjs';
 import { redact, redactString } from '../security/secret-redaction.mjs';
@@ -397,7 +399,86 @@ export const LISTS = {
       return { rows, truncated: all.length > PAGING.maxActivityScan, view: activityView };
     },
   },
+  '/audit': {
+    // The audit log itself, newest first: every entry with its position in the chain, who, what and
+    // its data. ?type= keeps a type and its sub-types (task keeps task.*), ?actor= one actor, ?run=
+    // the entries naming a run or one of its tasks. Pages over the newest PAGING.maxActivityScan.
+    tag: 'a', dirs: [-1], key: (e) => [String(e.seq).padStart(12, '0')], scopes: ['type', 'actor', 'run'],
+    load: (rt, query) => {
+      const all = rt.audit.read().map((e, i) => ({ ...e, seq: i + 1 }));
+      let rows = all.length > PAGING.maxActivityScan ? all.slice(-PAGING.maxActivityScan) : all;
+      const sc = query?.scopes ?? {};
+      if (sc.type) rows = rows.filter((e) => e.type === sc.type || String(e.type).startsWith(`${sc.type}.`));
+      if (sc.actor) rows = rows.filter((e) => e.actor === sc.actor);
+      if (sc.run) {
+        const ids = new Set([sc.run, ...rt.tasks.list().filter((t) => t.workflowRunId === sc.run).map((t) => t.id)]);
+        rows = rows.filter((e) => { const d = e?.data && typeof e.data === 'object' ? e.data : {}; return SUBJECT_KEYS.some((k) => typeof d[k] === 'string' && ids.has(d[k])); });
+      }
+      return { rows, truncated: all.length > PAGING.maxActivityScan, view: auditView };
+    },
+  },
+  '/knowledge': {
+    // Decisions and operational memory (company/knowledge): most recently updated first, ?kind= one
+    // kind, ?status= VERIFIED (stated or confirmed by a person), UNVERIFIED (from an AI), DEPRECATED.
+    tag: 'k', dirs: [-1, -1], key: (e) => [str0(e.updatedAt), str0(e.id)], scopes: ['kind'],
+    statuses: ['VERIFIED', 'UNVERIFIED', 'DEPRECATED'], status: (e) => e.status,
+    load: (rt, query) => {
+      const kind = query?.scopes?.kind;
+      const runOf = new Map(rt.tasks.list().map((t) => [t.id, t.workflowRunId ?? null]));
+      return { rows: rt.knowledge.list(kind ? { kind } : {}), view: (e) => knowledgeView(e, runOf) };
+    },
+  },
 };
+
+// Absolute paths under the user's home are shown from "~".
+const HOME = (() => { try { return homedir(); } catch { return null; } })();
+const homeless = (text) => (HOME && HOME.length > 1 ? text.split(HOME).join('~') : text);
+
+function auditView(e) {
+  let data = '';
+  try { data = JSON.stringify(e.data ?? {}); } catch { data = '"(unreadable)"'; }
+  if (data.length > 4000) data = `${data.slice(0, 4000)}...`;
+  return { id: typeof e.id === 'string' ? e.id : `seq-${e.seq}`, seq: e.seq, at: e.at, type: String(e.type ?? 'unknown').slice(0, 120), actor: String(e.actor ?? 'unknown').slice(0, 200),
+    data: homeless(data), hash: typeof e.hash === 'string' ? e.hash.slice(0, 16) : null, prev: typeof e.prev === 'string' ? e.prev.slice(0, 16) : null, signed: typeof e.mac === 'string' };
+}
+
+function knowledgeView(e, runOf) {
+  const p = e.provenance && typeof e.provenance === 'object' ? e.provenance : {};
+  const taskId = typeof p.taskId === 'string' ? p.taskId : null;
+  return { id: e.id, kind: e.kind, statement: homeless(String(e.statement ?? '').slice(0, 4000)), status: e.status,
+    source: typeof p.source === 'string' ? p.source : 'unknown', by: typeof p.by === 'string' ? p.by.slice(0, 200) : null,
+    approvalId: typeof p.approvalId === 'string' ? p.approvalId : null, taskId, runId: taskId ? runOf.get(taskId) ?? null : null,
+    verifiedBy: typeof e.verifiedBy === 'string' ? e.verifiedBy : null, version: Number.isInteger(e.version) ? e.version : 1, createdAt: e.createdAt, updatedAt: e.updatedAt,
+    history: (Array.isArray(e.history) ? e.history : []).slice(-20).map((h) => ({ at: h.at, event: String(h.event ?? ''), by: String(h.by ?? '').slice(0, 200), version: h.version ?? null })) };
+}
+
+// The audit chain check of "bootstrap audit verify", with what it covers.
+function auditIntegrity(rt) {
+  const v = rt.audit.verify();
+  const last = rt.audit.read({ limit: 1 })[0] ?? null;
+  return { valid: v.valid === true, entries: v.entries ?? 0, reason: v.reason ?? null, brokenAt: Number.isInteger(v.brokenAt) ? v.brokenAt + 1 : null,
+    signed: Boolean(rt.audit.key), anchored: v.anchored === true, unauthenticatedLegacyEntries: v.unauthenticatedLegacyEntries ?? 0,
+    acknowledgedIncidents: v.acknowledgedIncidents ?? 0, pendingRecovery: Boolean(v.pendingRecovery), lastEntryAt: last?.at ?? null, checkedAt: new Date().toISOString() };
+}
+
+const CLASS_TEXT = Object.freeze({
+  READ_ONLY: 'Reads only. Runs without approval.',
+  LOCAL_WRITE: 'Changes project files or state on this computer. Runs without approval, inside the guards (sandbox, scope).',
+  SENSITIVE: 'Can change what runs or what is decided (commits, agent executions, decisions). Needs a person\'s approval.',
+  DESTRUCTIVE: 'Deletes or overwrites what may not come back. Needs a person\'s approval and can never be pre-authorized.',
+  EXTERNAL: 'Reaches outside this computer (push, deploy, remote AI call, payment). Needs a person\'s approval.',
+});
+
+// The Execution Guard rules (runtime/security/classification.mjs) and the global pre-authorizations.
+function policies(rt) {
+  const pre = new Set(rt.guard?.preAuthorized ?? []);
+  return {
+    unknownClass: CLASSES.SENSITIVE, neverPreauthorizable: [CLASSES.DESTRUCTIVE],
+    classes: Object.values(CLASSES).map((c) => ({ class: c, requiresApproval: REQUIRES_APPROVAL.has(c), description: CLASS_TEXT[c], operations: Object.values(OPERATIONS).filter((x) => x === c).length })),
+    operations: Object.entries(OPERATIONS).sort(([a], [b]) => a.localeCompare(b)).map(([action, cls]) => ({ action, class: cls, requiresApproval: REQUIRES_APPROVAL.has(cls) && !pre.has(action), preAuthorized: pre.has(action) })),
+    preAuthorized: [...pre].sort(),
+  };
+}
 
 export class PagingError extends Error {
   constructor(message) { super(message); this.code = 'VALIDATION'; }
@@ -428,6 +509,13 @@ export function createCursorCodec(key = randomBytes(32)) {
 
 /** Ids accepted as a list scope (?run=): the id alphabet of the web interface, bounded. */
 const SCOPE_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+// Filters a list may declare (spec.scopes), each with its accepted values.
+const SCOPES = Object.freeze({
+  run: [SCOPE_ID, 'run must be a workflow run id.'],
+  type: [/^[a-z][a-z0-9._-]{0,79}$/, 'type must be an event type, for example task or task.retry.'],
+  actor: [/^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$/, 'actor must be an actor name, for example human or autopilot.'],
+  kind: [/^[a-z][a-z-]{0,40}$/, 'kind must be a knowledge kind, for example strategic-decision.'],
+});
 
 /** Strict query validation for a list endpoint. Unknown, repeated or out-of-range parameters are refused. */
 export function parseListQuery(spec, searchParams) {
@@ -450,20 +538,24 @@ export function parseListQuery(spec, searchParams) {
     if (parts.length > spec.statuses.length || !parts.every((x) => spec.statuses.includes(x))) throw new PagingError(`status must be a comma separated list of: ${spec.statuses.join(', ')}.`);
     statuses = [...new Set(parts)].sort();
   }
-  let run = null;
-  if (searchParams.has('run')) {
-    run = searchParams.get('run');
-    if (!SCOPE_ID.test(run)) throw new PagingError('run must be a workflow run id.');
+  const scopes = {};
+  for (const name of spec.scopes ?? []) {
+    if (!searchParams.has(name)) continue;
+    const [re, message] = SCOPES[name];
+    const value = searchParams.get(name);
+    if (!re.test(value)) throw new PagingError(message);
+    scopes[name] = value;
   }
   const cursor = searchParams.has('cursor') ? searchParams.get('cursor') : null;
   if (cursor !== null && cursor.length === 0) throw new PagingError('The cursor is malformed.');
-  return { limit, statuses, cursor, run };
+  return { limit, statuses, cursor, run: scopes.run ?? null, scopes };
 }
 
 /** One page of a list. Pure over the loaded rows: views are built only for the returned slice. */
 export function pageOf(spec, loaded, query, codec) {
   // The filter is bound into the cursor: a cursor of one status set or run never pages another.
-  const filter = [query.statuses ? query.statuses.join(',') : '', query.run ? `run=${query.run}` : ''].filter(Boolean).join(';');
+  const scoped = query.scopes ?? (query.run ? { run: query.run } : {});
+  const filter = [query.statuses ? query.statuses.join(',') : '', ...Object.keys(scoped).sort().map((k) => `${k}=${scoped[k]}`)].filter(Boolean).join(';');
   const cmp = tupleCmp(spec.dirs);
   const counts = spec.statuses ? Object.fromEntries(spec.statuses.map((s) => [s, 0])) : null;
   if (counts) for (const r of loaded.rows) if (Object.hasOwn(counts, spec.status(r))) counts[spec.status(r)]++;
@@ -938,6 +1030,7 @@ export const ROUTES = {
   '/runtime/status': status,
   '/session': () => null, // answered from the request context, see handle()
   '/providers': providers, '/security/report': securityReport, '/attention': attention,
+  '/audit/integrity': auditIntegrity, '/policies': policies,
   '/usage': null, '/providers/settings': null, // answered in handle() (query validation, web layer state)
   // List endpoints are served through LISTS (paged); they are listed here for discovery only.
   ...Object.fromEntries(Object.keys(LISTS).map((k) => [k, null])),

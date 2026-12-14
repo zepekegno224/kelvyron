@@ -23,6 +23,7 @@ export const autopilotCommands = {
   attention: {
     group: 'Work', class: 'READ_ONLY', summary: 'What waits for you (approvals, failed tasks, reviews, paused runs, stalled executions) and the retries Bootstrap scheduled', agentRoot: true,
     usage: 'bootstrap attention',
+    details: 'Each item says why and gives the command that handles it. Same list as the web Home page and the header bell.',
     async run(ctx) {
       const rt = runtime(ctx);
       const approvals = rt.approvals.list().filter((a) => a.status === 'PENDING');

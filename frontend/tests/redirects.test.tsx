@@ -95,11 +95,12 @@ describe('sidebar', () => {
     const nav = screen.getByRole('complementary', { name: 'Primary' });
     await screen.findByRole('heading', { level: 1, name: 'Home' });
     const labels = within(nav).getAllByRole('link').map((l) => l.textContent?.replace(/\d+$/, '').trim());
-    for (const l of ['Home', 'Control center', 'Projects', 'Workflows', 'Tasks', 'Agents', 'Approvals', 'Security', 'Activity', 'Providers', 'Usage', 'Settings']) {
+    for (const l of ['Home', 'Control center', 'Projects', 'Workflows', 'Tasks', 'Agents', 'Approvals', 'Security', 'Activity', 'Audit', 'Decisions', 'Policies', 'Providers', 'Usage', 'Settings']) {
       expect(labels.some((x) => x?.startsWith(l))).toBe(true);
     }
-    // Cycle 2.15: the Usage page was added to the sidebar (was 11 entries).
-    expect(labels).toHaveLength(12);
+    // Cycle 2.15: the Usage page was added to the sidebar (was 11 entries). Phase 5: Audit, Decisions
+    // and Policies were added to Govern (was 12 entries).
+    expect(labels).toHaveLength(15);
     for (const gone of ['Executions', 'Deliverables', 'Overview', 'Console', 'Brief', 'Workflow Designer', 'Dependency Explorer', 'Execution Center', 'Deliverables Center']) {
       expect(labels.some((x) => x?.includes(gone))).toBe(false);
     }

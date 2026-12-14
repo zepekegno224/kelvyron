@@ -1,7 +1,7 @@
 import type { ApprovalDecisionRequest, ConnectionState, EnrollRequest, EventSubscription, PreparedDecision, PreparedProviderChange, ProviderChangeRequest, RuntimeAdapter, TotpRequest, UsageQuery } from './adapter';
 import { ApiAuthError, ApiResponseError, ApiUnavailableError, BackendGapError, OperationUnavailableError } from './errors';
 import {
-  DELIVERABLE_ID_RE, MAX_PAGE_LIMIT, MISSION_ID_RE, TASK_ID_RE, WORKFLOW_ID_RE, mapActivity, mapDeliverableContent, mapDeliverableRecord, mapExecutionLog, mapWorkflowDefinition, mapTaskDetail, mapTaskGraph, mapTaskHistoryItem, mapAgent, mapApproval, mapAttention, mapList, mapPage, mapProject, mapProvider, mapRuntimeStatus,
+  DELIVERABLE_ID_RE, MAX_PAGE_LIMIT, MISSION_ID_RE, TASK_ID_RE, WORKFLOW_ID_RE, mapActivity, mapAuditEntry, mapAuditIntegrity, mapKnowledge, mapPolicies, mapDeliverableContent, mapDeliverableRecord, mapExecutionLog, mapWorkflowDefinition, mapTaskDetail, mapTaskGraph, mapTaskHistoryItem, mapAgent, mapApproval, mapAttention, mapList, mapPage, mapProject, mapProvider, mapRuntimeStatus,
   mapSecurityReport, mapSession, mapTask, mapWorkflowRun, csrfFrom, mapWebAuthState, mapDecisionBinding, mapMissionAction, mapMissionDetail,
   mapUsageReport, mapProviderSettings, mapProviderConfigBinding, mapExecution, mapStartability, EXECUTION_ID_RE, mapChainResult,
 } from './mappers';
@@ -176,6 +176,16 @@ export class HttpRuntimeAdapter implements RuntimeAdapter {
   pageWorkflowRuns = (q?: PageQuery) => this.page('/workflow-runs', mapWorkflowRun, q);
   pageApprovals = (q?: PageQuery) => this.page('/approvals', mapApproval, q);
   pageActivity = (q?: PageQuery) => this.page('/activity', mapActivity, q);
+  pageAudit = (q?: PageQuery) => this.page('/audit', mapAuditEntry, q);
+  pageKnowledge = (q?: PageQuery) => this.page('/knowledge', mapKnowledge, q);
+  getAuditIntegrity = async () => {
+    const raw = await this.request('/audit/integrity');
+    try { return mapAuditIntegrity(raw); } catch { throw new ApiResponseError('Unexpected payload shape from /audit/integrity.'); }
+  };
+  getPolicies = async () => {
+    const raw = await this.request('/policies');
+    try { return mapPolicies(raw); } catch { throw new ApiResponseError('Unexpected payload shape from /policies.'); }
+  };
   getAttention = async (): Promise<AttentionSummary> => {
     const raw = await this.request('/attention');
     try {
@@ -435,6 +445,9 @@ export function pageSearch(q: PageQuery = {}): string {
   if (q.limit !== undefined) p.set('limit', String(Math.min(MAX_PAGE_LIMIT, Math.max(1, Math.trunc(q.limit)))));
   if (q.status?.length) p.set('status', q.status.filter((s) => /^[A-Z_]{1,32}$/.test(s)).join(','));
   if (q.run && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(q.run)) p.set('run', q.run);
+  if (q.type && /^[a-z][a-z0-9._-]{0,79}$/.test(q.type)) p.set('type', q.type);
+  if (q.actor && /^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$/.test(q.actor)) p.set('actor', q.actor);
+  if (q.kind && /^[a-z][a-z-]{0,40}$/.test(q.kind)) p.set('kind', q.kind);
   if (q.cursor) p.set('cursor', q.cursor);
   const s = p.toString();
   return s ? `?${s}` : '';

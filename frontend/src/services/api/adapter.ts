@@ -1,5 +1,5 @@
 import type {
-  ActivityEvent, Agent, Approval, ApprovalDecisionKind, DecidedApproval, WorkflowChainResult, ProviderConfigBinding, ProviderSettings, UsageGroupBy, UsageReport, AttentionSummary, DecisionBinding, MissionActionResult, MissionDetail, Page, PageQuery, TaskDetail, TaskExecution, TaskGraph, TaskHistoryItem, Project, Provider, RuntimeStatus, SecurityReport, Session, Task, WebAuthState, WorkflowRun,
+  ActivityEvent, Agent, Approval, ApprovalDecisionKind, DecidedApproval, WorkflowChainResult, ProviderConfigBinding, ProviderSettings, UsageGroupBy, UsageReport, AttentionSummary, AuditEntry, AuditIntegrity, KnowledgeEntry, PolicySet, DecisionBinding, MissionActionResult, MissionDetail, Page, PageQuery, TaskDetail, TaskExecution, TaskGraph, TaskHistoryItem, Project, Provider, RuntimeStatus, SecurityReport, Session, Task, WebAuthState, WorkflowRun,
 } from '../../types/domain';
 import type { RuntimeEvent } from '../../types/events';
 import type { DeliverableContent, DeliverableRecord, ExecutionLog, WorkflowDefinition } from '../../types/control';
@@ -82,6 +82,11 @@ export interface RuntimeAdapter {
   pageActivity(query?: PageQuery): Promise<Page<ActivityEvent>>;
   /** Every pending approval and failed safety check, for the Brief, header and sidebar counters. */
   getAttention(): Promise<AttentionSummary>;
+  // Visible governance (phase 5): the audit log and its integrity, decisions and memory, the guard rules.
+  pageAudit(query?: PageQuery): Promise<Page<AuditEntry>>;
+  getAuditIntegrity(): Promise<AuditIntegrity>;
+  pageKnowledge(query?: PageQuery): Promise<Page<KnowledgeEntry>>;
+  getPolicies(): Promise<PolicySet>;
   /** One task with dependencies both ways, approvals, missions and deliverables. */
   getTask(id: string): Promise<TaskDetail>;
   pageTaskHistory(id: string, query?: PageQuery): Promise<Page<TaskHistoryItem>>;

@@ -50,6 +50,16 @@ export class DemoRuntimeAdapter implements RuntimeAdapter {
     const ids = q?.run ? new Set([q.run, ...tasks.filter((t) => t.workflowRunId === q.run).map((t) => t.id)]) : null;
     return clone(paginate(ids ? activity.filter((e) => !!e.subject && ids.has(e.subject)) : activity, SORTS.activity, q));
   };
+  // Visible governance: same order and filters as GET /audit and GET /knowledge.
+  pageAudit = async (q: PageQuery = {}) => {
+    const rows = data.demoAudit.filter((e) => (!q.type || e.type === q.type || e.type.startsWith(`${q.type}.`)) && (!q.actor || e.actor === q.actor)
+      && (!q.run || e.data.includes(`"${q.run}"`)));
+    return clone(paginate(rows, { tag: `a${q.type ?? ''}|${q.actor ?? ''}|${q.run ?? ''}`, dirs: [-1], key: (e) => [e.seq] }, q));
+  };
+  getAuditIntegrity = async () => clone({ ...data.demoAuditIntegrity, checkedAt: new Date().toISOString() });
+  pageKnowledge = async (q: PageQuery = {}) => clone(paginate(data.demoKnowledge.filter((k) => !q.kind || k.kind === q.kind),
+    { tag: `k${q.kind ?? ''}`, dirs: [-1, -1], key: (k) => [k.updatedAt ?? '', k.id], status: (k) => k.status }, q));
+  getPolicies = async () => clone(data.demoPolicies);
   getAttention = async (): Promise<AttentionSummary> => {
     const pending = approvals.filter((a) => a.status === 'PENDING').sort((x, y) => y.requestedAt.localeCompare(x.requestedAt));
     const failed = data.demoSecurityReport.capabilities.filter((c) => c.status === 'FAIL');

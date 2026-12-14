@@ -76,13 +76,13 @@ The task drawer (`TaskInsight`) opens with a Run block (`src/components/tasks/Ta
 
 ## Navigation
 
-The sidebar has 12 entries in four groups (Sign in and Mission console are routed pages without an entry) (`src/app/navigation.ts`):
+The sidebar has 15 entries in four groups (Sign in and Mission console are routed pages without an entry) (`src/app/navigation.ts`):
 
 | Group | Entries |
 | --- | --- |
 | Pilot | Home, Control center |
 | Manage | Projects, Workflows, Tasks, Agents |
-| Govern | Approvals, Security, Activity |
+| Govern | Approvals, Security, Activity, Audit, Decisions, Policies |
 | System | Providers, Usage, Settings |
 
 Pilot holds the two pages an operator lives in: Home says what needs a person now, the Control center shows how work moves from plan to result. Manage holds the directories (lists to search, filter and page). Workflows is the searchable list of every run, and each run has its full page (`/workflows/:runId`) with a prominent link into the Control center; Tasks stays as the ticket list and Kanban (triage by status, priority, agent) and links its dependency map into the Control center. Tasks no longer draws the dependency graph. Executions and Deliverables have no entry: they are facets of the Control center.
@@ -97,6 +97,12 @@ Workflows (`/workflows`): the paged list of runs with search and status filter; 
 | `/workflows/:runId` | Run page (invalid id: `/workflows`) |
 | `/workflows?run=ID` | Redirects to `/workflows/ID` (invalid id: the list) |
 | `/control?facet=process&run=ID` | The same run in the control room |
+
+Govern, besides Approvals, Security and Activity, holds three read-only pages (phase 5, `src/pages/AuditPage.tsx`, `DecisionsPage.tsx`, `PoliciesPage.tsx`; endpoints in docs/frontend-api-contract.md, "Visible governance"):
+
+- Audit (`/audit`): the integrity of the chained log first (intact or broken at entry N with the reason, signed, anchored, last entry, older unsigned entries, a "Check again" button; the same check as `bootstrap audit verify`), then the log newest first with its position, type, actor and time. Each entry's data opens as plain text with its hash and the previous hash. Type and actor filter on the server; the search box filters the loaded entries and says so.
+- Decisions (`/decisions`): decisions (kinds ending in `-decision`, recorded for example when a person approves a plan) and the rest of the operational memory, with status (verified entries are the only ones agents receive as context), who stated it, who verified it, the approval, run and task it came from, and its history. Views All, Decisions and Operational memory; status chips filter on the server with complete counts.
+- Policies (`/policies`): the risk classes with what each means and whether it needs a person, the rules (an unlisted operation is Sensitive, Destructive operations can never be pre-authorized, what is pre-authorized), and every operation with its class and approval, filterable by class. The same table as `bootstrap policy list`.
 
 Old addresses redirect with their query string kept (`src/app/router.tsx` `REDIRECTS`, plus `WorkflowsPage` and `TasksPage`). Every id is validated again by the page that reads it.
 

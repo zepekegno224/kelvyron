@@ -1,7 +1,7 @@
 // DEMONSTRATION DATA. Not produced by a Bootstrap Runtime.
 // Shapes follow schemas/*.schema.json; agent ids, workflow ids, provider ids and security
 // capability names mirror the real runtime. Values (counts, times, outcomes) are illustrative.
-import type { UsageGroup, ProviderSettings, AttentionWorkItem,
+import type { UsageGroup, ProviderSettings, AttentionWorkItem, AuditEntry, AuditIntegrity, KnowledgeEntry, PolicySet, ApprovalClass,
   ActivityEvent, Agent, Approval, CriterionStatusValue, Deliverable, Mission, Project, Provider, RuntimeStatus, SecurityReport, Task, TaskComment, TaskStatus, WorkflowRun,
 } from '../../types/domain';
 
@@ -295,3 +295,66 @@ export const demoAttentionWork: AttentionWorkItem[] = [
   { kind: 'failed', needsYou: true, runId: 'run-cr-0031', taskId: 'task-cr-review', title: 'Independent review of policy update', reason: 'Failed: codex mission failed closed: nested sandbox unavailable. Not retried automatically: the error (PERMISSION_DENIED) is not a passing one.', since: at(66), until: null, command: 'bootstrap task retry task-cr-review', runSpentUsd: 0.84 },
   { kind: 'review', needsYou: true, runId: 'run-sl-0007', taskId: 'task-sl-gate-idea', title: 'Business idea validation gate', reason: 'Waiting for a human review of its result.', since: at(30), until: null, command: 'bootstrap task review task-sl-gate-idea --accept|--reject', runSpentUsd: 1.12 },
 ];
+
+// The audit log (GET /audit): newest first in the API; seq counts from the oldest entry.
+const AUDIT_ROWS: [minutesAgo: number, type: string, actor: string, data: Record<string, unknown>][] = [
+  [180, 'workflow.started', 'cli', { runId: 'run-sl-0007', workflow: 'objective-delivery' }],
+  [176, 'task.created', 'orchestrator', { taskId: 'task-sl-clarify', runId: 'run-sl-0007' }],
+  [150, 'task.transition', 'orchestrator', { taskId: 'task-sl-clarify', to: 'COMPLETED' }],
+  [120, 'approval.requested', 'orchestrator', { approvalId: 'apr-5e20a1', action: 'decision.approve' }],
+  [96, 'approval.granted', 'operator', { approvalId: 'apr-5e20a1', factor: 'passkey' }],
+  [95, 'knowledge.added', 'operator', { id: 'k-plan-sl', kind: 'strategic-decision', status: 'VERIFIED' }],
+  [70, 'task.retry.scheduled', 'autopilot', { taskId: 'task-cr-scan', errorClass: 'RATE_LIMIT', nextAt: 'in 2 min' }],
+  [66, 'task.retry.auto', 'autopilot', { taskId: 'task-cr-scan', attempt: 1, of: 2 }],
+  [66, 'task.transition', 'orchestrator', { taskId: 'task-cr-review', to: 'FAILED', reason: 'nested sandbox unavailable' }],
+  [40, 'egress.denied', 'broker', { host: 'example.invalid', reason: 'not in the allowlist' }],
+  [30, 'task.transition', 'orchestrator', { taskId: 'task-sl-gate-idea', to: 'REVIEW' }],
+  [12, 'config.set', 'cli', { key: 'autopilot.budgetUsd', value: 5 }],
+];
+const hex = (n: number) => ((n * 2654435761) >>> 0).toString(16).padStart(8, '0').repeat(2);
+export const demoAudit: AuditEntry[] = AUDIT_ROWS.map(([m, type, actor, d], i) => ({
+  id: `audit-${String(i + 1).padStart(6, '0')}`, seq: i + 1, at: at(m), type, actor, data: JSON.stringify(d),
+  hash: hex(i + 7), prev: i ? hex(i + 6) : null, signed: true,
+}));
+export const demoAuditIntegrity: AuditIntegrity = {
+  valid: true, entries: demoAudit.length, reason: null, brokenAt: null, signed: true, anchored: true,
+  unauthenticatedLegacyEntries: 0, acknowledgedIncidents: 0, pendingRecovery: false, lastEntryAt: demoAudit[demoAudit.length - 1].at, checkedAt: at(0),
+};
+
+// Decisions and operational memory (GET /knowledge).
+const knowledge = (id: string, kind: string, statement: string, status: KnowledgeEntry['status'], source: string, by: string | null, m: number, extra: Partial<KnowledgeEntry> = {}): KnowledgeEntry => ({
+  id, kind, statement, status, source, by, approvalId: null, taskId: null, runId: null, verifiedBy: status === 'VERIFIED' && source !== 'human' ? 'operator' : null,
+  version: 1, createdAt: at(m), updatedAt: at(m), history: [{ at: at(m), event: 'CREATED', by: by ?? 'unknown' }], ...extra,
+});
+export const demoKnowledge: KnowledgeEntry[] = [
+  knowledge('k-plan-sl', 'strategic-decision', 'Validate the business idea before any build: approved', 'VERIFIED', 'human', 'operator', 95, { approvalId: 'apr-5e20a1', taskId: 'task-sl-plan', runId: 'run-sl-0007' }),
+  knowledge('k-scope-cr', 'product-decision', 'Policy updates ship behind an independent review by another provider', 'VERIFIED', 'human', 'operator', 600),
+  knowledge('k-stack', 'fact', 'The project builds with Node 24 and has no runtime dependency', 'VERIFIED', 'research', 'research-agent', 1400, { version: 2, history: [{ at: at(1500), event: 'CREATED', by: 'research-agent' }, { at: at(1400), event: 'VERIFIED', by: 'operator' }] }),
+  knowledge('k-lesson-sandbox', 'lesson', 'Codex missions fail closed when the nested sandbox is unavailable: run them on the host profile', 'UNVERIFIED', 'ai', 'codex', 60, { taskId: 'task-cr-review', runId: 'run-cr-0031' }),
+  knowledge('k-old-budget', 'constraint', 'Monthly AI spend stays under 20 USD', 'DEPRECATED', 'human', 'operator', 9000, { version: 3, history: [{ at: at(12000), event: 'CREATED', by: 'operator' }, { at: at(9000), event: 'DEPRECATED', by: 'operator' }] }),
+];
+
+// The Execution Guard rules (GET /policies), a subset of runtime/security/classification.mjs.
+const OPS: [string, ApprovalClass][] = [
+  ['fs.read', 'READ_ONLY'], ['git.status', 'READ_ONLY'], ['git.diff', 'READ_ONLY'], ['report.generate', 'READ_ONLY'],
+  ['fs.write', 'LOCAL_WRITE'], ['task.create', 'LOCAL_WRITE'], ['test.execute', 'LOCAL_WRITE'], ['git.branch.create', 'LOCAL_WRITE'],
+  ['agent.execute', 'SENSITIVE'], ['git.commit', 'SENSITIVE'], ['db.migrate', 'SENSITIVE'], ['decision.approve', 'SENSITIVE'],
+  ['fs.delete', 'DESTRUCTIVE'], ['git.reset.hard', 'DESTRUCTIVE'], ['db.reset', 'DESTRUCTIVE'],
+  ['ai.invoke.remote', 'EXTERNAL'], ['git.push', 'EXTERNAL'], ['deploy', 'EXTERNAL'], ['research.web', 'EXTERNAL'],
+];
+const NEEDS: ApprovalClass[] = ['SENSITIVE', 'DESTRUCTIVE', 'EXTERNAL'];
+const PRE = ['ai.invoke.remote'];
+// Same wording as the runtime (runtime/api/server.mjs, CLASS_TEXT).
+const CLASS_DESC: Record<ApprovalClass, string> = {
+  READ_ONLY: 'Reads only. Runs without approval.',
+  LOCAL_WRITE: 'Changes project files or state on this computer. Runs without approval, inside the guards (sandbox, scope).',
+  SENSITIVE: "Can change what runs or what is decided (commits, agent executions, decisions). Needs a person's approval.",
+  DESTRUCTIVE: "Deletes or overwrites what may not come back. Needs a person's approval and can never be pre-authorized.",
+  EXTERNAL: "Reaches outside this computer (push, deploy, remote AI call, payment). Needs a person's approval.",
+};
+export const demoPolicies: PolicySet = {
+  unknownClass: 'SENSITIVE', neverPreauthorizable: ['DESTRUCTIVE'],
+  classes: (Object.keys(CLASS_DESC) as ApprovalClass[]).map((c) => ({ class: c, requiresApproval: NEEDS.includes(c), description: CLASS_DESC[c], operations: OPS.filter(([, x]) => x === c).length })),
+  operations: [...OPS].sort(([a], [b]) => a.localeCompare(b)).map(([action, cls]) => ({ action, class: cls, requiresApproval: NEEDS.includes(cls) && !PRE.includes(action), preAuthorized: PRE.includes(action) })),
+  preAuthorized: PRE,
+};

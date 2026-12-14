@@ -1,5 +1,5 @@
 import {
-  Activity, Bot, Coins, FolderKanban, GitBranch, Home, ListChecks, LogIn, Radar, Server, Settings, ShieldCheck, Stamp, TerminalSquare,
+  Activity, BookMarked, Bot, Coins, FolderKanban, GitBranch, Home, ListChecks, LogIn, Radar, Scale, ScrollText, Server, Settings, ShieldCheck, Stamp, TerminalSquare,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -19,6 +19,9 @@ export const NAV_ITEMS: NavItem[] = [
   { path: '/approvals', label: 'Approvals', icon: Stamp, description: 'Human approvals and history', group: 'Govern' },
   { path: '/security', label: 'Security', icon: ShieldCheck, description: 'Verified security capabilities', group: 'Govern' },
   { path: '/activity', label: 'Activity', icon: Activity, description: 'Chronological event timeline', group: 'Govern' },
+  { path: '/audit', label: 'Audit', icon: ScrollText, description: 'The chained audit log, filterable, with its integrity check', group: 'Govern' },
+  { path: '/decisions', label: 'Decisions', icon: BookMarked, description: 'Decisions and operational memory, with who stated and verified them', group: 'Govern' },
+  { path: '/policies', label: 'Policies', icon: Scale, description: 'Risk classes and which operations need a person to approve them', group: 'Govern' },
   { path: '/providers', label: 'Providers', icon: Server, description: 'AI model and agent execution providers', group: 'System' },
   { path: '/usage', label: 'Usage', icon: Coins, description: 'Tokens and money per provider, task, mission and day, with budgets and alerts', group: 'System' },
   { path: '/settings', label: 'Settings', icon: Settings, description: 'Runtime and interface settings', group: 'System' },

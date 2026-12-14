@@ -44,4 +44,6 @@ export const selectors = {
   activity: (a: RuntimeAdapter) => a.listActivity(),
   /** Complete pending approvals and failed checks: the source of every "needs attention" count. */
   attention: (a: RuntimeAdapter) => a.getAttention(),
+  auditIntegrity: (a: RuntimeAdapter) => a.getAuditIntegrity(),
+  policies: (a: RuntimeAdapter) => a.getPolicies(),
 };

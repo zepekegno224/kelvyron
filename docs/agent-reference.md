@@ -203,7 +203,7 @@ Translate customer needs into a validated product vision, MVP scope, requirement
 
 Plan, schedule and track delivery, manage dependencies, milestones and risks, and report status honestly.
 
-- Scope (task types): analysis, planning, document, deliverable
+- Scope (task types): analysis, planning, document, deliverable, breakdown
 - Responsibilities: Planning and scheduling; Dependency and milestone management; Delivery tracking and reporting; Risk management
 - Outputs: Project plan; Product Roadmap; Launch Checklist; Execution Roadmap; status reports
 - Required capabilities: ai.reasoning
