@@ -18,6 +18,8 @@ export class ProviderError extends BootstrapError {
 
 export function kindFromStatus(status, body = '') {
   if (status === 401 || status === 403) return 'AUTH';
+  // Some APIs (xAI) answer a wrong or revoked key with 400: still an authentication problem.
+  if (status === 400 && /(incorrect|invalid|missing|revoked|expired)[^.]{0,40}api[ _-]?key|api[ _-]?key[^.]{0,40}(incorrect|invalid|not valid|revoked|expired)/i.test(body)) return 'AUTH';
   if (status === 429) return 'RATE_LIMIT';
   if (status === 408 || status === 504) return 'TIMEOUT';
   if (status >= 500) return 'UNAVAILABLE';

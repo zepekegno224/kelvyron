@@ -664,7 +664,7 @@ Inspect, preview or apply a non-destructive installation of integrations
 
 ### bootstrap update
 
-Detect version and preview or apply the v2 to v2.1 migration (explicit approval required to apply)
+Detect version and preview or apply the migration of a v2 installation to the current format (explicit approval required to apply)
 
 - Usage: `bootstrap update [--apply] [--rollback BACKUP_ID]`
 - Security class: SENSITIVE

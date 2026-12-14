@@ -326,7 +326,7 @@ test('keyring: keys are AES-256-GCM encrypted with a wrapping key held by secret
     assert.ok(!text.includes(KEY), 'no clear text on disk');
     assert.equal(statSync(file).mode & 0o777, 0o600);
     const entries = Object.entries(h.keyring());
-    assert.equal(entries.length, 1); assert.match(entries[0][0], /"service":"bootstrap-orchestrator"/);
+    assert.equal(entries.length, 1); assert.match(entries[0][0], /"service":"kelvyron"/);
     assert.equal(Buffer.from(entries[0][1], 'base64').length, 32);
     assert.equal(readSecretStore(h.env).secrets.openai.value, KEY);
     const d = describeSecrets(h.env, {});
@@ -340,6 +340,28 @@ test('keyring: keys are AES-256-GCM encrypted with a wrapping key held by secret
     const ct = Buffer.from(j.secrets.openai.ct, 'base64'); ct[0] ^= 1;
     writeFileSync(file, JSON.stringify({ ...j, secrets: { openai: { ...j.secrets.openai, ct: ct.toString('base64') } } }), { mode: 0o600 });
     assert.throws(() => createSecretSource({ env: h.env }).value('openai'), /authentication check/);
+  } finally { forgetKeyringCache(); h.cleanup(); }
+});
+
+test('keyring: a wrapping key stored under the former service name "bootstrap-orchestrator" is still read, copied under "kelvyron", the old entry kept', () => {
+  const h = keyringHome();
+  try {
+    setProviderSecret(h.env, 'openai', KEY);
+    // The entry as an installation from before the rename left it: only under the former name.
+    const [[name, value]] = Object.entries(h.keyring());
+    const legacyName = name.replace('"service":"kelvyron"', '"service":"bootstrap-orchestrator"');
+    assert.notEqual(legacyName, name);
+    writeFileSync(h.env.FAKE_SECRET_TOOL_STORE, JSON.stringify({ [legacyName]: value }), { mode: 0o600 });
+    forgetKeyringCache();
+    assert.equal(createSecretSource({ env: h.env }).value('openai'), KEY, 'the stored key is still readable');
+    const after = h.keyring();
+    assert.equal(after[legacyName], value, 'the old entry is kept');
+    assert.equal(after[name], value, 'the same key is now under the current name');
+    // Next time it is found under the current name directly.
+    forgetKeyringCache();
+    writeFileSync(h.env.FAKE_SECRET_TOOL_LOG, '');
+    assert.equal(createSecretSource({ env: h.env }).value('openai'), KEY);
+    assert.ok(!h.log().includes('bootstrap-orchestrator'), 'the former name is no longer looked up');
   } finally { forgetKeyringCache(); h.cleanup(); }
 });
 

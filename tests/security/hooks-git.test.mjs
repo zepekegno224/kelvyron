@@ -42,6 +42,7 @@ test('Claude Code hook: agents cannot grant approvals or edit governance state',
   const s = await repo();
   try {
     assert.equal(runHook({ tool_name: 'Bash', tool_input: { command: 'bootstrap approval grant apr-123' }, cwd: s.dir }, s.env).status, 2);
+    assert.equal(runHook({ tool_name: 'Bash', tool_input: { command: 'kelvyron approval grant apr-123' }, cwd: s.dir }, s.env).status, 2, 'the alias too');
     assert.equal(runHook({ tool_name: 'Write', tool_input: { file_path: join(s.dir, '.bootstrap/governance/approvals.json'), content: '{}' }, cwd: s.dir }, s.env).status, 2);
     assert.equal(runHook({ tool_name: 'Edit', tool_input: { file_path: join(s.dir, '.bootstrap/state/tasks.json') }, cwd: s.dir }, s.env).status, 2);
     assert.equal(runHook({ tool_name: 'Bash', tool_input: { command: `cat ${join(s.env.BOOTSTRAP_HOME, 'keys/approval.key')}` }, cwd: s.dir }, s.env).status, 2);

@@ -1,6 +1,6 @@
 # Changelog
 
-The version numbering restarts at 0.1.0 for the first public release. Earlier internal versions (2.0 and 2.1, the "v2.1" of older documents and audit records) were never published; the configuration and state formats keep their own numbers (`configVersion` 2.1), which are not the product version.
+The version numbering restarts at 0.1.0 for the first public release. Earlier internal versions (2.0 and 2.1, the "v2.1" of older documents and audit records) were never published; the configuration format is now numbered 1 (`configVersion` "1"); files that still carry its former name "2.1" are read as is and never rewritten for it.
 
 ## 0.1.0 (unreleased)
 

@@ -1,6 +1,6 @@
 # Implementation status
 
-Version numbering: the product version restarts at 0.1.0 for the first public release (CHANGELOG.md). "2.1", "2.1.0" and "v2.1" below are the internal versions of the records they belong to (audits, cycles) or the configuration format, not the product version.
+Version numbering: the product version restarts at 0.1.0 for the first public release (CHANGELOG.md). "2.1", "2.1.0" and "v2.1" below are the internal versions of the records they belong to (audits, cycles), not the product version. The configuration format is now version 1; "2.1" is its former name and is still read.
 
 Status as of 2026-12-14 for version 0.1.0 (internally 2.1.0).
 

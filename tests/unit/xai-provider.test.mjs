@@ -99,6 +99,17 @@ test('xai errors are normalized and never carry the key; redirects are not follo
   } finally { await s.close(); }
 });
 
+test('xai: a wrong key answered with HTTP 400 (as the xAI API does) is an AUTH error, other 400s are not', async () => {
+  const s = await fakeXai((r) => (r.url === '/v1/models'
+    ? { status: 400, json: { code: 'invalid-argument', error: 'Incorrect API key provided. You can obtain an API key from https://console.x.ai.' } }
+    : { status: 400, json: { code: 'invalid-argument', error: 'Model not found: grok-nope' } }));
+  try {
+    const p = provider(s.url);
+    assert.equal((await p.listModels().catch((x) => x)).kind, 'AUTH');
+    assert.equal((await p.generate({ model: 'grok-nope', messages: [{ role: 'user', content: 'x' }] }).catch((x) => x)).kind, 'INVALID_REQUEST');
+  } finally { await s.close(); }
+});
+
 test('an xAI key is redacted from text, and an unconfigured xai provider does not call out', async () => {
   assert.equal(redactString(`key is ${KEY} here`).includes(KEY), false);
   const p = new XAIProvider({ config: {}, env: {} });

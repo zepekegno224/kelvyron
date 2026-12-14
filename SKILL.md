@@ -1,6 +1,6 @@
 ---
-name: bootstrap-orchestrator
-description: Use Bootstrap Orchestrator's runtime to inspect, plan, track and govern work in this workspace (software, business or startup). Use when the user asks to use Bootstrap, plan or track work through Bootstrap, run its workflows, or check approvals.
+name: kelvyron
+description: Use the KELVYRON runtime (formerly Bootstrap Orchestrator) to inspect, plan, track and govern work in this workspace (software, business or startup). Use when the user asks to use KELVYRON or Bootstrap, plan or track work through it, run its workflows, or check approvals.
 ---
 
 # Bootstrap Orchestrator (AGENT_FIRST)

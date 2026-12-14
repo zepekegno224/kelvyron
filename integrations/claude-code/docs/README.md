@@ -1,6 +1,6 @@
 # Claude Code integration
 
-- `SKILL.md`: instructions that make Claude Code use the Bootstrap runtime (installed to `.claude/skills/bootstrap-orchestrator/SKILL.md`).
+- `SKILL.md`: instructions that make Claude Code use the Bootstrap runtime (installed to `.claude/skills/kelvyron/SKILL.md`).
 - `hooks/pretooluse-guard.mjs`: PreToolUse hook. Classifies Bash commands (including chained ones) and blocks protected operations without a matching approval, blocks approval grants, and blocks edits to Bootstrap state (JSON and the SQLite `state.db`), audit, governance and the approval key. Exit code 2 blocks the tool call and returns the reason to Claude.
 - `settings.template.json`: the hook entry merged into `.claude/settings.json` by the installer.
 - `adapter/index.mjs`: re-exports the execution adapter (`runtime/adapters/agent-providers/claude-code.mjs`), which runs `claude -p --output-format stream-json` missions with the same hook injected through `--settings`, parses events live, and continues sessions with `--resume`.

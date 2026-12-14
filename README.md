@@ -80,7 +80,7 @@ The automated suite uses a clearly labeled scripted test double for AI responses
 
 ## Documentation
 
-[Architecture](docs/architecture.md) · [Installation](docs/installation.md) · [Governance](docs/governance.md) · [Security](docs/security.md) · [Agents](docs/agent-reference.md) · [Providers](docs/provider-reference.md) · [Runtime](docs/runtime-reference.md) · [Startup mode](docs/startup-mode.md) · [CLI](docs/cli-reference.md) · [Migration](docs/migration-v2-to-v2.1.md) · [Implementation status](docs/implementation-status.md) · [Publishing](docs/publishing.md)
+[Architecture](docs/architecture.md) · [Installation](docs/installation.md) · [Governance](docs/governance.md) · [Security](docs/security.md) · [Agents](docs/agent-reference.md) · [Providers](docs/provider-reference.md) · [Runtime](docs/runtime-reference.md) · [Startup mode](docs/startup-mode.md) · [CLI](docs/cli-reference.md) · [Migration](docs/migration-from-v2.md) · [Implementation status](docs/implementation-status.md) · [Publishing](docs/publishing.md)
 
 ## Editions
 

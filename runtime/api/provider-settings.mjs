@@ -14,7 +14,7 @@ import { globalHome } from '../core/paths.mjs';
 import { readJson, atomicWriteJson, withLock, ensureDir } from '../core/util/fs.mjs';
 import { assertValid } from '../core/util/schema.mjs';
 import { loadSchema } from '../core/util/schemas.mjs';
-import { CONFIG_VERSION } from '../core/config/config.mjs';
+import { CONFIG_VERSION, LEGACY_CONFIG_VERSIONS } from '../core/config/config.mjs';
 import { BootstrapError } from '../core/util/errors.mjs';
 import { SECRET_SLOTS, describeSecrets, checkSecretValue, last4Of, credentialVariable } from '../security/provider-secrets.mjs';
 
@@ -145,7 +145,9 @@ export function applySettings(rt, values) {
     const raw = readJson(file, {});
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new BootstrapError('INTEGRITY', 'the global config is not a JSON object; fix it by hand');
     const next = JSON.parse(JSON.stringify(raw));
-    next.configVersion ??= CONFIG_VERSION;
+    // The global config is human-owned and written here only on a confirmed change: the former
+    // name of the format is updated at the same time.
+    if (!next.configVersion || LEGACY_CONFIG_VERSIONS.includes(next.configVersion)) next.configVersion = CONFIG_VERSION;
     const effective = JSON.parse(JSON.stringify(rt.config));
     const before = {};
     for (const [path, v] of Object.entries(values)) {

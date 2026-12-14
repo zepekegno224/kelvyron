@@ -6,6 +6,8 @@ import { readFileSync, writeFileSync, chmodSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { tempDir, writeTree, bareEnv, makeRuntime, grantAll, initRepo, HUMAN } from '../helpers.mjs';
 import { Installer } from '../../installer/installer.mjs';
+import { loadManifest, writeManifest } from '../../installer/manifest.mjs';
+import { sha256 } from '../../runtime/core/util/ids.mjs';
 import { planMigration, applyMigration, rollbackMigration, detectVersion } from '../../installer/migration/migration.mjs';
 
 const read = (d, p) => readFileSync(join(d, p), 'utf8');
@@ -44,6 +46,42 @@ test('installer: inspect and preview are read-only and report conflicts', async 
   } finally { s.cleanup(); }
 });
 
+test('installer: the skill installed under its former name is replaced by the kelvyron skill only when unchanged; a changed one is kept', async () => {
+  for (const changed of [false, true]) {
+    const s = await workspace();
+    try {
+      const OLD = '.claude/skills/bootstrap-orchestrator/SKILL.md';
+      const oldText = '---\nname: bootstrap-orchestrator\n---\nold skill\n';
+      writeTree(s.dir, { [OLD]: oldText });
+      // As an installation from before the rename recorded it.
+      const m = loadManifest(s.rt.paths).manifest ?? { bootstrapVersion: 'old', installedAt: 'x', files: [] };
+      writeManifest(s.rt.paths.installManifest, { ...m, files: [...m.files, { path: OLD, strategy: 'create', sha256: sha256(oldText), backup: null }] });
+      if (changed) writeFileSync(join(s.dir, OLD), `${oldText}my own notes\n`);
+      const inst = new Installer(s.rt);
+      const planned = inst.plan({ claudeCode: true }).items.find((i) => i.path === OLD);
+      assert.equal(planned.action, changed ? 'skip' : 'remove');
+      s.rt.approvals.request({ action: 'install.apply', target: `workspace:${s.dir}` }); grantAll(s.rt);
+      const r = inst.apply({ claudeCode: true });
+      assert.equal(r.verification.status, 'PASS', JSON.stringify(r.verification));
+      assert.ok(existsSync(join(s.dir, '.claude/skills/kelvyron/SKILL.md')));
+      assert.match(read(s.dir, '.claude/skills/kelvyron/SKILL.md'), /^name: kelvyron$/m);
+      assert.equal(read(s.dir, '.claude/skills/mine/SKILL.md'), 'mine', 'other skills untouched');
+      if (changed) {
+        assert.equal(read(s.dir, OLD), `${oldText}my own notes\n`, 'a changed skill is never removed');
+      } else {
+        assert.equal(existsSync(join(s.dir, OLD)), false);
+        assert.equal(existsSync(join(s.dir, '.claude/skills/bootstrap-orchestrator')), false, 'its empty directory is removed');
+        assert.equal(readFileSync(join(r.backupDir, OLD), 'utf8'), oldText, 'backed up first');
+        assert.ok(!loadManifest(s.rt.paths).manifest.files.some((f) => f.path === OLD));
+        // An uninstall does not bring the former skill back.
+        s.rt.approvals.request({ action: 'install.uninstall', target: `workspace:${s.dir}` }); grantAll(s.rt);
+        inst.uninstall();
+        assert.equal(existsSync(join(s.dir, OLD)), false);
+      }
+    } finally { s.cleanup(); }
+  }
+});
+
 test('installer: requires approval, preserves existing configuration, is idempotent and reversible', async () => {
   const s = await workspace();
   try {
@@ -63,7 +101,7 @@ test('installer: requires approval, preserves existing configuration, is idempot
     assert.equal(settings.hooks.PreToolUse.length, 2);
     assert.equal(settings.hooks.PreToolUse[0].hooks[0].command, 'my-own-hook.sh');
     assert.equal(read(s.dir, '.claude/skills/mine/SKILL.md'), 'mine');
-    assert.ok(existsSync(join(s.dir, '.claude/skills/bootstrap-orchestrator/SKILL.md')));
+    assert.ok(existsSync(join(s.dir, '.claude/skills/kelvyron/SKILL.md')));
     assert.equal(readFileSync(s.pre, 'utf8'), '#!/bin/sh\necho user hook\n', 'existing git hook untouched');
     assert.ok(existsSync(join(s.dir, '.git/hooks/pre-push')));
     assert.ok(existsSync(join(r.backupDir, 'CLAUDE.md')));
@@ -95,7 +133,7 @@ test('installer: invalid JSON settings are never modified', async () => {
   } finally { t.cleanup(); }
 });
 
-test('migration v2 -> v2.1: detection, read-only preview, approval, apply, validation, rollback', async () => {
+test('migration v2 -> current format: detection, read-only preview, approval, apply, validation, rollback', async () => {
   const t = tempDir();
   try {
     writeTree(t.dir, {
@@ -117,7 +155,7 @@ test('migration v2 -> v2.1: detection, read-only preview, approval, apply, valid
     const res = applyMigration(rt, plan);
     assert.equal(res.status, 'COMPLETED', JSON.stringify(res.validation));
     const cfg = JSON.parse(read(t.dir, '.bootstrap/config.json'));
-    assert.equal(cfg.configVersion, '2.1'); assert.equal(cfg.mode, 'STARTUP_MODE'); assert.equal(cfg.resources.maxConcurrency, 3);
+    assert.equal(cfg.configVersion, '1', 'the current format'); assert.equal(cfg.mode, 'STARTUP_MODE'); assert.equal(cfg.resources.maxConcurrency, 3);
     assert.deepEqual(cfg.legacy, { customFlag: true, security: { preAuthorized: ['git.push'] } });
     const rt2 = makeRuntime(t.dir, bareEnv(t.dir));
     assert.deepEqual(rt2.config.security.preAuthorized, [], 'legacy security not honored');
@@ -142,7 +180,12 @@ test('migration: markdown orchestrator layout and up-to-date installs', () => {
     const p = planMigration(t.dir);
     assert.equal(p.layout, 'B');
     assert.ok(p.steps.some((x) => x.kind === 'init'));
+    // Up to date: the current format, under its name "1" or its former name "2.1".
     writeTree(u.dir, { '.bootstrap/config.json': { configVersion: '2.1' } });
     assert.equal(planMigration(u.dir).steps.length, 0);
+    assert.equal(planMigration(u.dir).detectedVersion, '1');
+    writeTree(u.dir, { '.bootstrap/config.json': { configVersion: '1' } });
+    assert.equal(planMigration(u.dir).steps.length, 0);
+    assert.equal(planMigration(u.dir).detectedVersion, '1');
   } finally { t.cleanup(); u.cleanup(); }
 });

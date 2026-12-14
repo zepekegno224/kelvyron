@@ -63,7 +63,12 @@ const UNAVAILABLE_TTL_MS = 60_000;
 const wrapCache = new Map(); // home id -> { key, keyId } (process memory only)
 const unavailable = new Map(); // home id -> { at, reason }
 const homeId = (env) => sha256hex(`bootstrap-home\u0000${globalHome(env)}`).slice(0, 16);
-const attrs = (env) => ['service', 'bootstrap-orchestrator', 'purpose', 'provider-key-wrap', 'home', homeId(env)];
+// Keyring entry of the wrapping key. "bootstrap-orchestrator" is the former service name: an entry
+// found only under it is copied under the current name the first time it is read (the old entry is
+// kept, never deleted), so keys stored before the rename stay readable.
+const KEYRING_SERVICE = 'kelvyron';
+const LEGACY_KEYRING_SERVICE = 'bootstrap-orchestrator';
+const attrs = (env, service = KEYRING_SERVICE) => ['service', service, 'purpose', 'provider-key-wrap', 'home', homeId(env)];
 const keyIdOf = (key) => sha256hex(Buffer.concat([Buffer.from('bootstrap-wrap-id\u0000'), key])).slice(0, 16);
 
 /**
@@ -100,19 +105,29 @@ function lookupWrapKey(env) {
   if (wrapCache.has(id)) return wrapCache.get(id);
   const u = unavailable.get(id);
   if (u && Date.now() - u.at < UNAVAILABLE_TTL_MS) return { error: u.reason };
-  const r = runTool(env, ['lookup', ...attrs(env)]);
   const fail = (reason) => { unavailable.set(id, { at: Date.now(), reason }); return { error: reason }; };
-  if (r.error) return fail(r.error);
-  const out = r.stdout.trim();
-  if (r.status === 0 && B64.test(out) && Buffer.from(out, 'base64').length === 32) {
-    const key = Buffer.from(out, 'base64');
-    const v = { key, keyId: keyIdOf(key) };
-    wrapCache.set(id, v); unavailable.delete(id);
-    return v;
+  const read = (service) => {
+    const r = runTool(env, ['lookup', ...attrs(env, service)]);
+    if (r.error) return fail(r.error);
+    const out = r.stdout.trim();
+    if (r.status === 0 && B64.test(out) && Buffer.from(out, 'base64').length === 32) return { key: Buffer.from(out, 'base64') };
+    if (r.status === 0 && out) return fail('the keyring entry for provider keys is malformed');
+    if (r.status === 1 && !out && !r.stderr) return { missing: true }; // reachable keyring, no entry under this name
+    return fail(`the desktop keyring is not reachable (${r.stderr.slice(0, 160) || `exit ${r.status}`})`);
+  };
+  let found = read(KEYRING_SERVICE);
+  if (found.missing) {
+    const legacy = read(LEGACY_KEYRING_SERVICE);
+    if (legacy.key) {
+      // Copied under the current name; when the copy fails the key is still used from the old entry.
+      runTool(env, ['store', '--label', 'KELVYRON provider key encryption', ...attrs(env)], legacy.key.toString('base64'));
+      found = legacy;
+    } else if (legacy.error) return legacy;
   }
-  if (r.status === 0 && out) return fail('the keyring entry for provider keys is malformed');
-  if (r.status === 1 && !out && !r.stderr) return { missing: true }; // reachable keyring, no entry yet
-  return fail(`the desktop keyring is not reachable (${r.stderr.slice(0, 160) || `exit ${r.status}`})`);
+  if (!found.key) return found;
+  const v = { key: found.key, keyId: keyIdOf(found.key) };
+  wrapCache.set(id, v); unavailable.delete(id);
+  return v;
 }
 function createWrapKey(env) {
   const key = randomBytes(32);

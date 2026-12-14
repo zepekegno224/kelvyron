@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
-// Migration framework, v2 -> v2.1. Detects the installed version, analyzes compatibility, builds a
+// Migration framework, v2 -> current format. Detects the installed version, analyzes compatibility, builds a
 // plan, previews it, and applies it only with an explicit approval (migration.apply on the
 // workspace). Applying backs up every touched file, validates the result, writes a report, and can
 // be rolled back. Nothing is deleted: legacy v2 files are left in place.
 //
-// Recognized v2 layouts (documented in docs/migration-v2-to-v2.1.md):
+// Recognized v2 layouts (documented in docs/migration-from-v2.md):
 //  A. .bootstrap/config.json with configVersion "2.0" (or "2"), optional .bootstrap/tasks.json array.
 //  B. Markdown orchestrator paradigm: docs/ORCHESTRATOR.md and/or a CLAUDE.md orchestrator block,
 //     optional .claude/agents/*.md subagents, optional docs/plans/ACTIVE.md style plan.
@@ -14,7 +14,7 @@ import { join, dirname } from 'node:path';
 import { atomicWrite, atomicWriteJson, readJson, readWorkspaceText, readWorkspaceJson, confinedPath, confinedWrite, confinedUnlink, safeName } from '../../runtime/core/util/fs.mjs';
 import { now, idempotencyKey } from '../../runtime/core/util/ids.mjs';
 import { BootstrapError } from '../../runtime/core/util/errors.mjs';
-import { CONFIG_VERSION, loadConfig, readRegularFile } from '../../runtime/core/config/config.mjs';
+import { CONFIG_VERSION, isCurrentConfigVersion, loadConfig, readRegularFile } from '../../runtime/core/config/config.mjs';
 import { lstatSync as lstatPath } from 'node:fs';
 const isLinkPath = (p) => { try { return lstatPath(p).isSymbolicLink(); } catch { return false; } };
 
@@ -29,9 +29,9 @@ export function detectVersion(root) {
     if (!r.buf) return { version: 'unknown', evidence: [`.bootstrap/config.json is ${r.notRegular ? 'not a regular file' : r.tooLarge ? 'too large' : 'unreadable'} (A44-01)`] };
     let cfg; try { cfg = JSON.parse(r.buf.toString('utf8')); } catch { return { version: 'unknown', evidence: ['.bootstrap/config.json is not valid JSON'] }; }
     const v = String(cfg.configVersion ?? cfg.version ?? '');
-    if (v === CONFIG_VERSION) return { version: '2.1', evidence: ['.bootstrap/config.json configVersion 2.1'] };
+    if (isCurrentConfigVersion(v)) return { version: CONFIG_VERSION, evidence: [`.bootstrap/config.json configVersion ${v} (current format)`] };
     if (/^2(\.0)?$/.test(v)) return { version: '2.0', layout: 'A', evidence: [`.bootstrap/config.json configVersion ${v}`] };
-    if (!v) return { version: '2.1', evidence: ['.bootstrap/config.json without version (treated as 2.1 defaults)'] };
+    if (!v) return { version: CONFIG_VERSION, evidence: ['.bootstrap/config.json without version (treated as current defaults)'] };
     return { version: v, evidence: [`.bootstrap/config.json version ${v}`] };
   }
   const ev = [];
@@ -45,25 +45,25 @@ export function detectVersion(root) {
 export function planMigration(root) {
   const det = detectVersion(root);
   const plan = { root, detectedVersion: det.version, layout: det.layout ?? null, evidence: det.evidence, compatible: true, steps: [], warnings: [], createdAt: now() };
-  if (det.version === '2.1' || det.version === 'none') return plan;
-  if (det.version !== '2.0') { plan.compatible = false; plan.warnings.push(`version ${det.version} has no migration path to 2.1`); return plan; }
+  if (det.version === CONFIG_VERSION || det.version === 'none') return plan;
+  if (det.version !== '2.0') { plan.compatible = false; plan.warnings.push(`version ${det.version} has no migration path to the current format`); return plan; }
   if (det.layout === 'A') {
     const cfg = readWorkspaceJson(join(root, '.bootstrap', 'config.json'));
     const mapped = mapConfig(cfg);
-    plan.steps.push({ kind: 'config', file: '.bootstrap/config.json', description: `rewrite config to version 2.1 (${mapped.notes.join('; ') || 'no key changes'}); unknown keys preserved under "legacy"`, newConfig: mapped.config });
-    if (mapped.securityDropped.length) plan.warnings.push(`project-level security keys are not honored in 2.1 and were moved to legacy: ${mapped.securityDropped.join(', ')}`);
+    plan.steps.push({ kind: 'config', file: '.bootstrap/config.json', description: `rewrite config to the current format, version ${CONFIG_VERSION} (${mapped.notes.join('; ') || 'no key changes'}); unknown keys preserved under "legacy"`, newConfig: mapped.config });
+    if (mapped.securityDropped.length) plan.warnings.push(`project-level security keys are not honored in the current format and were moved to legacy: ${mapped.securityDropped.join(', ')}`);
     const tf = join(root, '.bootstrap', 'tasks.json');
     if (existsSync(tf)) {
       const raw = readWorkspaceJson(tf) ?? []; const list = Array.isArray(raw) ? raw : raw.tasks ?? [];
       const unknown = list.filter((t) => !STATUS_MAP[String(t.status ?? '').toLowerCase()]);
-      plan.steps.push({ kind: 'tasks', file: '.bootstrap/tasks.json', description: `import ${list.length} v2 task(s) into the 2.1 Task Engine (completed tasks are marked as imported without re-validation)`, count: list.length });
+      plan.steps.push({ kind: 'tasks', file: '.bootstrap/tasks.json', description: `import ${list.length} v2 task(s) into the Task Engine (completed tasks are marked as imported without re-validation)`, count: list.length });
       if (unknown.length) plan.warnings.push(`${unknown.length} task(s) have unknown statuses and will be imported as DRAFT`);
     }
   }
   if (det.layout === 'B') {
-    plan.steps.push({ kind: 'init', description: 'initialize 2.1 state (.bootstrap/) next to the existing Markdown orchestrator files; v2 files are preserved untouched' });
+    plan.steps.push({ kind: 'init', description: 'initialize the state (.bootstrap/) next to the existing Markdown orchestrator files; v2 files are preserved untouched' });
     const agentsDir = join(root, '.claude', 'agents');
-    if (existsSync(agentsDir)) plan.steps.push({ kind: 'note', description: `${readdirSync(agentsDir).length} existing Claude subagent file(s) are left as is; map them to 2.1 custom agent contracts in .bootstrap/agents/ if needed` });
+    if (existsSync(agentsDir)) plan.steps.push({ kind: 'note', description: `${readdirSync(agentsDir).length} existing Claude subagent file(s) are left as is; map them to custom agent contracts in .bootstrap/agents/ if needed` });
     plan.warnings.push('Markdown plans are not parsed into tasks automatically; re-plan with "bootstrap plan" or create tasks explicitly');
   }
   return plan;
@@ -111,7 +111,7 @@ export function applyMigration(rt, plan, { actor = 'human' } = {}) {
       }
       results.push({ step: step.kind, result: 'APPLIED', imported: created.filter((t) => !t.duplicate).length });
     }
-    if (step.kind === 'init') results.push({ step: step.kind, result: rt.orchestrator.project() ? 'ALREADY_DONE' : 'REQUIRES_INIT', note: 'run "bootstrap init" to create 2.1 state' });
+    if (step.kind === 'init') results.push({ step: step.kind, result: rt.orchestrator.project() ? 'ALREADY_DONE' : 'REQUIRES_INIT', note: 'run "bootstrap init" to create the state' });
     if (step.kind === 'note') results.push({ step: step.kind, result: 'SKIP' });
   }
   const validation = [];

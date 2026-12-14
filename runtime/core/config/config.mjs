@@ -14,7 +14,13 @@ import { BootstrapError } from '../util/errors.mjs';
 import { globalHome, projectPaths } from '../paths.mjs';
 import { loadSchema } from '../util/schemas.mjs';
 
-export const CONFIG_VERSION = '2.1';
+// Configuration format version. "2.1" is the former name of the same format (internal versions
+// before the first public release): files that carry it are read exactly as "1" and are never
+// rewritten for it, since a rewrite would change the digest of a trusted project file.
+export const CONFIG_VERSION = '1';
+export const LEGACY_CONFIG_VERSIONS = Object.freeze(['2.1']);
+/** True for the current format under its current or former name. */
+export const isCurrentConfigVersion = (v) => v === CONFIG_VERSION || LEGACY_CONFIG_VERSIONS.includes(v);
 export const MODES = ['GENERIC_MODE', 'PROJECT_MODE', 'STARTUP_MODE', 'CUSTOM_MODE'];
 
 export const DEFAULTS = Object.freeze({
@@ -206,7 +212,7 @@ export function loadConfig(root, { env = process.env, overrides = {}, ignoreProj
       if (Object.keys(projectCfg).length) warnings.push('project config changed since a human last trusted it: the whole file is ignored. Review .bootstrap/config.json, then run "bootstrap config trust".');
       // Only settings that can solely add protection survive: protected branches.
       const pb = projectCfg.security?.protectedBranches;
-      if (projectCfg.configVersion && projectCfg.configVersion !== CONFIG_VERSION) warnings.push(`project config version ${projectCfg.configVersion} differs from ${CONFIG_VERSION}; it is not applied until migrated ("bootstrap update")`);
+      if (projectCfg.configVersion && !isCurrentConfigVersion(projectCfg.configVersion)) warnings.push(`project config version ${projectCfg.configVersion} differs from ${CONFIG_VERSION}; it is not applied until migrated ("bootstrap update")`);
       projectCfg = Array.isArray(pb) ? { security: { protectedBranches: pb.filter((b) => typeof b === 'string') } } : {};
     }
   }
@@ -220,10 +226,10 @@ export function loadConfig(root, { env = process.env, overrides = {}, ignoreProj
   const destinations = stripDestinations(projectCfg);
   if (destinations.length) warnings.push(`project config cannot choose network destinations or credential variables: ${destinations.join(', ')} ignored (set them in the global config)`);
   for (const [label, cfg] of [['global', globalCfg], ['project', projectCfg]]) {
-    if (cfg.configVersion && cfg.configVersion !== CONFIG_VERSION) warnings.push(`${label} config version ${cfg.configVersion} differs from ${CONFIG_VERSION}; it is not applied until migrated ("bootstrap update")`);
+    if (cfg.configVersion && !isCurrentConfigVersion(cfg.configVersion)) warnings.push(`${label} config version ${cfg.configVersion} differs from ${CONFIG_VERSION}; it is not applied until migrated ("bootstrap update")`);
   }
   // A project file from another version is not applied (its keys may have other meanings) until migrated.
-  if (projectCfg.configVersion && projectCfg.configVersion !== CONFIG_VERSION) projectCfg = {};
+  if (projectCfg.configVersion && !isCurrentConfigVersion(projectCfg.configVersion)) projectCfg = {};
   const { legacy: _legacy, ...projectWithoutLegacy } = projectCfg;
   projectCfg = projectWithoutLegacy;
   const { security: projSec, ...projRest } = projectCfg;

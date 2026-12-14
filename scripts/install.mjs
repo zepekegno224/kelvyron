@@ -50,6 +50,8 @@ for (let i = 0; i < argv.length; i++) {
 }
 if (has('--help') || has('-h')) { console.log(readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n').slice(1).filter((l, i, all) => all.slice(0, i + 1).every((x) => x.startsWith('//'))).map((l) => l.replace(/^\/\/ ?/, '')).join('\n')); process.exit(0); }
 
+// Configuration format version, as in runtime/core/config/config.mjs (this script imports nothing from the runtime).
+const CONFIG_VERSION = '1';
 const HOME = process.env.HOME || homedir();
 const BHOME = process.env.BOOTSTRAP_HOME || join(HOME, '.bootstrap');
 const BIN_DIR = resolve(opt('--bin-dir', join(HOME, '.local', 'bin')));
@@ -240,7 +242,7 @@ function command() {
 // ---------------------------------------------------------------------------------------------
 function readConfig() {
   const file = join(BHOME, 'config.json');
-  if (!existsSync(file)) return { file, cfg: { configVersion: '2.1' }, existed: false };
+  if (!existsSync(file)) return { file, cfg: { configVersion: CONFIG_VERSION }, existed: false };
   const raw = readFileSync(file, 'utf8');
   try { const cfg = JSON.parse(raw); if (!cfg || typeof cfg !== 'object' || Array.isArray(cfg)) throw new Error('not an object'); return { file, cfg, existed: true, raw }; }
   catch (e) { return { file, error: `${file} is not valid JSON (${e.message}); fix it by hand, it is never overwritten` }; }
@@ -268,7 +270,8 @@ async function configure(found) {
   mode ??= current;
   const changes = [];
   const want = (p, v) => { if (JSON.stringify(getPath(c.cfg, p)) !== JSON.stringify(v)) { changes.push(`${p} = ${JSON.stringify(v)}`); setPath(c.cfg, p, v); } };
-  if (!c.cfg.configVersion) want('configVersion', '2.1');
+  // "2.1" is the former name of the same format (runtime/core/config/config.mjs): updated here, with the backup.
+  if (!c.cfg.configVersion || c.cfg.configVersion === '2.1') want('configVersion', CONFIG_VERSION);
   if (mode === 'simple') {
     if (getPath(c.cfg, 'security.approver.mode') === 'daemon') want('security.approver.mode', 'in-process');
     want('security.web.allowInProcessDecisions', true);

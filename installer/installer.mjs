@@ -4,10 +4,10 @@
 // (see migration/), REPAIR and UNINSTALL. Existing user files are never overwritten: Bootstrap
 // appends marked blocks, merges JSON additively, or refuses and reports the conflict. Every applied
 // change is backed up and recorded in the install manifest for rollback.
-import { existsSync, readFileSync, readdirSync, mkdirSync, chmodSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, mkdirSync, chmodSync, rmdirSync } from 'node:fs';
 import { join, dirname, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { atomicWrite, readWorkspaceText, readWorkspaceJson, confinedPath, confinedWrite } from '../runtime/core/util/fs.mjs';
+import { atomicWrite, readWorkspaceText, readWorkspaceJson, confinedPath, confinedWrite, confinedUnlink } from '../runtime/core/util/fs.mjs';
 import { readRegularFile } from '../runtime/core/config/config.mjs';
 import { sha256, now } from '../runtime/core/util/ids.mjs';
 import { BootstrapError } from '../runtime/core/util/errors.mjs';
@@ -18,6 +18,8 @@ import { BLOCK_BEGIN, BLOCK_END, readManifest, loadManifest, writeManifest } fro
 
 const BOOTSTRAP_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const tpl = (p) => readFileSync(join(BOOTSTRAP_ROOT, p), 'utf8').replaceAll('{{BOOTSTRAP_ROOT}}', BOOTSTRAP_ROOT);
+const SKILL_PATH = '.claude/skills/kelvyron/SKILL.md';
+const LEGACY_SKILL_PATH = '.claude/skills/bootstrap-orchestrator/SKILL.md';
 const HOOK_CMD = `node ${join(BOOTSTRAP_ROOT, 'integrations/claude-code/hooks/pretooluse-guard.mjs')}`;
 
 function block(kind, body) { return `${BLOCK_BEGIN(kind)}\n${body.trim()}\n${BLOCK_END(kind)}\n`; }
@@ -32,7 +34,7 @@ function removeBlock(text, kind) {
   return `${text.slice(0, b).replace(/\n+$/, '\n')}${text.slice(e + BLOCK_END(kind).length).replace(/^\n+/, '')}`;
 }
 
-const CLAUDE_BLOCK = `## Bootstrap Orchestrator\n\nThis workspace is governed by Bootstrap Orchestrator. Use the \`bootstrap-orchestrator\` skill and the \`bootstrap\` CLI for planning, task tracking, approvals and reports. Do not create a separate orchestration system. Protected operations require a human approval (see \`bootstrap approval list\`).`;
+const CLAUDE_BLOCK = `## Bootstrap Orchestrator\n\nThis workspace is governed by Bootstrap Orchestrator. Use the \`kelvyron\` skill and the \`bootstrap\` CLI (also available as \`kelvyron\`) for planning, task tracking, approvals and reports. Do not create a separate orchestration system. Protected operations require a human approval (see \`bootstrap approval list\`).`;
 
 export class Installer {
   constructor(rt) { this.rt = rt; this.root = rt.root; }
@@ -51,6 +53,17 @@ export class Installer {
     };
   }
 
+  legacySkill() {
+    const abs = join(this.root, LEGACY_SKILL_PATH);
+    if (!existsSync(abs)) return null;
+    let text; try { text = readWorkspaceText(abs); } catch { text = undefined; }
+    const entry = loadManifest(this.rt.paths).manifest?.files.find((f) => f.path === LEGACY_SKILL_PATH);
+    const ours = text !== undefined && entry && entry.sha256 === sha256(text);
+    return ours
+      ? { path: LEGACY_SKILL_PATH, strategy: 'remove-legacy', action: 'remove', owner: 'bootstrap', conflict: null, note: 'skill installed under its former name; replaced by the kelvyron skill (backed up first)', content: null }
+      : { path: LEGACY_SKILL_PATH, strategy: 'remove-legacy', action: 'skip', owner: 'user', conflict: null, note: 'skill under the former name, changed or not installed by KELVYRON: left in place; remove it yourself once the kelvyron skill replaces it', content: null };
+  }
+
   // Planned changes; every item says what would happen and whether it conflicts.
   plan({ claudeCode = false, codex = false, gitHooks = false } = {}) {
     const items = [];
@@ -60,7 +73,11 @@ export class Installer {
       items.push({ path, strategy, action: ins.action, owner: ins.owner, conflict: ins.conflict, note, content });
     };
     if (claudeCode) {
-      add('.claude/skills/bootstrap-orchestrator/SKILL.md', 'create', tpl('integrations/claude-code/SKILL.md'), 'Claude Code skill');
+      add(SKILL_PATH, 'create', tpl('integrations/claude-code/SKILL.md'), 'Claude Code skill');
+      // The skill under its former name: removed (after a backup) only when this installer wrote it and
+      // it is unchanged since; otherwise it is left in place and reported.
+      const legacy = this.legacySkill();
+      if (legacy) items.push(legacy);
       add('.claude/settings.json', 'merge-json', null, 'adds the Bootstrap PreToolUse guard hook; existing settings preserved');
       add('CLAUDE.md', 'append-block', block('md', CLAUDE_BLOCK), 'appends a marked Bootstrap section; existing content preserved');
     }
@@ -92,6 +109,14 @@ export class Installer {
       if (item.action === 'skip' || item.action === 'none') continue;
       const abs = join(this.root, item.path);
       const backup = backupFile(this.root, backupDir, abs, this.rt.paths.backups);
+      if (item.strategy === 'remove-legacy') {
+        // Not recorded for rollback: an uninstall must not bring the former skill back (its backup stays in backupDir).
+        confinedUnlink(this.root, item.path);
+        try { rmdirSync(dirname(abs)); } catch { /* not empty, or already gone */ }
+        manifest.files = manifest.files.filter((f) => f.path !== item.path);
+        applied.push(item.path);
+        continue;
+      }
       let content;
       if (item.strategy === 'create' || item.strategy === 'chain-hook') content = item.content;
       else if (item.strategy === 'append-block') content = readWorkspaceText(abs) !== undefined ? replaceBlock(readWorkspaceText(abs), 'md', item.content.split('\n').slice(1, -2).join('\n')) : item.content;

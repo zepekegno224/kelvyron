@@ -50,12 +50,13 @@ const COMMAND_RULES = [
   [/\b(kubectl\s+(apply|delete|rollout)|terraform\s+(apply|destroy)|pulumi\s+up|helm\s+(install|upgrade|uninstall))\b/, 'infra.change'],
   [/\b(vercel|netlify|fly\s+deploy|heroku|gcloud\s+.*deploy|aws\s+.*deploy|npm\s+publish|cap\s+deploy)\b/, 'deploy'],
   [/\b(curl|wget|http)\b.*\s-(X\s*(POST|PUT|DELETE|PATCH)|d\s|-data)/i, 'external.communicate'],
-  [/\b(bootstrap|node\s+\S*cli\/index\.mjs)\s+approval\s+(grant|approve)\b/, 'decision.approve'],
+  // The CLI under every name it is installed as: bootstrap, kelvyron (alias), or node .../cli/index.mjs.
+  [/\b(bootstrap|kelvyron|node\s+\S*cli\/index\.mjs)\s+approval\s+(grant|approve)\b/, 'decision.approve'],
 ];
 // Read-only means read-only for every subcommand listed (audit cycle 2.10: "bootstrap task ..." used to
 // cover task create, task due, mission continue and other writes). A command line that chains,
 // pipes, redirects or substitutes is never read-only: "ls && touch x" is a write.
-const READ_ONLY_COMMANDS = /^\s*(ls|cat|head|tail|pwd|echo|grep|rg|find|wc|git\s+(status|diff|log|show|branch(\s+(-a|-r|-v|-vv|--list|--show-current|--all))*(?=\s*$)|rev-parse|remote\s+-v|worktree\s+list)|node\s+--version|npm\s+ls|bootstrap\s+(status|discover|inspect|doctor|usage|active|storage\s+status|delegation\s+status|git\s+status|(task|agent|provider|workflow|mission|deliverable|knowledge|research)\s+(list|show|runs)|approval\s+list|audit\s+(tail|verify)))(\s|$)/;
+const READ_ONLY_COMMANDS = /^\s*(ls|cat|head|tail|pwd|echo|grep|rg|find|wc|git\s+(status|diff|log|show|branch(\s+(-a|-r|-v|-vv|--list|--show-current|--all))*(?=\s*$)|rev-parse|remote\s+-v|worktree\s+list)|node\s+--version|npm\s+ls|(bootstrap|kelvyron)\s+(status|discover|inspect|doctor|usage|active|storage\s+status|delegation\s+status|git\s+status|(task|agent|provider|workflow|mission|deliverable|knowledge|research)\s+(list|show|runs)|approval\s+list|audit\s+(tail|verify)))(\s|$)/;
 const SHELL_COMPOSITION = /[;&|`<>\n]|\$\(/;
 // Options of otherwise read-only tools that write a file or run a program (audit A410-06):
 // git diff/log/show --output=FILE, rg --pre CMD. npm test is not read-only: it runs project scripts.
