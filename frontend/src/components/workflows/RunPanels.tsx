@@ -42,9 +42,11 @@ export function RunEvents({ status, events }: { status: 'loading' | 'success' | 
 
 /** Tasks of a run with status, agent and update time; each opens its ticket (or calls onSelect). */
 export function RunTasks({ run, tasks, onSelect }: { run: WorkflowRun; tasks: Task[]; onSelect?: (id: string) => void }) {
-  const own = tasks.filter((t) => t.workflowRunId === run.id);
+  // In process order: by stage, then as the stage lists them; tasks outside every stage last.
+  const order = new Map(run.stages.flatMap((s) => s.taskIds).map((id, i) => [id, i] as const));
+  const own = tasks.filter((t) => t.workflowRunId === run.id).sort((a, b) => (order.get(a.id) ?? Infinity) - (order.get(b.id) ?? Infinity));
   if (!own.length) return <p className="text-[13px] text-muted">No task of this run was returned by the runtime.</p>;
-  const stageOf = new Map(run.stages.flatMap((s) => s.taskIds.map((id) => [id, s.title] as const)));
+  const stageOf = new Map(run.stages.flatMap((s, si) => s.taskIds.map((id) => [id, `stage ${si + 1}, ${s.title}`] as const)));
   return (
     <ul aria-label={`Tasks of ${run.name}`} className="divide-y divide-border">
       {own.map((t) => (

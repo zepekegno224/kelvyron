@@ -156,7 +156,7 @@ export function StageGraph({ stages, tasks, current, approvals = [], blockers = 
         <Stepper stages={stages} states={states} currentKey={currentKey} />
         <p className="shrink-0 pt-1 text-right text-xs text-muted">
           <span className="block text-[13px] font-semibold tabular-nums text-text">{doneCount} of {stages.length} stages</span>
-          <span className="tabular-nums">{pct}% complete</span>
+          <span className="tabular-nums">{pct}% of the stages</span>
         </p>
       </div>
       {/* below lg: compact progress */}

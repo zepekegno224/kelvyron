@@ -168,6 +168,23 @@ describe('tasks interactions', () => {
     expect(screen.getByRole('option', { name: 'Active (1)' })).toBeInTheDocument();
   });
 
+  it('workflows: one line on where each run stands, blockers first, and a status summary', async () => {
+    renderApp(new DemoRuntimeAdapter(), '/workflows');
+    expect(await screen.findByTestId('runs-summary')).toHaveTextContent(/1 running, 1 blocked, 1 failed/);
+    const table = screen.getByRole('table', { name: 'Workflow runs' });
+    expect(within(table).getByRole('columnheader', { name: /Where it stands/ })).toBeInTheDocument();
+    expect(within(screen.getByText('Software delivery').closest('tr')!).getByText('Implement, step 4 of 6')).toBeInTheDocument();
+    expect(within(screen.getByText('Startup creation and launch').closest('tr')!).getByText(/waits for a human decision/)).toHaveClass('text-warning');
+  });
+
+  it('a run page lists the run\'s tasks in process order', async () => {
+    renderApp(new DemoRuntimeAdapter(), '/workflows/run-sl-0007');
+    const list = await screen.findByRole('list', { name: 'Tasks of Startup creation and launch' });
+    const lines = within(list).getAllByRole('listitem').map((li) => li.textContent ?? '');
+    expect(lines[0]).toMatch(/stage 1, Idea/);
+    expect(lines[lines.length - 1]).toMatch(/stage 4, Customers and market/);
+  });
+
   it('shows an informative empty state when filters match nothing', async () => {
     const user = userEvent.setup();
     renderApp(new DemoRuntimeAdapter(), '/agents');
