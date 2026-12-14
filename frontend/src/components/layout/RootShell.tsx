@@ -5,6 +5,7 @@ import { selectors, useResource } from '../../hooks/useResource';
 import { visibleText } from '../../utils/visible';
 import { RouteErrorBoundary } from '../shared/ErrorBoundary';
 import { BrandLogo } from './BrandLogo';
+import { SessionGate } from '../../app/SessionGate';
 
 const NEXT_THEME: Record<ThemePreference, ThemePreference> = { system: 'light', light: 'dark', dark: 'system' };
 const THEME_ICON = { system: Monitor, light: Sun, dark: Moon };
@@ -53,7 +54,7 @@ export function RootShell() {
       </header>
       <main id="main" className="mx-auto w-full max-w-[1100px] flex-1 px-4 pb-10 pt-6 lg:px-8">
         <h1 className="mb-1.5 text-[22px] font-semibold leading-tight tracking-[-0.02em]">{title}</h1>
-        <RouteErrorBoundary label={title}><Outlet /></RouteErrorBoundary>
+        <RouteErrorBoundary label={title}><SessionGate><Outlet /></SessionGate></RouteErrorBoundary>
       </main>
     </div>
   );

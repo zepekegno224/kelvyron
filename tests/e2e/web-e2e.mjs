@@ -464,6 +464,21 @@ async function main() {
     return { excerpt: (await evaluate(`(document.querySelector('main') ?? document.body).innerText`)).replace(/\s+/g, ' ').slice(0, 200) };
   });
 
+  await step('expired-session-goes-to-sign-in', async () => {
+    const list = await evaluate(`fetch('/api/v1/projects', { credentials: 'same-origin' }).then((r) => r.json())`);
+    const first = (list.items ?? list).find((p) => p.name === 'e2e-web');
+    // The session cookie disappears, as when the session expires.
+    await s('Network.clearBrowserCookies');
+    await goto(`/p/${first.id}/approvals`);
+    await waitFor('the sign-in page instead of the approvals', `location.pathname === '/p/${first.id}/login' && location.search.includes('next=') && !!(${HELPERS}, window.__e2e.byText('button', 'Sign in with a passkey'))`);
+    const shown = await evaluate(`(document.querySelector('main') ?? document.body).innerText`);
+    if (/deploy|staging-site/.test(shown)) throw new Error('approval data shown without a session');
+    const at = await evaluate('location.pathname + location.search');
+    await click('button', 'Sign in with a passkey');
+    await waitFor('back on the approvals after signing in', `location.pathname === '/p/${first.id}/approvals'`, 20000);
+    return { redirectedTo: at, backTo: await evaluate('location.pathname') };
+  });
+
   void daemon;
 }
 

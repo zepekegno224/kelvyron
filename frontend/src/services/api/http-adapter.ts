@@ -52,6 +52,7 @@ export class HttpRuntimeAdapter implements RuntimeAdapter {
   private project: string | null = null;
   /** Called when the server no longer knows the chosen project (it falls back to its own). */
   onProjectLost: (() => void) | null = null;
+  onUnauthorized: (() => void) | null = null;
 
   get currentProject(): string | null { return this.project; }
   setProject(id: string | null): void {
@@ -106,6 +107,8 @@ export class HttpRuntimeAdapter implements RuntimeAdapter {
       const message = typeof err.message === 'string' ? visibleText(err.message).slice(0, 400) : `The runtime answered with HTTP ${response.status}.`;
       if (response.status === 401 || response.status === 403) {
         if (code === 'SESSION_REQUIRED' || code === 'CSRF_REFUSED') this.csrf = null;
+        // The session itself is gone (not a refused passkey confirmation): the page checks it again.
+        if (response.status === 401 && (code === 'SESSION_REQUIRED' || code === 'UNAUTHORIZED')) this.onUnauthorized?.();
         throw new ApiAuthError(message, response.status, code);
       }
       if (response.status === 404 && !code) throw new ApiUnavailableError(`The runtime does not provide ${path} yet.`, path);
@@ -142,7 +145,7 @@ export class HttpRuntimeAdapter implements RuntimeAdapter {
       clearTimeout(timer);
     }
     await this.projectLost(response);
-    if (response.status === 401) throw new ApiAuthError('Your session is missing or expired. Sign in again through the runtime.', 401);
+    if (response.status === 401) { this.csrf = null; this.onUnauthorized?.(); throw new ApiAuthError('Your session is missing or expired. Sign in again through the runtime.', 401); }
     if (response.status === 403) throw new ApiAuthError('The runtime refused this request for your session.', 403);
     if (gap && response.status === 404) {
       let body: unknown = null;

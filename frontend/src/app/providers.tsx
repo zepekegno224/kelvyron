@@ -17,6 +17,8 @@ interface RuntimeContextValue {
   project: string | null;
   /** Incremented when another project changes ("projects.changed"): only the list of projects refetches. */
   projectsRevision: number;
+  /** Incremented when the runtime refused the session (401): the session gate checks it again. */
+  authCheck: number;
 }
 
 const RuntimeContext = createContext<RuntimeContextValue | null>(null);
@@ -26,6 +28,7 @@ export function RuntimeProvider({ adapter, project = null, children }: { adapter
   const [revision, setRevision] = useState(0);
   const [lastEvent, setLastEvent] = useState<RuntimeEvent | null>(null);
   const [projectsRevision, setProjectsRevision] = useState(0);
+  const [authCheck, setAuthCheck] = useState(0);
   const workspaces = typeof adapter.setProject === 'function';
   // The adapter is told before the first request, so the first page already reads the right project.
   useState(() => { adapter.setProject?.(project); return null; });
@@ -37,6 +40,12 @@ export function RuntimeProvider({ adapter, project = null, children }: { adapter
     adapter.onProjectLost = () => { rememberProject(null); pageNavigation.assign('/?lost=1'); };
     return () => { adapter.onProjectLost = null; };
   }, [adapter, workspaces]);
+
+  useEffect(() => {
+    if (adapter.mode !== 'live') return undefined;
+    adapter.onUnauthorized = () => setAuthCheck((n) => n + 1);
+    return () => { adapter.onUnauthorized = null; };
+  }, [adapter]);
 
   useEffect(() => {
     const sub = adapter.subscribe(
@@ -52,7 +61,7 @@ export function RuntimeProvider({ adapter, project = null, children }: { adapter
   }, [adapter]);
 
   const refresh = useCallback(() => setRevision((r) => r + 1), []);
-  const value = useMemo(() => ({ adapter, connection, revision, lastEvent, refresh, workspaces, project, projectsRevision }), [adapter, connection, revision, lastEvent, refresh, workspaces, project, projectsRevision]);
+  const value = useMemo(() => ({ adapter, connection, revision, lastEvent, refresh, workspaces, project, projectsRevision, authCheck }), [adapter, connection, revision, lastEvent, refresh, workspaces, project, projectsRevision, authCheck]);
   return <RuntimeContext.Provider value={value}>{children}</RuntimeContext.Provider>;
 }
 

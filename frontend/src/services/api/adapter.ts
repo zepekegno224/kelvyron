@@ -191,6 +191,8 @@ export interface RuntimeAdapter {
   setProject?(id: string | null): void;
   readonly currentProject?: string | null;
   onProjectLost?: (() => void) | null;
+  /** Called when the runtime answers 401 for the session (missing or expired): the page re-checks it. Absent in demo mode. */
+  onUnauthorized?: (() => void) | null;
   /** Cancels a running AI-provider run held by the serving runtime (POST /executions/{id}/cancel, cycle 2.17). */
   cancelExecution(executionId: string): Promise<TaskExecution>;
   /** Runs of the AI executor, newest first (GET /executions, cycle 2.17). */

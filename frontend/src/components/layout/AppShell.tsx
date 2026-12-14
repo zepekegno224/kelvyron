@@ -7,6 +7,7 @@ import { DemoBanner } from './DemoBanner';
 import { RouteErrorBoundary } from '../shared/ErrorBoundary';
 import { Header } from './Header';
 import { Sidebar } from './Sidebar';
+import { SessionGate } from '../../app/SessionGate';
 
 export function AppShell() {
   const [open, setOpen] = useState(false);
@@ -35,7 +36,7 @@ export function AppShell() {
           <Header onMenu={() => setOpen((o) => !o)} sidebarOpen={open} onSearch={() => setPalette(true)} />
           <main id="main" key={pathname} className={room ? 'relative min-h-0 w-full flex-1' : `w-full ${pathname === '/' ? '' : 'max-w-[1680px] '}flex-1 px-4 pb-10 pt-6 lg:px-8 print:p-0`}>
             {!item.ownTitle && <h1 className={isDetail ? 'sr-only' : 'mb-1.5 text-[22px] font-semibold leading-tight tracking-[-0.02em]'}>{item.label}</h1>}
-            <RouteErrorBoundary label={item.label}><Outlet /></RouteErrorBoundary>
+            <RouteErrorBoundary label={item.label}><SessionGate><Outlet /></SessionGate></RouteErrorBoundary>
           </main>
         </div>
       </div>
