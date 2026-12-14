@@ -36,6 +36,31 @@ function Block({ title, children, id }: { title: string; children: ReactNode; id
   );
 }
 
+/**
+ * What the task is about: its objective (the description), what it must produce and which files it
+ * may touch. Shown first wherever a task is opened, before run controls and history.
+ */
+export function TaskDescription({ objective, expectedOutputs, files = [] }: { objective: string; expectedOutputs: string[]; files?: string[] }) {
+  return (
+    <section aria-labelledby="desc-h" data-testid="task-description" className="space-y-3">
+      <h3 id="desc-h" className="text-xs font-semibold uppercase tracking-[0.04em] text-faint">Description</h3>
+      <p className="whitespace-pre-line text-[14px] leading-relaxed text-text">{objective || 'No description recorded.'}</p>
+      {expectedOutputs.length > 0 && (
+        <div>
+          <p className="mb-1 text-xs text-muted">Must produce</p>
+          <ul className="list-disc space-y-0.5 pl-5 text-[13.5px]">{expectedOutputs.map((o) => <li key={o}>{o}</li>)}</ul>
+        </div>
+      )}
+      {files.length > 0 && (
+        <div>
+          <p className="mb-1 text-xs text-muted">Files it may change</p>
+          <ul className="flex flex-wrap gap-1.5">{files.map((f) => <li key={f} className="rounded bg-surface-2 px-1.5 py-0.5 font-mono text-[11.5px]">{f}</li>)}</ul>
+        </div>
+      )}
+    </section>
+  );
+}
+
 function RefRow({ r, onSelect }: { r: TaskRef; onSelect: (id: string) => void }) {
   return (
     <li className="flex items-center gap-2 py-0.5 text-[13px]">
@@ -112,7 +137,7 @@ function History({ id }: { id: string }) {
  * root causes and the CLI command for whoever can act), the tasks it blocks, validation and retries,
  * missions, deliverables, decisions, gaps the runtime does not track, and the paged change history.
  */
-export function TaskInsight({ taskId, onSelect, hideRun = false }: { taskId: string; onSelect: (id: string) => void; hideRun?: boolean }) {
+export function TaskInsight({ taskId, onSelect, hideRun = false, showDescription = false }: { taskId: string; onSelect: (id: string) => void; hideRun?: boolean; /** Show the description first (where nothing else shows it). */ showDescription?: boolean }) {
   const { detail, error } = useTaskDetail(taskId);
   const { adapter } = useRuntime();
   if (error) return <p role="note" className="text-[13px] text-muted">The runtime detail of this task could not be read: {describeError(error).message}</p>;
@@ -124,6 +149,7 @@ export function TaskInsight({ taskId, onSelect, hideRun = false }: { taskId: str
   const iv = detail.intervention;
   return (
     <div className="space-y-6" data-testid="task-insight">
+      {showDescription && <TaskDescription objective={t.objective} expectedOutputs={t.expectedOutputs} files={t.files} />}
       {!hideRun && (detail.startability || (adapter.mode === 'live' && (t.status === 'READY' || t.status === 'BLOCKED'))) && (
         <Block title={t.status === 'RUNNING' ? 'Run (in progress)' : 'Run'} id="run-h">
           <TaskRunControl detail={detail} onSelect={onSelect} />

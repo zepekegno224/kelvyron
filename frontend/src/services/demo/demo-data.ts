@@ -34,9 +34,28 @@ export const demoProjects: Project[] = [
   { id: 'scratch', name: 'Scratch', root: '~/workspaces/scratch', mode: 'GENERIC_MODE', type: 'EMPTY_WORKSPACE', classificationConfidence: null, status: 'IDLE', objective: null, activeWorkflowRun: null, lastActivityAt: null },
 ];
 
+// What each demo task is asked to do (its description), as a breakdown step would write it.
+const OBJECTIVES: Record<string, string> = {
+  'task-sd-discover': 'Map the billing-api modules, the invoice model and the existing export code, and list what an export endpoint can reuse.',
+  'task-sd-plan': 'Decide how invoices are exported (format, filters, pagination, permissions) and split the work into steps with acceptance criteria.',
+  'task-sd-implement': 'Add GET /invoices/export returning CSV for a date range, reusing the invoice repository; only users with the billing role may call it.',
+  'task-sd-verify': 'Run the test suite and add tests for the export: empty range, 10 000 invoices, a user without the billing role.',
+  'task-sd-review': 'Review the export changes for correctness, security (data exposure, injection in CSV) and consistency with the plan.',
+  'task-sl-idea': 'State the startup idea in five sentences: who it serves, the problem, the solution, how it earns money and why now.',
+  'task-sl-problem': 'Describe the customer problem with evidence: who has it, how often, what it costs them and how they solve it today.',
+  'task-sl-gate-idea': 'A person decides whether the idea is worth researching further, based on the idea and problem statements.',
+  'task-sl-market': 'Estimate the total, serviceable and obtainable market with sources and state every assumption.',
+  'task-sl-customers': 'List three customer segments with their needs, willingness to pay and how to reach them.',
+  'task-cr-implement': 'Update the egress allowlist so the research agent can reach the two approved documentation hosts, and nothing else.',
+  'task-cr-review': 'A second provider reviews the policy change independently and confirms no other host became reachable.',
+  'task-cr-consolidate': 'Merge the implementer and reviewer findings into one verdict with the open issues.',
+  'task-ops-index': 'Rebuild the handbook index so every page appears once, grouped by team, with broken links listed.',
+  'task-ops-runbook': 'Draft the incident runbook: detection, first five minutes, escalation contacts by role, and the post-incident review.',
+};
+
 function task(p: Partial<Task> & Pick<Task, 'id' | 'title' | 'projectId' | 'status' | 'type'>): Task {
   return {
-    objective: p.title, mode: 'PROJECT_MODE', priority: 50, assignedAgent: null, provider: null, dependencies: [],
+    objective: OBJECTIVES[p.id] ?? p.title, mode: 'PROJECT_MODE', priority: 50, assignedAgent: null, provider: null, dependencies: [],
     expectedOutputs: [], acceptanceCriteria: [], workflowRunId: null, attempts: 0, history: [], createdAt: at(300), updatedAt: at(10),
     ...p,
   };

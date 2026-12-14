@@ -122,3 +122,24 @@ describe('Policies page', () => {
     expect(screen.queryByTestId('policy-operations')).toBeNull();
   });
 });
+
+describe('task descriptions are visible where tasks are listed and opened', () => {
+  it('list rows and the ticket drawer show the description first (demo data)', async () => {
+    const user = userEvent.setup();
+    renderApp(new DemoRuntimeAdapter(), '/tasks');
+    const rows = await screen.findAllByTestId('row-description');
+    expect(rows.length).toBeGreaterThan(0);
+    const row = rows[0].closest('button')!;
+    await user.click(row);
+    const desc = await screen.findByTestId('task-description');
+    expect(desc.textContent).toContain(rows[0].textContent ?? '');
+    // The description comes before the runtime detail (run, blockers, history).
+    const insight = await screen.findByTestId('task-insight');
+    expect(desc.compareDocumentPosition(insight) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('Kanban cards show the description', async () => {
+    renderApp(new DemoRuntimeAdapter(), '/tasks?view=kanban');
+    expect((await screen.findAllByTestId('card-description')).length).toBeGreaterThan(0);
+  });
+});

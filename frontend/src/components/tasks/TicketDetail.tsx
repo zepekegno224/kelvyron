@@ -8,7 +8,7 @@ import { StatusBadge } from '../shared/StatusBadge';
 import { RiskTag } from '../approvals/ApprovalCard';
 import { dateTime, dueInfo, humanize, relativeTime } from '../../utils/format';
 import { StatusIcon } from './TicketList';
-import { TaskInsight } from './TaskInsight';
+import { TaskDescription, TaskInsight } from './TaskInsight';
 import { STATUS_META, ticketContext, ticketKey, ticketTimeline } from './ticket';
 
 const LINK = 'text-primary hover:underline';
@@ -62,10 +62,9 @@ export function TicketDetail({ task, all, runs, approvals, events, previous = nu
         {/* The runtime detail (TaskInsight) has its own change history: when it shows it, the
             ticket's activity below (the same transitions and events) is not repeated. */}
         <div className="min-w-0 space-y-6 [&:has(#hist-h)_[data-dup=activity]]:hidden">
+          {/* What the task is about comes first; run controls, blockers and history follow. */}
+          <TaskDescription objective={task.objective} expectedOutputs={task.expectedOutputs} />
           <TaskInsight taskId={task.id} onSelect={onSelect} />
-          <Block title="Description">
-            <p className="whitespace-pre-line text-[14px] leading-relaxed">{task.objective || 'No objective recorded.'}</p>
-          </Block>
 
           {task.acceptanceCriteria.length === 0 && (
             <Block title="Acceptance criteria"><p className="text-[13px] text-muted">No acceptance criteria recorded.</p></Block>
@@ -78,12 +77,6 @@ export function TicketDetail({ task, all, runs, approvals, events, previous = nu
                 ))}
               </ul>
               <p className="mt-2 text-xs text-faint">This runtime does not report which criteria are met, so none is ticked.</p>
-            </Block>
-          )}
-
-          {task.expectedOutputs.length > 0 && (
-            <Block title="Expected outputs">
-              <ul className="list-disc space-y-0.5 pl-5 text-[13.5px]">{task.expectedOutputs.map((o) => <li key={o}>{o}</li>)}</ul>
             </Block>
           )}
 

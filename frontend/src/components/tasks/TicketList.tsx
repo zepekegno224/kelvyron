@@ -96,6 +96,7 @@ function TicketRow({ task, run, stageTitle, approvals, selected, tabbable, onFoc
         <span className="hidden truncate font-mono text-[11.5px] text-faint md:block" title={task.id}>{ticketKey(task.id)}</span>
         <span className="min-w-0">
           <span className="block truncate text-[13.5px] font-medium leading-5 text-text" title={task.title}>{task.title}</span>
+          {task.objective && task.objective !== task.title && <span data-testid="row-description" className="block truncate text-[12.5px] leading-5 text-muted" title={task.objective}>{task.objective}</span>}
           <span className="mt-0.5 flex h-[18px] items-center gap-x-2.5 overflow-hidden whitespace-nowrap text-xs leading-[18px] text-muted [mask-image:linear-gradient(to_right,black_calc(100%-1.25rem),transparent)]">
             <span className="font-mono text-[11px] text-faint md:hidden">{ticketKey(task.id)}</span>
             {task.status === 'BLOCKED' && task.blockedReason && <span className="max-w-[16rem] shrink-0 truncate text-warning" title={task.blockedReason}>Blocked: {task.blockedReason}</span>}

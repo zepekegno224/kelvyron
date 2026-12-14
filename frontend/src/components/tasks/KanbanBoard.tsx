@@ -84,6 +84,7 @@ function Card({ t, blocks, pending, selected, onOpen }: { t: Task; blocks: numbe
         className={`w-full rounded-md border border-border bg-surface p-2.5 text-left text-[13px] transition-colors hover:border-border-strong ${selected ? 'ring-1 ring-primary' : ''}`}>
         <span className="flex items-center justify-between gap-2 font-mono text-[11px] text-faint"><span className="truncate">{ticketKey(t.id)}</span><span className="tabular-nums">P{t.priority}</span></span>
         <span className="mt-0.5 line-clamp-2 font-medium" title={t.title}>{t.title}</span>
+        {t.objective && t.objective !== t.title && <span data-testid="card-description" className="mt-0.5 line-clamp-2 text-xs text-muted" title={t.objective}>{t.objective}</span>}
         {t.status === 'BLOCKED' && t.blockedReason && <span className="mt-1 block truncate text-xs text-warning" title={t.blockedReason}>Blocked: {t.blockedReason}</span>}
         <span className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
           {t.assignedAgent ? <span className="truncate">{t.assignedAgent}</span> : <span className="inline-flex items-center gap-1 italic text-faint"><UserX aria-hidden className="size-3" />Unassigned</span>}

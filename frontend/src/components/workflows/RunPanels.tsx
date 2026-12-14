@@ -87,6 +87,7 @@ export function RunTasks({ run, tasks, onSelect }: { run: WorkflowRun; tasks: Ta
             {onSelect
               ? <button type="button" onClick={() => onSelect(t.id)} className="text-left text-text underline-offset-2 hover:underline">{t.title}</button>
               : <Link to={`/tasks?id=${encodeURIComponent(t.id)}`} className="text-text underline-offset-2 hover:underline">{t.title}</Link>}
+            {t.objective && t.objective !== t.title && <span className="block truncate text-xs text-text/80" title={t.objective}>{t.objective}</span>}
             <span className="block text-xs text-muted">{STATUS_META[t.status].label}, {stageOf.get(t.id) ?? 'no stage'}, {t.assignedAgent ?? 'unassigned'}</span>
           </span>
           <span className="whitespace-nowrap text-xs text-faint">{relativeTime(t.updatedAt)}</span>
