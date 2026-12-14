@@ -22,7 +22,7 @@ type Intent = 'auth' | 'approval-decision' | 'mission' | 'provider-config';
 const APPROVAL_ID_RE = /^apr-[A-Za-z0-9-]{1,80}$/;
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const KEY_VALUE_RE = /^[A-Za-z0-9._~+/=:-]{8,512}$/;
-const KEY_PROVIDERS = ['anthropic', 'openai', 'gemini', 'brave'];
+const KEY_PROVIDERS = ['anthropic', 'openai', 'gemini', 'xai', 'brave'];
 // Same refusal as the runtime (web-layer cleanText): control and invisible formatting characters.
 const UNSAFE_INPUT = /(?![\t\n\r])[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Zl}\p{Zp}]/u;
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {});

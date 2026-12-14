@@ -44,11 +44,11 @@ const NO_AGENT = { CLAUDECODE: '', CLAUDE_CODE_ENTRYPOINT: '', BOOTSTRAP_MISSION
 export function scriptedEnv(dir, rules, extra = {}) {
   const file = join(dir, 'scripted.json');
   writeFileSync(file, JSON.stringify({ rules, default: { json: WORK_OK } }));
-  return { ...process.env, ...NO_AGENT, BOOTSTRAP_HOME: `${dir}.home`, CLAUDE_CONFIG_DIR: `${dir}.home/claude-config`, CODEX_HOME: `${dir}.home/codex-home`, BOOTSTRAP_ENABLE_SCRIPTED_PROVIDER: '1', BOOTSTRAP_SCRIPTED_FILE: file, OLLAMA_HOST: 'http://127.0.0.1:9', ANTHROPIC_API_KEY: '', OPENAI_API_KEY: '', GEMINI_API_KEY: '', ...extra };
+  return { ...process.env, ...NO_AGENT, BOOTSTRAP_HOME: `${dir}.home`, CLAUDE_CONFIG_DIR: `${dir}.home/claude-config`, CODEX_HOME: `${dir}.home/codex-home`, BOOTSTRAP_ENABLE_SCRIPTED_PROVIDER: '1', BOOTSTRAP_SCRIPTED_FILE: file, OLLAMA_HOST: 'http://127.0.0.1:9', ANTHROPIC_API_KEY: '', OPENAI_API_KEY: '', GEMINI_API_KEY: '', XAI_API_KEY: '', ...extra };
 }
 // Environment with no AI providers at all (Ollama pointed at a closed port).
 export function bareEnv(dir, extra = {}) {
-  return { ...process.env, ...NO_AGENT, BOOTSTRAP_HOME: `${dir}.home`, CLAUDE_CONFIG_DIR: `${dir}.home/claude-config`, CODEX_HOME: `${dir}.home/codex-home`, OLLAMA_HOST: 'http://127.0.0.1:9', ANTHROPIC_API_KEY: '', OPENAI_API_KEY: '', GEMINI_API_KEY: '', BOOTSTRAP_ENABLE_SCRIPTED_PROVIDER: '', ...extra };
+  return { ...process.env, ...NO_AGENT, BOOTSTRAP_HOME: `${dir}.home`, CLAUDE_CONFIG_DIR: `${dir}.home/claude-config`, CODEX_HOME: `${dir}.home/codex-home`, OLLAMA_HOST: 'http://127.0.0.1:9', ANTHROPIC_API_KEY: '', OPENAI_API_KEY: '', GEMINI_API_KEY: '', XAI_API_KEY: '', BOOTSTRAP_ENABLE_SCRIPTED_PROVIDER: '', ...extra };
 }
 
 // Test fixtures pass their scenario through these variables. The agent sandbox forwards only

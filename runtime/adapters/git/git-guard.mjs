@@ -3,7 +3,7 @@
 import { BootstrapError } from '../../core/util/errors.mjs';
 
 const ATTRIBUTION = [
-  /\bclaude\b/i, /\banthropic\b/i, /\bgpt[-\s]?\d*/i, /\bopenai\b/i, /\bcodex\b/i, /\bgemini\b/i, /\bchatgpt\b/i, /\bcopilot\b/i,
+  /\bclaude\b/i, /\banthropic\b/i, /\bgpt[-\s]?\d*/i, /\bopenai\b/i, /\bcodex\b/i, /\bgemini\b/i, /\bgrok\b/i, /\bxai\b/i, /\bchatgpt\b/i, /\bcopilot\b/i,
   /\bollama\b/i, /\bllama\b/i, /\bqwen\b/i, /\bmistral\b/i, /\bAI[- ]generated\b/i, /\bgenerated (by|with)\b/i, /co-authored-by:.*(claude|gpt|ai|bot|codex|anthropic|openai)/i,
   /\bclaude[- ]?(opus|sonnet|haiku)\b/i, /\bLLM\b/,
 ];

@@ -43,7 +43,7 @@ export class AIService {
     if (!this.registry.discovered.size) await this.refresh();
     const sel = this.plan({ ...requirements, needsStructured: Boolean(schema) || requirements.needsStructured });
     if (!sel.primary) {
-      throw new ProviderError('NOT_CONFIGURED', 'No configured and available AI provider satisfies the request. Configure an API key (ANTHROPIC_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY) or start Ollama with a pulled model.', { provider: 'none' });
+      throw new ProviderError('NOT_CONFIGURED', 'No configured and available AI provider satisfies the request. Configure an API key (ANTHROPIC_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY, XAI_API_KEY) or start Ollama with a pulled model.', { provider: 'none' });
     }
     const chain = [{ ...sel.primary, role: 'primary' }, ...(escalate ? sel.escalation.map((m) => ({ ...m, role: 'escalation' })) : []), ...sel.fallbacks.map((m) => ({ ...m, role: 'fallback' }))].filter((m, i, a) => a.findIndex((x) => x.provider === m.provider && x.id === m.id) === i).slice(0, 4);
     // Stored keys are not in the environment (they are fetched at call time): the keys of the

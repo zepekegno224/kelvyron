@@ -32,7 +32,7 @@ import { BootstrapError } from '../core/util/errors.mjs';
 
 // Provider id -> default environment variable. The variable actually used is the provider's
 // apiKeyEnv (defaults or global config only), as for keys from the environment.
-export const SECRET_SLOTS = Object.freeze({ anthropic: 'ANTHROPIC_API_KEY', openai: 'OPENAI_API_KEY', gemini: 'GEMINI_API_KEY', brave: 'BRAVE_API_KEY' });
+export const SECRET_SLOTS = Object.freeze({ anthropic: 'ANTHROPIC_API_KEY', openai: 'OPENAI_API_KEY', gemini: 'GEMINI_API_KEY', xai: 'XAI_API_KEY', brave: 'BRAVE_API_KEY' });
 export const SECRET_LIMITS = Object.freeze({ minChars: 8, maxChars: 512, last4MinChars: 20, maxFileBytes: 64 * 1024 });
 const VALUE = /^[A-Za-z0-9._~+/=:-]+$/;
 const ENV_NAME = /^[A-Z][A-Z0-9_]{0,63}$/;

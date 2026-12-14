@@ -7,9 +7,12 @@
 | anthropic | `ANTHROPIC_API_KEY` set | forced tool call | SSE | yes | yes | Not run (no key in the test environment) |
 | openai | `OPENAI_API_KEY` set | `response_format` json_schema | SSE | yes | yes | Not run |
 | gemini | `GEMINI_API_KEY` set | `responseJsonSchema` | SSE | yes | yes | Not run |
+| xai | `XAI_API_KEY` set | `response_format` json_schema | SSE | yes | yes (reasoning tokens counted as output) | Fake server tests (`tests/unit/xai-provider.test.mjs`); live test `tests/live/xai.live.mjs` |
 | ollama | server reachable (`OLLAMA_HOST` or `providers.ai.ollama.baseUrl`) | `format` schema | NDJSON | model-dependent | yes | Live test with qwen3:8b |
 
 Key variable names can be changed with `providers.ai.<id>.apiKeyEnv`. Base URLs with `baseUrl`.
+
+xai (Grok models, `https://api.x.ai`) uses the OpenAI compatible chat completions API: same request, tool calls and json_schema structured output, so it shares the OpenAI adapter with its own id, key variable and destination (`runtime/adapters/ai-providers/xai.mjs`). Model discovery lists `/v1/models` and leaves out models that do not generate text (image, video, embedding, audio). No xAI model is declared in the catalog: models come from discovery with tier `unknown`, and `providers.ai.preferredModel` or `providers.ai.xai.models` (with `tier` and `pricing`) choose and price them. The live test runs only when `XAI_API_KEY` is set: `XAI_API_KEY=... node --test tests/live/xai.live.mjs` (`BOOTSTRAP_LIVE_XAI_MODEL` picks the model).
 
 The Model Registry combines declared models (built-in catalog for Anthropic, plus `providers.ai.<id>.models`) and discovered models (provider model APIs). Unknown values such as context window and price stay null. Cost is estimated only when the provider reports tokens and pricing is configured:
 
@@ -35,7 +38,7 @@ Tasks of type analysis, planning, review, document and deliverable normally go t
 
 | Value | Behaviour |
 |---|---|
-| `auto` (default) | An AI provider with an API key (anthropic, openai, gemini) is configured: it runs the task as before. Otherwise an installed, authenticated agent provider that supports `readOnlyMode` runs it as a read-only mission. If none is usable, the AI provider layer runs it, which uses a local model (Ollama) only when one is configured and serving. |
+| `auto` (default) | An AI provider with an API key (anthropic, openai, gemini, xai) is configured: it runs the task as before. Otherwise an installed, authenticated agent provider that supports `readOnlyMode` runs it as a read-only mission. If none is usable, the AI provider layer runs it, which uses a local model (Ollama) only when one is configured and serving. |
 | `always` | Always a read-only agent mission. When no agent provider is usable the task is blocked with the reason; it is never sent to an AI provider instead. |
 | `never` | Always the AI provider layer (behaviour before cycle 2.17). |
 

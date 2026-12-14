@@ -59,7 +59,7 @@ const ENV = {
   // No AI provider key in the environment (the reported situation). Live: the real Claude Code login
   // (CLAUDE_CONFIG_DIR only if the caller has one) and the local Ollama as configured on this host, so
   // the executor choice is made exactly as in real use. Default: no live provider at all.
-  ANTHROPIC_API_KEY: '', OPENAI_API_KEY: '', GEMINI_API_KEY: '', BRAVE_API_KEY: '',
+  ANTHROPIC_API_KEY: '', OPENAI_API_KEY: '', GEMINI_API_KEY: '', XAI_API_KEY: '', BRAVE_API_KEY: '',
   ...(LIVE ? (process.env.CLAUDE_CONFIG_DIR ? { CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR } : {}) : { CLAUDE_CONFIG_DIR: join(dirs.home, 'claude-config'), OLLAMA_HOST: 'http://127.0.0.1:9', FAKE_MODE: 'ok' }),
   BOOTSTRAP_SECRET_TOOL: FAKE_SECRET_TOOL, FAKE_SECRET_TOOL_STORE: join(base, 'fake-keyring.json'),
 };

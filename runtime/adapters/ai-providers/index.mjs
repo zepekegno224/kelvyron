@@ -2,13 +2,14 @@ import { AnthropicProvider } from './anthropic.mjs';
 import { OpenAIProvider } from './openai.mjs';
 import { GeminiProvider } from './gemini.mjs';
 import { OllamaProvider } from './ollama.mjs';
+import { XAIProvider } from './xai.mjs';
 import { ScriptedProvider } from './scripted.mjs';
 
 // Provider factories. New providers register here (or through registerAIProvider) without any
 // change to the orchestration core.
 const FACTORIES = new Map([
   ['anthropic', (o) => new AnthropicProvider(o)], ['openai', (o) => new OpenAIProvider(o)],
-  ['gemini', (o) => new GeminiProvider(o)], ['ollama', (o) => new OllamaProvider(o)],
+  ['gemini', (o) => new GeminiProvider(o)], ['xai', (o) => new XAIProvider(o)], ['ollama', (o) => new OllamaProvider(o)],
 ]);
 export const registerAIProvider = (id, factory) => FACTORIES.set(id, factory);
 

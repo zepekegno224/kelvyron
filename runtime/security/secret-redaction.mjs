@@ -5,6 +5,7 @@ const PATTERNS = [
   [/\bsk-(?:proj-)?[A-Za-z0-9_-]{16,}/g, 'OPENAI_KEY'],
   [/\b[rs]k_(?:live|test)_[A-Za-z0-9]{10,}/g, 'STRIPE_KEY'],
   [/\bAIza[0-9A-Za-z_-]{30,}/g, 'GOOGLE_KEY'],
+  [/\bxai-[A-Za-z0-9_-]{20,}/g, 'XAI_KEY'],
   [/\bgh[pousr]_[A-Za-z0-9]{20,}/g, 'GITHUB_TOKEN'],
   [/\bgithub_pat_[A-Za-z0-9_]{20,}/g, 'GITHUB_TOKEN'],
   [/\bAKIA[0-9A-Z]{16}\b/g, 'AWS_ACCESS_KEY'],

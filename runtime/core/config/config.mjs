@@ -21,7 +21,7 @@ export const DEFAULTS = Object.freeze({
   interaction: 'CLI_FIRST',
   providers: {
     ai: {
-      order: ['anthropic', 'openai', 'gemini', 'ollama'],
+      order: ['anthropic', 'openai', 'gemini', 'xai', 'ollama'],
       // Cycle 2.17: who executes analysis and planning tasks when no AI provider has an API key.
       // auto: an authenticated agent provider (read-only mission) before a local model; always: an
       // agent provider only; never: the AI provider layer only. docs/provider-reference.md.
@@ -29,6 +29,7 @@ export const DEFAULTS = Object.freeze({
       anthropic: { apiKeyEnv: 'ANTHROPIC_API_KEY', baseUrl: 'https://api.anthropic.com' },
       openai: { apiKeyEnv: 'OPENAI_API_KEY', baseUrl: 'https://api.openai.com' },
       gemini: { apiKeyEnv: 'GEMINI_API_KEY', baseUrl: 'https://generativelanguage.googleapis.com' },
+      xai: { apiKeyEnv: 'XAI_API_KEY', baseUrl: 'https://api.x.ai' },
       ollama: { baseUrl: 'http://127.0.0.1:11434' },
     },
     agents: { order: ['claude-code', 'codex'], default: null, assignments: {}, fallback: {}, 'claude-code': { command: 'claude', permissionMode: 'acceptEdits' }, codex: { command: 'codex', sandbox: 'workspace-write' } },

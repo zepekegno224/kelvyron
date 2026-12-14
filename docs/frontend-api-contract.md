@@ -400,7 +400,7 @@ POST /providers/config                       X-Bootstrap-Intent: provider-config
 Body: { "change": Change, "stepUpId", "assertion", "value"? (SET_KEY only: the key itself) }
 200: ProviderSettings (after the change)
 
-Change = { type: 'SET_KEY', provider: 'anthropic'|'openai'|'gemini'|'brave', valueSha256: hex SHA-256 of the key, length: 8..512, last4: last 4 characters when length >= 20, else null }
+Change = { type: 'SET_KEY', provider: 'anthropic'|'openai'|'gemini'|'xai'|'brave', valueSha256: hex SHA-256 of the key, length: 8..512, last4: last 4 characters when length >= 20, else null }
        | { type: 'REMOVE_KEY', provider }
        | { type: 'SETTINGS', values: { [path]: value } }   (1 to 12 paths from settings[].path; null = none or default)
 ProviderConfigBinding { v: 1; kind: 'bootstrap.web.provider-config'; rpId; nonce; issuedAt; notAfter; change: Change (+ variable for keys, values normalized) }

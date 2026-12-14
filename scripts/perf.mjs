@@ -23,7 +23,7 @@ function workspace() {
   const dir = mkdtempSync(join(tmpdir(), 'bootstrap-perf-'));
   const file = join(dir, 'scripted.json');
   writeFileSync(file, JSON.stringify({ rules: [], default: { json: WORK_OK } }));
-  const env = { ...process.env, CLAUDECODE: '', CLAUDE_CODE_ENTRYPOINT: '', BOOTSTRAP_MISSION_ID: '', BOOTSTRAP_AGENT_SESSION: '', CODEX_THREAD_ID: '', BOOTSTRAP_HOME: `${dir}.home`, BOOTSTRAP_ENABLE_SCRIPTED_PROVIDER: '1', BOOTSTRAP_SCRIPTED_FILE: file, OLLAMA_HOST: 'http://127.0.0.1:9', ANTHROPIC_API_KEY: '', OPENAI_API_KEY: '', GEMINI_API_KEY: '' };
+  const env = { ...process.env, CLAUDECODE: '', CLAUDE_CODE_ENTRYPOINT: '', BOOTSTRAP_MISSION_ID: '', BOOTSTRAP_AGENT_SESSION: '', CODEX_THREAD_ID: '', BOOTSTRAP_HOME: `${dir}.home`, BOOTSTRAP_ENABLE_SCRIPTED_PROVIDER: '1', BOOTSTRAP_SCRIPTED_FILE: file, OLLAMA_HOST: 'http://127.0.0.1:9', ANTHROPIC_API_KEY: '', OPENAI_API_KEY: '', GEMINI_API_KEY: '', XAI_API_KEY: '' };
   return { dir, env, cleanup: () => { rmSync(dir, { recursive: true, force: true }); rmSync(`${dir}.home`, { recursive: true, force: true }); } };
 }
 

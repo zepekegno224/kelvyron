@@ -12,7 +12,7 @@ import { Mono } from '../shared/Card';
 
 const LINK = 'text-primary hover:underline';
 const PROVIDER_NAMES: Record<string, string> = {
-  ollama: 'Ollama', anthropic: 'Anthropic', openai: 'OpenAI', gemini: 'Gemini', 'claude-code': 'Claude Code', codex: 'Codex', scripted: 'the scripted test double',
+  ollama: 'Ollama', anthropic: 'Anthropic', openai: 'OpenAI', gemini: 'Gemini', xai: 'xAI (Grok)', 'claude-code': 'Claude Code', codex: 'Codex', scripted: 'the scripted test double',
 };
 /** Display name of a provider id ("ollama" -> "Ollama", "claude-code" -> "Claude Code"). */
 export const providerName = (id: string | null | undefined): string => (id ? PROVIDER_NAMES[id] ?? id : 'an unknown provider');
