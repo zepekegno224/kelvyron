@@ -233,3 +233,25 @@ test('a fresh runtime still sees the pending approval after API reads', () => {
   const rt = makeRuntime(ws.dir, env);
   assert.equal(rt.approvals.list({ status: 'PENDING' }).length, 1);
 });
+
+test('providers: never checked says so, and the last recorded run comes from the usage ledger (history, not a probe)', async () => {
+  const rt = makeRuntime(ws.dir, env);
+  const before = (await call('/api/v1/providers')).json;
+  const cc0 = before.find((p) => p.id === 'claude-code');
+  assert.equal(cc0.availability, 'UNKNOWN'); assert.equal(cc0.checkedAt, null);
+  assert.equal(cc0.lastSuccessAt, null); assert.equal(cc0.lastFailureAt, null);
+  assert.match(cc0.limitations[0], /^Not checked yet: run "bootstrap provider check"/);
+  rt.resources.record({ kind: 'agent', provider: 'claude-code', model: 'provider-default', taskId: 'task-x', missionId: 'msn-1', purpose: 'test', usage: null, durationMs: 5, outcome: 'success' });
+  rt.resources.record({ kind: 'agent', provider: 'claude-code', model: 'provider-default', taskId: 'task-x', missionId: 'msn-2', purpose: 'test', usage: null, durationMs: 5, outcome: 'failed' });
+  rt.resources.record({ kind: 'ai', provider: 'anthropic', model: 'm', purpose: 'test', usage: null, durationMs: 5, outcome: 'success' });
+  const after = (await call('/api/v1/providers')).json;
+  const cc = after.find((p) => p.id === 'claude-code');
+  const an = after.find((p) => p.id === 'anthropic');
+  assert.ok(!Number.isNaN(Date.parse(cc.lastSuccessAt)) && !Number.isNaN(Date.parse(cc.lastFailureAt)));
+  assert.ok(cc.lastFailureAt >= cc.lastSuccessAt);
+  assert.ok(!Number.isNaN(Date.parse(an.lastSuccessAt))); assert.equal(an.lastFailureAt, null);
+  // History never upgrades the status: still UNKNOWN and never AUTHENTICATED without a check.
+  assert.equal(cc.availability, 'UNKNOWN'); assert.notEqual(an.auth, 'AUTHENTICATED');
+  assert.match(cc.limitations[0], /Its last recorded call succeeded at /);
+  assert.equal(after.find((p) => p.id === 'codex').lastSuccessAt, null, 'no history for an unused provider');
+});

@@ -32,7 +32,7 @@ type Loader<T> = (adapter: RuntimeAdapter, query: PageQuery) => Promise<Page<T>>
  * changes and when live events arrive (then the list restarts from the first page). Later pages are
  * appended by loadMore; items already shown are never replaced by a later page.
  */
-export function usePaged<T extends { id: string }>(load: Loader<T>, { status, limit = PAGE_SIZE }: { status?: readonly string[]; limit?: number } = {}): PagedState<T> {
+export function usePaged<T extends { id: string }>(load: Loader<T>, { status, limit = PAGE_SIZE, run: scope }: { status?: readonly string[]; limit?: number; run?: string } = {}): PagedState<T> {
   const { adapter, revision } = useRuntime();
   const run = useCallback(load, []); // `load` is expected to be a stable module-level selector.
   const statusKey = status?.join(',') ?? '';
@@ -49,11 +49,11 @@ export function usePaged<T extends { id: string }>(load: Loader<T>, { status, li
     const mine = ++gen.current;
     setState({ status: 'loading', error: undefined, items: [], page: null });
     setMoreError(undefined); setLoadingMore(false);
-    run(adapter, { limit, status: statusKey ? statusKey.split(',') : undefined }).then(
+    run(adapter, { limit, status: statusKey ? statusKey.split(',') : undefined, run: scope }).then(
       (page) => { if (gen.current === mine) setState({ status: 'success', error: undefined, items: page.items, page }); },
       (error: unknown) => { if (gen.current === mine) setState({ status: 'error', error, items: [], page: null }); },
     );
-  }, [adapter, run, revision, nonce, statusKey, limit]);
+  }, [adapter, run, revision, nonce, statusKey, limit, scope]);
 
   const fetchNext = useCallback(async (): Promise<boolean> => {
     const cur = latest.current;
@@ -62,7 +62,7 @@ export function usePaged<T extends { id: string }>(load: Loader<T>, { status, li
     const mine = gen.current;
     setLoadingMore(true); setMoreError(undefined);
     try {
-      const page = await run(adapter, { limit, cursor, status: statusKey ? statusKey.split(',') : undefined });
+      const page = await run(adapter, { limit, cursor, status: statusKey ? statusKey.split(',') : undefined, run: scope });
       if (gen.current !== mine) return false;
       const seen = new Set(cur.items.map((x) => x.id));
       const next = { status: 'success' as const, error: undefined, items: [...cur.items, ...page.items.filter((x) => !seen.has(x.id))], page };
@@ -75,7 +75,7 @@ export function usePaged<T extends { id: string }>(load: Loader<T>, { status, li
     } finally {
       if (gen.current === mine) setLoadingMore(false);
     }
-  }, [adapter, run, statusKey, limit]);
+  }, [adapter, run, statusKey, limit, scope]);
 
   const loadMore = useCallback(async () => { await fetchNext(); }, [fetchNext]);
   const loadAll = useCallback(async () => {

@@ -45,7 +45,11 @@ export class DemoRuntimeAdapter implements RuntimeAdapter {
   pageTasks = async (q?: PageQuery) => clone(paginate(tasks, SORTS.tasks, q));
   pageWorkflowRuns = async (q?: PageQuery) => clone(paginate(runs, SORTS.workflowRuns, q));
   pageApprovals = async (q?: PageQuery) => clone(paginate(approvals, SORTS.approvals, q));
-  pageActivity = async (q?: PageQuery) => clone(paginate(activity, SORTS.activity, q));
+  pageActivity = async (q?: PageQuery) => {
+    // Scope to a run as the runtime does: events about the run or one of its tasks.
+    const ids = q?.run ? new Set([q.run, ...tasks.filter((t) => t.workflowRunId === q.run).map((t) => t.id)]) : null;
+    return clone(paginate(ids ? activity.filter((e) => !!e.subject && ids.has(e.subject)) : activity, SORTS.activity, q));
+  };
   getAttention = async (): Promise<AttentionSummary> => {
     const pending = approvals.filter((a) => a.status === 'PENDING').sort((x, y) => y.requestedAt.localeCompare(x.requestedAt));
     const failed = data.demoSecurityReport.capabilities.filter((c) => c.status === 'FAIL');

@@ -357,6 +357,11 @@ export interface Provider {
   selectionPolicy: string | null;
   activeMissions: number | null;
   limitations: string[];
+  /** When "bootstrap provider check" last ran for it; null when never checked. */
+  checkedAt: string | null;
+  /** Last recorded call (AI call or agent mission) that succeeded or failed. History, not a live probe. */
+  lastSuccessAt: string | null;
+  lastFailureAt: string | null;
 }
 
 export interface Approval {
@@ -415,6 +420,8 @@ export interface PageQuery {
   cursor?: string | null;
   /** Server-side status filter (tasks and approvals only). */
   status?: readonly string[];
+  /** Server-side scope to one workflow run (activity only): the run's events and its tasks'. */
+  run?: string;
 }
 
 /** One page of a list, with the server's count of every item matching the query. */

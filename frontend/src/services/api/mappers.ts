@@ -19,6 +19,7 @@ type Json = Record<string, unknown>;
 const obj = (v: unknown): Json => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Json) : {});
 const str = (v: unknown, fallback = ''): string => (typeof v === 'string' ? v : fallback);
 const strOrNull = (v: unknown): string | null => (typeof v === 'string' && v.length > 0 ? v : null);
+const isoOrNull = (v: unknown): string | null => (typeof v === 'string' && v.length <= 40 && !Number.isNaN(Date.parse(v)) ? v : null);
 /** Display text: invisible and reordering characters become visible markers (see utils/visible). */
 const shown = (v: unknown, fallback = ''): string => visibleText(str(v, fallback));
 const shownOrNull = (v: unknown): string | null => { const x = strOrNull(v); return x == null ? null : visibleText(x); };
@@ -289,6 +290,7 @@ export function mapProvider(raw: unknown): Provider {
     version: strOrNull(r.version), auth: oneOf(AUTH, r.auth, 'UNKNOWN'),
     capabilities: strList(r.capabilities), selectionPolicy: strOrNull(r.selectionPolicy),
     activeMissions: numOrNull(r.activeMissions), limitations: strList(r.limitations),
+    checkedAt: isoOrNull(r.checkedAt), lastSuccessAt: isoOrNull(r.lastSuccessAt), lastFailureAt: isoOrNull(r.lastFailureAt),
   };
 }
 

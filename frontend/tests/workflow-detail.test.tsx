@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { DemoRuntimeAdapter } from '../src/services/demo/demo-adapter';
+import type { PageQuery } from '../src/types/domain';
 import { HttpRuntimeAdapter } from '../src/services/api/http-adapter';
 import { renderApp } from './helpers';
 
@@ -76,5 +77,25 @@ describe('Workflow run page (restored)', () => {
       expect(screen.queryByTestId('workflow-detail')).toBeNull();
       expect(document.querySelector('img, script:not([src])')).toBeNull();
     }
+  });
+});
+
+describe('run events', () => {
+  it('asks the runtime for the run\'s events (scoped and paged), and filters the loaded ones', async () => {
+    const queries: PageQuery[] = [];
+    const adapter = new DemoRuntimeAdapter();
+    const page = adapter.pageActivity;
+    adapter.pageActivity = async (q?: PageQuery) => { queries.push(q ?? {}); return page(q); };
+    const user = userEvent.setup();
+    renderApp(adapter, '/workflows/run-sd-0142');
+    const panel = await screen.findByTestId('run-events');
+    expect(await within(panel).findByText(/reached stage implement/)).toBeInTheDocument();
+    expect(queries.some((q) => q.run === 'run-sd-0142')).toBe(true);
+    // Every event shown is about the run or one of its tasks, never another run.
+    expect(panel).not.toHaveTextContent('run-cr-0031');
+    expect(within(panel).getByTestId('page-status')).toHaveTextContent(/Showing \d+ of \d+ events/);
+    await user.type(within(panel).getByRole('searchbox', { name: 'Search the events of Software delivery' }), 'mission');
+    expect(within(panel).getByText(/started a mission/)).toBeInTheDocument();
+    expect(within(panel).queryByText(/reached stage implement/)).toBeNull();
   });
 });

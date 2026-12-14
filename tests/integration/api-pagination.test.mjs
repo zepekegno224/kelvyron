@@ -236,3 +236,37 @@ test('a hard cap is reported as truncated:true, never as a silent drop (unit, pa
   assert.deepEqual(p3.items.map((e) => e.id), ['aud-0']);
   assert.equal(p3.page.nextCursor, null);
 });
+
+test('activity ?run= pages the events of one run and its tasks, bound into the cursor; strictly validated', async () => {
+  const ev = (id, at, data) => ({ id, at: new Date(Date.UTC(2026, 0, 2, 0, 0, at)).toISOString(), type: 'task.status.changed', actor: 'test', data });
+  const rows = [
+    ev('aud-r1', 1, { runId: 'run-a' }), ev('aud-t1', 2, { taskId: 'task-a1' }), ev('aud-m1', 3, { id: 'msn-9', taskId: 'task-a2' }),
+    ev('aud-x1', 4, { taskId: 'task-b1' }), ev('aud-x2', 5, { runId: 'run-b' }), ev('aud-n', 6, {}),
+  ];
+  const rt = { audit: { read: () => rows }, tasks: { list: () => [{ id: 'task-a1', workflowRunId: 'run-a' }, { id: 'task-a2', workflowRunId: 'run-a' }, { id: 'task-b1', workflowRunId: 'run-b' }] } };
+  const spec = LISTS['/activity'];
+  const codec = createCursorCodec();
+  const q = parseListQuery(spec, new URLSearchParams('limit=2&run=run-a'));
+  const p1 = pageOf(spec, spec.load(rt, q), q, codec);
+  assert.deepEqual(p1.items.map((e) => e.id), ['aud-m1', 'aud-t1']);
+  assert.equal(p1.page.total, 3);
+  const p2 = pageOf(spec, spec.load(rt, q), { ...q, cursor: p1.page.nextCursor }, codec);
+  assert.deepEqual(p2.items.map((e) => e.id), ['aud-r1']);
+  assert.equal(p2.page.nextCursor, null);
+  // A cursor of run-a does not page run-b, nor the unscoped list.
+  const qb = parseListQuery(spec, new URLSearchParams('limit=2&run=run-b'));
+  assert.throws(() => pageOf(spec, spec.load(rt, qb), { ...qb, cursor: p1.page.nextCursor }, codec), /does not belong/);
+  const qall = parseListQuery(spec, new URLSearchParams('limit=2'));
+  assert.throws(() => pageOf(spec, spec.load(rt, qall), { ...qall, cursor: p1.page.nextCursor }, codec), /does not belong/);
+  assert.equal(pageOf(spec, spec.load(rt, qall), qall, codec).page.total, 6);
+  // Validation: only on /activity, only a plain id.
+  for (const bad of ['run=', 'run=../x', 'run=a%20b', `run=${'a'.repeat(129)}`, 'run=a&run=b']) assert.throws(() => parseListQuery(spec, new URLSearchParams(bad)), /run must be|repeated/);
+  assert.throws(() => parseListQuery(LISTS['/tasks'], new URLSearchParams('run=run-a')), /Unknown query parameter/);
+  // Over HTTP: an unknown run is an empty page, a bad one a 400 that does not echo it.
+  const r = await call('/api/v1/activity?run=run-nope&limit=5');
+  assert.equal(r.status, 200, r.text);
+  assert.equal(r.json.page.total, 0);
+  const bad = await call('/api/v1/activity?run=%3Cscript%3E');
+  assert.equal(bad.status, 400);
+  assert.ok(!bad.text.includes('<script>') && !bad.text.includes('%3Cscript'));
+});

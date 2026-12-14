@@ -423,6 +423,7 @@ export function pageSearch(q: PageQuery = {}): string {
   const p = new URLSearchParams();
   if (q.limit !== undefined) p.set('limit', String(Math.min(MAX_PAGE_LIMIT, Math.max(1, Math.trunc(q.limit)))));
   if (q.status?.length) p.set('status', q.status.filter((s) => /^[A-Z_]{1,32}$/.test(s)).join(','));
+  if (q.run && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(q.run)) p.set('run', q.run);
   if (q.cursor) p.set('cursor', q.cursor);
   const s = p.toString();
   return s ? `?${s}` : '';

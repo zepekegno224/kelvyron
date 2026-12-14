@@ -64,7 +64,7 @@ List endpoints (`/projects`, `/tasks`, `/workflow-runs`, `/agents`, `/approvals`
 | GET /agents | Agent[] | runtime/agents registry plus task assignments |
 | GET /tasks | Task[] | task engine (task.schema.json plus `projectId`) |
 | GET /workflow-runs | WorkflowRun[] | workflow engine runs, stages derived from definitions |
-| GET /providers | Provider[] | provider list and provider check, without secrets |
+| GET /providers | Provider[] | provider list and last provider check, without secrets. `checkedAt` is the time of the last `bootstrap provider check` (null: never checked, the status then stays `UNKNOWN` and the interface says "Not checked"). `lastSuccessAt` and `lastFailureAt` are the last recorded call or mission per outcome, from the usage ledger: history only, they never change `availability` or `auth` |
 | GET /approvals | Approval[] | approval engine (approval.schema.json plus `taskId`, `context`, `auditRef`, `decidedBy`) |
 | GET /security/report | SecurityReport | sandbox self-test, doctor, audit verify |
 | GET /activity | ActivityEvent[] | keyed audit log, mapped to display events |
@@ -95,6 +95,7 @@ Every list endpoint answers:
 - `limit`: optional query parameter, an integer from 1 to 500 (digits only), default 100. Anything else answers 400 `VALIDATION`.
 - `cursor`: optional, the `nextCursor` of the previous page. `nextCursor` is null on the last page.
 - `status`: optional, on `/tasks` and `/approvals` only, a comma separated list of allowlisted statuses (task statuses, or `PENDING, APPROVED, REJECTED, REVOKED, CONSUMED, EXPIRED`).
+- `run`: optional, on `/activity` only, a workflow run id (letters, digits, `.`, `_`, `:`, `-`, at most 128 characters). The page then holds only the events whose subject (`id`, `taskId`, `runId`, `missionId` or `approvalId`) is that run or one of its tasks, and `total` counts them. The run id is bound into the cursor like a status filter, so a cursor from another run or from the unscoped list answers 400. An unknown run answers an empty page; a malformed one answers 400 `VALIDATION`. The run page and the Control center run sheet use it for their "Execution events" list.
 - Unknown or repeated query parameters answer 400 `VALIDATION`. Error messages are fixed strings: the request is never echoed. Authentication, Host and Origin checks run before validation.
 - `total`: number of items matching the query across all pages. `statusCounts` (tasks and approvals): count per status over the unfiltered list, so filter chips can show complete counts.
 - `truncated`: false unless a hard cap made some items unreachable. Only `/activity` has one: it pages over the newest 50000 audit entries and says `truncated: true` beyond, instead of dropping entries silently. The former silent caps (2000 items, 300 events) are gone.

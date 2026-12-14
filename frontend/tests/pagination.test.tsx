@@ -38,6 +38,9 @@ describe('page envelope mapper', () => {
   it('builds a safe query string', () => {
     expect(pageSearch({ limit: 9999, status: ['READY', 'bad value'], cursor: 'a.b' })).toBe('?limit=500&status=READY&cursor=a.b');
     expect(pageSearch()).toBe('');
+    // The run scope is sent only as a plain id.
+    expect(pageSearch({ limit: 5, run: 'run-sd-0142' })).toBe('?limit=5&run=run-sd-0142');
+    expect(pageSearch({ run: '../x' })).toBe('');
   });
 });
 

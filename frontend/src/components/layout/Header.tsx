@@ -1,4 +1,5 @@
 import { attentionFromSummary } from '../../utils/attention';
+import { CONNECTION_LABEL } from '../../utils/labels';
 import { Bell, ChevronRight, LogIn, LogOut, Menu, Monitor, Moon, Search, Sun, UserCircle2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
@@ -23,9 +24,6 @@ function useDisclosure() {
   return { open, setOpen, ref };
 }
 
-const CONNECTION_LABEL = {
-  connecting: 'Connecting', open: 'Live', reconnecting: 'Reconnecting', closed: 'Closed', unsupported: 'No live updates',
-} as const;
 
 const THEMES: { value: ThemePreference; label: string; icon: typeof Sun }[] = [
   { value: 'system', label: 'System', icon: Monitor },

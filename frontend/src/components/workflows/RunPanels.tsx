@@ -1,4 +1,11 @@
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { pagedSelectors, usePaged } from '../../hooks/usePaged';
+import { PageFooter, SearchScope } from '../shared/Paging';
+import { SearchInput, SelectFilter, Toolbar } from '../shared/Filters';
+import { Resource } from '../shared/Resource';
+import { EmptyState } from '../shared/states';
+import { humanize, matches } from '../../utils/format';
 import { QueryView } from '../control/ui';
 import { useAdapterQuery } from '../control/useQuery';
 import { StatusIcon } from '../tasks/TicketList';
@@ -6,17 +13,11 @@ import { STATUS_META } from '../tasks/ticket';
 import { ActivityList } from '../shared/ActivityList';
 import { StatusBadge } from '../shared/StatusBadge';
 import { relativeTime } from '../../utils/format';
-import type { ActivityEvent, Task, WorkflowRun } from '../../types/domain';
+import type { EventCategory, Severity, Task, WorkflowRun } from '../../types/domain';
 
 // Run panels shared by the Workflow detail page and the control room "Run details" sheet: agents
 // per stage, the process template, validation results, the run's events and its tasks. Runtime
 // text is always rendered as text.
-
-/** Events about a run or one of its tasks. */
-export function runEvents(run: WorkflowRun, tasks: Task[], events: ActivityEvent[]): ActivityEvent[] {
-  const ids = new Set(tasks.filter((t) => t.workflowRunId === run.id).map((t) => t.id));
-  return events.filter((e) => e.subject === run.id || (!!e.subject && ids.has(e.subject)));
-}
 
 /** Validation results of a run, or a plain statement that there are none yet. */
 export function ValidationList({ run }: { run: WorkflowRun }) {
@@ -33,11 +34,41 @@ export function ValidationList({ run }: { run: WorkflowRun }) {
   );
 }
 
-/** The run's events, or why there are none. */
-export function RunEvents({ status, events }: { status: 'loading' | 'success' | 'error'; events: ActivityEvent[] }) {
-  if (status === 'error') return <p className="text-[13px] text-muted">Activity unavailable.</p>;
-  if (status === 'loading') return <p className="text-[13px] text-muted">Loading events...</p>;
-  return events.length ? <ActivityList events={events} /> : <p className="text-[13px] text-muted">No events for this run.</p>;
+const EVENT_CATEGORIES: EventCategory[] = ['runtime', 'agent', 'task', 'workflow', 'provider', 'approval', 'security'];
+const SEVERITIES: Severity[] = ['info', 'warning', 'error', 'critical'];
+
+/**
+ * The run's events, newest first: about the run or one of its tasks, scoped and paged by the
+ * runtime (never picked out of the newest events of the whole runtime, which would silently drop
+ * older ones). Search, category and severity filter the loaded events and say so when more exist.
+ */
+export function RunEventsPanel({ run, pageSize = 25 }: { run: WorkflowRun; pageSize?: number }) {
+  const events = usePaged(pagedSelectors.activity, { limit: pageSize, run: run.id });
+  const [query, setQuery] = useState('');
+  const [category, setCategory] = useState<EventCategory | 'ALL'>('ALL');
+  const [severity, setSeverity] = useState<Severity | 'ALL'>('ALL');
+  const filtering = !!query || category !== 'ALL' || severity !== 'ALL';
+  const filtered = useMemo(() => events.items.filter((e) => (category === 'ALL' || e.category === category) && (severity === 'ALL' || e.severity === severity)
+    && matches(query, e.message, e.type, e.subject)), [events.items, category, severity, query]);
+  const any = events.status === 'success' && events.items.length > 0;
+  return (
+    <div data-testid="run-events">
+      {any && (
+        <Toolbar>
+          <SearchInput value={query} onChange={setQuery} label={`Search the events of ${run.name}`} placeholder="Search events" />
+          <SelectFilter label="Category" value={category} onChange={setCategory} options={EVENT_CATEGORIES.map((c) => ({ value: c, label: humanize(c) }))} />
+          <SelectFilter label="Severity" value={severity} onChange={setSeverity} options={SEVERITIES.map((s) => ({ value: s, label: humanize(s) }))} />
+        </Toolbar>
+      )}
+      <SearchScope paged={events} noun="events" active={filtering} />
+      <Resource state={events} label="Loading events">
+        {(all) => all.length === 0 ? <p className="p-4 text-[13px] text-muted">No events for this run.</p>
+          : filtered.length === 0 ? <EmptyState title="No loaded event matches these filters" />
+          : <ActivityList events={filtered} />}
+      </Resource>
+      {any && <PageFooter paged={events} noun="events" shown={filtering ? filtered.length : undefined} />}
+    </div>
+  );
 }
 
 /** Tasks of a run with status, agent and update time; each opens its ticket (or calls onSelect). */

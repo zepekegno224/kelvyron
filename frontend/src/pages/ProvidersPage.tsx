@@ -8,8 +8,21 @@ import { PageIntro } from '../components/shared/PageHeader';
 import { ProviderConfig } from '../components/providers/ProviderConfig';
 import { ApproverIdentityNotice } from '../components/security/ApproverIdentityNotice';
 import { useAuthState } from '../hooks/useAuthState';
+import { dateTime, relativeTime } from '../utils/format';
+
+/**
+ * The last recorded call of a provider, from the usage ledger. It is history, not a live probe, so it
+ * is shown next to the check status and never replaces it.
+ */
+export function lastRun(p: Pick<Provider, 'lastSuccessAt' | 'lastFailureAt'>): { text: string; title?: string; failed: boolean } {
+  const ok = p.lastSuccessAt, ko = p.lastFailureAt;
+  if (!ok && !ko) return { text: 'none recorded', failed: false };
+  if (ok && (!ko || ok >= ko)) return { text: `Succeeded ${relativeTime(ok)}`, title: dateTime(ok), failed: false };
+  return { text: ok ? `Failed ${relativeTime(ko)}, last success ${relativeTime(ok)}` : `Failed ${relativeTime(ko)}`, title: dateTime(ko), failed: true };
+}
 
 function ProviderCard({ p }: { p: Provider }) {
+  const run = lastRun(p);
   return (
     <article data-provider={p.id} className="flex flex-col gap-3 rounded-[var(--radius-card)] border border-border bg-surface p-4">
       <header className="flex items-start justify-between gap-2">
@@ -17,11 +30,13 @@ function ProviderCard({ p }: { p: Provider }) {
           <h3 className="text-[14px] font-semibold">{p.name}</h3>
           <p className="font-mono text-[11.5px] text-faint">{p.id}</p>
         </div>
-        <StatusBadge status={p.availability} />
+        <StatusBadge status={p.availability} label={p.availability === 'UNKNOWN' && !p.checkedAt ? 'Not checked' : undefined} />
       </header>
       <dl className="grid grid-cols-2 gap-3">
         <Field label="Version">{p.version ?? 'unknown'}</Field>
-        <Field label="Authentication"><StatusBadge status={p.auth} /></Field>
+        <Field label="Authentication"><StatusBadge status={p.auth} label={p.auth === 'UNKNOWN' ? (p.checkedAt ? 'Not reported' : 'Not checked') : undefined} /></Field>
+        <Field label="Last check"><span title={p.checkedAt ? dateTime(p.checkedAt) : undefined}>{p.checkedAt ? relativeTime(p.checkedAt) : 'never'}</span></Field>
+        <Field label="Last run"><span data-testid="provider-last-run" title={run.title} className={run.failed ? 'text-danger' : undefined}>{run.text}</span></Field>
         <Field label="Selection policy">{p.selectionPolicy ?? 'not reported'}</Field>
         <Field label="Active missions">{p.activeMissions ?? 'not reported'}</Field>
       </dl>
@@ -46,7 +61,7 @@ export function ProvidersPage() {
     <>
       <ApproverIdentityNotice auth={auth.data} what="provider key and settings changes" />
       <PageIntro>
-        Two separate kinds of providers. AI model providers answer direct API calls. Agent execution providers run missions through their CLI inside the Bootstrap sandbox. Keys are never shown here, only whether one is set; check providers with <Mono>bootstrap provider check</Mono>. Signed in with a passkey, you can set or remove AI provider keys and change provider settings below, each change confirmed with your passkey.
+        Two separate kinds of providers. AI model providers answer direct API calls. Agent execution providers run missions through their CLI inside the Bootstrap sandbox. Keys are never shown here, only whether one is set; check providers with <Mono>bootstrap provider check</Mono>: a status reads "Not checked" until it has run once. "Last run" is the last recorded call or mission, history rather than a live test. Signed in with a passkey, you can set or remove AI provider keys and change provider settings below, each change confirmed with your passkey.
       </PageIntro>
       <Resource state={providers} label="Loading providers">
         {(list) => (

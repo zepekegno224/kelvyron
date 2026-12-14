@@ -126,6 +126,49 @@ describe('providers', () => {
     const codex = document.querySelector('[data-provider="codex"]') as HTMLElement;
     expect(within(codex).getAllByText('Unavailable').length).toBeGreaterThan(0);
   });
+
+  it('says "Not checked" instead of Unknown before any provider check, and shows the last recorded run', async () => {
+    const ago = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
+    const { adapter } = fakeHttp({ '/providers': [
+      { id: 'claude-code', name: 'claude-code', kind: 'agent', availability: 'UNKNOWN', auth: 'UNKNOWN', checkedAt: null, lastSuccessAt: ago(30), lastFailureAt: null, limitations: [] },
+      { id: 'codex', name: 'codex', kind: 'agent', availability: 'UNKNOWN', auth: 'UNKNOWN', checkedAt: null, lastSuccessAt: ago(300), lastFailureAt: ago(10), limitations: [] },
+      { id: 'ollama', name: 'ollama', kind: 'ai', availability: 'UNKNOWN', auth: 'UNKNOWN', checkedAt: 'not a date', lastSuccessAt: 'nope', limitations: [] },
+    ] });
+    renderApp(adapter, '/providers');
+    await screen.findByText('claude-code', { selector: 'h3' });
+    const card = (id: string) => document.querySelector(`[data-provider="${id}"]`) as HTMLElement;
+    expect(within(card('claude-code')).getAllByText('Not checked')).toHaveLength(2);
+    expect(within(card('claude-code')).getByText('never')).toBeInTheDocument();
+    expect(within(card('claude-code')).getByTestId('provider-last-run')).toHaveTextContent('Succeeded 30 min ago');
+    const failed = within(card('codex')).getByTestId('provider-last-run');
+    expect(failed).toHaveTextContent('Failed 10 min ago, last success 5 h ago');
+    expect(failed.className).toContain('text-danger');
+    // Malformed dates from the server are dropped, never shown.
+    expect(within(card('ollama')).getByTestId('provider-last-run')).toHaveTextContent('none recorded');
+    expect(within(card('ollama')).getAllByText('Not checked')).toHaveLength(2);
+  });
+
+  it('keeps Unknown wording apart once a check ran: auth not reported, last check shown', async () => {
+    const { adapter } = fakeHttp({ '/providers': [
+      { id: 'claude-code', name: 'claude-code', kind: 'agent', availability: 'AVAILABLE', auth: 'UNKNOWN', checkedAt: new Date(Date.now() - 2 * 3600_000).toISOString(), lastSuccessAt: null, lastFailureAt: null, limitations: [] },
+    ] });
+    renderApp(adapter, '/providers');
+    const card = await waitFor(() => { const el = document.querySelector('[data-provider="claude-code"]'); if (!el) throw new Error('card not rendered'); return el as HTMLElement; });
+    expect(within(card).getByText('Not reported')).toBeInTheDocument();
+    expect(within(card).getByText('2 h ago')).toBeInTheDocument();
+    expect(within(card).queryByText('Not checked')).toBeNull();
+  });
+});
+
+describe('settings', () => {
+  it('says what the interaction model means instead of showing the raw runtime value alone', async () => {
+    renderApp(new DemoRuntimeAdapter(), '/settings');
+    const box = await screen.findByTestId('interaction-model');
+    await waitFor(() => expect(box).toHaveTextContent('You drive, agents run in the sandbox'));
+    expect(box).toHaveTextContent('confined in the Bootstrap sandbox');
+    expect(box).toHaveTextContent('CLI_FIRST');
+    expect(screen.queryByText('open')).toBeNull();
+  });
 });
 
 describe('tasks interactions', () => {

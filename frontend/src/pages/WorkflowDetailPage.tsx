@@ -6,7 +6,7 @@ import { Resource } from '../components/shared/Resource';
 import { StatusBadge } from '../components/shared/StatusBadge';
 import { EmptyState } from '../components/shared/states';
 import { StageGraph } from '../components/workflows/StageGraph';
-import { AgentMatrix, DefinitionPanel, RunEvents, RunTasks, ValidationList, runEvents } from '../components/workflows/RunPanels';
+import { AgentMatrix, DefinitionPanel, RunEventsPanel, RunTasks, ValidationList } from '../components/workflows/RunPanels';
 import { runHref, validTraceId } from '../components/control/trace';
 import { dateTime, relativeTime } from '../utils/format';
 
@@ -26,7 +26,6 @@ function RunPage({ runId }: { runId: string }) {
   const navigate = useNavigate();
   const runs = useResource(selectors.workflows);
   const tasks = useResource(selectors.tasks);
-  const activity = useResource(selectors.activity);
   const approvals = useResource(selectors.approvals);
   return (
     <Resource state={runs} label="Loading workflow run">
@@ -34,7 +33,6 @@ function RunPage({ runId }: { runId: string }) {
         const run = list.find((r) => r.id === runId);
         if (!run) return <Card><EmptyState title="Workflow run not found">No run with id <code className="font-mono">{runId}</code> was returned by the runtime. <Link to="/workflows" className="text-primary hover:underline">Back to workflows</Link></EmptyState></Card>;
         const runTasks = (tasks.data ?? []).filter((t) => t.workflowRunId === run.id);
-        const events = runEvents(run, tasks.data ?? [], activity.data ?? []);
         const stage = run.stages.find((s) => s.key === run.currentStage);
         return (
           <div className="space-y-5" data-testid="workflow-detail">
@@ -87,7 +85,7 @@ function RunPage({ runId }: { runId: string }) {
                 {tasks.status === 'error' ? <p className="text-[13px] text-muted">Tasks unavailable.</p> : <RunTasks run={run} tasks={tasks.data ?? []} />}
               </Card>
               <Card title="Execution events" bodyClassName="">
-                <div className={activity.status === 'success' && events.length ? '' : 'p-4'}><RunEvents status={activity.status} events={events} /></div>
+                <RunEventsPanel run={run} />
               </Card>
             </div>
           </div>

@@ -172,7 +172,23 @@ function providers(rt) {
   const persisted = Object.fromEntries(rt.state.list('providers').map((p) => [p.id, p]));
   const missions = (() => { try { return rt.missions.list(); } catch { return []; } })();
   const active = (id) => missions.filter((m) => m.provider === id && /RUNNING|STARTING|WAITING/.test(String(m.status))).length;
-  const lastCheck = (h) => (h?.at ? `Status from the last "bootstrap provider check" at ${h.at}.` : 'Never checked: run "bootstrap provider check" in a terminal.');
+  // Last recorded call per provider, from the usage ledger (one entry per AI call or agent mission).
+  // It is history, not a probe: a call that worked yesterday says nothing certain about today.
+  const runs = {};
+  try {
+    for (const u of rt.state.list('usage')) {
+      if (typeof u.provider !== 'string' || typeof u.at !== 'string') continue;
+      const r = runs[u.provider] ??= { lastSuccessAt: null, lastFailureAt: null };
+      const k = u.outcome === 'success' ? 'lastSuccessAt' : 'lastFailureAt';
+      if (!r[k] || u.at > r[k]) r[k] = u.at;
+    }
+  } catch { /* ledger unreadable: no history shown */ }
+  const history = (id) => ({ checkedAt: null, lastSuccessAt: runs[id]?.lastSuccessAt ?? null, lastFailureAt: runs[id]?.lastFailureAt ?? null });
+  const lastCheck = (h, id) => {
+    if (h?.at) return `Status from the last "bootstrap provider check" at ${h.at}.`;
+    const ok = runs[id]?.lastSuccessAt;
+    return ok ? `Not checked yet: run "bootstrap provider check" in a terminal. Its last recorded call succeeded at ${ok}.` : 'Not checked yet: run "bootstrap provider check" in a terminal.';
+  };
   const out = [];
   for (const [id, p] of rt.aiProviders) {
     const h = persisted[id]?.health;
@@ -181,7 +197,7 @@ function providers(rt) {
     out.push({ id, name: id, kind: 'ai', availability, version: null,
       auth: !p.remote ? 'NOT_REQUIRED' : h && /HEALTHY|DEGRADED/.test(h.status) ? 'AUTHENTICATED' : 'UNKNOWN',
       capabilities: Object.entries(p.capabilities?.() ?? {}).filter(([, v]) => v).map(([k]) => k),
-      selectionPolicy: null, activeMissions: null, limitations: [lastCheck(h)] });
+      selectionPolicy: null, activeMissions: null, ...history(id), checkedAt: h?.at ?? null, limitations: [lastCheck(h, id)] });
   }
   for (const [id, p] of rt.agentProviders) {
     const h = persisted[id]?.health;
@@ -191,7 +207,7 @@ function providers(rt) {
       version: h?.status === 'AVAILABLE' && typeof h.detail === 'string' ? h.detail.split(';')[0].slice(0, 80) : null,
       auth: h?.status === 'NOT_AUTHENTICATED' ? 'NOT_AUTHENTICATED' : 'UNKNOWN',
       capabilities: Object.entries(caps).filter(([, v]) => v?.supported).map(([k]) => k),
-      selectionPolicy: null, activeMissions: active(id), limitations: [lastCheck(h)] });
+      selectionPolicy: null, activeMissions: active(id), ...history(id), checkedAt: h?.at ?? null, limitations: [lastCheck(h, id)] });
   }
   return out;
 }
@@ -332,10 +348,18 @@ export const LISTS = {
   },
   '/activity': {
     // Newest first, then id descending. Pages over the newest PAGING.maxActivityScan audit entries.
-    tag: 'e', dirs: [-1, -1], key: (e) => [str0(e.at), str0(e.id)],
-    load: (rt) => {
-      const rows = rt.audit.read();
-      return { rows: rows.length > PAGING.maxActivityScan ? rows.slice(-PAGING.maxActivityScan) : rows, truncated: rows.length > PAGING.maxActivityScan, view: activityView };
+    // ?run=ID keeps the events of one workflow run: those naming the run or one of its tasks in any
+    // subject field (id, taskId, runId, missionId, approvalId), so a run's history is complete and
+    // paged on the server instead of picked out of the newest events of the whole runtime.
+    tag: 'e', dirs: [-1, -1], key: (e) => [str0(e.at), str0(e.id)], scopes: ['run'],
+    load: (rt, query) => {
+      const all = rt.audit.read();
+      let rows = all.length > PAGING.maxActivityScan ? all.slice(-PAGING.maxActivityScan) : all;
+      if (query?.run) {
+        const ids = new Set([query.run, ...rt.tasks.list().filter((t) => t.workflowRunId === query.run).map((t) => t.id)]);
+        rows = rows.filter((e) => { const d = e?.data && typeof e.data === 'object' ? e.data : {}; return SUBJECT_KEYS.some((k) => typeof d[k] === 'string' && ids.has(d[k])); });
+      }
+      return { rows, truncated: all.length > PAGING.maxActivityScan, view: activityView };
     },
   },
 };
@@ -367,9 +391,12 @@ export function createCursorCodec(key = randomBytes(32)) {
   };
 }
 
+/** Ids accepted as a list scope (?run=): the id alphabet of the web interface, bounded. */
+const SCOPE_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+
 /** Strict query validation for a list endpoint. Unknown, repeated or out-of-range parameters are refused. */
 export function parseListQuery(spec, searchParams) {
-  const allowed = new Set(['limit', 'cursor', ...(spec.statuses ? ['status'] : [])]);
+  const allowed = new Set(['limit', 'cursor', ...(spec.statuses ? ['status'] : []), ...(spec.scopes ?? [])]);
   const seen = new Set();
   for (const name of searchParams.keys()) {
     if (!allowed.has(name)) throw new PagingError(`Unknown query parameter. Allowed: ${[...allowed].join(', ')}.`);
@@ -388,14 +415,20 @@ export function parseListQuery(spec, searchParams) {
     if (parts.length > spec.statuses.length || !parts.every((x) => spec.statuses.includes(x))) throw new PagingError(`status must be a comma separated list of: ${spec.statuses.join(', ')}.`);
     statuses = [...new Set(parts)].sort();
   }
+  let run = null;
+  if (searchParams.has('run')) {
+    run = searchParams.get('run');
+    if (!SCOPE_ID.test(run)) throw new PagingError('run must be a workflow run id.');
+  }
   const cursor = searchParams.has('cursor') ? searchParams.get('cursor') : null;
   if (cursor !== null && cursor.length === 0) throw new PagingError('The cursor is malformed.');
-  return { limit, statuses, cursor };
+  return { limit, statuses, cursor, run };
 }
 
 /** One page of a list. Pure over the loaded rows: views are built only for the returned slice. */
 export function pageOf(spec, loaded, query, codec) {
-  const filter = query.statuses ? query.statuses.join(',') : '';
+  // The filter is bound into the cursor: a cursor of one status set or run never pages another.
+  const filter = [query.statuses ? query.statuses.join(',') : '', query.run ? `run=${query.run}` : ''].filter(Boolean).join(';');
   const cmp = tupleCmp(spec.dirs);
   const counts = spec.statuses ? Object.fromEntries(spec.statuses.map((s) => [s, 0])) : null;
   if (counts) for (const r of loaded.rows) if (Object.hasOwn(counts, spec.status(r))) counts[spec.status(r)]++;
@@ -1041,7 +1074,7 @@ export function createApiServer({ root, env = process.env, token, allowedHosts =
       }
       if (!list) return send(res, 200, redact(route(rt), { env }));
       let body;
-      try { body = pageOf(list, list.load(rt), query, codec); } catch (e) { if (e instanceof PagingError) return fail(res, 400, 'VALIDATION', e.message); throw e; }
+      try { body = pageOf(list, list.load(rt, query), query, codec); } catch (e) { if (e instanceof PagingError) return fail(res, 400, 'VALIDATION', e.message); throw e; }
       // Items are redacted; the page block is built by the server (counts and an opaque cursor), so
       // the cursor is never mangled by the redaction patterns.
       return send(res, 200, { items: redact(body.items, { env }), page: body.page });

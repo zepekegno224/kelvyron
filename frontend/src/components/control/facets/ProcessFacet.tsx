@@ -5,7 +5,7 @@ import { selectors, useResource } from '../../../hooks/useResource';
 import { pagedSelectors, usePaged } from '../../../hooks/usePaged';
 import { StatusBadge } from '../../shared/StatusBadge';
 import { ErrorState, Loading } from '../../shared/states';
-import { AgentMatrix, DefinitionPanel, RunEvents, ValidationList, runEvents } from '../../workflows/RunPanels';
+import { AgentMatrix, DefinitionPanel, RunEventsPanel, ValidationList } from '../../workflows/RunPanels';
 import { ProcessScene, fitProcessLayout, processFocusRect, processMini, type DeliverableMark, type ProcessMode } from '../ProcessCanvas';
 import { Viewport } from '../room/Viewport';
 import { CanvasNotice, CanvasSkeleton, ContextLine, ProcessText, SlideOver, TextSurface, useRoom } from '../room/RoomUi';
@@ -143,15 +143,13 @@ function Section({ title, meta, children }: { title: string; meta?: string; chil
 }
 
 function RunDetails({ run, tasks, trace, onSelectAgent }: { run: WorkflowRun; tasks: Task[]; trace: Trace; onSelectAgent: (id: string) => void }) {
-  const activity = useResource(selectors.activity);
-  const events = useMemo(() => runEvents(run, tasks, activity.data ?? []), [run, tasks, activity.data]);
   return (
     <div>
       <Section title="Agents across the process" meta={`${new Set(run.stages.flatMap((s) => s.agents)).size} agents`}>
         <AgentMatrix run={run} tasks={tasks} onSelectAgent={onSelectAgent} selectedAgent={trace.agent ?? null} />
       </Section>
       <Section title="Validation results" meta={run.validation.length ? `${run.validation.length}` : 'none yet'}><ValidationList run={run} /></Section>
-      <Section title="Execution events" meta={activity.status === 'success' ? `${events.length}` : undefined}><RunEvents status={activity.status} events={events} /></Section>
+      <Section title="Execution events"><div className="-mx-1 overflow-hidden rounded-md border border-[var(--cr-line)]"><RunEventsPanel run={run} pageSize={10} /></div></Section>
       <Section title="Process template" meta={run.workflowId}><DefinitionPanel run={run} /></Section>
       <p className="pt-2 text-xs"><Link to={`/workflows/${encodeURIComponent(run.id)}`} className="text-[var(--cr-accent)] underline-offset-2 hover:underline">Stage graph, timeline and every task on the run page</Link></p>
     </div>
