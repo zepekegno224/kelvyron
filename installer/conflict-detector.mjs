@@ -3,10 +3,14 @@
 // Inspects target files before any change: existence, ownership (KELVYRON block or user content),
 // parse validity and conflicts with the planned strategy.
 import { existsSync, readFileSync, statSync } from 'node:fs';
-import { BLOCK_BEGIN } from './manifest.mjs';
+import { createHash } from 'node:crypto';
+import { hasBlock } from './manifest.mjs';
 import { readWorkspaceText } from '../runtime/core/util/fs.mjs';
 
-export function inspectTarget(path, strategy, ourContent) {
+// installedSha: the hash this installer recorded for the file in the protected install manifest.
+// A file still equal to it was written by KELVYRON and not changed since: it is updated (after a
+// backup). Any other existing file is left alone and reported.
+export function inspectTarget(path, strategy, ourContent, { installedSha = null } = {}) {
   if (!existsSync(path)) return { exists: false, owner: null, conflict: null, action: 'create' };
   const st = statSync(path);
   if (!st.isFile()) return { exists: true, owner: 'user', conflict: 'target exists and is not a regular file', action: 'skip' };
@@ -14,7 +18,7 @@ export function inspectTarget(path, strategy, ourContent) {
   if (text === undefined) return { exists: false, owner: null, conflict: null, action: 'create' };
   if (strategy === 'append-block') {
     const kind = path.endsWith('.md') ? 'md' : 'sh';
-    if (text.includes(BLOCK_BEGIN(kind))) return { exists: true, owner: 'mixed', conflict: null, action: text.includes(ourContent.trim()) ? 'none' : 'update-block' };
+    if (hasBlock(text, kind)) return { exists: true, owner: 'mixed', conflict: null, action: text.includes(ourContent.trim()) ? 'none' : 'update-block' };
     return { exists: true, owner: 'user', conflict: null, action: 'append-block' };
   }
   if (strategy === 'merge-json') {
@@ -23,6 +27,7 @@ export function inspectTarget(path, strategy, ourContent) {
   }
   if (strategy === 'create' || strategy === 'chain-hook') {
     if (text === ourContent) return { exists: true, owner: 'bootstrap', conflict: null, action: 'none' };
+    if (installedSha && createHash('sha256').update(text).digest('hex') === installedSha) return { exists: true, owner: 'bootstrap', conflict: null, action: 'update' };
     return { exists: true, owner: 'user', conflict: strategy === 'chain-hook' ? 'an existing hook is present; KELVYRON will not replace it (see manual chaining instructions)' : 'a different file already exists; KELVYRON will not overwrite it', action: 'skip' };
   }
   return { exists: true, owner: 'user', conflict: `unknown strategy ${strategy}`, action: 'skip' };

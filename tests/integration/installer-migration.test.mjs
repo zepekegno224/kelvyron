@@ -82,6 +82,64 @@ test('installer: the skill installed under its former name is replaced by the ke
   }
 });
 
+test('installer: an installation from before the rename is updated (block under the former markers, unchanged hook and skill); a file changed since is kept and reported', async () => {
+  for (const changed of [false, true]) {
+    const s = await workspace();
+    try {
+      const HOOK = '.git/hooks/pre-push'; const SKILL = '.claude/skills/kelvyron/SKILL.md';
+      const oldHook = '#!/bin/sh\n# Bootstrap Orchestrator pre-push hook\nexec node "/old/hooks/orchestrator-guard.mjs" pre-push "$@"\n';
+      const oldSkill = '---\nname: kelvyron\n---\nold text\n';
+      const oldBlock = '<!-- BEGIN BOOTSTRAP ORCHESTRATOR (managed block) -->\n## Bootstrap Orchestrator\n\nold block\n<!-- END BOOTSTRAP ORCHESTRATOR -->\n';
+      writeTree(s.dir, { [SKILL]: oldSkill, 'CLAUDE.md': `# My rules\n\nAlways use tabs.\n\n${oldBlock}` });
+      writeFileSync(join(s.dir, HOOK), oldHook); chmodSync(join(s.dir, HOOK), 0o755);
+      // As the installation before the rename recorded it, in the protected manifest.
+      writeManifest(s.rt.paths.installManifest, { bootstrapVersion: '2.1.0', installedAt: 'x', files: [
+        { path: HOOK, strategy: 'chain-hook', sha256: sha256(oldHook), backup: null },
+        { path: SKILL, strategy: 'create', sha256: sha256(oldSkill), backup: null },
+      ] });
+      if (changed) { writeFileSync(join(s.dir, HOOK), `${oldHook}echo mine\n`); writeFileSync(join(s.dir, SKILL), `${oldSkill}my notes\n`); }
+      const inst = new Installer(s.rt);
+      const byPath = Object.fromEntries(inst.plan({ claudeCode: true, gitHooks: true }).items.map((i) => [i.path, i]));
+      assert.equal(byPath['CLAUDE.md'].action, 'update-block', 'the block under the former markers is ours');
+      assert.equal(byPath[HOOK].action, changed ? 'skip' : 'update');
+      assert.equal(byPath[SKILL].action, changed ? 'skip' : 'update');
+      if (changed) assert.ok(byPath[HOOK].conflict && byPath[SKILL].conflict, 'a changed file is reported');
+      s.rt.approvals.request({ action: 'install.apply', target: `workspace:${s.dir}` }); s.rt.approvals.request({ action: 'git.hooks.install', target: `workspace:${s.dir}` }); grantAll(s.rt);
+      const r = inst.apply({ claudeCode: true, gitHooks: true });
+      const claude = read(s.dir, 'CLAUDE.md');
+      assert.ok(claude.startsWith('# My rules\n\nAlways use tabs.'), 'user content preserved');
+      assert.match(claude, /BEGIN KELVYRON \(managed block\)/); assert.doesNotMatch(claude, /BOOTSTRAP ORCHESTRATOR|old block/);
+      if (changed) {
+        assert.equal(read(s.dir, HOOK), `${oldHook}echo mine\n`, 'a changed hook is never overwritten');
+        assert.equal(read(s.dir, SKILL), `${oldSkill}my notes\n`, 'a changed skill is never overwritten');
+      } else {
+        assert.match(read(s.dir, HOOK), /KELVYRON pre-push hook/); assert.doesNotMatch(read(s.dir, HOOK), /\/old\//);
+        assert.match(read(s.dir, SKILL), /^name: kelvyron$/m); assert.doesNotMatch(read(s.dir, SKILL), /old text/);
+        assert.equal(readFileSync(join(r.backupDir, HOOK), 'utf8'), oldHook, 'backed up first');
+        assert.equal(r.verification.status, 'PASS', JSON.stringify(r.verification));
+      }
+      // Uninstall removes the block whatever its markers were.
+      s.rt.approvals.request({ action: 'install.uninstall', target: `workspace:${s.dir}` }); grantAll(s.rt);
+      inst.uninstall();
+      assert.equal(read(s.dir, 'CLAUDE.md'), '# My rules\n\nAlways use tabs.\n');
+    } finally { s.cleanup(); }
+  }
+});
+
+test('installer: uninstall removes a block left under the former markers', async () => {
+  const s = await workspace();
+  try {
+    const oldBlock = '<!-- BEGIN BOOTSTRAP ORCHESTRATOR (managed block) -->\nold\n<!-- END BOOTSTRAP ORCHESTRATOR -->\n';
+    writeTree(s.dir, { 'CLAUDE.md': `# My rules\n\nAlways use tabs.\n\n${oldBlock}` });
+    writeManifest(s.rt.paths.installManifest, { bootstrapVersion: '2.1.0', installedAt: 'x', files: [{ path: 'CLAUDE.md', strategy: 'append-block', sha256: 'x', backup: null }] });
+    const inst = new Installer(s.rt);
+    assert.equal(inst.verify().status, 'PASS', 'the former block counts as the KELVYRON block');
+    s.rt.approvals.request({ action: 'install.uninstall', target: `workspace:${s.dir}` }); grantAll(s.rt);
+    inst.uninstall();
+    assert.equal(read(s.dir, 'CLAUDE.md'), '# My rules\n\nAlways use tabs.\n');
+  } finally { s.cleanup(); }
+});
+
 test('installer: requires approval, preserves existing configuration, is idempotent and reversible', async () => {
   const s = await workspace();
   try {
@@ -94,8 +152,8 @@ test('installer: requires approval, preserves existing configuration, is idempot
     assert.equal(r.verification.status, 'PASS', JSON.stringify(r.verification));
     const claude = read(s.dir, 'CLAUDE.md');
     assert.ok(claude.startsWith('# My rules\n\nAlways use tabs.'), 'user content preserved first');
-    assert.match(claude, /BEGIN BOOTSTRAP ORCHESTRATOR/);
-    assert.match(read(s.dir, 'AGENTS.md'), /Keep it simple[\s\S]*BEGIN BOOTSTRAP/);
+    assert.match(claude, /BEGIN KELVYRON \(managed block\)/);
+    assert.match(read(s.dir, 'AGENTS.md'), /Keep it simple[\s\S]*BEGIN KELVYRON/);
     const settings = JSON.parse(read(s.dir, '.claude/settings.json'));
     assert.deepEqual(settings.permissions, { allow: ['Bash(npm test)'] });
     assert.equal(settings.hooks.PreToolUse.length, 2);
@@ -109,7 +167,7 @@ test('installer: requires approval, preserves existing configuration, is idempot
     s.rt.approvals.request({ action: 'install.apply', target: `workspace:${s.dir}` }); s.rt.approvals.request({ action: 'git.hooks.install', target: `workspace:${s.dir}` }); grantAll(s.rt);
     const again = inst.apply({ claudeCode: true, codex: true, gitHooks: true });
     assert.equal(again.applied.length, 0);
-    assert.equal((read(s.dir, 'CLAUDE.md').match(/BEGIN BOOTSTRAP/g) ?? []).length, 1);
+    assert.equal((read(s.dir, 'CLAUDE.md').match(/BEGIN KELVYRON/g) ?? []).length, 1);
     // uninstall
     s.rt.approvals.request({ action: 'install.uninstall', target: `workspace:${s.dir}` }); grantAll(s.rt);
     const u = inst.uninstall();

@@ -11,4 +11,5 @@ First public release of the KELVYRON Community Edition, under the GNU AGPL, vers
 - Web UI: passkey sign-in, approvals, tasks and missions, agent questions, several projects, usage of every project, session expiry leading to sign-in.
 - Environment variables `KELVYRON_*` (`KELVYRON_HOME` and the others); the former names `BOOTSTRAP_*` are still read, and an agent session is recognized under either name.
 - Folders `~/.kelvyron` and `.kelvyron/` for new installations and new projects; an existing `~/.bootstrap` and the `.bootstrap/` of an existing project keep being used, and every protection covers both names (docs/security.md, "Folder names").
+- The web UI service is `kelvyron-web.service`: the installer stops and replaces the `bootstrap-web.service` it wrote before. Files it installed before the rename (launchers, the service, managed blocks, git hooks, the skill) are recognized and updated when unchanged since; files changed since are left alone and reported.
 - CLI `kelvyron`; `bootstrap`, its former name, is the same command. Messages, help and documentation name `kelvyron`; the guard recognizes both names.

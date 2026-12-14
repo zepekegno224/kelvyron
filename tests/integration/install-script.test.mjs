@@ -37,13 +37,13 @@ test('installer: install merges the config with a backup, writes launcher and un
     assert.equal(statSync(join(t.home, '.bootstrap', 'config.json')).mode & 0o777, 0o600);
     assert.equal(backups(t.home).length, 1);
     const launcher = readFileSync(join(t.home, '.local', 'bin', 'kelvyron'), 'utf8');
-    assert.match(launcher, /Installed by Bootstrap Orchestrator/); assert.ok(launcher.includes(join(REPO, 'runtime', 'cli', 'index.mjs')));
+    assert.match(launcher, /Installed by KELVYRON/); assert.ok(launcher.includes(join(REPO, 'runtime', 'cli', 'index.mjs')));
     const v = spawnSync(join(t.home, '.local', 'bin', 'kelvyron'), ['version'], { env: t.env, encoding: 'utf8' });
     assert.equal(v.stdout.trim(), 'kelvyron 0.1.0');
     // The same CLI under its former name.
     const alias = spawnSync(join(t.home, '.local', 'bin', 'bootstrap'), ['version'], { env: t.env, encoding: 'utf8' });
     assert.equal(alias.stdout.trim(), 'kelvyron 0.1.0');
-    const unit = readFileSync(join(t.home, '.config', 'systemd', 'user', 'bootstrap-web.service'), 'utf8');
+    const unit = readFileSync(join(t.home, '.config', 'systemd', 'user', 'kelvyron-web.service'), 'utf8');
     assert.match(unit, new RegExp(`^WorkingDirectory=${join(t.home, 'proj')}$`, 'm')); assert.match(unit, new RegExp(`serve --port ${PORT}$`, 'm')); assert.match(unit, /^Restart=on-failure$/m);
     assert.ok(existsSync(join(t.home, 'proj', '.kelvyron')), 'project initialized');
     // Second run: nothing changes, no new backup.
@@ -54,12 +54,41 @@ test('installer: install merges the config with a backup, writes launcher and un
   } finally { t.cleanup(); }
 });
 
+test('installer: what it installed before the rename (bootstrap-web.service, launchers with the former marker) is replaced; what someone else wrote is not', () => {
+  const t = setup();
+  try {
+    const OLD = '# Installed by Bootstrap Orchestrator scripts/install.mjs';
+    const units = join(t.home, '.config', 'systemd', 'user'); mkdirSync(units, { recursive: true });
+    writeFileSync(join(units, 'bootstrap-web.service'), `${OLD}\n[Unit]\nDescription=old\n`);
+    mkdirSync(join(t.home, '.local', 'bin'), { recursive: true });
+    writeFileSync(join(t.home, '.local', 'bin', 'bootstrap'), `#!/bin/sh\n${OLD}\nexec old "$@"\n`);
+    const r = t.run('--yes', '--no-build', '--port', PORT);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.match(r.stdout, /stopped and removed bootstrap-web\.service/);
+    assert.ok(!existsSync(join(units, 'bootstrap-web.service')), 'the former service is gone');
+    assert.match(readFileSync(join(units, 'kelvyron-web.service'), 'utf8'), /^# Installed by KELVYRON scripts\/install\.mjs$/m);
+    const alias = readFileSync(join(t.home, '.local', 'bin', 'bootstrap'), 'utf8');
+    assert.match(alias, /Installed by KELVYRON/); assert.ok(alias.includes(join(REPO, 'runtime', 'cli', 'index.mjs')), 'the former launcher is updated');
+    // A unit under the former name that this installer did not write is never touched.
+    writeFileSync(join(units, 'bootstrap-web.service'), '[Unit]\nDescription=mine\n');
+    const r2 = t.run('--yes', '--no-build', '--port', PORT);
+    assert.equal(r2.status, 0, r2.stdout + r2.stderr);
+    assert.equal(readFileSync(join(units, 'bootstrap-web.service'), 'utf8'), '[Unit]\nDescription=mine\n');
+    assert.match(r2.stdout, /bootstrap-web\.service: not written by this installer; left untouched/);
+    // Uninstall removes what it wrote under either name, and only that.
+    const u = t.run('--uninstall');
+    assert.equal(u.status, 0, u.stdout + u.stderr);
+    assert.ok(!existsSync(join(units, 'kelvyron-web.service')));
+    assert.ok(existsSync(join(units, 'bootstrap-web.service')), 'a foreign unit stays');
+  } finally { t.cleanup(); }
+});
+
 test('installer: without --project the service has no project of its own and serves every registered one', () => {
   const t = setup();
   try {
     const r = t.run('--yes', '--no-build', '--port', PORT);
     assert.equal(r.status, 0, r.stdout + r.stderr);
-    const unit = readFileSync(join(t.home, '.config', 'systemd', 'user', 'bootstrap-web.service'), 'utf8');
+    const unit = readFileSync(join(t.home, '.config', 'systemd', 'user', 'kelvyron-web.service'), 'utf8');
     assert.match(unit, new RegExp(`^WorkingDirectory=${t.home}$`, 'm'));
     assert.match(unit, new RegExp(`serve --port ${PORT} --no-project$`, 'm'));
     assert.match(r.stdout, /serves every registered project/);
@@ -80,7 +109,7 @@ test('installer: on macOS it says first what will not work (agent missions, the 
     assert.doesNotMatch(r.stdout, /Install the "bubblewrap" package|Codex nested sandbox/);
     assert.ok(existsSync(join(t.home, '.local', 'bin', 'kelvyron')), 'the command is installed');
     assert.ok(existsSync(join(t.home, '.local', 'bin', 'bootstrap')), 'and its former name');
-    assert.ok(!existsSync(join(t.home, '.config', 'systemd', 'user', 'bootstrap-web.service')), 'no systemd unit');
+    assert.ok(!existsSync(join(t.home, '.config', 'systemd', 'user', 'kelvyron-web.service')), 'no systemd unit');
   } finally { t.cleanup(); }
 });
 
@@ -132,7 +161,7 @@ test('installer: daemon mode is only configured when the daemon is installed; un
     assert.equal(u.status, 0, u.stdout + u.stderr);
     assert.ok(!existsSync(join(t.home, '.local', 'bin', 'bootstrap')));
     assert.ok(!existsSync(join(t.home, '.local', 'bin', 'kelvyron')));
-    assert.ok(!existsSync(join(t.home, '.config', 'systemd', 'user', 'bootstrap-web.service')));
+    assert.ok(!existsSync(join(t.home, '.config', 'systemd', 'user', 'kelvyron-web.service')));
     assert.ok(existsSync(join(t.home, '.bootstrap', 'config.json')), 'global config kept');
     assert.ok(existsSync(join(t.home, 'proj', '.kelvyron')), 'project kept');
   } finally { t.cleanup(); }

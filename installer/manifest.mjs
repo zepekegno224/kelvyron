@@ -6,8 +6,21 @@ import { assertValid } from '../runtime/core/util/schema.mjs';
 import { loadSchema } from '../runtime/core/util/schemas.mjs';
 import { now } from '../runtime/core/util/ids.mjs';
 
-export const BLOCK_BEGIN = (kind) => (kind === 'md' ? '<!-- BEGIN BOOTSTRAP ORCHESTRATOR (managed block) -->' : '# BEGIN BOOTSTRAP ORCHESTRATOR (managed block)');
-export const BLOCK_END = (kind) => (kind === 'md' ? '<!-- END BOOTSTRAP ORCHESTRATOR -->' : '# END BOOTSTRAP ORCHESTRATOR');
+export const BLOCK_BEGIN = (kind) => (kind === 'md' ? '<!-- BEGIN KELVYRON (managed block) -->' : '# BEGIN KELVYRON (managed block)');
+export const BLOCK_END = (kind) => (kind === 'md' ? '<!-- END KELVYRON -->' : '# END KELVYRON');
+// The markers written before the rename: a block between them is still ours (updated, or removed on uninstall).
+export const LEGACY_BLOCK_BEGIN = (kind) => (kind === 'md' ? '<!-- BEGIN BOOTSTRAP ORCHESTRATOR (managed block) -->' : '# BEGIN BOOTSTRAP ORCHESTRATOR (managed block)');
+export const LEGACY_BLOCK_END = (kind) => (kind === 'md' ? '<!-- END BOOTSTRAP ORCHESTRATOR -->' : '# END BOOTSTRAP ORCHESTRATOR');
+
+/** Where the managed block is in `text`, under the current markers or the former ones: { start, end } (end excluded), or null. */
+export function findBlock(text, kind) {
+  for (const [begin, end] of [[BLOCK_BEGIN(kind), BLOCK_END(kind)], [LEGACY_BLOCK_BEGIN(kind), LEGACY_BLOCK_END(kind)]]) {
+    const b = text.indexOf(begin); const e = text.indexOf(end);
+    if (b >= 0 && e > b) return { start: b, end: e + end.length };
+  }
+  return null;
+}
+export const hasBlock = (text, kind) => text.includes(BLOCK_BEGIN(kind)) || text.includes(LEGACY_BLOCK_BEGIN(kind));
 
 export function readManifest(file) {
   const m = readJson(file, null);

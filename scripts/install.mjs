@@ -38,8 +38,13 @@ import { globalHome } from '../runtime/core/paths.mjs';
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const CLI = join(REPO, 'runtime', 'cli', 'index.mjs');
 // Kept as written: it is how existing installs are recognized. Renaming it would make the installer treat them as foreign.
-const MARKER = '# Installed by Bootstrap Orchestrator scripts/install.mjs';
-const UNIT = 'bootstrap-web.service';
+const MARKER = '# Installed by KELVYRON scripts/install.mjs';
+// The marker written before the rename: a file carrying it is also this installer's (updated, removed on uninstall).
+const LEGACY_MARKER = '# Installed by Bootstrap Orchestrator scripts/install.mjs';
+const ours = (text) => text.includes(MARKER) || text.includes(LEGACY_MARKER);
+const UNIT = 'kelvyron-web.service';
+// The service under its former name: replaced by kelvyron-web.service when this installer wrote it.
+const LEGACY_UNIT = 'bootstrap-web.service';
 const AGENT_ENV = ['KELVYRON_SANDBOX', 'BOOTSTRAP_SANDBOX', 'CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'KELVYRON_MISSION_ID', 'BOOTSTRAP_MISSION_ID', 'KELVYRON_AGENT_SESSION', 'BOOTSTRAP_AGENT_SESSION', 'CODEX_SANDBOX', 'CODEX_THREAD_ID'];
 
 const argv = process.argv.slice(2);
@@ -64,6 +69,7 @@ const LAUNCHER = join(BIN_DIR, 'kelvyron');
 const ALIAS = join(BIN_DIR, 'bootstrap');
 const UNIT_DIR = join(process.env.XDG_CONFIG_HOME || join(HOME, '.config'), 'systemd', 'user');
 const UNIT_FILE = join(UNIT_DIR, UNIT);
+const LEGACY_UNIT_FILE = join(UNIT_DIR, LEGACY_UNIT);
 const PORT = Number(opt('--port', '7878'));
 const DRY = has('--dry-run');
 const YES = has('--yes');
@@ -216,7 +222,7 @@ function installLauncher(file, { required }) {
   let state = 'missing';
   if (existsSync(file)) {
     const cur = readFileSync(file, 'utf8');
-    state = cur === want ? 'current' : cur.includes(MARKER) ? 'ours-old' : 'foreign';
+    state = cur === want ? 'current' : ours(cur) ? 'ours-old' : 'foreign';
   }
   if (state === 'current') report('ok', file);
   else if (state === 'foreign' && !has('--force')) report(required ? 'bad' : 'warn', file, 'a file not written by this installer is already there; it is left untouched (move it away, or use --bin-dir DIR, or --force to replace it with a backup)');
@@ -389,6 +395,21 @@ TimeoutStopSec=20
 WantedBy=default.target
 `;
 }
+// The service installed before the rename (bootstrap-web.service): stopped, disabled and removed when
+// this installer wrote it, so the new one can take its port. A unit someone else wrote is left alone.
+// Returns false when the install must stop.
+function replaceLegacyUnit() {
+  if (!existsSync(LEGACY_UNIT_FILE)) return true;
+  if (!ours(readFileSync(LEGACY_UNIT_FILE, 'utf8'))) { report('warn', LEGACY_UNIT_FILE, 'not written by this installer; left untouched (stop it yourself if it uses the same port)'); return true; }
+  if (CHECK) { report('warn', LEGACY_UNIT_FILE, `the service under its former name; the installer replaces it with ${UNIT}`); return true; }
+  if (DRY) { report('info', `would stop, disable and remove ${LEGACY_UNIT}, replaced by ${UNIT}`); return true; }
+  const r = systemctl('disable', '--now', LEGACY_UNIT);
+  if (r.status !== 0) { report('bad', `systemctl --user disable --now ${LEGACY_UNIT}`, (r.stderr || '').trim()); return false; }
+  unlinkSync(LEGACY_UNIT_FILE); systemctl('daemon-reload');
+  report('ok', `stopped and removed ${LEGACY_UNIT}`, `replaced by ${UNIT}`);
+  return true;
+}
+
 async function service() {
   section('6. Web UI service');
   if (!LINUX) { report('info', `no service on ${OS_NAME}`, `start it by hand: kelvyron serve --no-project --port ${PORT}`); return null; }
@@ -408,7 +429,8 @@ async function service() {
   }
   const want = unitText(project);
   const cur = existsSync(UNIT_FILE) ? readFileSync(UNIT_FILE, 'utf8') : null;
-  if (cur && !cur.includes(MARKER) && !has('--force')) { report('bad', UNIT_FILE, 'exists and was not written by this installer; left untouched'); return null; }
+  if (cur && !ours(cur) && !has('--force')) { report('bad', UNIT_FILE, 'exists and was not written by this installer; left untouched'); return null; }
+  if (!replaceLegacyUnit()) return null;
   const active = !NO_SYSTEMCTL && run('systemctl', ['--user', 'is-active', UNIT]).stdout.trim() === 'active';
   if (CHECK) {
     report(cur === want ? 'ok' : 'warn', UNIT_FILE, cur === want ? serves() : cur ? 'out of date (re-run the installer)' : 'not installed');
@@ -432,7 +454,7 @@ async function service() {
   // Restart (not just start) so an update of the code or the config is picked up.
   const r = systemctl('restart', UNIT);
   if (r.status !== 0) { report('bad', `systemctl --user restart ${UNIT}`, (r.stderr || '').trim()); return null; }
-  report('ok', `service ${UNIT} enabled and (re)started`, 'starts at login, restarts on failure; logs: journalctl --user -u bootstrap-web -f');
+  report('ok', `service ${UNIT} enabled and (re)started`, 'starts at login, restarts on failure; logs: journalctl --user -u kelvyron-web -f');
   if (!project) report('info', 'projects', 'add one with "kelvyron init" in its folder: it appears in the web UI');
   return { project: project ?? SERVER_DIR, port: PORT, started: true };
 }
@@ -443,7 +465,7 @@ async function verify(svc, mode) {
   report(v.status === 0 ? 'ok' : 'bad', 'kelvyron version', (v.stdout || v.stderr).trim());
   if (!svc?.started || NO_SYSTEMCTL) return;
   const h = await health(svc.port, CHECK ? 3000 : 20000);
-  if (!h.up) { report('bad', `web UI not answering on http://localhost:${svc.port}/`, 'see: journalctl --user -u bootstrap-web -n 50'); return; }
+  if (!h.up) { report('bad', `web UI not answering on http://localhost:${svc.port}/`, 'see: journalctl --user -u kelvyron-web -n 50'); return; }
   report(h.ui ? 'ok' : 'warn', `web UI: http://localhost:${svc.port}/`, h.ui ? 'answering' : 'API up but the UI is not built');
   const st = bootstrapCli(['web', 'status', '--json'], { cwd: svc.project });
   let ws = null; try { ws = JSON.parse(st.stdout); ws = ws.data ?? ws; } catch { /* below */ }
@@ -460,18 +482,22 @@ async function verify(svc, mode) {
 // ---------------------------------------------------------------------------------------------
 async function uninstall() {
   section('Uninstall (your projects, KELVYRON_HOME and the global config are kept)');
-  if (existsSync(UNIT_FILE)) {
-    if (!readFileSync(UNIT_FILE, 'utf8').includes(MARKER)) report('warn', UNIT_FILE, 'not written by this installer; left untouched');
-    else if (DRY) report('info', `would stop, disable and remove ${UNIT}`);
+  let any = false;
+  for (const [unit, file] of [[UNIT, UNIT_FILE], [LEGACY_UNIT, LEGACY_UNIT_FILE]]) {
+    if (!existsSync(file)) continue;
+    any = true;
+    if (!ours(readFileSync(file, 'utf8'))) report('warn', file, 'not written by this installer; left untouched');
+    else if (DRY) report('info', `would stop, disable and remove ${unit}`);
     else {
-      systemctl('disable', '--now', UNIT);
-      unlinkSync(UNIT_FILE); systemctl('daemon-reload');
-      report('ok', `removed ${UNIT}`);
+      systemctl('disable', '--now', unit);
+      unlinkSync(file); systemctl('daemon-reload');
+      report('ok', `removed ${unit}`);
     }
-  } else report('ok', 'no web UI service installed');
+  }
+  if (!any) report('ok', 'no web UI service installed');
   for (const file of [LAUNCHER, ALIAS]) {
     if (existsSync(file)) {
-      if (!readFileSync(file, 'utf8').includes(MARKER)) report('warn', file, 'not written by this installer; left untouched');
+      if (!ours(readFileSync(file, 'utf8'))) report('warn', file, 'not written by this installer; left untouched');
       else if (DRY) report('info', `would remove ${file}`);
       else { unlinkSync(file); report('ok', `removed ${file}`); }
     } else report('ok', `no ${basename(file)} launcher installed`);
@@ -498,7 +524,7 @@ async function main() {
   rl?.close();
   const bad = results.filter((r) => r.level === 'bad').length; const todo = results.filter((r) => r.level === 'todo' || r.level === 'warn').length;
   section(bad ? `${C.bad}Done with ${bad} problem(s)${C.off}` : todo ? `${C.warn}Done; ${todo} item(s) to look at above${C.off}` : `${C.ok}Everything is in place${C.off}`);
-  if (svc?.started) console.log(`  Web UI: http://localhost:${svc.port}/   (service: systemctl --user status bootstrap-web)\n  Update after a code change: node scripts/install.mjs   Diagnose: node scripts/install.mjs --check`);
+  if (svc?.started) console.log(`  Web UI: http://localhost:${svc.port}/   (service: systemctl --user status kelvyron-web)\n  Update after a code change: node scripts/install.mjs   Diagnose: node scripts/install.mjs --check`);
   return bad ? 1 : 0;
 }
 

@@ -14,7 +14,7 @@ import { KelvyronError } from '../runtime/core/util/errors.mjs';
 import { inspectTarget } from './conflict-detector.mjs';
 import { backupFile } from './backup.mjs';
 import { rollback } from './rollback.mjs';
-import { BLOCK_BEGIN, BLOCK_END, readManifest, loadManifest, writeManifest } from './manifest.mjs';
+import { BLOCK_BEGIN, BLOCK_END, findBlock, hasBlock, readManifest, loadManifest, writeManifest } from './manifest.mjs';
 
 const KELVYRON_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const tpl = (p) => readFileSync(join(KELVYRON_ROOT, p), 'utf8').replaceAll('{{KELVYRON_ROOT}}', KELVYRON_ROOT);
@@ -23,15 +23,16 @@ const LEGACY_SKILL_PATH = '.claude/skills/bootstrap-orchestrator/SKILL.md';
 const HOOK_CMD = `node ${join(KELVYRON_ROOT, 'integrations/claude-code/hooks/pretooluse-guard.mjs')}`;
 
 function block(kind, body) { return `${BLOCK_BEGIN(kind)}\n${body.trim()}\n${BLOCK_END(kind)}\n`; }
+// A block under the former markers (before the rename) is replaced or removed the same way.
 function replaceBlock(text, kind, body) {
-  const b = text.indexOf(BLOCK_BEGIN(kind)); const e = text.indexOf(BLOCK_END(kind));
-  if (b < 0 || e < b) return `${text.replace(/\s*$/, '\n\n')}${block(kind, body)}`;
-  return `${text.slice(0, b)}${block(kind, body).trimEnd()}${text.slice(e + BLOCK_END(kind).length)}`;
+  const at = findBlock(text, kind);
+  if (!at) return `${text.replace(/\s*$/, '\n\n')}${block(kind, body)}`;
+  return `${text.slice(0, at.start)}${block(kind, body).trimEnd()}${text.slice(at.end)}`;
 }
 function removeBlock(text, kind) {
-  const b = text.indexOf(BLOCK_BEGIN(kind)); const e = text.indexOf(BLOCK_END(kind));
-  if (b < 0 || e < b) return text;
-  return `${text.slice(0, b).replace(/\n+$/, '\n')}${text.slice(e + BLOCK_END(kind).length).replace(/^\n+/, '')}`;
+  const at = findBlock(text, kind);
+  if (!at) return text;
+  return `${text.slice(0, at.start).replace(/\n+$/, '\n')}${text.slice(at.end).replace(/^\n+/, '')}`;
 }
 
 const CLAUDE_BLOCK = `## KELVYRON\n\nThis workspace is governed by KELVYRON. Use the \`kelvyron\` skill and the \`kelvyron\` CLI (\`bootstrap\` is the same command under its former name) for planning, task tracking, approvals and reports. Do not create a separate orchestration system. Protected operations require a human approval (see \`kelvyron approval list\`).`;
@@ -68,9 +69,11 @@ export class Installer {
   // Planned changes; every item says what would happen and whether it conflicts.
   plan({ claudeCode = false, codex = false, gitHooks = false } = {}) {
     const items = [];
+    // Only the protected manifest decides that a file is ours (a workspace copy is repository-controlled).
+    const installed = loadManifest(this.rt.paths).manifest?.files ?? [];
     const add = (path, strategy, content, note) => {
       const abs = join(this.root, path);
-      const ins = inspectTarget(abs, strategy, content);
+      const ins = inspectTarget(abs, strategy, content, { installedSha: installed.find((f) => f.path === path && f.strategy === strategy)?.sha256 ?? null });
       items.push({ path, strategy, action: ins.action, owner: ins.owner, conflict: ins.conflict, note, content });
     };
     if (claudeCode) {
@@ -148,7 +151,7 @@ export class Installer {
       let text; try { text = readWorkspaceText(abs); } catch (e) { problems.push(e.message); continue; }
       if (text === undefined) { problems.push(`${f.path} missing`); continue; }
       if (f.strategy === 'merge-json') { try { if (!JSON.stringify(JSON.parse(text)).includes('pretooluse-guard.mjs')) problems.push(`${f.path} lacks the guard hook`); } catch { problems.push(`${f.path} invalid JSON`); } }
-      if (f.strategy === 'append-block' && !text.includes(BLOCK_BEGIN('md'))) problems.push(`${f.path} lacks the KELVYRON block`);
+      if (f.strategy === 'append-block' && !hasBlock(text, 'md')) problems.push(`${f.path} lacks the KELVYRON block`);
     }
     return { status: problems.length ? 'FAIL' : 'PASS', problems };
   }
