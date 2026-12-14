@@ -19,7 +19,7 @@ test('1. initialize an empty workspace', async () => {
     const tp = (await import('../helpers.mjs')).testPaths; const pp = await tp(t.dir);
     assert.ok(existsSync(join(pp.state, 'project.json')) || existsSync(pp.stateDb));
     assert.equal(pp.layout, 'protected'); assert.ok(!pp.stateDb.startsWith(t.dir + '/'), 'protected state is outside the workspace');
-    assert.ok(existsSync(join(t.dir, '.bootstrap/ACTIVE.md')));
+    assert.ok(existsSync(join(t.dir, '.kelvyron/ACTIVE.md')));
     assert.equal(json(cli(['init', '--json'], { cwd: t.dir, env })).created, false, 'idempotent');
     assert.equal(cli(['doctor'], { cwd: t.dir, env }).code, 0);
   } finally { t.cleanup(); }
@@ -33,7 +33,7 @@ test('2. inspect an existing Node.js project (read-only)', () => {
     assert.ok(p.classification.types.includes('SOFTWARE_PROJECT'));
     assert.deepEqual(p.stack.frameworks.map((f) => f.name).sort(), ['Next.js', 'React']);
     assert.deepEqual(p.stack.packageManagers.map((f) => f.name), ['pnpm']);
-    assert.ok(!existsSync(join(t.dir, '.bootstrap')), 'discovery without init writes nothing');
+    assert.ok(!existsSync(join(t.dir, '.kelvyron')) && !existsSync(join(t.dir, '.bootstrap')), 'discovery without init writes nothing');
   } finally { t.cleanup(); }
 });
 
@@ -188,7 +188,7 @@ test('13. CLI_FIRST end to end: init, discover, plan, run, approve the plan with
     const rep = cli(['report', 'validation'], { cwd: t.dir, env });
     assert.match(rep.out, /Facts/);
     assert.equal(cli(['audit', 'verify'], { cwd: t.dir, env }).code, 0);
-    assert.match(readFileSync(join(t.dir, '.bootstrap/ACTIVE.md'), 'utf8'), /COMPLETED|none/);
+    assert.match(readFileSync(join(t.dir, '.kelvyron/ACTIVE.md'), 'utf8'), /COMPLETED|none/);
   } finally { t.cleanup(); }
 });
 

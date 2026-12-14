@@ -209,7 +209,7 @@ export function loadConfig(root, { env = process.env, overrides = {}, ignoreProj
     if (!once.trusted) {
       // Fail closed (audit N-01): an untrusted project file has no effect at all until the human
       // reviews it and runs "kelvyron config trust" (refused inside agent sessions).
-      if (Object.keys(projectCfg).length) warnings.push('project config changed since a human last trusted it: the whole file is ignored. Review .bootstrap/config.json, then run "kelvyron config trust".');
+      if (Object.keys(projectCfg).length) warnings.push('project config changed since a human last trusted it: the whole file is ignored. Review the project config.json (.kelvyron/ or .bootstrap/), then run "kelvyron config trust".');
       // Only settings that can solely add protection survive: protected branches.
       const pb = projectCfg.security?.protectedBranches;
       if (projectCfg.configVersion && !isCurrentConfigVersion(projectCfg.configVersion)) warnings.push(`project config version ${projectCfg.configVersion} differs from ${CONFIG_VERSION}; it is not applied until migrated ("kelvyron update")`);

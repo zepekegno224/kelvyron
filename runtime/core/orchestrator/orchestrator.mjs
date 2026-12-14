@@ -6,6 +6,7 @@
 import { join } from 'node:path';
 import { existsSync, writeFileSync, mkdirSync, chmodSync, realpathSync, lstatSync } from 'node:fs';
 import { KelvyronError } from '../util/errors.mjs';
+import { WORKSPACE_DIRS, WORKSPACE_DIR_RECORD } from '../paths.mjs';
 import { now, newId } from '../util/ids.mjs';
 import { atomicWriteJson, readJson } from '../util/fs.mjs';
 import { discover } from '../../discovery/discovery-engine.mjs';
@@ -40,14 +41,15 @@ export const WEB_EXECUTORS = new Set(['agent', 'ai', 'gate', 'materialize']);
 const APPROVAL_RE = /^awaiting approval (apr-[\w-]{1,80})/;
 const PROVIDER_RE = /^provider unavailable/i;
 
-// Worktree location (audit N-10): <root>/.bootstrap/worktrees/<taskId>, where every component is a
+// Worktree location (audit N-10): <root>/<workspace folder>/worktrees/<taskId>, where every component is a
 // real directory owned by this user (never a symbolic link an agent could have planted), the
 // task id is a plain name, and the target does not exist yet. Returns the canonical path.
-function safeWorktreePath(root, taskId) {
+function safeWorktreePath(root, taskId, workspaceDir) {
+  if (!WORKSPACE_DIRS.includes(workspaceDir)) throw new KelvyronError('INVALID_INPUT', `unknown workspace folder ${workspaceDir}`);
   if (!/^[A-Za-z0-9_.-]+$/.test(taskId) || taskId.startsWith('.')) throw new KelvyronError('INVALID_INPUT', `invalid task id for a worktree: ${taskId}`);
   const base = realpathSync(root);
   let cur = base;
-  for (const part of ['.bootstrap', 'worktrees']) {
+  for (const part of [workspaceDir, 'worktrees']) {
     cur = join(cur, part);
     if (!existsSync(cur)) mkdirSync(cur, { mode: 0o700 });
     const st = lstatSync(cur);
@@ -969,7 +971,7 @@ export class Orchestrator {
     let cwd = rt.root;
     let isolation = 'none';
     if (task.executionPolicy?.isolation === 'worktree' && pre.repository) {
-      const wt = safeWorktreePath(rt.root, task.id);
+      const wt = safeWorktreePath(rt.root, task.id, rt.paths.workspaceDir);
       rt.git.addWorktree(wt, `bootstrap/${task.id}`, actor);
       // The created worktree must be exactly where it was planned (no link followed on the way).
       if (realpathSync(wt) !== wt) throw new KelvyronError('UNAUTHORIZED', `worktree ${wt} resolved elsewhere; refused`);
@@ -1025,7 +1027,7 @@ export class Orchestrator {
     if (task.status !== 'RUNNING') throw new KelvyronError('CONFLICT', `Task ${taskId} is ${task.status}; start it with "kelvyron task start" first`);
     if (!result || typeof result !== 'object') throw new KelvyronError('VALIDATION', 'Result must be a JSON object with summary and criteria');
     const baseline = new Set(task.lease?.baseline ?? []);
-    const observed = task.lease?.baseline ? rt.git.changedFiles().filter((f) => !baseline.has(f) && !f.startsWith('.bootstrap/')) : null;
+    const observed = task.lease?.baseline ? rt.git.changedFiles().filter((f) => !baseline.has(f) && !f.startsWith(`${rt.paths.workspaceDir}/`)) : null;
     const outOfScope = outOfScopeOf(observed, task.files, { root: rt.root });
     const out = { output: { content: result.summary ?? '', ...result }, verification: { observedChanges: observed, claimedChanges: result.filesChanged ?? null, outOfScope }, provider: { provider: by }, checks: [{ method: 'scope', observedChanges: observed, outOfScope }, { method: 'nonEmpty' }] };
     const outcome = await this.finalize(task, 'agent-session', out, by);
@@ -1085,4 +1087,8 @@ export function markProtectedBase(paths) {
   try { chmodSync(paths.protectedBase, 0o700); chmodSync(join(paths.protectedBase, '..'), 0o700); } catch { /* best effort */ }
   const marker = join(paths.protectedBase, 'project-root');
   if (!existsSync(marker)) writeFileSync(marker, `${paths.root}\n`, { mode: 0o600 });
+  // Which workspace folder this project uses (.kelvyron, or .bootstrap for a project registered
+  // before the rename): recorded here, out of reach of agents, so the workspace never decides it.
+  const record = join(paths.protectedBase, WORKSPACE_DIR_RECORD);
+  if (!existsSync(record)) writeFileSync(record, `${paths.workspaceDir}\n`, { mode: 0o600 });
 }

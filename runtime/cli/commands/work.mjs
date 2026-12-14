@@ -41,7 +41,7 @@ export const workCommands = {
         'Acceptance criteria:', ...criteriaStatus(t).map((c) => `  ${c.index + 1}. [${c.status}] ${c.criterion}${c.note ? ` (${c.note})` : ''}`),
         ...(storedComments(t).length ? ['Comments:', ...storedComments(t).slice(-10).map((c) => `  ${c.at} ${c.kind === 'decision' ? 'DECISION ' : ''}${c.by}: ${c.text.replace(/\s+/g, ' ').slice(0, 300)}`)] : []),
         `Validation: ${t.validation?.status}`, ...v.map((r) => `  ${r.result.padEnd(7)} ${r.method} (${r.executionStatus})${r.limitations?.length ? ` limitations: ${r.limitations.join('; ')}` : ''}`),
-        t.result?.provider ? `Provider: ${JSON.stringify(t.result.provider)}` : '', t.result?.deliverable ? `Deliverable: .bootstrap/${t.result.deliverable.files.markdown}` : '',
+        t.result?.provider ? `Provider: ${JSON.stringify(t.result.provider)}` : '', t.result?.deliverable ? `Deliverable: ${rt.paths.workspaceDir}/${t.result.deliverable.files.markdown}` : '',
         t.result?.output?.summary ? `Summary: ${t.result.output.summary}` : '', t.result?.error ? `Error: ${t.result.error}` : '',
         'History:', ...t.history.slice(-8).map((h) => `  ${h.at} ${h.from ?? ''} -> ${h.to ?? h.event} ${h.by ?? ''} ${h.reason ?? ''}`)].filter(Boolean).join('\n') };
     },

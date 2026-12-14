@@ -116,7 +116,7 @@ say "== done$([ "$DRY_RUN" = 1 ] && echo ' (dry run: nothing was changed)')"
 cat <<MSG
 Next steps (as your normal user):
   1. Self-test:  $SCRIPT_DIR/install-codex-nested-sandbox.sh --self-test     (must print PASS)
-  2. Add to the GLOBAL KELVYRON config (\${KELVYRON_HOME:-\${BOOTSTRAP_HOME:-~/.bootstrap}}/config.json), inside "security":
+  2. Add to the GLOBAL KELVYRON config (KELVYRON_HOME/config.json; KELVYRON_HOME is ~/.kelvyron, or ~/.bootstrap for an existing installation), inside "security":
        "sandbox": { "bwrapPath": "$DEST_BWRAP" }
      Project config cannot set it. KELVYRON refuses to start sandboxes if the file is not
      root-owned, writable by group/other, or a symbolic link.

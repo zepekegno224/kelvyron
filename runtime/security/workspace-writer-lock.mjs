@@ -9,10 +9,10 @@
 //   - git worktree (.git is a "gitdir:" file whose target is a git directory OUTSIDE the
 //     workspace, normally <root>/.git/worktrees/<name>):  <gitdir>/bootstrap-workspace.lock
 //   - anything else (no git, an empty .git placeholder, a gitdir inside the workspace):
-//                                                          <ws>/.bootstrap/workspace-lock/writer.lock
+//                                                          <ws>/.kelvyron/workspace-lock/writer.lock
 // Inside a mission sandbox every one of these is read-only: .git is always bound read-only (the
-// main repository's .git too, for worktree missions), and <ws>/.bootstrap/workspace-lock is bound
-// read-only by agent-sandbox.mjs, with <ws>/.bootstrap bound onto itself so it cannot be renamed.
+// main repository's .git too, for worktree missions), and <ws>/.kelvyron/workspace-lock is bound
+// read-only by agent-sandbox.mjs, with <ws>/.kelvyron bound onto itself so it cannot be renamed.
 // An agent therefore cannot create, replace or delete the lock of any workspace it can write.
 //
 // Semantics:
@@ -39,8 +39,13 @@ import { KelvyronError } from '../core/util/errors.mjs';
 import { createLockFile, removeGuardIf, removeLockIf, readRegularFile, processStartTime } from '../core/util/fs.mjs';
 import { tryLockWorkspace } from './workspace-lock.mjs';
 
+// The file name inside .git is kept from before the rename: every version must find the same lock.
 export const GIT_LOCK_NAME = 'bootstrap-workspace.lock';
-export const NON_GIT_LOCK_DIR = ['.bootstrap', 'workspace-lock'];
+// Non-git workspaces: always .kelvyron/workspace-lock, whatever the project's workspace folder is
+// named (.kelvyron or .bootstrap), so the location stays a pure function of the workspace and can
+// never be moved by creating or removing a folder. (Before the rename it was .bootstrap/workspace-lock:
+// update every KELVYRON process of a machine together, as the installer does with the service.)
+export const NON_GIT_LOCK_DIR = ['.kelvyron', 'workspace-lock'];
 export const NON_GIT_LOCK_NAME = 'writer.lock';
 export const DEFAULT_MAX_AGE_MS = 3_600_000;
 const MIN_MAX_AGE_MS = 10_000;

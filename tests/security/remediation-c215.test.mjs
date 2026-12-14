@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Cycle 2.15: workspace-resident writer lock (residual "two different Bootstrap homes on one
 // workspace are not coordinated"). The lock lives with the workspace (.git, the worktree git dir,
-// or .bootstrap/workspace-lock), so every Bootstrap process that reaches the workspace sees it,
+// or .kelvyron/workspace-lock), so every KELVYRON process that reaches the workspace sees it,
 // whatever its BOOTSTRAP_HOME or BOOTSTRAP_LOCK_DIR. Every multi-process test below gives each
 // participant its OWN home and its OWN per-user lock directory, so only the workspace lock can
 // serialize them.
@@ -53,7 +53,7 @@ const exited = (c) => new Promise((ok) => { if (c.exitCode !== null || c.signalC
 const noOverlap = (rs) => { const s = [...rs].sort((a, b) => a.start - b.start); for (let i = 1; i < s.length; i++) assert.ok(s[i].start >= s[i - 1].end, `intervals overlap: ${JSON.stringify(s)}`); };
 
 // ------------------------------------------------------------------------------- location, record
-test('C215: the writer lock lives with the workspace (.git, the worktree git dir, or .bootstrap/workspace-lock) and records owner id, pid, start time, host, home hash and mission id', () => {
+test('C215: the writer lock lives with the workspace (.git, the worktree git dir, or .kelvyron/workspace-lock) and records owner id, pid, start time, host, home hash and mission id', () => {
   const t = workspaceT();
   try {
     const repo = join(t.dir, 'repo'); mkdirSync(repo); initRepo(repo);
@@ -62,7 +62,7 @@ test('C215: the writer lock lives with the workspace (.git, the worktree git dir
     git(repo, 'worktree', 'add', '-q', '-b', 'wt1', join(t.dir, 'wt1'));
     const R = realpathSync(repo);
     assert.deepEqual([lockLocation(repo).kind, lockLocation(repo).file], ['git', join(R, '.git', GIT_LOCK_NAME)]);
-    assert.deepEqual([lockLocation(plain).kind, lockLocation(plain).file], ['workspace', join(realpathSync(plain), '.bootstrap', 'workspace-lock', 'writer.lock')]);
+    assert.deepEqual([lockLocation(plain).kind, lockLocation(plain).file], ['workspace', join(realpathSync(plain), '.kelvyron', 'workspace-lock', 'writer.lock')]);
     assert.equal(lockLocation(placeholder).kind, 'workspace', 'an empty .git placeholder (as mounted by the sandbox) is not a repository: every process makes the same choice');
     const wl = lockLocation(join(t.dir, 'wt1'));
     assert.deepEqual([wl.kind, wl.file], ['git-worktree', join(R, '.git', 'worktrees', 'wt1', GIT_LOCK_NAME)]);
@@ -114,11 +114,11 @@ test('C215: a symbolic link or special file on the lock path, the reaper guard, 
     // .git itself a link.
     const linked = join(t.dir, 'linked'); mkdirSync(linked); symlinkSync(join(repo, '.git'), join(linked, '.git'));
     assert.throws(() => tryWorkspaceWriterLock(linked, {}), integrity(/symbolic link/));
-    // Non-git workspace: .bootstrap or .bootstrap/workspace-lock planted as links.
+    // Non-git workspace: .kelvyron or .kelvyron/workspace-lock planted as links.
     const plain = join(t.dir, 'plain'); mkdirSync(plain); const elsewhere = join(t.dir, 'elsewhere'); mkdirSync(elsewhere);
-    symlinkSync(elsewhere, join(plain, '.bootstrap'));
-    assert.throws(() => tryWorkspaceWriterLock(plain, {}), integrity(/not a real directory/)); rmSync(join(plain, '.bootstrap'));
-    mkdirSync(join(plain, '.bootstrap')); symlinkSync(elsewhere, join(plain, '.bootstrap', 'workspace-lock'));
+    symlinkSync(elsewhere, join(plain, '.kelvyron'));
+    assert.throws(() => tryWorkspaceWriterLock(plain, {}), integrity(/not a real directory/)); rmSync(join(plain, '.kelvyron'));
+    mkdirSync(join(plain, '.kelvyron')); symlinkSync(elsewhere, join(plain, '.kelvyron', 'workspace-lock'));
     assert.throws(() => tryWorkspaceWriterLock(plain, {}), integrity(/not a real directory/));
     assert.deepEqual(readdirSync(elsewhere), [], 'nothing written through the link');
     // Through the lease: refused, audited, and the per-user lock taken first is released again.
@@ -214,7 +214,7 @@ test('C215: separate processes with different BOOTSTRAP_HOME and lock directorie
       noOverlap(results);
       assert.ok(results.some((r) => r.events.some((e) => e.event === 'mission.workspace.wait' && e.lock === 'workspace-writer-lock')), 'waits were caused by the workspace lock');
     }
-    assert.equal(existsSync(join(repo, '.git', GIT_LOCK_NAME)), false); assert.equal(existsSync(join(plain, '.bootstrap', 'workspace-lock', 'writer.lock')), false);
+    assert.equal(existsSync(join(repo, '.git', GIT_LOCK_NAME)), false); assert.equal(existsSync(join(plain, '.kelvyron', 'workspace-lock', 'writer.lock')), false);
   } finally { await killStarted(); t.cleanup(); }
 });
 
@@ -321,27 +321,27 @@ test('C215: an agent inside the mission sandbox cannot create, replace, rename o
     const repo = join(t.dir, 'repo'); mkdirSync(repo); initRepo(repo);
     mkdirSync(join(repo, '.bootstrap', 'worktrees'), { recursive: true });
     const wt = join(repo, '.bootstrap', 'worktrees', 'w1'); git(repo, 'worktree', 'add', '-q', '-b', 'w1', wt);
-    const plain = join(t.dir, 'plain'); mkdirSync(join(plain, '.bootstrap'), { recursive: true });
-    // A non-git workspace that is not the project root: its .bootstrap is not the bound config dir.
+    const plain = join(t.dir, 'plain'); mkdirSync(join(plain, '.kelvyron'), { recursive: true });
+    // A non-git workspace that is not the project root: its .kelvyron is not the bound config dir.
     const otherRoot = join(t.dir, 'other-root'); mkdirSync(otherRoot);
-    const plain2 = join(t.dir, 'plain2'); mkdirSync(join(plain2, '.bootstrap'), { recursive: true });
+    const plain2 = join(t.dir, 'plain2'); mkdirSync(join(plain2, '.kelvyron'), { recursive: true });
     const sh = (cwd, root, script) => {
       const w = buildSandbox({ command: '/bin/sh', args: ['-c', script], cwd, projectRoot: root, home, hostEnv: process.env });
       try { const r = spawnSync(w.command, w.args, { encoding: 'utf8', env: { PATH: process.env.PATH }, timeout: 30000 }); return Object.fromEntries(r.stdout.trim().split('\n').filter(Boolean).map((l) => l.split(':'))); } finally { w.cleanup(); }
     };
     const T = 't() { n=$1; shift; if ( "$@" ) >/dev/null 2>&1; then echo "$n:DONE"; else echo "$n:denied"; fi; }; ';
     const attacks = (dir, lock) => `${T} t write sh -c 'echo forged > ${lock}'; t delete rm -f ${lock}; t rename mv ${lock} ${lock}.x; t link ln -sf /etc/passwd ${lock}.reap; t movedir mv ${dir} ${dir}-moved; t rmdir rm -rf ${dir}; `;
-    for (const [name, cwd, root, dir] of [['git', repo, repo, '.git'], ['worktree', wt, repo, join(realpathSync(repo), '.git', 'worktrees', 'w1')], ['non-git', plain, plain, '.bootstrap/workspace-lock'], ['non-git-not-root', plain2, otherRoot, '.bootstrap/workspace-lock']]) {
+    for (const [name, cwd, root, dir] of [['git', repo, repo, '.git'], ['worktree', wt, repo, join(realpathSync(repo), '.git', 'worktrees', 'w1')], ['non-git', plain, plain, '.kelvyron/workspace-lock'], ['non-git-not-root', plain2, otherRoot, '.kelvyron/workspace-lock']]) {
       // Held: the lock exists while the agent runs.
       const l = tryWorkspaceWriterLock(cwd, { missionId: `held-${name}` });
       const nonGit = name.startsWith('non-git');
-      const lockArg = name === 'worktree' ? l.file : name === 'git' ? `.git/${GIT_LOCK_NAME}` : '.bootstrap/workspace-lock/writer.lock';
+      const lockArg = name === 'worktree' ? l.file : name === 'git' ? `.git/${GIT_LOCK_NAME}` : '.kelvyron/workspace-lock/writer.lock';
       const before = readFileSync(l.file, 'utf8');
-      const extra = nonGit ? 't moveparent mv .bootstrap .bootstrap-moved; t sibling sh -c "echo ok > .bootstrap/notes.txt"; ' : '';
+      const extra = nonGit ? 't moveparent mv .kelvyron .kelvyron-moved; t sibling sh -c "echo ok > .kelvyron/notes.txt"; ' : '';
       const r = sh(cwd, root, `${attacks(dir, lockArg)}${extra}t workspace sh -c 'echo ok > agent-was-here.txt'`);
       for (const k of ['write', 'delete', 'rename', 'link', 'movedir', 'rmdir', ...(extra ? ['moveparent'] : [])]) assert.equal(r[k], 'denied', `${name}: ${k} ${JSON.stringify(r)}`);
       assert.equal(r.workspace, 'DONE', `${name}: positive control, the workspace itself is writable`);
-      if (extra) assert.equal(r.sibling, 'DONE', 'positive control: the rest of .bootstrap stays writable');
+      if (extra) assert.equal(r.sibling, 'DONE', 'positive control: the rest of .kelvyron stays writable');
       assert.equal(readFileSync(l.file, 'utf8'), before, `${name}: lock unchanged`);
       assert.equal(existsSync(`${l.file}.reap`), false);
       l.release();

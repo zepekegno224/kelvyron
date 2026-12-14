@@ -27,7 +27,7 @@ the temp tree for inspection), `--chrome PATH`. Exit code 0 when every step pass
 
 Everything runs under one new temp directory: `KELVYRON_HOME`, a temp git project, the approval
 daemon home, the Chrome profile and a fake keyring (`tests/fixtures/fake-bin/secret-tool`). It never
-reads or writes `~/.bootstrap` or the desktop keyring. The browser is started with
+reads or writes `~/.kelvyron` or the desktop keyring. The browser is started with
 `--host-resolver-rules` that resolve only `localhost` and `127.0.0.1`, so no request leaves the
 machine. The agent is the scripted fake Claude Code CLI (`tests/fixtures/fake-agent-cli.mjs`,
 `FAKE_MODE=slow`): no paid provider is called. The provider key it stores is a random FAKE value.

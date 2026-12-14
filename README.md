@@ -28,7 +28,7 @@ Details in [docs/installation.md](docs/installation.md).
 ```bash
 npm link                      # exposes the "kelvyron" command and its former name "bootstrap" (or use: node runtime/cli/index.mjs)
 cd my-workspace
-kelvyron init                # read-only detection, then creates .bootstrap/ only
+kelvyron init                # read-only detection, then creates .kelvyron/ only
 kelvyron discover            # classify the workspace, detect the stack, verify capabilities
 kelvyron provider check      # which AI and agent providers actually work here
 kelvyron plan "Launch a SaaS for agricultural producers"

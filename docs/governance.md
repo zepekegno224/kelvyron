@@ -35,4 +35,4 @@ Configure in `qualityGates.gates`, for example `[{"id":"tests","method":"command
 
 ## Audit
 
-`.bootstrap/audit/audit.jsonl` is append-only and hash-chained. `kelvyron audit verify` detects modification of earlier entries. It is tamper-evident, not tamper-proof: someone who can rewrite the whole file can rebuild a valid chain.
+`.kelvyron/audit/audit.jsonl` is append-only and hash-chained. `kelvyron audit verify` detects modification of earlier entries. It is tamper-evident, not tamper-proof: someone who can rewrite the whole file can rebuild a valid chain.

@@ -203,7 +203,7 @@ test('GET /deliverables/{id}/versions/{n}/content: text only, redacted, version 
 });
 
 test('deliverable content: size cap, binary refused, links and an escaped store refused', async () => {
-  const file = join(ws.dir, '.bootstrap', 'deliverables', 'other-report', 'v1.md');
+  const file = join(ws.dir, '.kelvyron', 'deliverables', 'other-report', 'v1.md');
   writeFileSync(file, `# big\n${'é'.repeat(CONTROL.maxContentBytes)}`);
   const big = await call(`/api/v1/deliverables/${ids.other}/versions/1/content`);
   assert.equal(big.status, 200);
@@ -218,7 +218,7 @@ test('deliverable content: size cap, binary refused, links and an escaped store 
   rmSync(file);
   assert.equal((await call(`/api/v1/deliverables/${ids.other}/versions/1/content`)).status, 404);
   // A store directory replaced by a link to elsewhere is refused.
-  const store = join(ws.dir, '.bootstrap', 'deliverables', 'implementation-plan');
+  const store = join(ws.dir, '.kelvyron', 'deliverables', 'implementation-plan');
   const outside = tempDir('bs-api-outside-');
   mkdirSync(join(outside.dir, 'x'));
   writeFileSync(join(outside.dir, 'x', 'v1.md'), 'outside secret');

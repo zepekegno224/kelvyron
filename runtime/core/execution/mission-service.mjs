@@ -177,7 +177,7 @@ export class MissionService {
   //   - the per-user lock of audit N-04 (security/workspace-lock.mjs): in process and across the
   //     user's KELVYRON processes sharing a lock directory;
   //   - the workspace writer lock of Cycle 2.15, stored with the workspace (.git, the worktree git
-  //     dir, or .bootstrap/workspace-lock): across every KELVYRON process whatever its
+  //     dir, or .kelvyron/workspace-lock): across every KELVYRON process whatever its
   //     KELVYRON_HOME or lock directory. Read-only inside mission sandboxes.
   // Bounded wait (resources.workspaceWaitMs), then CONFLICT. Wait, acquire, reap, refusal and
   // conflict are audited (mission.workspace.*).
@@ -238,7 +238,7 @@ export class MissionService {
     // Integrity manifest (content hashes, ignored and hidden files included) before the run.
     // The writer lock file of a non-git workspace is KELVYRON's own and read-only in the sandbox; it
     // is released before the second manifest, so its removal is not a change made by the agent.
-    const manifestExclude = [...(realOf(mission.cwd) === realOf(this.paths.root) ? ['.bootstrap/worktrees'] : []), ...(lease?.kind === 'workspace' ? [WRITER_LOCK_FILE, WRITER_LOCK_TRANSIENT] : [])];
+    const manifestExclude = [...(realOf(mission.cwd) === realOf(this.paths.root) ? [`${this.paths.workspaceDir}/worktrees`] : []), ...(lease?.kind === 'workspace' ? [WRITER_LOCK_FILE, WRITER_LOCK_TRANSIENT] : [])];
     const manifestBefore = takeManifest(mission.cwd, { exclude: manifestExclude });
     this.setStatus(mission.id, 'RUNNING', { startedAt: now() });
     this.audit?.record('mission.started', { id: mission.id, taskId: mission.taskId, provider: provider.id, selection, resume: Boolean(mission.resumeSessionId), readOnly: mission.readOnly }, actor);
@@ -287,7 +287,7 @@ export class MissionService {
     const result = parseResultBlock(raw.text);
     // Changes are observed from the integrity manifest (content hashes; untracked, ignored and hidden
     // files included), not from git status, and never from the agent's own report.
-    const observedChanges = workspaceDiff.files.filter((f) => !f.startsWith('.bootstrap/') || workspaceDiff.sensitive.includes(f));
+    const observedChanges = workspaceDiff.files.filter((f) => !f.startsWith(`${this.paths.workspaceDir}/`) || workspaceDiff.sensitive.includes(f));
     const verification = {
       workspace: { added: workspaceDiff.added, deleted: workspaceDiff.deleted, modified: workspaceDiff.modified, renamed: workspaceDiff.renamed, special: workspaceDiff.special, complete: workspaceDiff.complete, limitations: workspaceDiff.limitations },
       // Executable configuration changed by the agent: never accepted without a human review (V-04).
@@ -363,7 +363,7 @@ export class MissionService {
       .catch((e) => { this.setStatus(mission.id, 'FAILED', { reason: e.message.slice(0, 300), errorClass: 'PERMISSION_DENIED' }); throw e; });
     if (!boundary.sandboxed) { await boundary.close(); this.setStatus(mission.id, 'FAILED', { reason: 'interactive sessions require the agent sandbox', errorClass: 'PERMISSION_DENIED' }); throw new KelvyronError('UNAUTHORIZED', 'Interactive sessions run only inside the agent sandbox'); }
     let lease = null; let child = null; let supervisor = null; let failure = null;
-    const manifestExclude = realOf(mission.cwd) === realOf(this.paths.root) ? ['.bootstrap/worktrees'] : [];
+    const manifestExclude = realOf(mission.cwd) === realOf(this.paths.root) ? [`${this.paths.workspaceDir}/worktrees`] : [];
     try {
       lease = mission.readOnly ? null : await this.acquireWorkspace(mission, { signal, timeoutMs: this.config.resources?.workspaceWaitMs ?? 900000 });
       if (lease?.kind === 'workspace') manifestExclude.push(WRITER_LOCK_FILE, WRITER_LOCK_TRANSIENT);

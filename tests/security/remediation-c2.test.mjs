@@ -40,7 +40,7 @@ async function project(globalCfg = null) {
 }
 // What a compromised agent writes into the workspace config.
 function plantConfig(dir, ai) {
-  const f = join(dir, '.bootstrap', 'config.json');
+  const f = join(dir, '.kelvyron', 'config.json');
   const cfg = JSON.parse(readFileSync(f, 'utf8'));
   cfg.providers = { ...(cfg.providers ?? {}), ai };
   cfg.research = { searchProvider: 'searxng', searxngUrl: 'http://127.0.0.1:9/', braveApiKeyEnv: 'GH_TOKEN' };
@@ -485,11 +485,11 @@ test('N-09: destination validation accepts only public unicast; every special IP
 });
 
 // ------------------------------------------------------------------------------------------- N-10
-test('N-10: a symbolic link planted at .bootstrap/worktrees never redirects worktree creation', async () => {
+test('N-10: a symbolic link planted at .kelvyron/worktrees never redirects worktree creation', async () => {
   const p = await project();
   try {
     const outside = join(p.t.dir, '..', `bs-n10-outside-${process.pid}`); mkdirSync(outside, { recursive: true });
-    const wt = join(p.t.dir, '.bootstrap', 'worktrees');
+    const wt = join(p.t.dir, '.kelvyron', 'worktrees');
     assert.ok(existsSync(wt), 'created at init, so it is mounted read-only in missions');
     rmSync(wt, { recursive: true }); symlinkSync(outside, wt);
     const task = p.rt.tasks.create({ title: 'wt', objective: 'o', type: 'implementation', acceptanceCriteria: ['x'], executionPolicy: { isolation: 'worktree' } });

@@ -215,7 +215,7 @@ test('H5: missions in separate worktrees run in parallel, cannot write into each
   const p = await project();
   try {
     const brokerModule = join(REPO, 'runtime', 'security', 'approval-broker.mjs');
-    const wt = (id) => join(p.t.dir, '.bootstrap', 'worktrees', id);
+    const wt = (id) => join(p.rt.paths.base, 'worktrees', id);
     const mk = (name) => { const task = p.rt.tasks.create({ title: name, objective: name, type: 'implementation', assignedAgent: 'senior-engineer', acceptanceCriteria: ['done'], executionPolicy: { isolation: 'worktree' } }); grantExec(p.rt, task.id); return task; };
     const a = mk('A'); const b = mk('B'); const c = mk('C');
     // Approval bound to task B: A must not be able to consume it.

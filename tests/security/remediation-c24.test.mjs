@@ -160,7 +160,7 @@ test('A43-03: a FIFO or other non-regular config.json is refused without blockin
       const env = hostEnv(t.dir);
       if (legacy) mkdirSync(join(t.dir, '.bootstrap', 'state'), { recursive: true });
       else assert.equal(cli(['init', '--yes'], { cwd: t.dir, env }).code, 0);
-      const cfg = join(t.dir, '.bootstrap', 'config.json');
+      const cfg = join(t.dir, legacy ? '.bootstrap' : '.kelvyron', 'config.json');
       spawnSync('rm', ['-f', cfg]); assert.equal(spawnSync('mkfifo', [cfg]).status, 0);
       const t0 = Date.now();
       const r = spawnSync(process.execPath, [join(REPO, 'runtime', 'cli', 'index.mjs'), 'status'], { cwd: t.dir, env, encoding: 'utf8', timeout: 20000 });

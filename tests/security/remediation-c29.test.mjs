@@ -27,6 +27,8 @@ async function project(prefix) {
   const t = tempDir(prefix);
   const ws = join(t.dir, 'ws'); mkdirSync(ws);
   initRepo(ws, { 'README.md': '# x\n' });
+  // Migration rollback concerns projects from before the rename: their workspace folder is .bootstrap.
+  mkdirSync(join(ws, '.bootstrap'));
   const env = bareEnv(ws);
   const rt = makeRuntime(ws, env);
   await rt.orchestrator.init({ mode: 'PROJECT_MODE' });

@@ -45,7 +45,7 @@ test('installer: install merges the config with a backup, writes launcher and un
     assert.equal(alias.stdout.trim(), 'kelvyron 0.1.0');
     const unit = readFileSync(join(t.home, '.config', 'systemd', 'user', 'bootstrap-web.service'), 'utf8');
     assert.match(unit, new RegExp(`^WorkingDirectory=${join(t.home, 'proj')}$`, 'm')); assert.match(unit, new RegExp(`serve --port ${PORT}$`, 'm')); assert.match(unit, /^Restart=on-failure$/m);
-    assert.ok(existsSync(join(t.home, 'proj', '.bootstrap')), 'project initialized');
+    assert.ok(existsSync(join(t.home, 'proj', '.kelvyron')), 'project initialized');
     // Second run: nothing changes, no new backup.
     const r2 = t.run('--yes', '--no-build', '--project', join(t.home, 'proj'), '--port', PORT);
     assert.equal(r2.status, 0, r2.stdout + r2.stderr);
@@ -64,7 +64,7 @@ test('installer: without --project the service has no project of its own and ser
     assert.match(unit, new RegExp(`serve --port ${PORT} --no-project$`, 'm'));
     assert.match(r.stdout, /serves every registered project/);
     assert.equal(statSync(join(t.home, '.bootstrap', 'server')).mode & 0o777, 0o700, 'its own folder, private');
-    assert.ok(!existsSync(join(t.home, 'proj', '.bootstrap')), 'no project initialized for it');
+    assert.ok(!existsSync(join(t.home, 'proj', '.kelvyron')), 'no project initialized for it');
   } finally { t.cleanup(); }
 });
 
@@ -134,7 +134,7 @@ test('installer: daemon mode is only configured when the daemon is installed; un
     assert.ok(!existsSync(join(t.home, '.local', 'bin', 'kelvyron')));
     assert.ok(!existsSync(join(t.home, '.config', 'systemd', 'user', 'bootstrap-web.service')));
     assert.ok(existsSync(join(t.home, '.bootstrap', 'config.json')), 'global config kept');
-    assert.ok(existsSync(join(t.home, 'proj', '.bootstrap')), 'project kept');
+    assert.ok(existsSync(join(t.home, 'proj', '.kelvyron')), 'project kept');
   } finally { t.cleanup(); }
 });
 

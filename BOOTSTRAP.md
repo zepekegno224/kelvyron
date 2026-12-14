@@ -2,7 +2,7 @@
 
 Operating contract for anyone (human or agent) working in a KELVYRON-governed workspace.
 
-1. Canonical state lives in `.bootstrap/state` and is changed only through the `kelvyron` CLI or the runtime API. `ACTIVE.md` and reports are generated views.
+1. Canonical state lives in `.kelvyron/state` and is changed only through the `kelvyron` CLI or the runtime API. `ACTIVE.md` and reports are generated views.
 2. Every operation is classified. READ_ONLY and LOCAL_WRITE proceed. SENSITIVE, DESTRUCTIVE and EXTERNAL need a human approval naming the exact action, target and environment. Unknown operations are SENSITIVE.
 3. Only a human on the interactive terminal channel decides approvals, reviews and knowledge verification. Agents request; they never grant.
 4. A task is COMPLETED only after validation PASS (acceptance criteria with evidence, no secrets, quality gates, scope) or a documented human exception. A check that did not run is never PASS.

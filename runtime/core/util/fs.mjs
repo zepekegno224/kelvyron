@@ -308,7 +308,7 @@ export function withLock(lockFile, fn, opts) {
 
 export async function walk(root, { maxFiles = 5000, maxDepth = 8, ignore = [] } = {}) {
   const out = [];
-  const skip = new Set(['.git', 'node_modules', 'vendor', '.bootstrap', 'dist', 'build', '.venv', 'venv', '__pycache__', 'target', '.next', ...ignore]);
+  const skip = new Set(['.git', 'node_modules', 'vendor', '.kelvyron', '.bootstrap', 'dist', 'build', '.venv', 'venv', '__pycache__', 'target', '.next', ...ignore]);
   async function rec(dir, depth) {
     if (out.length >= maxFiles || depth > maxDepth) return;
     let entries;

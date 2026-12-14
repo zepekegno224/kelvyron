@@ -207,6 +207,6 @@ export const governanceCommands = {
   },
   'deliverable list': {
     group: 'Company', class: 'READ_ONLY', summary: 'List versioned deliverables and their evidence levels', agentRoot: true, usage: 'kelvyron deliverable list [--all]',
-    async run(ctx) { const rt = runtime(ctx); const l = ctx.flags.all ? rt.deliverables.list() : rt.deliverables.latest(); return { data: l, text: table(l.map((d) => ({ ...d, ev: JSON.stringify(d.evidence.levels), f: `.bootstrap/${d.files.markdown}` })), [['name', 'DELIVERABLE'], ['version', 'V'], ['taskId', 'TASK'], ['ev', 'EVIDENCE'], ['f', 'FILE']]) }; },
+    async run(ctx) { const rt = runtime(ctx); const l = ctx.flags.all ? rt.deliverables.list() : rt.deliverables.latest(); return { data: l, text: table(l.map((d) => ({ ...d, ev: JSON.stringify(d.evidence.levels), f: `${runtime(ctx).paths.workspaceDir}/${d.files.markdown}` })), [['name', 'DELIVERABLE'], ['version', 'V'], ['taskId', 'TASK'], ['ev', 'EVIDENCE'], ['f', 'FILE']]) }; },
   },
 };

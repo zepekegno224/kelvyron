@@ -17,7 +17,7 @@
 // in it. "kelvyron projects remember" brings it back.
 import { join, isAbsolute } from 'node:path';
 import { lstatSync, readdirSync, realpathSync, statSync } from 'node:fs';
-import { globalHome, projectId } from './paths.mjs';
+import { globalHome, projectId, recordedWorkspaceDir, LEGACY_WORKSPACE_DIR } from './paths.mjs';
 import { readRegularFile } from './util/fs.mjs';
 
 export const PROJECT_ID_RE = /^[0-9a-f]{20}$/;
@@ -44,7 +44,8 @@ export function rootOf(home, id, { includeForgotten = false } = {}) {
   if (!named || named.includes('\n') || named.includes('\0') || !isAbsolute(named)) return null;
   let real;
   try { real = realpathSync(named); } catch { return null; }
-  if (!isDir(real) || !isDir(join(real, '.bootstrap'))) return null;
+  let dirName; try { dirName = recordedWorkspaceDir(dir) ?? LEGACY_WORKSPACE_DIR; } catch { return null; }
+  if (!isDir(real) || !isDir(join(real, dirName))) return null;
   if (projectId(real) !== id) return null;
   return real;
 }

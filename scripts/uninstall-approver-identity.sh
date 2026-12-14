@@ -66,4 +66,4 @@ if [ "$PURGE" = 1 ]; then
 else
   say "= kept $APPROVER_HOME, user $APPROVER_USER and group $APPROVER_GROUP (use --purge to delete them; the private key is lost then)"
 fi
-say "Done. Make sure ~/.bootstrap/config.json no longer sets security.approver.mode to \"daemon\"."
+say "Done. Make sure the global config.json (~/.kelvyron or ~/.bootstrap) no longer sets security.approver.mode to \"daemon\"."

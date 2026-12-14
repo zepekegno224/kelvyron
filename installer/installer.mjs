@@ -42,9 +42,10 @@ export class Installer {
   inspect() {
     const r = this.root;
     const has = (p) => existsSync(join(r, p));
+    const wd = this.rt.paths.workspaceDir;
     const hooksDir = this.rt.git.isRepo() ? join(this.rt.git.topLevel(), '.git', 'hooks') : null;
     return {
-      root: r, bootstrap: { initialized: has('.bootstrap/state/project.json') || has('.bootstrap/state.db'), configVersion: has('.bootstrap/config.json') ? (() => { const f = readRegularFile(join(r, '.bootstrap/config.json')); try { return f.buf ? JSON.parse(f.buf.toString('utf8'))?.configVersion ?? 'unknown' : 'unreadable'; } catch { return 'invalid'; } })() : null, manifest: loadManifest(this.rt.paths, { allowWorkspace: true }).manifest },
+      root: r, bootstrap: { initialized: has(`${wd}/state/project.json`) || has(`${wd}/state.db`), configVersion: has(`${wd}/config.json`) ? (() => { const f = readRegularFile(join(r, wd, 'config.json')); try { return f.buf ? JSON.parse(f.buf.toString('utf8'))?.configVersion ?? 'unknown' : 'unreadable'; } catch { return 'invalid'; } })() : null, manifest: loadManifest(this.rt.paths, { allowWorkspace: true }).manifest },
       instructions: ['CLAUDE.md', 'AGENTS.md', 'GEMINI.md', '.cursorrules'].filter(has),
       claude: { settings: has('.claude/settings.json'), localSettings: has('.claude/settings.local.json'), skills: has('.claude/skills') ? readdirSync(join(r, '.claude/skills')) : [] },
       codex: { projectConfig: has('.codex/config.toml') },

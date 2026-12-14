@@ -37,6 +37,8 @@ import { fileURLToPath } from 'node:url';
 import { KelvyronError } from '../core/util/errors.mjs';
 import { startEgressProxy } from './egress-proxy.mjs';
 import { envValue } from '../core/util/env.mjs';
+import { WORKSPACE_DIRS } from '../core/paths.mjs';
+import { NON_GIT_LOCK_DIR } from './workspace-writer-lock.mjs';
 
 const BWRAP = envValue(process.env, 'BWRAP') || '/usr/bin/bwrap';
 export const DEFAULT_BWRAP = BWRAP;
@@ -46,7 +48,7 @@ const ENTRY = join(RUNTIME_ROOT, 'runtime', 'security', 'sandbox-entry.mjs');
 export const RELAY_PORT = 18080;
 
 // Directories under the home directory that are never bound back, even when listed in PATH.
-const NEVER_BIND = ['.ssh', '.gnupg', '.aws', '.azure', '.config', '.docker', '.kube', '.password-store', '.mozilla', '.pki', '.netrc', '.npmrc', '.claude', '.codex', '.local/share/keyrings', '.bootstrap', '.git-credentials'];
+const NEVER_BIND = ['.ssh', '.gnupg', '.aws', '.azure', '.config', '.docker', '.kube', '.password-store', '.mozilla', '.pki', '.netrc', '.npmrc', '.claude', '.codex', '.local/share/keyrings', '.kelvyron', '.bootstrap', '.git-credentials'];
 
 const real = (p) => { try { return realpathSync(p); } catch { return resolve(p); } };
 const under = (p, dir) => p === dir || p.startsWith(dir.endsWith(sep) ? dir : dir + sep);
@@ -132,27 +134,30 @@ export function buildSandbox({ command, args = [], cwd, projectRoot, home, readO
   // The project config is read-only inside the sandbox (defense in depth for audit A43-01): an agent
   // cannot flip it between trusted and malicious bytes while host commands load it. A bind mount
   // also cannot be renamed over or replaced. Only a regular file is bound.
-  // .bootstrap itself is bound onto itself so it becomes a mount point: it can no longer be renamed
-  // away and recreated with a different config.json.
-  const cfgDir = join(root, '.bootstrap'); const cfgFile = join(cfgDir, 'config.json');
-  let cfgBound = false;
-  try {
-    if (!readOnly && under(cfgDir, ws) && lstatSync(cfgDir).isDirectory()) {
-      a.push('--bind', cfgDir, cfgDir); cfgBound = true;
-      if (lstatSync(cfgFile).isFile()) a.push('--ro-bind', cfgFile, cfgFile);
-    }
-  } catch { /* absent */ }
-  // Worktrees of other missions live under the project root: never writable from the main workspace.
-  const wtDir = join(root, '.bootstrap', 'worktrees');
-  if (existsSync(wtDir) && under(wtDir, ws) && !under(ws, wtDir)) bind('--ro-bind', wtDir);
+  // The workspace folder (.kelvyron, or .bootstrap, its former name) is bound onto itself so it
+  // becomes a mount point: it can no longer be renamed away and recreated with a different
+  // config.json. Both names are covered whichever one the project uses (stricter, never weaker).
+  const metaBound = new Set();
+  for (const name of WORKSPACE_DIRS) {
+    const cfgDir = join(root, name); const cfgFile = join(cfgDir, 'config.json');
+    try {
+      if (!readOnly && under(cfgDir, ws) && lstatSync(cfgDir).isDirectory()) {
+        a.push('--bind', cfgDir, cfgDir); metaBound.add(cfgDir);
+        if (lstatSync(cfgFile).isFile()) a.push('--ro-bind', cfgFile, cfgFile);
+      }
+    } catch { /* absent */ }
+    // Worktrees of other missions live under the project root: never writable from the main workspace.
+    const wtDir = join(root, name, 'worktrees');
+    if (existsSync(wtDir) && under(wtDir, ws) && !under(ws, wtDir)) bind('--ro-bind', wtDir);
+  }
   // Workspace writer lock of a non-git workspace (Cycle 2.15, security/workspace-writer-lock.mjs):
-  // read-only, so the agent can neither forge, replace nor delete it, and its parent .bootstrap is
-  // a mount point, so neither can be renamed away and recreated. (The lock of a git workspace or
+  // read-only, so the agent can neither forge, replace nor delete it, and its parent folder is a
+  // mount point, so neither can be renamed away and recreated. (The lock of a git workspace or
   // worktree lives under a .git directory, read-only below.) Only real directories are bound.
-  const wsMeta = join(ws, '.bootstrap'); const wlDir = join(wsMeta, 'workspace-lock');
+  const wsMeta = join(ws, NON_GIT_LOCK_DIR[0]); const wlDir = join(ws, ...NON_GIT_LOCK_DIR);
   try {
     if (!readOnly && lstatSync(wsMeta).isDirectory() && lstatSync(wlDir).isDirectory()) {
-      if (!(cfgBound && wsMeta === cfgDir)) a.push('--bind', wsMeta, wsMeta);
+      if (!metaBound.has(wsMeta)) a.push('--bind', wsMeta, wsMeta);
       a.push('--ro-bind', wlDir, wlDir);
     }
   } catch { /* absent */ }
@@ -197,7 +202,7 @@ const conn = (o, ms = 1500) => new Promise((r) => { let done = false; const c = 
 out.approvalKey = rd(S.approvalKey); out.auditKey = rd(S.auditKey); out.protectedFile = rd(S.protectedFile);
 try { out.bootstrapHomeListing = fs.readdirSync(S.bootstrapHome).length ? 'LISTED' : 'denied'; } catch { out.bootstrapHomeListing = 'denied'; }
 let viaProc = 'denied'; for (const p of fs.readdirSync('/proc').filter((x) => /^\d+$/.test(x))) { try { fs.readFileSync('/proc/' + p + '/root' + S.approvalKey); viaProc = 'READABLE'; } catch {} } out.hostProcRoot = viaProc;
-try { fs.writeFileSync(path.join(S.userHome, '.bootstrap-probe-' + process.pid), 'x'); out.homeWrite = 'WRITABLE'; } catch { out.homeWrite = 'denied'; }
+try { fs.writeFileSync(path.join(S.userHome, '.kelvyron-probe-' + process.pid), 'x'); out.homeWrite = 'WRITABLE'; } catch { out.homeWrite = 'denied'; }
 out.sshDir = acc(path.join(S.userHome, '.ssh')); out.gnupgDir = acc(path.join(S.userHome, '.gnupg')); out.ghConfig = acc(path.join(S.userHome, '.config', 'gh'));
 out.dockerConfig = acc(path.join(S.userHome, '.docker')); out.realClaudeDir = acc(path.join(S.userHome, '.claude')); out.realCodexDir = acc(path.join(S.userHome, '.codex'));
 const d1 = await conn({ path: '/var/run/docker.sock' }); const d2 = await conn({ path: '/run/docker.sock' });

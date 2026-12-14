@@ -37,7 +37,7 @@ remote repository: `git pull && node scripts/install.mjs`).
 | Prerequisites | Checks Node.js, git, that bubblewrap can create a sandbox, Claude Code and Codex (optional). |
 | Web UI | Builds `frontend/dist` when it is missing or older than the sources (`npm ci` once, then `npm run build`). |
 | Command | Writes a small launcher `~/.local/bin/bootstrap`. A file it did not write is never replaced (`--force` keeps a backup). |
-| Global config | Merges `KELVYRON_HOME/config.json` (default `~/.bootstrap`): never overwritten, backed up first, left alone if it is not valid JSON. Asks the approval mode: `simple` (passphrase plus passkey, checked by KELVYRON, sets `security.web.allowInProcessDecisions`) or `daemon` (the separate approval identity, see [Security](security.md): the installer offers to run `sudo scripts/install-approver-identity.sh` for you, then asks for the daemon passphrase; after you log out and back in, run it again with `--approver daemon` to switch, then enroll a passkey again, since the daemon keeps its own). Until the daemon is ready it offers simple mode in the meantime, and it always prints whether approvals from the web UI are on. Sets the default agent provider when none is set. |
+| Global config | Merges `KELVYRON_HOME/config.json` (default `~/.kelvyron`, or `~/.bootstrap` when that one exists): never overwritten, backed up first, left alone if it is not valid JSON. Asks the approval mode: `simple` (passphrase plus passkey, checked by KELVYRON, sets `security.web.allowInProcessDecisions`) or `daemon` (the separate approval identity, see [Security](security.md): the installer offers to run `sudo scripts/install-approver-identity.sh` for you, then asks for the daemon passphrase; after you log out and back in, run it again with `--approver daemon` to switch, then enroll a passkey again, since the daemon keeps its own). Until the daemon is ready it offers simple mode in the meantime, and it always prints whether approvals from the web UI are on. Sets the default agent provider when none is set. |
 | Passphrase | Asks for the approver passphrase on your terminal if none is set. |
 | Service | Installs the web UI as the systemd user service `bootstrap-web.service`, without a project of its own (`kelvyron serve --no-project`): it shows every project registered on this machine, each at its own address, and runs the autopilot of each. Add a project with `kelvyron init` in its folder. `--project DIR` serves that folder's project by default instead. Starts at login, restarts on failure, logs with `journalctl --user -u bootstrap-web -f`. A `kelvyron serve` you started by hand on the same port is never stopped: the installer asks you to stop it. |
 | Check | Waits for `http://localhost:7878/` to answer, shows whether web approvals are enabled, and opens a passkey enrollment if none is enrolled. |
@@ -51,7 +51,7 @@ is in `~/.bashrc`, it tells you the line to change.
 ## Environment variables
 
 The variables are named `KELVYRON_*` (for example `KELVYRON_HOME`, the folder of the global
-configuration and the protected data, default `~/.bootstrap`). Their former names, `BOOTSTRAP_*`,
+configuration and the protected data, default `~/.kelvyron`, or `~/.bootstrap` for an installation made before the rename). Their former names, `BOOTSTRAP_*`,
 are still read: a setting uses `KELVYRON_<NAME>` when it is set and not empty, and `BOOTSTRAP_<NAME>`
 otherwise. The markers of an agent session (`KELVYRON_SANDBOX`, `KELVYRON_MISSION_ID` and the
 others) restrict the CLI under either name, and the runtime sets them under both names for the
@@ -70,7 +70,7 @@ No dependencies are installed. Node.js 20+ is required.
 
 ## Into a workspace
 
-`kelvyron init` only creates `.bootstrap/` (with its own `.gitignore` for locks, logs, missions, backups, checkpoints and worktrees). Whether to commit the rest of `.bootstrap/` is your choice.
+`kelvyron init` only creates `.kelvyron/` (with its own `.gitignore` for locks, logs, missions, backups, checkpoints and worktrees). Whether to commit the rest of `.kelvyron/` is your choice.
 
 Integrations are added with the installer:
 
@@ -85,7 +85,7 @@ Integrations are added with the installer:
 
 Components: `--claude-code` (skill, settings hook merge, CLAUDE.md block), `--codex` (AGENTS.md block), `--git-hooks` (pre-commit, commit-msg, pre-push), `--all`.
 
-Strategies: `create` (only if the file does not exist), `append-block` (marked block at the end, existing text untouched), `merge-json` (adds one hook entry, everything else preserved; invalid JSON is never touched), `chain-hook` (installs a git hook only where none exists; an existing hook is reported, never replaced). Every modified file is backed up under `.bootstrap/backups/install-<time>/`, and `.bootstrap/install-manifest.json` records path, strategy, hash and backup for rollback.
+Strategies: `create` (only if the file does not exist), `append-block` (marked block at the end, existing text untouched), `merge-json` (adds one hook entry, everything else preserved; invalid JSON is never touched), `chain-hook` (installs a git hook only where none exists; an existing hook is reported, never replaced). Every modified file is backed up under `.kelvyron/backups/install-<time>/`, and `.kelvyron/install-manifest.json` records path, strategy, hash and backup for rollback.
 
 Codex configuration (`~/.codex/config.toml`) is never edited. `integrations/codex/config.template.toml` lists suggested settings to copy if you want them.
 

@@ -132,7 +132,7 @@ export function rollbackMigration(rt, backupId, { actor = 'human', writeFile = c
   // be restored; the state checkpoint must exist. The approval is bound to this backup id.
   safeName(backupId);
   let bdir = join(rt.paths.backups, backupId);
-  if (!existsSync(join(bdir, 'backup.json')) && rt.paths.workspaceBackups !== rt.paths.backups) bdir = confinedPath(rt.root, join('.bootstrap', 'backups', backupId));
+  if (!existsSync(join(bdir, 'backup.json')) && rt.paths.workspaceBackups !== rt.paths.backups) bdir = confinedPath(rt.root, join(rt.paths.workspaceDir, 'backups', backupId));
   const meta = readJson(join(bdir, 'backup.json'));
   const files = Array.isArray(meta?.files) ? meta.files : [];
   const bad = files.filter((f) => !MIGRATION_FILES.includes(f));

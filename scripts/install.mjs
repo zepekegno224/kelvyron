@@ -33,6 +33,7 @@ import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline/promises';
 import { envValue, envPairs } from '../runtime/core/util/env.mjs';
+import { globalHome } from '../runtime/core/paths.mjs';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const CLI = join(REPO, 'runtime', 'cli', 'index.mjs');
@@ -54,7 +55,9 @@ if (has('--help') || has('-h')) { console.log(readFileSync(fileURLToPath(import.
 // Configuration format version, as in runtime/core/config/config.mjs (this script imports nothing from the runtime).
 const CONFIG_VERSION = '1';
 const HOME = process.env.HOME || homedir();
-const BHOME = envValue(process.env, 'HOME') || join(HOME, '.bootstrap');
+// KELVYRON_HOME, else ~/.kelvyron, or ~/.bootstrap (its former name) when that one exists; both existing is refused.
+let BHOME;
+try { BHOME = globalHome(process.env); } catch (e) { console.error(e.message); process.exit(1); }
 const BIN_DIR = resolve(opt('--bin-dir', join(HOME, '.local', 'bin')));
 const LAUNCHER = join(BIN_DIR, 'kelvyron');
 // The same CLI under its former name. Optional: a foreign file there is reported, never blocks the install.
@@ -397,7 +400,7 @@ async function service() {
   const serves = () => (project ? `serves ${project} and every registered project` : 'serves every registered project');
   if (project) project = resolve(project.replace(/^~(?=\/|$)/, HOME));
   if (project && !existsSync(project)) { report('bad', project, 'folder not found'); return null; }
-  if (project && !existsSync(join(project, '.bootstrap'))) {
+  if (project && !['.kelvyron', '.bootstrap'].some((n) => existsSync(join(project, n)))) {
     if (CHECK || DRY || !(await yesNo(`${project} is not a KELVYRON project yet. Run "kelvyron init" there?`, true))) { report('todo', `${project} is not initialized`, `run: cd ${project} && kelvyron init`); return null; }
     const r = run(process.execPath, [CLI, 'init'], { cwd: project, env: cleanEnv(), stdio: ['ignore', 'pipe', 'pipe'] });
     if (r.status !== 0) { report('bad', 'kelvyron init', (r.stderr || r.stdout).trim().split('\n').slice(-2).join(' | ')); return null; }

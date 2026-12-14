@@ -22,6 +22,6 @@ KELVYRON is the orchestration and governance system for this workspace. You are 
 ## Rules
 
 - Protected operations are blocked by the KELVYRON PreToolUse hook unless a matching, unexpired, human approval exists for that exact action and target.
-- Do not edit files under `.bootstrap/` directly.
+- Do not edit files under `.kelvyron/` (or `.bootstrap/`, its former name) directly.
 - Commit messages describe the change only. Never mention an agent, model, AI provider or tool.
 - If a provider is missing, say so. Do not simulate results.

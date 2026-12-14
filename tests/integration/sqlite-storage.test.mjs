@@ -85,7 +85,7 @@ test('default backend: new projects get sqlite (pinned in config), existing JSON
   try {
     const env = scriptedEnv(t.dir, []); delete env.BOOTSTRAP_STORAGE;
     assert.equal(cli(['init', '--mode', 'GENERIC_MODE'], { cwd: t.dir, env }).code, 0);
-    assert.equal(JSON.parse(readFileSync(join(t.dir, '.bootstrap/config.json'), 'utf8')).storage.backend, 'sqlite');
+    assert.equal(JSON.parse(readFileSync(join(t.dir, '.kelvyron/config.json'), 'utf8')).storage.backend, 'sqlite');
     assert.ok(existsSync((await testPaths(t.dir)).stateDb));
     assert.equal(existsSync(join((await testPaths(t.dir)).state, 'project.json')), false);
     // An older project: JSON state and no storage key in its config.

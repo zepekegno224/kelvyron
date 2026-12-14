@@ -37,7 +37,7 @@ export const APPROVER_INSTALL_STEPS = Object.freeze([
   'scripts/install-approver-identity.sh --dry-run --client-user "$USER"',
   'sudo scripts/install-approver-identity.sh --client-user "$USER"',
   'sudo -u bootstrap-approver /opt/bootstrap-approver/bin/node /opt/bootstrap-approver/runtime/cli/approverd.mjs set-passphrase --home /var/lib/bootstrap-approver',
-  'log out and back in (group bootstrap-approval), then add to ~/.bootstrap/config.json: "security": { "approver": { "mode": "daemon" } }',
+  'log out and back in (group bootstrap-approval), then add to the global config.json (~/.kelvyron, or ~/.bootstrap for an existing installation): "security": { "approver": { "mode": "daemon" } }',
   'restart "kelvyron serve" and enroll a passkey again (the daemon holds the passkeys)',
 ]);
 const DAEMON_REQUIRED = 'Web approval decisions and provider key changes need the separate approver identity (security.approver.mode = "daemon"): in the default in-process mode any program running as your account could add its own passkey. Install the approver identity (docs/security.md, "Separate approver identity"), or decide in your terminal with "kelvyron approval grant ID". To accept the in-process risk instead, set security.web.allowInProcessDecisions to true in the global config.';

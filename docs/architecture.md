@@ -13,7 +13,7 @@ Cross-cutting: runtime/security (classification, approvals, guard, audit, redact
 
 ## One runtime, two interaction modes
 
-`runtime/core/runtime.mjs` assembles every service. The CLI (CLI_FIRST) and agent sessions (AGENT_FIRST, through the same CLI and the guard hook) construct the same runtime against the same `.bootstrap/` state. There is no second orchestration path.
+`runtime/core/runtime.mjs` assembles every service. The CLI (CLI_FIRST) and agent sessions (AGENT_FIRST, through the same CLI and the guard hook) construct the same runtime against the same `.kelvyron/` state. There is no second orchestration path.
 
 ## Request flow
 
@@ -29,11 +29,11 @@ Cross-cutting: runtime/security (classification, approvals, guard, audit, redact
 
 ## State
 
-Canonical state is `.bootstrap/state/<collection>.json`: one document per collection with schema version, revision, checksum and items. Writes go through `StateManager.transact` under a cross-process lock and are atomic (temp file, fsync, rename). `ACTIVE.md` and reports are generated views. Collections: project, profile, capabilities, tasks, workflowRuns, agents, messages, missions, delegations, deliverables, knowledge, sources, usage, contexts, operations, providers, recoveryReports. Two storage backends implement the same interface, chosen with `storage.backend` (`auto`, `file` or `sqlite`). With `auto`, a project that already has JSON state stays on file storage and a new project gets SQLite; `kelvyron init` pins the choice in the project config.
+Canonical state is `.kelvyron/state/<collection>.json`: one document per collection with schema version, revision, checksum and items. Writes go through `StateManager.transact` under a cross-process lock and are atomic (temp file, fsync, rename). `ACTIVE.md` and reports are generated views. Collections: project, profile, capabilities, tasks, workflowRuns, agents, messages, missions, delegations, deliverables, knowledge, sources, usage, contexts, operations, providers, recoveryReports. Two storage backends implement the same interface, chosen with `storage.backend` (`auto`, `file` or `sqlite`). With `auto`, a project that already has JSON state stays on file storage and a new project gets SQLite; `kelvyron init` pins the choice in the project config.
 - `file`: the JSON documents above. Each write rewrites its whole collection, so writes slow down as a collection grows.
-- `sqlite`: `.bootstrap/state.db` through the built-in `node:sqlite` module (Node 22.5 or later, no dependency). Only changed records are written, each row carries a sha256 of its JSON checked on read, every write is one SQLite transaction, and writers are serialized by the same lock file. Checkpoints are `VACUUM INTO` copies.
+- `sqlite`: `.kelvyron/state.db` through the built-in `node:sqlite` module (Node 22.5 or later, no dependency). Only changed records are written, each row carries a sha256 of its JSON checked on read, every write is one SQLite transaction, and writers are serialized by the same lock file. Checkpoints are `VACUUM INTO` copies.
 
-`kelvyron storage migrate --to sqlite` copies all state after an integrity check and a checkpoint, verifies the copy, switches the project config and keeps the old copy. Going back works the same way (`--to file`); leftover data of the target backend from an earlier migration is moved into `.bootstrap/backups/storage-<date>/`, never overwritten or deleted. PostgreSQL is not implemented.
+`kelvyron storage migrate --to sqlite` copies all state after an integrity check and a checkpoint, verifies the copy, switches the project config and keeps the old copy. Going back works the same way (`--to file`); leftover data of the target backend from an earlier migration is moved into `.kelvyron/backups/storage-<date>/`, never overwritten or deleted. PostgreSQL is not implemented.
 
 ## Determinism boundary
 

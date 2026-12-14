@@ -13,9 +13,9 @@ import { WRITER_LOCK_TRANSIENT } from '../../runtime/core/execution/mission-serv
 test('C217: writer lock transient files are excluded from the manifest, other files in the lock directory are reported', () => {
   const ws = mkdtempSync(join(tmpdir(), 'c217-lock-'));
   try {
-    const dir = join(ws, '.bootstrap', 'workspace-lock');
+    const dir = join(ws, '.kelvyron', 'workspace-lock');
     mkdirSync(dir, { recursive: true });
-    const lock = '.bootstrap/workspace-lock/writer.lock';
+    const lock = '.kelvyron/workspace-lock/writer.lock';
     const exclude = [lock, WRITER_LOCK_TRANSIENT];
     writeFileSync(join(ws, lock), '{}');
     writeFileSync(join(ws, `${lock}.2118439.b5a9efac0b9b.new`), '{}');
@@ -29,8 +29,10 @@ test('C217: writer lock transient files are excluded from the manifest, other fi
     writeFileSync(join(dir, 'hidden.txt'), 'x');
     const d = diffManifests(before, takeManifest(ws, { exclude }));
     assert.deepEqual(d.deleted, []);
-    assert.deepEqual(d.added.sort(), [`${lock}.1.0123456789ab.new.sh`, `${lock}.orphan`, '.bootstrap/workspace-lock/hidden.txt'].sort());
-    for (const n of ['writer.lockx', 'writer.lock.0.0123456789ab.new', 'writer.lock.1.0123456789AB.new', 'writer.lock.1.0123456789ab.tmp']) assert.equal(WRITER_LOCK_TRANSIENT.test(`.bootstrap/workspace-lock/${n}`), false, n);
+    assert.deepEqual(d.added.sort(), [`${lock}.1.0123456789ab.new.sh`, `${lock}.orphan`, '.kelvyron/workspace-lock/hidden.txt'].sort());
+    for (const n of ['writer.lockx', 'writer.lock.0.0123456789ab.new', 'writer.lock.1.0123456789AB.new', 'writer.lock.1.0123456789ab.tmp']) assert.equal(WRITER_LOCK_TRANSIENT.test(`.kelvyron/workspace-lock/${n}`), false, n);
     assert.equal(WRITER_LOCK_TRANSIENT.test(`sub/${lock}.1.0123456789ab.new`), false);
+    // The location used before the rename is not KELVYRON's lock any more: a file there is an ordinary change.
+    assert.equal(WRITER_LOCK_TRANSIENT.test('.bootstrap/workspace-lock/writer.lock'), false);
   } finally { rmSync(ws, { recursive: true, force: true }); }
 });

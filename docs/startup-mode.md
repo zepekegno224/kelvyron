@@ -15,7 +15,7 @@ Idea assessment, problem, decision gate (business idea validation), customer dis
 
 ## Deliverables
 
-Each step writes a versioned deliverable in `.bootstrap/deliverables/<name>/v<N>.json` and `.md`, linked to its task, workflow run, producing agent and model, context package and cited sources. `kelvyron deliverable list` and `kelvyron report startup` summarize them with evidence-level counts.
+Each step writes a versioned deliverable in `.kelvyron/deliverables/<name>/v<N>.json` and `.md`, linked to its task, workflow run, producing agent and model, context package and cited sources. `kelvyron deliverable list` and `kelvyron report startup` summarize them with evidence-level counts.
 
 ## Evidence rules
 

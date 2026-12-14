@@ -15,7 +15,7 @@ import { randomBytes, timingSafeEqual, createHash, createHmac } from 'node:crypt
 import { lstatSync, statSync, mkdirSync, chmodSync, unlinkSync, openSync, fstatSync, readSync, closeSync, realpathSync, constants as fsConstants } from 'node:fs';
 import { join, basename, sep, extname } from 'node:path';
 import { createRuntime, VERSION } from '../core/runtime.mjs';
-import { globalHome, projectPaths } from '../core/paths.mjs';
+import { globalHome, projectPaths, WORKSPACE_DIRS } from '../core/paths.mjs';
 import { homedir } from 'node:os';
 import { CLASSES, OPERATIONS, REQUIRES_APPROVAL } from '../security/classification.mjs';
 import { atomicWrite, confinedPath } from '../core/util/fs.mjs';
@@ -913,7 +913,8 @@ function workflowSource(def) {
   const file = basename(String(def.source ?? ''));
   if (!file) return null;
   if (def.company) return `company/workflows/${file}`;
-  return String(def.source).includes(`${sep}.bootstrap${sep}`) ? `.bootstrap/workflows/${file}` : `builtin/${file}`;
+  const dir = WORKSPACE_DIRS.find((n) => String(def.source).includes(`${sep}${n}${sep}`));
+  return dir ? `${dir}/workflows/${file}` : `builtin/${file}`;
 }
 
 function workflowDefinition(rt, id) {
@@ -1115,13 +1116,13 @@ function deliverableContent(rt, id, version, env) {
   if (!SLUG.test(String(rec.slug))) throw Object.assign(new Error('The deliverable record has an invalid slug.'), { code: 'INTEGRITY' });
   const rel = join('deliverables', rec.slug, `v${version}.md`);
   if (rec.files?.markdown !== undefined && rec.files.markdown !== rel) throw Object.assign(new Error('The deliverable record names an unexpected file.'), { code: 'INTEGRITY' });
-  // The store is <root>/.bootstrap: it must be a plain directory inside the project, not a link.
+  // The store is the workspace folder (<root>/.kelvyron or <root>/.bootstrap): a plain directory inside the project, not a link.
   let base;
   try {
     const st = lstatSync(rt.paths.base);
     if (st.isSymbolicLink() || !st.isDirectory()) throw new Error('not a directory');
     base = realpathSync(rt.paths.base);
-    if (base !== join(realpathSync(rt.paths.root), '.bootstrap')) throw new Error('outside');
+    if (!WORKSPACE_DIRS.includes(rt.paths.workspaceDir) || base !== join(realpathSync(rt.paths.root), rt.paths.workspaceDir)) throw new Error('outside');
   } catch { throw Object.assign(new Error('The deliverable store is not a plain directory in the project.'), { code: 'INTEGRITY' }); }
   let file;
   try { file = confinedPath(base, rel); } catch { throw Object.assign(new Error('The deliverable path is refused.'), { code: 'INTEGRITY' }); }

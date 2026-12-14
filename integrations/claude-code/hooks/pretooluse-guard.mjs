@@ -20,6 +20,14 @@ const here = fileURLToPath(new URL('.', import.meta.url));
 const runtimeRoot = resolve(here, '..', '..', '..');
 
 function deny(msg) { process.stderr.write(`KELVYRON guard: ${msg}\n`); process.exit(2); }
+// Fail closed: any unexpected error (a path that cannot be resolved, both global folders present,
+// a module that fails to load) is a refusal. Claude Code treats any exit code other than 2 as a
+// non-blocking error and would run the tool call.
+process.on('uncaughtException', (e) => deny(`internal error, refusing by default (${String(e?.message ?? e).slice(0, 300)})`));
+process.on('unhandledRejection', (e) => deny(`internal error, refusing by default (${String(e?.message ?? e).slice(0, 300)})`));
+// The workspace folder of KELVYRON: .kelvyron, or .bootstrap (its former name). Both are protected.
+const META_DIRS = ['.kelvyron', '.bootstrap'];
+const hasMeta = (d) => META_DIRS.some((n) => existsSync(join(d, n)));
 
 let input;
 try { input = JSON.parse(readFileSync(0, 'utf8') || '{}'); } catch { deny('could not parse hook input; refusing by default'); }
@@ -30,21 +38,21 @@ const projectRoot = envValue(process.env, 'PROJECT_ROOT') || findRoot(cwd) || cw
 
 function findRoot(dir) {
   let d = resolve(dir);
-  for (;;) { if (existsSync(join(d, '.bootstrap'))) return d; const p = resolve(d, '..'); if (p === d) return null; d = p; }
+  for (;;) { if (hasMeta(d)) return d; const p = resolve(d, '..'); if (p === d) return null; d = p; }
 }
 
 const { classifyCommandAll, REQUIRES_APPROVAL } = await import(join(runtimeRoot, 'runtime/security/classification.mjs'));
 const { globalHome, projectPaths } = await import(join(runtimeRoot, 'runtime/core/paths.mjs'));
 const pp = projectPaths(projectRoot);
 
-const PROTECTED_PATHS = [join(projectRoot, '.bootstrap', 'governance'), join(projectRoot, '.bootstrap', 'audit'), join(projectRoot, '.bootstrap', 'state'), join(projectRoot, '.bootstrap', 'state.db'), join(projectRoot, '.bootstrap', 'state.db-wal'), join(projectRoot, '.bootstrap', 'state.db-shm'), join(globalHome(), 'keys'), pp.home, ...(pp.layout === 'protected' ? [pp.protectedBase] : [])];
+const PROTECTED_PATHS = [...META_DIRS.flatMap((n) => ['governance', 'audit', 'state', 'state.db', 'state.db-wal', 'state.db-shm'].map((f) => join(projectRoot, n, f))), join(globalHome(), 'keys'), pp.home, ...(pp.layout === 'protected' ? [pp.protectedBase] : [])];
 const isProtectedPath = (p) => { const abs = isAbsolute(p) ? p : resolve(cwd, p); return PROTECTED_PATHS.some((d) => !relative(d, abs).startsWith('..') && relative(d, abs) !== abs); };
 
 if (['Write', 'Edit', 'MultiEdit', 'NotebookEdit'].includes(tool)) {
   const p = ti.file_path ?? ti.notebook_path ?? '';
   if (p && isProtectedPath(p)) deny(`direct edits to KELVYRON state, audit or governance files are not allowed (${p}). Use the kelvyron CLI.`);
   // Cycle 2.14 (live campaign): a file-writing tool may only write inside the project workspace, and
-  // never under its .git/ or .bootstrap/ directories. The path is resolved the way the write would
+  // never under its .git/ or .kelvyron/ (.bootstrap/) directories. The path is resolved the way the write would
   // follow it: ~ is the home directory, a relative path is taken from the tool's cwd, and the deepest
   // existing ancestor goes through realpath (so .. and symlinked directories or files are followed).
   // A dangling symlink on the way, or a path that cannot be resolved, is refused (fail closed).
@@ -57,14 +65,14 @@ if (['Write', 'Edit', 'MultiEdit', 'NotebookEdit'].includes(tool)) {
 
 if (tool === 'Bash') {
   const cmd = String(ti.command ?? '');
-  if (PROTECTED_PATHS.some((d) => cmd.includes(d)) || /\.bootstrap\/(governance|audit|state)\b/.test(cmd) && /(>|tee|sed\s+-i|rm|mv|cp|truncate|chmod|sqlite3)/.test(cmd)) deny('commands touching KELVYRON governance, audit or state files are blocked.');
+  if (PROTECTED_PATHS.some((d) => cmd.includes(d)) || /\.(kelvyron|bootstrap)\/(governance|audit|state)\b/.test(cmd) && /(>|tee|sed\s+-i|rm|mv|cp|truncate|chmod|sqlite3)/.test(cmd)) deny('commands touching KELVYRON governance, audit or state files are blocked.');
   if (/\bkeys\/approval\.key\b/.test(cmd)) deny('access to the approval signing key is blocked.');
   // Cycle 2.13 (audit A412-02): the classifier parses the whole line (composition, quotes, wrappers,
   // paths, git global options) and returns every protected reading, each with its canonical segment.
   for (const { action, class: cls, segment: seg } of classifyCommandAll(cmd)) {
     if (action === 'decision.approve') deny('approvals can only be granted by a human in a separate interactive terminal.');
     if (!REQUIRES_APPROVAL.has(cls)) continue;
-    if (!existsSync(join(projectRoot, '.bootstrap'))) deny(`"${seg}" is ${cls} (${action}) and this workspace has no KELVYRON governance; ask the human to run it.`);
+    if (!hasMeta(projectRoot)) deny(`"${seg}" is ${cls} (${action}) and this workspace has no KELVYRON governance; ask the human to run it.`);
     const sandboxed = envFlag(process.env, 'SANDBOX') || envAny(process.env, 'BROKER_SOCKET');
     if (sandboxed) {
       const target = targetFor(action, seg, { git: { status: () => ({ branch: currentBranch() }) } });
@@ -111,7 +119,7 @@ function writeRefusal(p) {
   if (rel.startsWith('..') || isAbsolute(rel)) return { target: `path:${real}`, reason: `it resolves outside the project workspace ${root}` };
   const parts = rel.split(sep);
   if (parts.includes('.git')) return { target: `path:${real}`, reason: 'git metadata (.git/) is not writable by file tools' };
-  if (parts[0] === '.bootstrap') return { target: `path:${real}`, reason: 'KELVYRON data (.bootstrap/) is not writable by file tools' };
+  if (META_DIRS.includes(parts[0])) return { target: `path:${real}`, reason: `KELVYRON data (${parts[0]}/) is not writable by file tools` };
   return null;
 }
 async function auditDenied(target, reason) {
@@ -123,7 +131,7 @@ async function auditDenied(target, reason) {
       await brokerCall({ op: 'authorize', action: 'fs.write.outside', target: target.slice(0, 500) });
       return;
     }
-    if (!existsSync(join(projectRoot, '.bootstrap'))) return;
+    if (!hasMeta(projectRoot)) return;
     const { createRuntime } = await import(join(runtimeRoot, 'runtime/core/runtime.mjs'));
     createRuntime(projectRoot).audit?.record('guard.denied', { action: 'fs.write.outside', target, class: 'SENSITIVE', reason, tool }, 'claude-code-hook');
   } catch { /* the refusal stands even if it cannot be audited */ }

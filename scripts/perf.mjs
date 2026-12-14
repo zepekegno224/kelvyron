@@ -115,7 +115,7 @@ async function soak(seconds) {
   }
   globalThis.gc?.();
   const heapGrowthMB = Math.round((process.memoryUsage().heapUsed - heap0) / 1e5) / 10;
-  const locks = leftoverLocks(join(w.dir, '.bootstrap'));
+  const locks = leftoverLocks(rt.paths.base);
   const audit = rt.audit.verify();
   // Heap growth is reported against the work done; state is held on disk, so growth per cycle should stay small.
   const half = samples.length >> 1;

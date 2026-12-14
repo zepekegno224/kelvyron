@@ -47,7 +47,7 @@ test('forget hides a project from the server and keeps all its data; remember br
     assert.deepEqual(srv.bootstrapWeb.pilotRoots(), knownProjects(null, env).map((k) => k.root));
     // Nothing deleted: the project's data is still there and its CLI still works.
     assert.ok(statSync(audit).size >= kept);
-    assert.ok(existsSync(join(b.dir, '.bootstrap')));
+    assert.ok(existsSync(join(b.dir, '.kelvyron')));
     assert.equal(cli(['status'], { cwd: b.dir, env }).code, 0);
     const listed = JSON.parse(cli(['projects', 'list', '--json'], { cwd: a.dir, env }).out);
     assert.deepEqual((listed.data ?? listed).map((p) => [p.id, p.shown]).sort(), [[idA, 'shown'], [idB, 'forgotten']].sort());

@@ -8,12 +8,12 @@ const BUSINESS_WORDS = /(business[-_ ]?plan|strategy|market|pitch|investor|budge
 const STARTUP_WORDS = /(startup|pitch[-_ ]?deck|mvp|lean[-_ ]?canvas|business[-_ ]?model[-_ ]?canvas|fundrais|seed|go[-_ ]?to[-_ ]?market|value[-_ ]?proposition)/i;
 
 export function classify({ relFiles, stack, extCount, configuredMode }) {
-  const files = relFiles.filter((r) => !r.startsWith('.git/') && !r.startsWith('.bootstrap/'));
+  const files = relFiles.filter((r) => !r.startsWith('.git/') && !r.startsWith('.kelvyron/') && !r.startsWith('.bootstrap/'));
   const evidence = {};
   const scores = {};
   const put = (type, score, ev) => { scores[type] = Math.max(scores[type] ?? 0, score); (evidence[type] ??= []).push(ev); };
   if (files.length === 0) {
-    return { types: ['EMPTY_WORKSPACE'], primary: 'EMPTY_WORKSPACE', confidence: 1, evidence: { EMPTY_WORKSPACE: ['no files outside .git and .bootstrap'] }, scores: { EMPTY_WORKSPACE: 1 } };
+    return { types: ['EMPTY_WORKSPACE'], primary: 'EMPTY_WORKSPACE', confidence: 1, evidence: { EMPTY_WORKSPACE: ['no files outside .git and the KELVYRON folder'] }, scores: { EMPTY_WORKSPACE: 1 } };
   }
   const sourceCount = Object.entries(extCount).filter(([l]) => !['Shell', 'SQL', 'HCL'].includes(l)).reduce((a, [, n]) => a + n, 0);
   const manifests = (stack.runtimes ?? []).length;

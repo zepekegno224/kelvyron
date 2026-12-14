@@ -1,5 +1,6 @@
 node_modules/
 .bootstrap/
+.kelvyron/
 *.log
 .playwright-mcp/
 frontend/dist/
