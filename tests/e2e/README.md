@@ -33,7 +33,7 @@ machine. The agent is the scripted fake Claude Code CLI (`tests/fixtures/fake-ag
 `FAKE_MODE=slow`): no paid provider is called. The provider key it stores is a random FAKE value.
 
 Terminal-only steps use the documented test hooks instead of a TTY: `initApproverHome` and
-`setDaemonPassphrase` (for `bootstrap-approverd init` and `set-passphrase`), and
+`setDaemonPassphrase` (for `kelvyron-approverd init` and `set-passphrase`), and
 `createEnrollmentCode` (for `bootstrap web enroll`). The daemon runs as the same user with
 `insecureAllowSameUid: true`, the test setting; in production it runs as its own system user.
 

@@ -67,7 +67,7 @@ export function createRuntime(root, { env = process.env, overrides = {} } = {}) 
   });
   const store = new AuthorizationStore(paths.approvals, loadSigningKey(home, 'approval', { signedData: () => hasSigned(paths.approvals, '"signature"') }));
   // security.approver.mode = "daemon" (global config only): grants come from the separate approver
-  // identity (bootstrap-approverd); otherwise the default in-process single-user mode.
+  // identity (kelvyron-approverd); otherwise the default in-process single-user mode.
   const approverCfg = config.security.approver ?? {};
   if (approverCfg.mode !== undefined && !['in-process', 'daemon'].includes(approverCfg.mode)) throw new KelvyronError('VALIDATION', `security.approver.mode must be "in-process" or "daemon", not ${JSON.stringify(approverCfg.mode)}`);
   const remote = approverCfg.mode === 'daemon' ? new RemoteApprover(approverCfg) : null;

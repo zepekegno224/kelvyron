@@ -19,9 +19,12 @@ import { randomBytes } from 'node:crypto';
 import { KelvyronError } from '../core/util/errors.mjs';
 import { readRegularFile } from '../core/util/fs.mjs';
 import { PROTOCOL, MAX_LINE, GRANT_KIND, USE_KIND, verifyToken, loadPublicKey, keyId, sameBinding } from './approver-protocol.mjs';
+import { approverInstallation, approverLayout, APPROVER_NAMES } from './approver-names.mjs';
 
-export const DEFAULT_SOCKET = '/run/bootstrap-approver/approverd.sock';
-export const DEFAULT_PUBLIC_KEY = '/etc/bootstrap-approver/approver.pub';
+// Defaults of a new installation; without an explicit setting the runtime uses the installation
+// present on this host (approver-names.mjs: the one made before the rename keeps its paths).
+export const DEFAULT_SOCKET = approverLayout(APPROVER_NAMES).socket;
+export const DEFAULT_PUBLIC_KEY = approverLayout(APPROVER_NAMES).publicKeyFile;
 const CALL_SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'approver-call.mjs');
 const uid = typeof process.getuid === 'function' ? process.getuid() : null;
 
@@ -55,7 +58,8 @@ function assertForeignOwned(path, what, allowSameUid) {
 }
 
 export class RemoteApprover {
-  constructor({ socket = DEFAULT_SOCKET, publicKeyFile = DEFAULT_PUBLIC_KEY, insecureAllowSameUid = false, timeoutMs = 8000 } = {}) {
+  constructor({ socket, publicKeyFile, insecureAllowSameUid = false, timeoutMs = 8000 } = {}) {
+    if (!socket || !publicKeyFile) { const host = approverInstallation(); socket ||= host.socket; publicKeyFile ||= host.publicKeyFile; }
     this.socket = socket; this.publicKeyFile = publicKeyFile; this.allowSameUid = insecureAllowSameUid === true; this.timeoutMs = timeoutMs;
     this.error = null;
     try {

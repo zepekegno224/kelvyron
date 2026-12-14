@@ -30,14 +30,17 @@ import { normalizeChange, keyMatches, applySettings, providerSettingsView } from
 import { checkEnrollmentCode, enrollmentOpen } from '../security/web-credentials.mjs';
 import { EXECUTION_ID, executionView } from '../core/execution/execution-tracker.mjs';
 import { SessionManager, LoginLimiter, LocalWebAuthority, DaemonWebAuthority, RateLimitedError, parseCookies, WebStatePersistence } from './web-auth.mjs';
+import { approverInstallation } from '../security/approver-names.mjs';
 
 // Shown by the API and the web UI when web decisions need the separate approver identity
-// (security.web.allowInProcessDecisions false, the default, in in-process mode).
+// (security.web.allowInProcessDecisions false, the default, in in-process mode). The commands name
+// the approver identity present on this host (one installed before the rename keeps its names).
+const APPROVER_HOST = approverInstallation();
 export const APPROVER_INSTALL_STEPS = Object.freeze([
   'scripts/install-approver-identity.sh --dry-run --client-user "$USER"',
   'sudo scripts/install-approver-identity.sh --client-user "$USER"',
-  'sudo -u bootstrap-approver /opt/bootstrap-approver/bin/node /opt/bootstrap-approver/runtime/cli/approverd.mjs set-passphrase --home /var/lib/bootstrap-approver',
-  'log out and back in (group bootstrap-approval), then add to the global config.json (~/.kelvyron, or ~/.bootstrap for an existing installation): "security": { "approver": { "mode": "daemon" } }',
+  APPROVER_HOST.setPassphrase,
+  `log out and back in (group ${APPROVER_HOST.group}), then add to the global config.json (~/.kelvyron, or ~/.bootstrap for an existing installation): "security": { "approver": { "mode": "daemon" } }`,
   'restart "kelvyron serve" and enroll a passkey again (the daemon holds the passkeys)',
 ]);
 const DAEMON_REQUIRED = 'Web approval decisions and provider key changes need the separate approver identity (security.approver.mode = "daemon"): in the default in-process mode any program running as your account could add its own passkey. Install the approver identity (docs/security.md, "Separate approver identity"), or decide in your terminal with "kelvyron approval grant ID". To accept the in-process risk instead, set security.web.allowInProcessDecisions to true in the global config.';

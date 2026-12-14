@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Separate approver identity: wire protocol and signed token format shared by the approval daemon
-// (bootstrap-approverd, runs as its own system user) and the orchestrator runtime (runs as the user).
+// (kelvyron-approverd, runs as its own system user) and the orchestrator runtime (runs as the user).
 //
 // Transport: one JSON object per line over a Unix stream socket, one request and one response per
 // connection. Tokens (grants and use receipts) are Ed25519-signed by the daemon: the payload is the
@@ -11,6 +11,7 @@ import { createPublicKey, verify as edVerify, sign as edSign, createHash } from 
 import { canonical } from '../core/util/ids.mjs';
 
 export const PROTOCOL = 'bootstrap-approver/1';
+// The protocol name keeps its former spelling: a daemon and a runtime of different versions still talk.
 export const MAX_LINE = 16 * 1024;
 export const GRANT_KIND = 'bootstrap.grant';
 export const USE_KIND = 'bootstrap.use';

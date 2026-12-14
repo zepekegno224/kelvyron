@@ -10,6 +10,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, exist
 import { join, resolve, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
+import { approverInstallation } from '../../runtime/security/approver-names.mjs';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const SCRIPT = join(REPO, 'scripts', 'install.mjs');
@@ -152,7 +153,7 @@ test('installer: daemon mode is only configured when the daemon is installed; un
   const t = setup(undefined);
   try {
     const r = t.run('--yes', '--no-build', '--approver', 'daemon', '--project', join(t.home, 'proj'), '--port', PORT);
-    if (!existsSync('/etc/bootstrap-approver/approver.pub')) {
+    if (!existsSync(approverInstallation().publicKeyFile)) {
       assert.match(r.stdout, /approval daemon not installed/);
       const cfg = JSON.parse(readFileSync(join(t.home, '.bootstrap', 'config.json'), 'utf8'));
       assert.notEqual(cfg.security?.approver?.mode, 'daemon', 'never points at a daemon that does not exist');

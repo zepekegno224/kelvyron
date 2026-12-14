@@ -34,6 +34,7 @@ import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline/promises';
 import { envValue, envPairs } from '../runtime/core/util/env.mjs';
 import { globalHome } from '../runtime/core/paths.mjs';
+import { approverInstallation } from '../runtime/security/approver-names.mjs';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const CLI = join(REPO, 'runtime', 'cli', 'index.mjs');
@@ -259,9 +260,9 @@ function readConfig() {
 }
 const getPath = (o, p) => p.split('.').reduce((a, k) => (a && typeof a === 'object' ? a[k] : undefined), o);
 const setPath = (o, p, v) => { const ks = p.split('.'); let a = o; for (const k of ks.slice(0, -1)) { if (!a[k] || typeof a[k] !== 'object' || Array.isArray(a[k])) a[k] = {}; a = a[k]; } a[ks.at(-1)] = v; };
-const DAEMON = { socket: '/run/bootstrap-approver/approverd.sock', publicKeyFile: '/etc/bootstrap-approver/approver.pub', group: 'bootstrap-approval',
-  node: '/opt/bootstrap-approver/bin/node', cli: '/opt/bootstrap-approver/runtime/cli/approverd.mjs', home: '/var/lib/bootstrap-approver' };
-DAEMON.setPassphrase = `sudo -u bootstrap-approver ${DAEMON.node} ${DAEMON.cli} set-passphrase --home ${DAEMON.home}`;
+// The approval daemon: kelvyron-approver for a new installation; one installed before the rename keeps
+// its bootstrap names and paths (runtime/security/approver-names.mjs), and so does its configuration.
+const DAEMON = approverInstallation();
 
 async function configure(found) {
   section('4. Global configuration');
@@ -298,7 +299,7 @@ async function configure(found) {
       report(installed ? 'ok' : 'bad', installed ? 'approval daemon installed' : 'approval daemon installation failed', installed ? '' : `exit ${r.status}; you can run it yourself: sudo ${script} --client-user ${user} --node ${process.execPath}`);
       if (installed) {
         console.log('  Now choose the approval daemon passphrase (asked for every protected decision; the daemon keeps it, KELVYRON never sees its hash):');
-        const p = run('sudo', ['-u', 'bootstrap-approver', DAEMON.node, DAEMON.cli, 'set-passphrase', '--home', DAEMON.home], { stdio: 'inherit', timeout: 0 });
+        const p = run('sudo', ['-u', DAEMON.user, DAEMON.node, DAEMON.cli, 'set-passphrase', '--home', DAEMON.home], { stdio: 'inherit', timeout: 0 });
         report(p.status === 0 ? 'ok' : 'todo', p.status === 0 ? 'approval daemon passphrase set' : 'approval daemon passphrase not set', p.status === 0 ? '' : `run: ${DAEMON.setPassphrase}`);
       }
     }

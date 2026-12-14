@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
-// bootstrap-approverd: the approval daemon for the separate approver identity (opt-in).
+// kelvyron-approverd: the approval daemon for the separate approver identity (opt-in).
 //
-// It runs as a dedicated system user (bootstrap-approver) and is the only holder of:
+// It runs as a dedicated system user (kelvyron-approver; bootstrap-approver for an installation made
+// before the rename) and is the only holder of:
 //   <home>/keys/approver-ed25519.pem   Ed25519 private key that signs grants and use receipts (0600)
 //   <home>/keys/passphrase.json        scrypt hash of the human approver passphrase (0600)
 //   <home>/state/ledger.json           every grant it issued, its uses and revocations (0600)
@@ -14,7 +15,8 @@
 //
 // Access control. Node exposes no SO_PEERCRED, so the daemon cannot read the uid of a peer. Who may
 // connect is decided by the kernel through file permissions: the socket lives in a directory owned
-// by the daemon user and the group bootstrap-approval (0750), and the socket itself is 0660. Only
+// by the daemon user and its group (kelvyron-approval or bootstrap-approval), mode 0750, and the
+// socket itself is 0660. Only
 // members of that group (the human's account) can connect. The daemon then trusts nothing a client
 // says: every grant needs the approver passphrase, which it verifies itself and throttles, and every
 // use of a grant is counted in its own ledger. Uid claims a client sends are logged, never trusted.
@@ -113,7 +115,7 @@ export async function startApproverDaemon({ home, socket, socketMode = 0o660, cl
   const f = files(home);
   for (const d of [home, f.keys, f.state]) assertPrivateDir(d);
   const privPem = readPrivate(f.priv, 4096);
-  if (!privPem) throw new Error(`no signing key in ${f.keys}; run "bootstrap-approverd init" first`);
+  if (!privPem) throw new Error(`no signing key in ${f.keys}; run "kelvyron-approverd init" first`);
   const privateKey = createPrivateKey(privPem);
   const publicKey = createPublicKey(privateKey);
   const kid = keyId(publicKey);

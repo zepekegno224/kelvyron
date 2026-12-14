@@ -386,16 +386,20 @@ The project was renamed from Bootstrap Orchestrator to KELVYRON; the rename neve
 
 ## Separate approver identity
 
-Opt-in. The default stays the in-process single-user mode described above. In daemon mode the grant signing key and the approver passphrase hash belong to a dedicated system user, `bootstrap-approver`, and the KELVYRON runtime (running as you) holds only a public key.
+Opt-in. The default stays the in-process single-user mode described above. In daemon mode the grant signing key and the approver passphrase hash belong to a dedicated system user, `kelvyron-approver`, and the KELVYRON runtime (running as you) holds only a public key.
+
+### Names
+
+A new installation is named `kelvyron-approver` (user and directories), `kelvyron-approval` (group) and `kelvyron-approverd.service`. An installation made before the rename keeps its names (`bootstrap-approver`, `bootstrap-approval`, `bootstrap-approverd.service`, the same paths with `bootstrap` in them): renaming a system account and moving the daemon's private key would need root and could lose the key, so it is never done for you. The install and uninstall scripts use the installation they find, and refuse when both are present unless `--names kelvyron` or `--names bootstrap` says which one is meant. Without `security.approver.socket` and `security.approver.publicKeyFile` the runtime uses the installation present on the machine (`runtime/security/approver-names.mjs`); the paths it checks are all under root-owned directories, so your account cannot steer that choice, and the owner checks below still apply. The commands below use the new names; with an installation made before the rename, read `bootstrap` for `kelvyron` in them.
 
 ### Design
 
-- `bootstrap-approverd` (`runtime/cli/approverd.mjs`, logic in `runtime/security/approverd.mjs`) runs as `bootstrap-approver` under systemd. Its home `/var/lib/bootstrap-approver` is 0700 and holds `keys/approver-ed25519.pem` (Ed25519 private key, 0600), `keys/passphrase.json` (scrypt hash, 0600) and `state/ledger.json` (every grant issued, its uses and revocations, 0600). The daemon refuses to start when its home or key directories are not 0700 and owned by it, or a key file is not a private regular file.
-- The daemon runs a root-owned copy of the runtime and of the node binary under `/opt/bootstrap-approver`, so it never executes code that your account can modify.
-- Transport: a Unix stream socket `/run/bootstrap-approver/approverd.sock`, one JSON line per request and per response (`runtime/security/approver-protocol.mjs`, protocol `bootstrap-approver/1`). Operations: `hello`, `pubkey`, `authenticate`, `grant`, `derive`, `consume`, `revoke` (plus the passkey and provider key operations below). Anything else, malformed JSON, a line over 16 KiB, or a missing protocol tag is refused.
-- Who may connect. Node does not expose `SO_PEERCRED`, so the daemon cannot read the uid of the connecting process, and it does not pretend to. Access is enforced by the kernel through file permissions: the socket directory is owned by `bootstrap-approver:bootstrap-approval` with mode 0750 and the socket is 0660, so only members of the group `bootstrap-approval` (your account, added by the install script) can connect. Inside that group the daemon trusts nothing a client says: a grant, a revocation or an authentication needs the approver passphrase, which the daemon verifies itself and throttles (5 wrong attempts lock it for 15 minutes); a uid a client might send is not used.
+- `kelvyron-approverd` (`runtime/cli/approverd.mjs`, logic in `runtime/security/approverd.mjs`) runs as `kelvyron-approver` under systemd. Its home `/var/lib/kelvyron-approver` is 0700 and holds `keys/approver-ed25519.pem` (Ed25519 private key, 0600), `keys/passphrase.json` (scrypt hash, 0600) and `state/ledger.json` (every grant issued, its uses and revocations, 0600). The daemon refuses to start when its home or key directories are not 0700 and owned by it, or a key file is not a private regular file.
+- The daemon runs a root-owned copy of the runtime and of the node binary under `/opt/kelvyron-approver`, so it never executes code that your account can modify.
+- Transport: a Unix stream socket `/run/kelvyron-approver/approverd.sock`, one JSON line per request and per response (`runtime/security/approver-protocol.mjs`, protocol `bootstrap-approver/1`, a name kept from before the rename so that a daemon and a runtime of different versions still talk). Operations: `hello`, `pubkey`, `authenticate`, `grant`, `derive`, `consume`, `revoke` (plus the passkey and provider key operations below). Anything else, malformed JSON, a line over 16 KiB, or a missing protocol tag is refused.
+- Who may connect. Node does not expose `SO_PEERCRED`, so the daemon cannot read the uid of the connecting process, and it does not pretend to. Access is enforced by the kernel through file permissions: the socket directory is owned by `kelvyron-approver:kelvyron-approval` with mode 0750 and the socket is 0660, so only members of the group `kelvyron-approval` (your account, added by the install script) can connect. Inside that group the daemon trusts nothing a client says: a grant, a revocation or an authentication needs the approver passphrase, which the daemon verifies itself and throttles (5 wrong attempts lock it for 15 minutes); a uid a client might send is not used.
 - Grants. `kelvyron approve APPROVAL_ID` (or `kelvyron approval grant APPROVAL_ID`, same flow in daemon mode) shows the request, reads the passphrase from your terminal without echo and sends the request with the passphrase to the daemon. The daemon validates the fields, checks the passphrase and signs a grant bound to the approval id, action, target, environment, scope, task and mission context, expiry, number of uses and a random nonce. It issues at most one grant per approval id.
-- Verification. The runtime pins the public key from `/etc/bootstrap-approver/approver.pub`. It refuses the key file, its directory, the socket and the socket directory when they are owned by your own account, are symbolic links or are writable by others: otherwise a process running as you could swap the key and mint grants, or put up an impostor socket and collect the passphrase. An APPROVED record is usable only if its grant verifies against the pinned key and matches the record exactly (a changed target, more uses or a later expiry make it unusable).
+- Verification. The runtime pins the public key from `/etc/kelvyron-approver/approver.pub`. It refuses the key file, its directory, the socket and the socket directory when they are owned by your own account, are symbolic links or are writable by others: otherwise a process running as you could swap the key and mint grants, or put up an impostor socket and collect the passphrase. An APPROVED record is usable only if its grant verifies against the pinned key and matches the record exactly (a changed target, more uses or a later expiry make it unusable).
 - Derived grants (`derive`, phase 8 mandate and objective delivery 2.0.0). No passphrase or passkey: the person gave it with the parent. The daemon signs a child grant only when the parent is a grant it signed for a person (method `passphrase` or `webauthn`, never itself derived), is in its ledger, not revoked and not expired, and is either the autonomy mandate (`run.autonomy` on `run:<runId>`) or the approval of the plan and its tasks (`decision.approve` on `gate:<runId>:plan-and-tasks-approval`, usable for 7 days after it was signed) of the same run. The child must fit the table shared with the engine (`DERIVABLE` in `runtime/security/approval-engine.mjs`): `agent.execute` on one task, `ai.invoke.remote` bound to one task, or, from the mandate only, `decision.approve` on a gate of that run with the SHA-256 of the agents' deliberation (kept in the signed grant). Environment `local` only. Nothing DESTRUCTIVE, no push, no deploy. The child never outlives the mandate, names the person and the parent (`approver.method: "derived"`, `derivedFrom`), and is counted like any grant. Revoking the parent in the daemon revokes its children there, and `consume` refuses a child whose parent is revoked, so restoring the local store from a copy gives nothing back. Limits of what the daemon can see: it cannot tell whether a task belongs to the run; the runtime checks that. It pins each task to the first run it was derived for, and signs at most 300 children per parent. So, while a mandate is valid, a process running as your account could obtain agent runs and task-bound AI calls for tasks it names, within those limits; take the decisions back (revoke the mandate) to end that at once.
 - Uses. Each use of a grant is counted by the daemon: the runtime sends the grant and a fresh random challenge, the daemon checks its ledger (known nonce, not revoked, not expired, uses left), increments it and returns a signed receipt bound to the challenge and the grant. Rolling the local approval store back to an earlier copy therefore does not give a second use (replay refused), and a revocation is recorded by the daemon as well.
 - Fail closed. With `security.approver.mode = "daemon"`, a missing or invalid public key, a missing socket, a wrong owner, a timeout, a bad signature or any refusal is a denial: nothing is granted and no protected operation runs. Records approved in the in-process mode carry no daemon grant and are not usable in daemon mode.
@@ -405,8 +409,8 @@ Opt-in. The default stays the in-process single-user mode described above. In da
 | Key | Default | Effect |
 |---|---|---|
 | `security.approver.mode` | `"in-process"` (key absent) | `"daemon"` uses the separate approver identity; any other value is refused at start. |
-| `security.approver.socket` | `/run/bootstrap-approver/approverd.sock` | Daemon socket. |
-| `security.approver.publicKeyFile` | `/etc/bootstrap-approver/approver.pub` | Pinned public key. |
+| `security.approver.socket` | `/run/kelvyron-approver/approverd.sock` (`/run/bootstrap-approver/approverd.sock` for an installation made before the rename) | Daemon socket. |
+| `security.approver.publicKeyFile` | `/etc/kelvyron-approver/approver.pub` (`/etc/bootstrap-approver/approver.pub` likewise) | Pinned public key. |
 | `security.approver.insecureAllowSameUid` | `false` | Lifts the owner checks. Tests only: with it, a process running as you can replace the key. |
 
 ### Install (run by you, as root)
@@ -417,13 +421,13 @@ Review the scripts first; both print every action, are idempotent and accept `--
 cd /path/to/kelvyron
 scripts/install-approver-identity.sh --dry-run --client-user "$USER"
 sudo scripts/install-approver-identity.sh --client-user "$USER"
-sudo -u bootstrap-approver /opt/bootstrap-approver/bin/node /opt/bootstrap-approver/runtime/cli/approverd.mjs set-passphrase --home /var/lib/bootstrap-approver
+sudo -u kelvyron-approver /opt/kelvyron-approver/bin/node /opt/kelvyron-approver/runtime/cli/approverd.mjs set-passphrase --home /var/lib/kelvyron-approver
 ```
 
-Choose a passphrase different from the in-process one. Log out and back in so that your account picks up the `bootstrap-approval` group, then add to `~/.kelvyron/config.json`:
+Choose a passphrase different from the in-process one. Log out and back in so that your account picks up the `kelvyron-approval` group, then add to `~/.kelvyron/config.json`:
 
 ```
-"security": { "approver": { "mode": "daemon", "socket": "/run/bootstrap-approver/approverd.sock", "publicKeyFile": "/etc/bootstrap-approver/approver.pub" } }
+"security": { "approver": { "mode": "daemon", "socket": "/run/kelvyron-approver/approverd.sock", "publicKeyFile": "/etc/kelvyron-approver/approver.pub" } }
 ```
 
 After an update of the repository, run the install command again: it refreshes the root-owned copy of the runtime and restarts the daemon, and never replaces the key.
@@ -431,12 +435,12 @@ After an update of the repository, run the install command again: it refreshes t
 ### Verify
 
 ```
-systemctl status bootstrap-approverd.service
-sudo ls -ld /var/lib/bootstrap-approver /var/lib/bootstrap-approver/keys      # drwx------ bootstrap-approver
-sudo ls -l /var/lib/bootstrap-approver/keys                                   # -rw------- approver-ed25519.pem, passphrase.json
-ls -ld /run/bootstrap-approver && ls -l /run/bootstrap-approver/approverd.sock # drwxr-x--- and srw-rw---- bootstrap-approver bootstrap-approval
-cat /var/lib/bootstrap-approver/keys/passphrase.json                          # as you: Permission denied
-id -nG | tr ' ' '\n' | grep -x bootstrap-approval
+systemctl status kelvyron-approverd.service
+sudo ls -ld /var/lib/kelvyron-approver /var/lib/kelvyron-approver/keys      # drwx------ kelvyron-approver
+sudo ls -l /var/lib/kelvyron-approver/keys                                   # -rw------- approver-ed25519.pem, passphrase.json
+ls -ld /run/kelvyron-approver && ls -l /run/kelvyron-approver/approverd.sock # drwxr-x--- and srw-rw---- kelvyron-approver kelvyron-approval
+cat /var/lib/kelvyron-approver/keys/passphrase.json                          # as you: Permission denied
+id -nG | tr ' ' '\n' | grep -x kelvyron-approval
 kelvyron approver status                                                     # reachable, key matches
 ```
 
@@ -461,10 +465,10 @@ Then request a test approval and grant it with `kelvyron approve APPROVAL_ID`.
 ### What it does not protect
 
 - Your terminal. The passphrase is typed into a KELVYRON process running as you. A process running as you can read your terminal (for example by attaching to it or replacing the `kelvyron` command in your PATH), capture the passphrase and then ask the daemon for grants. A daemon-owned TTY prompt is not implemented; the residual risk is documented, not closed. A same-user attacker can also display a different request than the one sent for signature.
-- Group membership is the only connection control (no `SO_PEERCRED` in Node). Any process running as a member of `bootstrap-approval` can talk to the daemon; without the passphrase it can only call `hello`, `pubkey` and, with a grant it already holds, `consume`.
+- Group membership is the only connection control (no `SO_PEERCRED` in Node). Any process running as a member of `kelvyron-approval` can talk to the daemon; without the passphrase it can only call `hello`, `pubkey` and, with a grant it already holds, `consume`.
 - `consume` is reachable by group members: a process holding a valid grant can spend its remaining uses without running the operation. This can only deny, never extend authority.
 - The local store HMAC key and the audit key stay readable by your account: they still detect tampering by processes that cannot read them, nothing more. The daemon ledger is the authority for grants and uses.
-- Root, and anyone who can run commands as `bootstrap-approver`, can read the key. The daemon does not protect against a compromised root.
+- Root, and anyone who can run commands as `kelvyron-approver`, can read the key. The daemon does not protect against a compromised root.
 - The in-process passphrase and keys under `~/.kelvyron/keys` are not removed or migrated; they stay as they are.
 - The AGENT_FIRST restriction on high-risk grants stays in force in daemon mode, because the terminal capture risk above remains.
 
@@ -501,7 +505,7 @@ Cycle 2.15, hardened in cycle 2.16 (see "Cycle 2.16" below). `kelvyron serve` (l
 
 ### Daemon mode: the daemon owns the passkeys
 
-With `security.approver.mode = "daemon"` the approval daemon (`bootstrap-approverd`, separate system user) keeps the passkey public keys in its own home (`state/webauthn.json`), issues every challenge and verifies every assertion. Enrollment goes to the daemon with the daemon's passphrase. A grant carries the passkey proof (nonce, binding, assertion) into the daemon's `grant` operation: the daemon recomputes the binding from the grant it is asked to sign (same approval identity, class, expiry and uses) and signs only if the assertion verifies. REJECT and REVOKE of a pending request and provider changes are verified through `webauthn-assert` (decision bindings only for REJECT and REVOKE; a grant can never be obtained there).
+With `security.approver.mode = "daemon"` the approval daemon (`kelvyron-approverd`, separate system user) keeps the passkey public keys in its own home (`state/webauthn.json`), issues every challenge and verifies every assertion. Enrollment goes to the daemon with the daemon's passphrase. A grant carries the passkey proof (nonce, binding, assertion) into the daemon's `grant` operation: the daemon recomputes the binding from the grant it is asked to sign (same approval identity, class, expiry and uses) and signs only if the assertion verifies. REJECT and REVOKE of a pending request and provider changes are verified through `webauthn-assert` (decision bindings only for REJECT and REVOKE; a grant can never be obtained there).
 
 Why: in daemon mode the user account must not be able to mint a grant. If the serve process (running as the user) verified passkeys itself and then asked the daemon to sign, any process running as the user could skip the passkey, or add its own public key to a store it can write. With the keys and the verification inside the daemon, a grant needs a real assertion from an enrolled authenticator, and only the daemon's passphrase can enroll a new one.
 
@@ -534,8 +538,8 @@ Closes what could be closed of the 2.15 residual risks, and states what cannot.
 ```sh
 scripts/install-approver-identity.sh --dry-run --client-user "$USER"
 sudo scripts/install-approver-identity.sh --client-user "$USER"
-sudo -u bootstrap-approver /opt/bootstrap-approver/bin/node /opt/bootstrap-approver/runtime/cli/approverd.mjs set-passphrase --home /var/lib/bootstrap-approver
-# log out and back in (group bootstrap-approval), then in ~/.kelvyron/config.json:
+sudo -u kelvyron-approver /opt/kelvyron-approver/bin/node /opt/kelvyron-approver/runtime/cli/approverd.mjs set-passphrase --home /var/lib/kelvyron-approver
+# log out and back in (group kelvyron-approval), then in ~/.kelvyron/config.json:
 #   "security": { "approver": { "mode": "daemon" } }
 # restart "kelvyron serve" and enroll a passkey again (the daemon holds the passkeys)
 ```
@@ -564,9 +568,9 @@ Hardware security key (FIDO2, with a PIN or a fingerprint):
 6. In-process mode only (opt-in): after a restart, the first sign-in asks for the approver passphrase; editing `~/.kelvyron/web/credentials.json` by hand makes every sign-in fail with the integrity message until `kelvyron web credentials seal`.
 
 Real provider call with a stored key (costs a few tokens; use a low-limit key):
-1. In daemon mode, store the key from the Providers page (touch the key to confirm). The page shows "held by the approval daemon, ending in XXXX"; `grep -r "<the key>" ~/.kelvyron` finds nothing; `sudo ls -l /var/lib/bootstrap-approver/state/provider-secrets.json` shows mode 0600, owner `bootstrap-approver`.
+1. In daemon mode, store the key from the Providers page (touch the key to confirm). The page shows "held by the approval daemon, ending in XXXX"; `grep -r "<the key>" ~/.kelvyron` finds nothing; `sudo ls -l /var/lib/kelvyron-approver/state/provider-secrets.json` shows mode 0600, owner `kelvyron-approver`.
 2. Unset the provider variable in your shell (`env | grep -c _API_KEY` should be 0) and run one small AI call through that provider: `kelvyron ai ask "Say OK" --provider openai` (replace `openai` with the provider you stored; grant the approval if one is asked). It succeeds.
-3. `sudo tail /var/lib/bootstrap-approver/state/secret-releases.jsonl` shows one `release` line with that provider and purpose `ai:<provider>`, and no key. The daemon journal shows `provider key released`.
+3. `sudo tail /var/lib/kelvyron-approver/state/secret-releases.jsonl` shows one `release` line with that provider and purpose `ai:<provider>`, and no key. The daemon journal shows `provider key released`.
 4. Check that the key is in no KELVYRON log or audit entry: `grep -r "<last 8 characters>" ~/.kelvyron .kelvyron` finds nothing.
 5. In-process mode on a desktop session: store a key; `~/.kelvyron/secrets/providers.json` holds `"protection": "keyring"` and no clear value; `secret-tool search service kelvyron` shows the wrapping key entry. Over SSH (no keyring) the Providers page shows the UNENCRYPTED warning.
 6. Remove the key from the Providers page (touch the key to confirm); the release log shows `remove`; the provider is reported as not configured and the same `kelvyron ai ask --provider ...` call fails.
@@ -592,7 +596,7 @@ These are the risks left after cycle 2.16. Nothing in this section can be closed
 - In-process mode, same-user malware. Web decisions and provider key changes are off by default in this mode (read-only, with the install steps). With `security.web.allowInProcessDecisions = true` they are on, and the passkey store is sealed with a MAC keyed by the approver passphrase, so a passkey (or TOTP secret) added without the passphrase is detected and every passkey is refused. But a same-user program can still: read `keys/approval.key` and sign approvals directly; replace the passphrase hash with its own and re-seal the store (the human then notices that their passphrase no longer works, but the attacker already won); capture the passphrase from the terminal or the browser; read the unlocked seal key from the serve process memory; roll the store back to an older sealed copy (for example one with a passkey that was later revoked).
 - Persisted sessions: the session file's HMAC key is in `$KELVYRON_HOME/keys`, readable by the same user, so a same-user program can forge a session record. That gives nothing it could not already do: every decision and provider change still needs a passkey assertion verified by the daemon (daemon mode) or against the sealed store (in-process mode), and missions still need their approvals. Two `kelvyron serve` processes on the same `KELVYRON_HOME` share the file; the last writer wins for the session list (a session can reappear or vanish until the next sign-in).
 - In-process provider keys are encrypted at rest only. The keyring protects copies of the file (backups, a stolen disk, another local account); it does not protect against a live same-user program, which can ask the keyring for the wrapping key (`secret-tool lookup ...`, no prompt on an unlocked session) or read the key from process memory. When no keyring is usable (no D-Bus session: SSH, cron, a headless server) keys fall back to the 0600 file in clear text with an explicit warning in the runtime, the CLI and the Providers page; they are encrypted automatically once the keyring works. A plaintext key migrated to the encrypted form can remain in old disk blocks, backups or snapshots: rotate a key that was ever stored in clear text if that matters.
-- Daemon mode provider keys: any member of the `bootstrap-approval` group (your account) can ask the daemon to release a key without a human step; the daemon rate limits releases (30 per minute and 300 per hour per provider), logs each one in `state/secret-releases.jsonl` with the provider and purpose, and never writes the key to your disk, but a released key is in the runtime's memory while a request is built. Root can read the daemon home.
+- Daemon mode provider keys: any member of the `kelvyron-approval` group (your account) can ask the daemon to release a key without a human step; the daemon rate limits releases (30 per minute and 300 per hour per provider), logs each one in `state/secret-releases.jsonl` with the provider and purpose, and never writes the key to your disk, but a released key is in the runtime's memory while a request is built. Root can read the daemon home.
 - On plain `http://localhost` the cookies are not `Secure` (browsers treat localhost as a secure context, but the flag is only set with `secureCookies` behind HTTPS).
 - The TOTP secret stays in the user's local web store even in daemon mode; a TOTP session cannot decide or change providers, but it can start, message and cancel missions. Missions can also be started from an in-process web session when decisions are read-only; each still needs its own `agent.execute` approval.
 - Daemon calls are synchronous: a slow daemon briefly blocks the serve process (bounded by the client timeout).
@@ -607,7 +611,7 @@ These are the risks left after cycle 2.16. Nothing in this section can be closed
 
 - Global config only: `security.web.decisions` (default true; false turns web decisions off and removes the `web-webauthn` channel), `security.web.allowInProcessDecisions` (default false: in the in-process mode web decisions and provider key changes are read-only), `security.web.rpId` (default `localhost`), `security.web.origins` (loopback origins), `security.web.secureCookies`.
 - Environment: `KELVYRON_SECRET_TOOL` (`off` disables the keyring; an absolute path selects the `secret-tool` program; default: `secret-tool` found on `PATH`).
-- `kelvyron serve [--origin URL[,URL]]`, `kelvyron web enroll [--ttl MINUTES]`, `kelvyron web status`, `kelvyron web credentials list|revoke ID|seal`, `kelvyron web totp enable|disable`, `kelvyron web sessions revoke`, `kelvyron approval passphrase` (moves the seal to the new passphrase). Daemon mode: `bootstrap-approverd serve --rp-id ID --origin URL`.
+- `kelvyron serve [--origin URL[,URL]]`, `kelvyron web enroll [--ttl MINUTES]`, `kelvyron web status`, `kelvyron web credentials list|revoke ID|seal`, `kelvyron web totp enable|disable`, `kelvyron web sessions revoke`, `kelvyron approval passphrase` (moves the seal to the new passphrase). Daemon mode: `kelvyron-approverd serve --rp-id ID --origin URL`.
 - Tests: `tests/integration/web-auth.test.mjs`, `web-daemon.test.mjs`, `web-events.test.mjs`, `web-missions.test.mjs`, `web-providers-usage.test.mjs`, `tests/security/remediation-c216.test.mjs`, `tests/security/remediation-c216-daemon.test.mjs`, `tests/unit/webauthn.test.mjs`, `tests/unit/provider-secrets.test.mjs` (software authenticator, `tests/fixtures/soft-authenticator.mjs`, fake `secret-tool` in `tests/fixtures/fake-bin`; no browser, no live provider, never the real keyring). Browser end to end, outside `npm test`: `tests/e2e/web-e2e.mjs` (see `tests/e2e/README.md`).
 - Cycle 2.17 tests: `tests/integration/web-task-runs.test.mjs`, `tests/integration/task-executions.test.mjs`, `tests/unit/c217-usage-redaction.test.mjs` (numeric token counts are kept by the redaction, every other token field is still redacted), `tests/security/remediation-c217-lock.test.mjs` (writer lock transient files left out of the integrity manifest, any other file in the lock directory still reported), `frontend/tests/c217-task-runs.test.tsx`. Browser end to end: `tests/e2e/web-task-run-e2e.mjs` (an analysis task started from the task page, approval with passkey step-up, live execution panel; `--live` with the real Claude Code).
 

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
-// Separate approver identity (bootstrap-approverd). The daemon runs as the SAME user here: the
+// Separate approver identity (kelvyron-approverd). The daemon runs as the SAME user here: the
 // separate identity is simulated by a private temp home; the owner checks that a real install
 // relies on are lifted with insecureAllowSameUid, and are tested separately. The install and
 // uninstall scripts are only syntax-checked and run in --dry-run with a temp prefix: nothing is
@@ -293,17 +293,18 @@ test('install script --dry-run prints every action and changes nothing; uninstal
     for (const [db, name] of [['passwd', user], ['group', group]]) assert.notEqual(spawnSync('getent', [db, name]).status, 0, `${name} exists on this host`);
     const r = spawnSync('bash', [join(REPO, 'scripts', 'install-approver-identity.sh'), '--dry-run', '--client-user', 'bs-test-nobody', '--user', user, '--group', group, '--node', process.execPath], { encoding: 'utf8', env });
     assert.equal(r.status, 0, r.stderr);
-    for (const s of [`groupadd --system ${group}`, 'useradd --system', `usermod --append --groups ${group} bs-test-nobody`, `install -d -o ${user} -g ${user} -m 0700`, 'approverd.mjs init', 'approver.pub', 'bootstrap-approverd.service', `User=${user}`, `Group=${group}`, 'RuntimeDirectoryMode=0750', '--socket-mode 660', 'systemctl enable', '/opt/bootstrap-approver/bin/node', 'set-passphrase']) assert.ok(r.stdout.includes(s), `missing: ${s}`);
+    for (const s of [`groupadd --system ${group}`, 'useradd --system', `usermod --append --groups ${group} bs-test-nobody`, `install -d -o ${user} -g ${user} -m 0700`, 'approverd.mjs init', 'approver.pub', 'kelvyron-approverd.service', `User=${user}`, `Group=${group}`, 'RuntimeDirectoryMode=0750', '--socket-mode 660', 'systemctl enable', '/opt/kelvyron-approver/bin/node', 'set-passphrase']) assert.ok(r.stdout.includes(s), `missing: ${s}`);
     realAction(r.stdout);
     assert.deepEqual(readdirSync(prefix), [], 'dry-run created files');
-    // Default names: each account step is either planned or reported in place, matching this host.
+    // Default names (a new installation under the empty prefix): each account step is either planned
+    // or reported in place, matching this host. Former names: tests/security/approver-names.test.mjs.
     const d = spawnSync('bash', [join(REPO, 'scripts', 'install-approver-identity.sh'), '--dry-run', '--client-user', 'bs-test-nobody', '--node', process.execPath], { encoding: 'utf8', env });
     assert.equal(d.status, 0, d.stderr);
-    const hasUser = spawnSync('id', ['-u', 'bootstrap-approver']).status === 0;
-    const hasGroup = spawnSync('getent', ['group', 'bootstrap-approval']).status === 0;
-    assert.ok(d.stdout.includes(hasUser ? '= user bootstrap-approver (already in place)' : 'useradd --system'), `user step does not match the host (exists: ${hasUser})`);
-    assert.ok(d.stdout.includes(hasGroup ? '= group bootstrap-approval (already in place)' : 'groupadd --system bootstrap-approval'), `group step does not match the host (exists: ${hasGroup})`);
-    for (const s of ['install -d -o bootstrap-approver -g bootstrap-approver -m 0700', 'User=bootstrap-approver']) assert.ok(d.stdout.includes(s), `missing: ${s}`);
+    const hasUser = spawnSync('id', ['-u', 'kelvyron-approver']).status === 0;
+    const hasGroup = spawnSync('getent', ['group', 'kelvyron-approval']).status === 0;
+    assert.ok(d.stdout.includes(hasUser ? '= user kelvyron-approver (already in place)' : 'useradd --system'), `user step does not match the host (exists: ${hasUser})`);
+    assert.ok(d.stdout.includes(hasGroup ? '= group kelvyron-approval (already in place)' : 'groupadd --system kelvyron-approval'), `group step does not match the host (exists: ${hasGroup})`);
+    for (const s of ['install -d -o kelvyron-approver -g kelvyron-approver -m 0700', 'User=kelvyron-approver']) assert.ok(d.stdout.includes(s), `missing: ${s}`);
     realAction(d.stdout);
     assert.deepEqual(readdirSync(prefix), [], 'dry-run created files');
     const u = spawnSync('bash', [join(REPO, 'scripts', 'uninstall-approver-identity.sh'), '--dry-run', '--purge', '--client-user', 'bs-test-nobody', '--user', user, '--group', group], { encoding: 'utf8', env });

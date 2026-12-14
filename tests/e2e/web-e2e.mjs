@@ -5,7 +5,7 @@
 //
 // Drives headless Google Chrome through the Chrome DevTools Protocol with Node's built-in WebSocket
 // (no Playwright, no installs) against a real "bootstrap serve" that serves the built frontend, with
-// the approval daemon (bootstrap-approverd) running under a private temp home as the same user
+// the approval daemon (kelvyron-approverd) running under a private temp home as the same user
 // (insecureAllowSameUid, the documented test setting). Passkeys come from the CDP WebAuthn virtual
 // authenticator (CTAP2, user verification). The agent is the scripted fake Claude Code CLI
 // (tests/fixtures/fake-agent-cli.mjs): no paid provider is ever called, and the browser cannot
@@ -13,7 +13,7 @@
 //
 // Everything lives under one temp directory (KELVYRON_HOME, project, daemon home, Chrome profile,
 // fake keyring). Steps that would need a terminal passphrase use the documented test hooks:
-// initApproverHome + setDaemonPassphrase (instead of "bootstrap-approverd set-passphrase") and
+// initApproverHome + setDaemonPassphrase (instead of "kelvyron-approverd set-passphrase") and
 // createEnrollmentCode (instead of "bootstrap web enroll").
 //
 // Usage: npm --prefix frontend run build && node tests/e2e/web-e2e.mjs [--out DIR] [--keep] [--chrome PATH]

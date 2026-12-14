@@ -12,6 +12,7 @@ import { checkCommitMessage } from '../../adapters/git/git-guard.mjs';
 import { researchCapability } from '../../adapters/research/research.mjs';
 import { mandateTerms } from '../../core/orchestrator/autonomy.mjs';
 import { startAfterMandate } from '../../core/orchestrator/autopilot.mjs';
+import { approverInstallation } from '../../security/approver-names.mjs';
 
 // A mandate decided in the terminal: the objective that waited for it starts (its autopilot is turned
 // on; the process running the autopilot, "kelvyron serve" or "kelvyron autopilot watch", runs it).
@@ -88,7 +89,7 @@ export const governanceCommands = {
   // Separate approver identity: "kelvyron approve" is the human client of the approval daemon.
   approve: {
     group: 'Governance', class: 'SENSITIVE', summary: 'Grant a pending approval through the separate approval daemon (human, interactive terminal only)', usage: 'kelvyron approve APPROVAL_ID [--expires MINUTES] [--uses N]',
-    details: 'Requires security.approver.mode = "daemon" in the global config. The passphrase is verified by bootstrap-approverd, which signs the grant; KELVYRON only holds its public key. Fails closed when the daemon is unreachable.',
+    details: 'Requires security.approver.mode = "daemon" in the global config. The passphrase is verified by the approval daemon (kelvyron-approverd), which signs the grant; KELVYRON only holds its public key. Fails closed when the daemon is unreachable.',
     async run(ctx) {
       if (!runtime(ctx).approvals.remote) throw new KelvyronError('USAGE', 'kelvyron approve needs security.approver.mode = "daemon"; in the default mode use: kelvyron approval grant');
       return governanceCommands['approval grant'].run.call(governanceCommands['approval grant'], ctx);
@@ -109,7 +110,7 @@ export const governanceCommands = {
     async run(ctx) {
       const inAgent = ['KELVYRON_SANDBOX', 'BOOTSTRAP_SANDBOX', 'KELVYRON_BROKER_SOCKET', 'BOOTSTRAP_BROKER_SOCKET', 'CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'KELVYRON_MISSION_ID', 'BOOTSTRAP_MISSION_ID', 'KELVYRON_AGENT_SESSION', 'BOOTSTRAP_AGENT_SESSION', 'CODEX_SANDBOX', 'CODEX_THREAD_ID'].find((k) => ctx.env[k]);
       if (inAgent || !process.stdin.isTTY || !process.stdout.isTTY) throw new KelvyronError('UNAUTHORIZED', 'The approver passphrase can only be set by you, in an interactive terminal outside any agent session');
-      if (runtime(ctx).approvals.remote) throw new KelvyronError('USAGE', 'In daemon mode the approver passphrase belongs to the approval daemon: run "sudo -u bootstrap-approver /opt/bootstrap-approver/bin/node /opt/bootstrap-approver/runtime/cli/approverd.mjs set-passphrase --home /var/lib/bootstrap-approver" instead');
+      if (runtime(ctx).approvals.remote) throw new KelvyronError('USAGE', `In daemon mode the approver passphrase belongs to the approval daemon: run "${approverInstallation().setPassphrase}" instead`);
       let current = null;
       if (isApproverConfigured(ctx.env)) { current = readSecretFromTty('Current approver passphrase: '); verifyApproverPassphrase(ctx.env, current); }
       const p1 = readSecretFromTty(`New approver passphrase (at least ${MIN_LENGTH} characters): `);

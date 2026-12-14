@@ -325,7 +325,7 @@ Grant a pending approval through the separate approval daemon (human, interactiv
 
 - Usage: `kelvyron approve APPROVAL_ID [--expires MINUTES] [--uses N]`
 - Security class: SENSITIVE
-- Requires security.approver.mode = "daemon" in the global config. The passphrase is verified by bootstrap-approverd, which signs the grant; KELVYRON only holds its public key. Fails closed when the daemon is unreachable.
+- Requires security.approver.mode = "daemon" in the global config. The passphrase is verified by the approval daemon (kelvyron-approverd), which signs the grant; KELVYRON only holds its public key. Fails closed when the daemon is unreachable.
 
 ### kelvyron approver status
 

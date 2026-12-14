@@ -1,23 +1,26 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
-// bootstrap-approverd: entry point of the approval daemon (separate approver identity, opt-in).
+// kelvyron-approverd: entry point of the approval daemon (separate approver identity, opt-in).
 // Meant to run as the dedicated system user created by scripts/install-approver-identity.sh.
-//   bootstrap-approverd init            create the private home and the Ed25519 key pair (idempotent)
-//   bootstrap-approverd set-passphrase  set the human approver passphrase (read from /dev/tty)
-//   bootstrap-approverd pubkey          print the public key (PEM)
-//   bootstrap-approverd serve           listen on the Unix socket
-// Options: --home DIR (default /var/lib/bootstrap-approver), --socket PATH
-// (default /run/bootstrap-approver/approverd.sock), --socket-mode OCTAL (default 660),
+//   kelvyron-approverd init            create the private home and the Ed25519 key pair (idempotent)
+//   kelvyron-approverd set-passphrase  set the human approver passphrase (read from /dev/tty)
+//   kelvyron-approverd pubkey          print the public key (PEM)
+//   kelvyron-approverd serve           listen on the Unix socket
+// Options: --home DIR (default /var/lib/kelvyron-approver), --socket PATH
+// (default /run/kelvyron-approver/approverd.sock), --socket-mode OCTAL (default 660),
+// (an installation made before the rename keeps /var/lib/bootstrap-approver and its socket:
+// without --home and --socket the installation present on this host is used),
 // --rp-id ID and --origin URL[,URL] (web UI passkeys; default localhost and http://localhost:7878).
 import { initApproverHome, setDaemonPassphrase, startApproverDaemon, MIN_PASSPHRASE, WEBAUTHN_DEFAULTS } from '../security/approverd.mjs';
 import { readSync, writeSync } from 'node:fs';
 import { isatty } from 'node:tty';
 import { spawnSync } from 'node:child_process';
 import { envValue } from '../core/util/env.mjs';
+import { approverInstallation, APPROVER_NAMES } from '../security/approver-names.mjs';
 
 // Reads a secret from standard input, which must be a terminal, with echo off. /dev/tty is not
-// used: under "sudo -u bootstrap-approver" the daemon user cannot open the human's terminal device,
+// used: under "sudo -u kelvyron-approver" the daemon user cannot open the human's terminal device,
 // but it inherits it as an already open standard input. Piped input is refused.
 function readSecret(prompt) {
   if (!isatty(0)) throw new Error('set-passphrase needs an interactive terminal on standard input');
@@ -34,9 +37,10 @@ function readSecret(prompt) {
 const argv = process.argv.slice(2);
 const cmd = argv[0];
 const opt = (name, def) => { const i = argv.indexOf(`--${name}`); return i > 0 && argv[i + 1] ? argv[i + 1] : def; };
-const home = opt('home', envValue(process.env, 'APPROVER_HOME') || '/var/lib/bootstrap-approver');
-const socket = opt('socket', envValue(process.env, 'APPROVER_SOCKET') || '/run/bootstrap-approver/approverd.sock');
-const log = (m) => process.stderr.write(`bootstrap-approverd: ${m}\n`);
+const installed = approverInstallation();
+const home = opt('home', envValue(process.env, 'APPROVER_HOME') || installed.home);
+const socket = opt('socket', envValue(process.env, 'APPROVER_SOCKET') || installed.socket);
+const log = (m) => process.stderr.write(`${APPROVER_NAMES.daemon}: ${m}\n`);
 
 try {
   if (cmd === 'init') {
@@ -58,7 +62,7 @@ try {
     const stop = () => { d.close().then(() => process.exit(0)); };
     process.on('SIGTERM', stop); process.on('SIGINT', stop);
   } else {
-    process.stderr.write('usage: bootstrap-approverd init|set-passphrase|pubkey|serve [--home DIR] [--socket PATH] [--socket-mode OCTAL] [--rp-id ID] [--origin URL[,URL]]\n');
+    process.stderr.write('usage: kelvyron-approverd init|set-passphrase|pubkey|serve [--home DIR] [--socket PATH] [--socket-mode OCTAL] [--rp-id ID] [--origin URL[,URL]]\n');
     process.exit(2);
   }
 } catch (e) { log(e.message); process.exit(1); }
