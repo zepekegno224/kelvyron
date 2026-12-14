@@ -42,8 +42,8 @@ if (!existsSync(CHROME)) { console.error(`Chrome not found at ${CHROME} (use --c
 
 const base = mkdtempSync(join(tmpdir(), 'bs-e2e-'));
 const OUT = resolve(opt('--out', join(base, 'out'))); mkdirSync(OUT, { recursive: true });
-const dirs = { home: join(base, 'home'), project: join(base, 'project'), daemon: join(base, 'daemon'), etc: join(base, 'etc'), run: join(base, 'run'), chrome: join(base, 'chrome-profile'), logs: join(base, 'logs') };
-for (const d of [dirs.home, dirs.project, dirs.logs]) mkdirSync(d, { recursive: true, mode: 0o700 });
+const dirs = { home: join(base, 'home'), project: join(base, 'project'), project2: join(base, 'project2'), daemon: join(base, 'daemon'), etc: join(base, 'etc'), run: join(base, 'run'), chrome: join(base, 'chrome-profile'), logs: join(base, 'logs') };
+for (const d of [dirs.home, dirs.project, dirs.project2, dirs.logs]) mkdirSync(d, { recursive: true, mode: 0o700 });
 mkdirSync(dirs.etc, { mode: 0o755 }); mkdirSync(dirs.run, { mode: 0o750 }); mkdirSync(dirs.chrome, { mode: 0o700 });
 
 const result = { startedAt: new Date().toISOString(), base, out: OUT, chrome: null, port: null, steps: [], leaks: {}, ok: false };
@@ -238,6 +238,10 @@ async function main() {
   cli(['init', '--name', 'e2e-web', '--objective', 'End-to-end web check']);
   const task = cli(['task', 'create', '--title', 'Add feature file', '--objective', 'Create src/feature.txt', '--type', 'implementation', '--agent', 'senior-engineer', '--criteria', 'src/feature.txt exists', '--files', 'src/']);
   const deploy = cli(['approval', 'request', 'deploy', 'staging-site', '--env', 'staging', '--reason', 'e2e: decide this one from the browser']);
+  // A second project in the same Bootstrap home, for the project switcher.
+  writeFileSync(join(dirs.project2, 'README.md'), '# second e2e project\n');
+  const second = spawnSync(process.execPath, [CLI, 'init', '--name', 'e2e-second', '--objective', 'Second project of the web check'], { cwd: dirs.project2, env: ENV, encoding: 'utf8', timeout: 60000 });
+  if (second.status !== 0) throw new Error(`init of the second project failed: ${second.stderr}`);
   result.fixture = { taskId: task.id, deployApprovalId: deploy.id };
 
   const serveArgs = [CLI, 'serve', '--port', String(port), '--origin', origin];
@@ -430,6 +434,34 @@ async function main() {
     const logs = children.filter((p) => p.text.includes(FAKE_KEY)).map((p) => p.name);
     if (dom.includes(FAKE_KEY) || logs.length) throw new Error('key exposed after restart');
     return { keyState: await evaluate(`document.querySelector('[data-testid=key-state-openai]').innerText`) };
+  });
+
+  await step('two-projects-switcher', async () => {
+    const list = await evaluate(`fetch('/api/v1/projects', { credentials: 'same-origin' }).then((r) => r.json())`);
+    const items = list.items ?? list;
+    const first = items.find((p) => p.name === 'e2e-web'); const other = items.find((p) => p.name === 'e2e-second');
+    if (!first || !other) throw new Error(`projects listed: ${JSON.stringify(items.map((p) => p.name))}`);
+    await goto('/');
+    await waitFor('both projects on the list of projects', `document.querySelectorAll('[data-testid=workspace]').length >= 2`);
+    await goto(`/p/${first.id}/tasks`);
+    await waitFor('the project switcher', `document.querySelector('[data-testid=project-switcher]')?.getAttribute('aria-label')?.includes('e2e-web')`);
+    await evaluate(`(document.querySelector('[data-testid=project-switcher]').click(), true)`);
+    await waitFor('the project menu', `document.querySelectorAll('[data-testid=project-option]').length >= 2`);
+    await sleep(400); // past the menu's opening animation
+    await screenshot('project-switcher-open');
+    await evaluate(`([...document.querySelectorAll('[data-testid=project-option]')].find((a) => a.textContent.includes('e2e-second')).click(), true)`);
+    await waitFor('the second project', `location.pathname.startsWith('/p/${other.id}/') && !!document.querySelector('[data-testid=project-switcher]')?.getAttribute('aria-label')?.includes('e2e-second')`);
+    // Reads now name the second project: its task list is empty, the first one has the fixture task.
+    const count = (id) => evaluate(`fetch('/api/v1/tasks', { credentials: 'same-origin', headers: { 'x-bootstrap-project': ${JSON.stringify(id)} } }).then((r) => r.json()).then((x) => (x.items ?? []).length)`);
+    const [n1, n2] = [await count(first.id), await count(other.id)];
+    if (n1 < 1 || n2 !== 0) throw new Error(`tasks per project: ${n1}, ${n2}`);
+    return { projects: items.length, path: await evaluate('location.pathname'), tasksFirst: n1, tasksSecond: n2 };
+  });
+
+  await step('usage-all-projects', async () => {
+    await goto('/usage');
+    await waitFor('the usage of every project', `document.body.innerText.includes('every project this server knows (2)')`);
+    return { excerpt: (await evaluate(`(document.querySelector('main') ?? document.body).innerText`)).replace(/\s+/g, ' ').slice(0, 200) };
   });
 
   void daemon;

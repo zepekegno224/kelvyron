@@ -1,9 +1,11 @@
 // OpenAI Codex CLI Agent Execution Provider (the `codex` CLI, not the OpenAI API provider).
 // Non-interactive missions run `codex exec --json`; JSONL events are parsed live and the final
 // message is captured with --output-last-message. Continuation uses `codex exec resume <thread_id>`.
-// Codex has native hooks, but Bootstrap does not inject them (their trust model requires the user
-// to trust project hooks); protection relies on the Codex sandbox, the mission rules, git hooks,
-// and Bootstrap's post-execution verification of observed changes.
+// Codex has native hooks (hooks.json, PreToolUse and others), but Bootstrap does not inject them:
+// Codex runs a hook only once its hash is recorded as trusted in config.toml (an internal,
+// undocumented format) or with --dangerously-bypass-hook-trust, which would also run any project
+// hook an agent wrote. Protection relies on the Codex sandbox inside the Bootstrap sandbox, the
+// mission rules, git hooks, and Bootstrap's post-execution verification of observed changes.
 import { appendFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
@@ -67,7 +69,7 @@ export class CodexProvider extends AgentProvider {
       usageReporting: { supported: true, via: 'turn.completed usage tokens' },
       costReporting: unsupported('codex exec does not report cost'),
       nativePermissions: { supported: true, via: `--sandbox ${this.config.sandbox ?? 'workspace-write'}` },
-      bootstrapGuardHook: unsupported('Codex hooks exist but are not injected by Bootstrap; enforcement is the Codex sandbox plus post-execution verification'),
+      bootstrapGuardHook: unsupported('Codex hooks exist but are not injected by Bootstrap (they run only once trusted in config.toml, or with a trust bypass that would also run project hooks); enforcement is the Codex sandbox plus post-execution verification'),
       readOnlyMode: { supported: true, via: '--sandbox read-only' },
       worktreeIsolation: { supported: true, via: 'runs with -C in the mission working directory (Bootstrap creates the git worktree)' },
       authDetection: { supported: true, via: 'codex login status' },
