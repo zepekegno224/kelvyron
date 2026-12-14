@@ -106,7 +106,7 @@ export function ApprovalDecision({ approval, onDecided }: { approval: Approval; 
         </p>
       )}
       <label className="block text-xs text-muted">
-        Reason (recorded in the audit log)
+        Reason (required, at least 3 characters; recorded in the audit log)
         <textarea value={reason} onChange={(e) => setReason(e.target.value)} disabled={!enabled || !!busy || !!prepared} maxLength={500} rows={2}
           className="mt-1.5 w-full rounded-md border border-border bg-surface-2 px-2.5 py-2 text-[13px] text-text focus:border-primary focus:outline-none disabled:cursor-not-allowed disabled:opacity-50" />
       </label>
