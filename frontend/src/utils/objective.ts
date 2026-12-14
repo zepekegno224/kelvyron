@@ -78,6 +78,29 @@ export function journey(run: WorkflowRun, tasks: Task[], approvals: Approval[]):
   return groups.map((g) => phaseOf(g.key, g.title, g.explain, run.stages.filter((s) => g.match(s.key)), byId, approvals, run.id));
 }
 
+/**
+ * The delivered tasks a person can send back at the acceptance: the latest version of each task of
+ * the Work phase (`work:<key>` then `work:<key>~r<n>` for its reworks), when it completed.
+ */
+export function redoable(phases: Phase[]): { key: string; title: string }[] {
+  const work = phases.find((p) => p.key === 'work');
+  if (!work) return [];
+  const round = (k: string) => Number(/~r(\d+)$/.exec(k)?.[1] ?? 0);
+  const latest = new Map<string, WorkflowStage>();
+  for (const st of work.stages) {
+    if (!st.key.startsWith('work:')) continue;
+    const base = st.key.slice(5).replace(/~r\d+$/, '');
+    const cur = latest.get(base);
+    if (!cur || round(st.key) > round(cur.key)) latest.set(base, st);
+  }
+  const out: { key: string; title: string }[] = [];
+  for (const [key, st] of latest) {
+    const t = work.tasks.find((x) => st.taskIds.includes(x.id));
+    if ((t?.status ?? st.status) === 'COMPLETED') out.push({ key, title: (t?.title ?? st.title).replace(/ \(rework \d+\)$/, '') });
+  }
+  return out;
+}
+
 export type NextKind = 'decide' | 'review' | 'failed' | 'paused' | 'working' | 'start' | 'done' | 'cancelled' | 'waiting';
 export interface NextStep {
   kind: NextKind;

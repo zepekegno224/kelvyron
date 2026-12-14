@@ -8,6 +8,8 @@ import {
 
 const MANDATE_MINUTES = 7 * 24 * 60;
 const RUN_ID_RE = /^run-[A-Za-z0-9-]{1,80}$/;
+// The key of a task of an objective's breakdown (runtime/core/orchestrator/work-schema.mjs).
+const TASK_KEY_RE = /^[a-z0-9][a-z0-9-]{0,40}$/;
 import type { BatchDecisionBinding, CreatedObjective, ObjectiveBinding, DecidedApproval, WorkflowChainResult, AttentionSummary, MissionActionResult, MissionDetail, Page, PageQuery, ProviderSettings, RuntimeStatus, Session, TaskExecution, UsageReport, WebAuthState } from '../../types/domain';
 import type { RuntimeEvent } from '../../types/events';
 import { connectEventStream } from '../events/event-stream';
@@ -387,12 +389,13 @@ export class HttpRuntimeAdapter implements RuntimeAdapter {
     return this.createdObjective(raw);
   };
 
-  requestChanges = async (runId: string, feedback: string): Promise<void> => {
+  requestChanges = async (runId: string, feedback: string, tasks?: string[]): Promise<void> => {
     if (!RUN_ID_RE.test(runId)) throw new OperationUnavailableError('Invalid workflow run id.');
     const text = String(feedback ?? '').replace(/\r\n?/g, '\n').trim();
     if (text.length < 3 || text.length > 4000) throw new OperationUnavailableError('Say what to change, in 3 to 4000 characters.');
     if (UNSAFE_INPUT.test(text)) throw new OperationUnavailableError('The comment contains control or invisible formatting characters.');
-    await this.write(`/workflow-runs/${encodeURIComponent(runId)}/revise`, { feedback: text }, 'mission', { timeoutMs: 20000 });
+    if (tasks !== undefined && (!Array.isArray(tasks) || tasks.length < 1 || tasks.length > 12 || !tasks.every((k) => TASK_KEY_RE.test(k)))) throw new OperationUnavailableError('Choose 1 to 12 delivered tasks to redo.');
+    await this.write(`/workflow-runs/${encodeURIComponent(runId)}/revise`, tasks ? { feedback: text, tasks: [...new Set(tasks)] } : { feedback: text }, 'mission', { timeoutMs: 20000 });
   };
 
   private async chain(runId: string, op: 'run' | 'stop'): Promise<WorkflowChainResult> {

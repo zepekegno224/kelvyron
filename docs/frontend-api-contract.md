@@ -341,11 +341,11 @@ Body: { "objective": string (3..2000), "agentsDecide": true, "budgetUsd": number
 POST /objectives                    X-Bootstrap-Intent: mission
 Body: { objective, agentsDecide, budgetUsd? } plus { stepUpId, assertion? } when agentsDecide is true (in-process mode only)
 201: { runId, workflowId, autonomy: { approvalId, status: "ACTIVE" | "PENDING", until } | null, started: chain result | null, warning? }
-POST /workflow-runs/{id}/revise     X-Bootstrap-Intent: mission   Body: { "feedback": string (3..4000) }
-202: { runId, status: "REVISING", started }
+POST /workflow-runs/{id}/revise     X-Bootstrap-Intent: mission   Body: { "feedback": string (3..4000), "tasks"?: string[] (1..12 task keys) }
+202: { runId, status: "REVISING" (the plan goes back to the author) | "REWORKING" (the delivered work goes back to the agents), started }
 401 SESSION_REQUIRED / STEP_UP_REQUIRED / STEP_UP_REFUSED / WINDOW_CLOSED, 403 POLICY_REFUSED / DECISIONS_DISABLED,
 409 BINDING_CHANGED (another objective or budget than the one signed), 409 NOT_INITIALIZED,
-409 CONFLICT (revise: the plan and its tasks are not waiting for a decision), 404 (unknown run), 422 VALIDATION
+409 CONFLICT (revise: neither the plan and its tasks nor the delivered work are waiting for a decision, or the work was already sent back 5 times), 404 (unknown run), 422 VALIDATION
 ```
 
 - Without `agentsDecide` the run is created as with `bootstrap plan` (autopilot on) and started; the person decides at each gate. No confirmation is needed: creating a plan grants nothing.

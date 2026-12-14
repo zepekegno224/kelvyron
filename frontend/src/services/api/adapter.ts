@@ -176,8 +176,11 @@ export interface RuntimeAdapter {
   /** Phase 8: "let the agents decide": prepare the mandate confirmation, then confirm it (passkey, or none inside the window). */
   prepareObjective(request: NewObjectiveRequest): Promise<PreparedObjective>;
   confirmObjective(prepared: PreparedObjective): Promise<CreatedObjective>;
-  /** Phase 8: sends the plan and its tasks back to the author with a comment (instead of rejecting them). */
-  requestChanges(runId: string, feedback: string): Promise<void>;
+  /**
+   * Phase 8: sends the plan and its tasks back to the author with a comment (instead of rejecting them).
+   * At the acceptance of the delivered work, `tasks` names the tasks the agents redo (their keys).
+   */
+  requestChanges(runId: string, feedback: string, tasks?: string[]): Promise<void>;
   /** Cancels a running AI-provider run held by the serving runtime (POST /executions/{id}/cancel, cycle 2.17). */
   cancelExecution(executionId: string): Promise<TaskExecution>;
   /** Runs of the AI executor, newest first (GET /executions, cycle 2.17). */

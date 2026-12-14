@@ -8,7 +8,7 @@ import { HttpRuntimeAdapter } from '../src/services/api/http-adapter';
 import { DemoRuntimeAdapter } from '../src/services/demo/demo-adapter';
 import { bindingDigest, sha256Hex } from '../src/services/auth/webauthn';
 import { mapWorkflowRun, mapApproval } from '../src/services/api/mappers';
-import { journey, nextStep } from '../src/utils/objective';
+import { journey, nextStep, redoable } from '../src/utils/objective';
 import { OperationUnavailableError } from '../src/services/api/errors';
 import type { Approval, Task, WorkflowRun } from '../src/types/domain';
 import { jsonResponse, renderApp } from './helpers';
@@ -259,5 +259,53 @@ describe('Objectives pages', () => {
     await user.click(within(banner).getByTestId('take-back'));
     expect(within(banner).getByTestId('approval-decision')).toBeInTheDocument();
     expect(within(banner).getByRole('button', { name: 'Revoke' })).toBeInTheDocument();
+  });
+});
+
+describe('request changes at the acceptance', () => {
+  const ACC_STAGES = [stage('clarify', 'COMPLETED'), stage('plan', 'COMPLETED'), stage('breakdown', 'COMPLETED'), stage('plan-and-tasks-approval', 'COMPLETED', 'plan-and-tasks-approval'), stage('create-tasks', 'COMPLETED'),
+    stage('work:outline', 'COMPLETED'), stage('work:draft', 'COMPLETED'), stage('delivery-acceptance', 'BLOCKED', 'delivery-acceptance')];
+  const ACC_RUN = { ...RUN, currentStage: 'delivery-acceptance', stages: ACC_STAGES, autonomy: null, deliberation: null };
+  const ACC_TASKS = ACC_STAGES.map((s) => ({ ...task(s.key, s.gate ? 'gate' : s.key.startsWith('work:') ? 'document' : 'analysis', s.status as Task['status']), title: s.key.startsWith('work:') ? `Task ${s.key.slice(5)}` : s.key }));
+  const ACC_GATE = { ...GATE, id: 'apr-acc-1', target: 'gate:run-auto-1:delivery-acceptance', context: null };
+
+  it('the delivered tasks a person can send back: the latest version of each, when it completed (pure)', () => {
+    const stages = [...ACC_STAGES.slice(0, 7), stage('work:faq', 'FAILED'), stage('delivery-acceptance', 'CANCELLED', 'delivery-acceptance'), stage('work:draft~r1', 'COMPLETED'), stage('delivery-acceptance~r1', 'BLOCKED', 'delivery-acceptance')];
+    const run = mapWorkflowRun({ ...ACC_RUN, stages }) as WorkflowRun;
+    const tasks = stages.map((s) => ({ ...task(s.key, s.gate ? 'gate' : 'document', s.status as Task['status']), title: s.key === 'work:draft~r1' ? 'Task draft (rework 1)' : `Task ${s.key}`, comments: [], criteria: [] })) as unknown as Task[];
+    expect(redoable(journey(run, tasks, []))).toEqual([{ key: 'outline', title: 'Task work:outline' }, { key: 'draft', title: 'Task draft' }]);
+  });
+
+  it('the adapter sends the chosen task keys, and checks them before sending', async () => {
+    const { adapter, posts } = live({ '/session': HUMAN, '/workflow-runs/run-auto-1/revise': () => jsonResponse({ runId: 'run-auto-1', status: 'REWORKING' }, 202) });
+    await adapter.requestChanges('run-auto-1', ' Add the setup section ', ['draft', 'draft']);
+    expect(posts()[0]).toEqual({ path: '/workflow-runs/run-auto-1/revise', body: { feedback: 'Add the setup section', tasks: ['draft'] } });
+    await expect(adapter.requestChanges('run-auto-1', 'Add the setup section', [])).rejects.toThrow(/1 to 12 delivered tasks/);
+    await expect(adapter.requestChanges('run-auto-1', 'Add the setup section', ['Bad Key'])).rejects.toThrow(/1 to 12 delivered tasks/);
+    expect(posts()).toHaveLength(1);
+  });
+
+  it('the person ticks the tasks to redo (all at first) and sends the work back to the agents with a comment', async () => {
+    const user = userEvent.setup();
+    const { adapter, posts } = live({
+      '/runtime/status': STATUS, '/session': HUMAN, '/workflow-runs': { items: [ACC_RUN] }, '/tasks': { items: ACC_TASKS }, '/approvals': { items: [ACC_GATE] },
+      '/workflow-runs/run-auto-1/revise': () => jsonResponse({ runId: 'run-auto-1', status: 'REWORKING' }, 202),
+    });
+    renderApp(adapter, '/objectives/run-auto-1');
+    const now = await screen.findByTestId('objective-now');
+    await waitFor(() => expect(within(now).getByTestId('approval-decision')).toBeInTheDocument());
+    await user.click(within(now).getByTestId('request-changes'));
+    const form = within(now).getByTestId('request-changes-form');
+    expect(form).toHaveAttribute('data-gate', 'delivery-acceptance');
+    const boxes = within(form).getAllByTestId('redo-task') as HTMLInputElement[];
+    expect(boxes.map((b) => [b.value, b.checked])).toEqual([['outline', true], ['draft', true]]);
+    await user.type(within(form).getByTestId('changes-input'), 'The guide skips the setup step');
+    const send = within(form).getByRole('button', { name: 'Send to the agents' });
+    await user.click(boxes[0]); await user.click(boxes[1]);
+    expect(send).toBeDisabled();
+    await user.click(boxes[1]);
+    await user.click(send);
+    expect(await within(now).findByTestId('changes-sent')).toHaveTextContent(/back to the agents/);
+    expect(posts().find((p) => p.path === '/workflow-runs/run-auto-1/revise')!.body).toEqual({ feedback: 'The guide skips the setup step', tasks: ['draft'] });
   });
 });

@@ -65,31 +65,58 @@ export function AutonomyBanner({ run, approvals }: { run: WorkflowRun; approvals
   );
 }
 
-/** Phase 8: instead of rejecting the plan and its tasks, send them back to the author with a comment. */
-export function RequestChanges({ runId }: { runId: string }) {
+/**
+ * Phase 8: instead of rejecting, send the work back with a comment. At the plan, the author revises
+ * the plan and its tasks. At the acceptance (`work` given), the agents redo the delivered tasks the
+ * person ticks, with the comment, then the work comes back for acceptance.
+ */
+export function RequestChanges({ runId, work }: { runId: string; work?: { key: string; title: string }[] }) {
   const { adapter, refresh } = useRuntime();
   const [open, setOpen] = useState(false);
   const [text, setText] = useState('');
+  const [picked, setPicked] = useState<string[]>(() => (work ?? []).map((w) => w.key));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
   if (adapter.mode === 'demo') return null;
-  if (sent) return <p role="status" className="text-[13px] text-success" data-testid="changes-sent">Sent back to the author with your comment. The revised plan and task list come back here for your decision.</p>;
+  const delivery = work !== undefined;
+  if (delivery && work.length === 0) return null;
+  if (sent) {
+    return <p role="status" className="text-[13px] text-success" data-testid="changes-sent">{delivery
+      ? 'Sent back to the agents with your comment. They redo the tasks you chose, then the work comes back here for your acceptance.'
+      : 'Sent back to the author with your comment. The revised plan and task list come back here for your decision.'}</p>;
+  }
   if (!open) return <button type="button" onClick={() => setOpen(true)} data-testid="request-changes" className={`${BUTTON} inline-flex items-center gap-1.5 border border-border-strong`}><PenLine aria-hidden className="size-3.5" />Request changes</button>;
+  const ready = text.trim().length >= 3 && (!delivery || picked.length > 0);
   const send = async () => {
     setBusy(true); setError(null);
-    try { await adapter.requestChanges(runId, text); setSent(true); refresh(); } catch (e) { const info = describeError(e); setError(`${info.title}: ${info.message}`); } finally { setBusy(false); }
+    try { await (delivery ? adapter.requestChanges(runId, text, picked) : adapter.requestChanges(runId, text)); setSent(true); refresh(); } catch (e) { const info = describeError(e); setError(`${info.title}: ${info.message}`); } finally { setBusy(false); }
   };
+  const toggle = (key: string) => setPicked((p) => (p.includes(key) ? p.filter((k) => k !== key) : [...p, key]));
   return (
-    <form className="space-y-2 rounded-md border border-border bg-surface p-3" data-testid="request-changes-form" onSubmit={(e) => { e.preventDefault(); if (text.trim().length >= 3 && !busy) void send(); }}>
+    <form className="space-y-2 rounded-md border border-border bg-surface p-3" data-testid="request-changes-form" data-gate={delivery ? 'delivery-acceptance' : 'plan-and-tasks-approval'} onSubmit={(e) => { e.preventDefault(); if (ready && !busy) void send(); }}>
       <label className="block space-y-1">
         <span className="text-[13px] font-medium">What should change?</span>
         <textarea value={text} onChange={(e) => setText(e.target.value)} rows={3} maxLength={4000} data-testid="changes-input"
-          placeholder="For example: add an FAQ before the draft, and drop the market notes" className="w-full rounded-md border border-border-strong bg-surface px-3 py-2 text-[13px]" />
+          placeholder={delivery ? 'For example: the guide skips the installation step, and the FAQ answers are too short' : 'For example: add an FAQ before the draft, and drop the market notes'}
+          className="w-full rounded-md border border-border-strong bg-surface px-3 py-2 text-[13px]" />
       </label>
-      <p className="text-xs text-muted">The author revises the plan and the task list with your comment; nothing is created meanwhile. No passkey is needed: sending it back grants nothing.</p>
+      {delivery && (
+        <fieldset className="space-y-1" data-testid="redo-tasks">
+          <legend className="text-[13px] font-medium">Tasks to redo</legend>
+          {work.map((w) => (
+            <label key={w.key} className="flex items-center gap-2 text-[13px]">
+              <input type="checkbox" checked={picked.includes(w.key)} onChange={() => toggle(w.key)} data-testid="redo-task" value={w.key} />
+              <span className="min-w-0 break-words">{w.title}</span>
+            </label>
+          ))}
+        </fieldset>
+      )}
+      <p className="text-xs text-muted">{delivery
+        ? 'The agents redo each task you chose with your comment and its previous result, then you accept the work again (or the agents review it, under a mandate). No passkey is needed: sending it back grants nothing.'
+        : 'The author revises the plan and the task list with your comment; nothing is created meanwhile. No passkey is needed: sending it back grants nothing.'}</p>
       <div className="flex gap-2">
-        <button type="submit" disabled={busy || text.trim().length < 3} className={`${BUTTON} bg-primary-strong text-on-primary`}>{busy ? 'Sending...' : 'Send to the author'}</button>
+        <button type="submit" disabled={busy || !ready} className={`${BUTTON} bg-primary-strong text-on-primary`}>{busy ? 'Sending...' : delivery ? 'Send to the agents' : 'Send to the author'}</button>
         <button type="button" onClick={() => setOpen(false)} disabled={busy} className={`${BUTTON} border border-border-strong`}>Cancel</button>
       </div>
       {error && <p role="alert" className="text-[13px] text-danger">{error}</p>}

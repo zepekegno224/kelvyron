@@ -148,6 +148,13 @@ test('request changes from the web: only while the plan and its tasks wait for a
   r0.tasks.unblock(gateId, 'test');
   r0.tasks.block(gateId, `awaiting approval ${req.id} (decision gate plan-and-tasks-approval)`, 'test');
   assert.equal((await revise(runId, 'x')).status, 422);
+  // Tasks to redo: keys only, and only at the acceptance of the delivered work.
+  assert.equal((await c.post(`/api/v1/workflow-runs/${runId}/revise`, { feedback: 'Add an FAQ please', tasks: ['Bad Key'] }, 'mission')).status, 422);
+  assert.equal((await c.post(`/api/v1/workflow-runs/${runId}/revise`, { feedback: 'Add an FAQ please', tasks: [] }, 'mission')).status, 422);
+  const atPlan = await c.post(`/api/v1/workflow-runs/${runId}/revise`, { feedback: 'Add an FAQ please', tasks: ['draft'] }, 'mission');
+  assert.equal(atPlan.status, 422, atPlan.text);
+  assert.match(atPlan.text, /apply to the delivered work/);
+  assert.equal(rt().approvals.list().find((a) => a.id === req.id).status, 'PENDING');
   assert.equal((await revise('run-nope0000-deadbeef', 'Add an FAQ please')).status, 404);
   const ok = await revise(runId, 'Add an FAQ before the draft');
   assert.equal(ok.status, 202, ok.text);

@@ -104,9 +104,9 @@ export const coreCommands = {
     },
   },
   'objective revise': {
-    group: 'Work', class: 'LOCAL_WRITE', summary: 'Send the plan and its tasks back to the author with a comment (instead of rejecting them)',
-    usage: 'bootstrap objective revise RUN_ID --text "what to change"',
-    details: 'Only while the plan and its tasks wait for your decision. The pending request is withdrawn; the author (project-manager) revises the plan and the task list with your comment, then you decide again (or the agents deliberate, under a mandate). Not from inside an agent session.',
+    group: 'Work', class: 'LOCAL_WRITE', summary: 'Send the plan and its tasks, or the delivered work, back with a comment (instead of rejecting them)',
+    usage: 'bootstrap objective revise RUN_ID --text "what to change" [--tasks KEY,KEY]',
+    details: 'While the plan and its tasks wait for your decision: the pending request is withdrawn; the author (project-manager) revises the plan and the task list with your comment, then you decide again (or the agents deliberate, under a mandate). While the delivered work waits for your acceptance: the agents redo the tasks named with --tasks (every delivered task without it) with your comment and their previous result, then the work is accepted again (by the agents, under a mandate). At most 5 times per objective. Not from inside an agent session.',
     async run(ctx) {
       const id = requireArg(ctx.args[0], 'RUN_ID', this.usage);
       const text = typeof ctx.flags.text === 'string' ? ctx.flags.text : '';
@@ -114,8 +114,13 @@ export const coreCommands = {
       const inAgent = agentContext(ctx.env);
       if (inAgent) throw new BootstrapError('UNAUTHORIZED', `The plan is sent back by a person, not from inside an agent session (${inAgent} is set).`);
       const rt = runtime(ctx);
-      const run = rt.orchestrator.requestChanges(id, { feedback: text, by: 'human' });
-      return { data: { runId: run.id, status: 'REVISING' }, text: `${run.id}: sent back to the author with your comment. The plan and its tasks are revised at the next step of the run (autopilot, or bootstrap run --workflow ${run.id}).` };
+      const tasks = typeof ctx.flags.tasks === 'string' ? ctx.flags.tasks.split(',').map((k) => k.trim()).filter(Boolean) : undefined;
+      if (ctx.flags.tasks !== undefined && !tasks?.length) throw new BootstrapError('USAGE', this.usage);
+      const run = rt.orchestrator.requestChanges(id, { feedback: text, by: 'human', tasks });
+      const next = `(autopilot, or bootstrap run --workflow ${run.id})`;
+      return run.sentBack === 'work'
+        ? { data: { runId: run.id, status: 'REWORKING' }, text: `${run.id}: the delivered work goes back to the agents with your comment. They redo the tasks at the next step of the run ${next}, then the work comes back for your acceptance.` }
+        : { data: { runId: run.id, status: 'REVISING' }, text: `${run.id}: sent back to the author with your comment. The plan and its tasks are revised at the next step of the run ${next}.` };
     },
   },
   run: {

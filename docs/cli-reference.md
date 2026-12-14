@@ -106,11 +106,11 @@ Create a workflow run and task plan for an objective
 
 ### bootstrap objective revise
 
-Send the plan and its tasks back to the author with a comment (instead of rejecting them)
+Send the plan and its tasks, or the delivered work, back with a comment (instead of rejecting them)
 
-- Usage: `bootstrap objective revise RUN_ID --text "what to change"`
+- Usage: `bootstrap objective revise RUN_ID --text "what to change" [--tasks KEY,KEY]`
 - Security class: LOCAL_WRITE
-- Only while the plan and its tasks wait for your decision. The pending request is withdrawn; the author (project-manager) revises the plan and the task list with your comment, then you decide again (or the agents deliberate, under a mandate). Not from inside an agent session.
+- While the plan and its tasks wait for your decision: the pending request is withdrawn; the author (project-manager) revises the plan and the task list with your comment, then you decide again (or the agents deliberate, under a mandate). While the delivered work waits for your acceptance: the agents redo the tasks named with --tasks (every delivered task without it) with your comment and their previous result, then the work is accepted again (by the agents, under a mandate). At most 5 times per objective. Not from inside an agent session.
 
 ### bootstrap run
 

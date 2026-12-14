@@ -26,12 +26,16 @@
 // MAX_REWORKS times; after that, or when the critic names no task, the person decides.
 //
 // A person can also send the plan back with a comment ("request changes"): the author revises it with
-// the comment, then the agents deliberate again (mandate) or the person decides again.
+// the comment, then the agents deliberate again (mandate) or the person decides again. At the
+// acceptance, "request changes" sends the delivered work back: the agents redo the tasks the person
+// chose with the comment, then the work is accepted again (by the agents under a mandate, or by the
+// person). A person can do so at most MAX_PERSON_REWORKS times per objective.
 import { BootstrapError } from '../util/errors.mjs';
 import { now } from '../util/ids.mjs';
 
 export const MAX_REVISIONS = 2;
 export const MAX_REWORKS = 2;
+export const MAX_PERSON_REWORKS = 5;
 export const MANDATE_DAYS = 7;
 export const DELIBERATED_GATES = new Set(['plan-and-tasks-approval', 'delivery-acceptance']);
 const MAX_ENTRIES = 30;
@@ -320,32 +324,40 @@ export async function deliberate(orc, gateTask, run, parent, actor) {
  * and the previous result (a dependency, so it is in the context), then a new acceptance gate after
  * them. The current gate is superseded (the caller cancels it). Returns { round, tasks, gateId }.
  */
-export function scheduleRework(orc, gateTask, run, { keys, entry, critic }, actor) {
+export function scheduleRework(orc, gateTask, run, { keys, entry, critic, person = null }, actor) {
   const rt = orc.rt;
   const gate = gateTask.gate;
-  const round = state(rt, run.id, gate).revisions + 1;
+  const st0 = state(rt, run.id, gate);
+  const round = st0.revisions + (st0.personReworks ?? 0) + 1;
   const byBase = new Map(currentWork(rt, run.id).map((t) => [workBase(t.workflowKey), t]));
-  const chosen = keys.map((k) => byBase.get(k)).filter((t) => t?.status === 'COMPLETED').sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+  // The dependencies between the tasks, by key, come from their first version (a rework of a rework
+  // depends only on the version it redoes), and the order they were created in follows them.
+  const all = rt.tasks.list({ workflowRunId: run.id });
+  const first = new Map(all.filter((t) => /^work:[^~]+$/.test(String(t.workflowKey ?? ''))).map((t) => [workBase(t.workflowKey), t]));
+  const baseOfId = new Map(all.filter((t) => String(t.workflowKey ?? '').startsWith('work:')).map((t) => [t.id, workBase(t.workflowKey)]));
+  const firstAt = (t) => String(first.get(workBase(t.workflowKey))?.createdAt ?? t.createdAt);
+  const chosen = keys.map((k) => byBase.get(k)).filter((t) => t?.status === 'COMPLETED').sort((a, b) => firstAt(a).localeCompare(firstAt(b)));
   if (!chosen.length) throw new BootstrapError('VALIDATION', 'none of the tasks named by the critic can be redone');
   const feedback = clip([entry.summary, ...entry.issues.map((i) => `- ${i}`)].join('\n'), 2500);
   const keyOf = new Map(Object.entries(run.taskMap ?? {}).map(([k, id]) => [id, k]));
-  const next = new Map(); const created = [];
+  const nextByBase = new Map(); const created = [];
   for (const t of chosen) {
     const base = workBase(t.workflowKey);
+    const baseDeps = (first.get(base)?.dependencies ?? t.dependencies).map((d) => baseOfId.get(d)).filter((b) => b && b !== base);
     const key = `work:${base}~r${round}`;
     const origTitle = t.inputs?.originalTitle ?? t.title;
     const origObjective = t.inputs?.originalObjective ?? t.objective;
     // After the version it redoes, and after the new version of any task it depends on.
-    const deps = [t.id, ...t.dependencies.filter((d) => next.has(d)).map((d) => next.get(d))];
+    const deps = [...new Set([t.id, ...baseDeps.filter((b) => nextByBase.has(b)).map((b) => nextByBase.get(b))])];
     const n = rt.tasks.create({
       title: `${origTitle} (rework ${round})`, type: t.type, mode: t.mode, assignedAgent: t.assignedAgent, owner: t.owner,
-      objective: clip(`${origObjective}\n\nRework ${round} of ${MAX_REWORKS}: the ${critic} did not accept the delivered work.\n${feedback}\nThe previous result is in the context (task ${t.id}): keep what is right, fix what is listed.`, 4000),
+      objective: clip(`${origObjective}\n\n${person ? `Rework ${round}: the person who accepts the work (${person}) sent it back.` : `Rework ${st0.revisions + 1} of ${MAX_REWORKS}: the ${critic} did not accept the delivered work.`}\n${feedback}\nThe previous result is in the context (task ${t.id}): keep what is right, fix what is listed.`, 4000),
       dependencies: deps, acceptanceCriteria: t.acceptanceCriteria, files: t.files ?? [], workflowKey: key, workflowRunId: run.id,
       executionPolicy: t.executionPolicy, ...(t.deliverable ? { deliverable: t.deliverable } : {}),
       inputs: { ...(t.inputs?.parentTask ? { parentTask: t.inputs.parentTask } : {}), reworkOf: t.id, round, originalTitle: origTitle, originalObjective: origObjective },
       idempotencyKey: `rework:${gateTask.id}:${base}`, createdBy: actor,
     });
-    next.set(t.id, n.id); keyOf.set(n.id, key);
+    nextByBase.set(base, n.id); keyOf.set(n.id, key);
     created.push({ key, task: n, deps });
   }
   const gateKey = `${gate}~r${round}`;
@@ -356,28 +368,79 @@ export function scheduleRework(orc, gateTask, run, { keys, entry, critic }, acto
     ...created.map((c) => ({ key: c.key, taskId: c.task.id, title: c.task.title, type: c.task.type, agent: c.task.assignedAgent, dependsOn: c.deps.map((id) => keyOf.get(id)).filter(Boolean) })),
     { key: gateKey, taskId: newGate.id, title: newGate.title, type: 'gate', gate, agent: null, dependsOn: newGate.dependencies.map((id) => keyOf.get(id)).filter(Boolean) },
   ], actor);
-  const summary = `Sent back for rework (${round} of ${MAX_REWORKS}): ${chosen.map((t) => t.inputs?.originalTitle ?? t.title).join(', ')}. The agents redo ${chosen.length === 1 ? 'it' : 'them'}, then the work is reviewed again.`;
-  save(rt, run.id, gate, { revisions: round, revisedAt: now(), add: [{ at: now(), role: 'system', summary: clip(summary, 1500) }] });
-  rt.audit.record('deliberation.rework', { runId: run.id, gate, round, tasks: created.map((c) => c.task.id), nextGate: newGate.id }, actor);
+  const titles = chosen.map((t) => t.inputs?.originalTitle ?? t.title).join(', ');
+  const them = chosen.length === 1 ? 'it' : 'them';
+  const summary = person
+    ? `Sent back by ${person}: ${titles}. The agents redo ${them} with the comment, then the work is accepted again.`
+    : `Sent back for rework (${st0.revisions + 1} of ${MAX_REWORKS}): ${titles}. The agents redo ${them}, then the work is reviewed again.`;
+  save(rt, run.id, gate, { ...(person ? { personReworks: (st0.personReworks ?? 0) + 1 } : { revisions: st0.revisions + 1 }), revisedAt: now(), add: [{ at: now(), role: 'system', summary: clip(summary, 1500) }] });
+  rt.audit.record('deliberation.rework', { runId: run.id, gate, round, by: person ? 'person' : 'agents', tasks: created.map((c) => c.task.id), nextGate: newGate.id }, actor);
   return { round, tasks: created.map((c) => c.task.id), gateId: newGate.id, summary };
 }
 
-/** A person sends the plan and its tasks back with a comment: the pending request is withdrawn, the author revises at the next run of the gate. */
-export function requestChanges(orc, runId, { feedback, by }) {
+/**
+ * A person sends work back with a comment instead of rejecting it. While the plan and its tasks wait
+ * for a decision: the pending request is withdrawn, the author revises at the next run of the gate.
+ * While the delivered work waits for acceptance: the pending request is withdrawn, the agents redo the
+ * tasks named in `tasks` (their keys; every delivered task when none is named), and a new acceptance
+ * follows them. Returns the run, with `sentBack` 'plan' or 'work'.
+ */
+export function requestChanges(orc, runId, { feedback, by, tasks }) {
   const rt = orc.rt;
   const text = String(feedback ?? '').trim();
   if (text.length < 3 || text.length > 4000) throw new BootstrapError('VALIDATION', 'Say what to change, in 3 to 4000 characters.');
+  if (tasks !== undefined && tasks !== null && (!Array.isArray(tasks) || tasks.length > 12 || tasks.some((k) => typeof k !== 'string' || !/^[a-z0-9][a-z0-9-]{0,40}$/.test(k)))) {
+    throw new BootstrapError('VALIDATION', 'Name 1 to 12 delivered tasks to redo, by their keys.');
+  }
   const run = rt.workflows.getRun(runId);
-  const gateId = run.taskMap?.['plan-and-tasks-approval'];
-  if (!gateId) throw new BootstrapError('VALIDATION', 'Only a plan and its tasks waiting for approval can be sent back for changes.');
-  const gateTask = rt.tasks.get(gateId);
-  const target = `gate:${run.id}:plan-and-tasks-approval`;
-  const pending = rt.approvals.list({ status: 'PENDING' }).filter((a) => a.action === 'decision.approve' && a.target === target);
-  if (!pending.length || gateTask.status !== 'BLOCKED') throw new BootstrapError('CONFLICT', 'The plan and its tasks are not waiting for your decision.');
+  const waiting = (gateTask) => {
+    if (gateTask?.status !== 'BLOCKED') return [];
+    const target = `gate:${run.id}:${gateTask.gate}`;
+    return rt.approvals.list({ status: 'PENDING' }).filter((a) => a.action === 'decision.approve' && a.target === target);
+  };
+  const planId = run.taskMap?.['plan-and-tasks-approval'];
+  const planGate = planId ? rt.tasks.get(planId) : null;
+  const planPending = waiting(planGate);
+  if (planPending.length) {
+    if (tasks?.length) throw new BootstrapError('VALIDATION', 'Tasks to redo apply to the delivered work, not to the plan.');
+    for (const a of planPending) rt.approvals.withdraw(a.id, { by, reason: `changes requested: ${text.slice(0, 200)}` });
+    save(rt, run.id, 'plan-and-tasks-approval', { pendingRevision: { feedback: text, by, at: now() }, escalated: false, revisions: 0, add: [{ at: now(), role: 'person', agent: by, summary: clip(text, 1500) }] });
+    rt.tasks.unblock(planId, by);
+    rt.audit.record('objective.changes_requested', { runId: run.id, chars: text.length }, by);
+    return { ...rt.workflows.getRun(run.id), sentBack: 'plan' };
+  }
+  const acceptance = rt.tasks.list({ workflowRunId: run.id }).filter((t) => t.type === 'gate' && t.gate === 'delivery-acceptance' && t.status === 'BLOCKED');
+  const accGate = acceptance.at(-1) ?? null;
+  const accPending = waiting(accGate);
+  if (!accPending.length) {
+    if (!planGate) throw new BootstrapError('VALIDATION', 'Only a plan and its tasks, or the delivered work, waiting for your decision can be sent back for changes.');
+    throw new BootstrapError('CONFLICT', 'The plan, its tasks and the delivered work are not waiting for your decision.');
+  }
+  return { ...sendBackWork(orc, run, accGate, accPending, { text, by, tasks }), sentBack: 'work' };
+}
+
+/** "Request changes" at the acceptance: the agents redo the tasks the person chose, then a new acceptance follows. */
+function sendBackWork(orc, run, gateTask, pending, { text, by, tasks }) {
+  const rt = orc.rt;
+  const gate = gateTask.gate;
+  const st = state(rt, run.id, gate);
+  if ((st.personReworks ?? 0) >= MAX_PERSON_REWORKS) throw new BootstrapError('CONFLICT', `The delivered work was already sent back ${MAX_PERSON_REWORKS} times: accept it or reject it.`);
+  const delivered = new Map(currentWork(rt, run.id).filter((t) => t.status === 'COMPLETED').map((t) => [workBase(t.workflowKey), t]));
+  const keys = tasks?.length ? [...new Set(tasks)] : [...delivered.keys()];
+  const unknown = keys.filter((k) => !delivered.has(k));
+  if (unknown.length) throw new BootstrapError('VALIDATION', `Not a delivered task of this objective: ${unknown.slice(0, 3).join(', ')}.`);
+  if (!keys.length) throw new BootstrapError('CONFLICT', 'No delivered task of this objective can be redone.');
+  save(rt, run.id, gate, { add: [{ at: now(), role: 'person', agent: by, summary: clip(text, 1500) }] });
+  const r = scheduleRework(orc, gateTask, rt.workflows.getRun(run.id), { keys, entry: { summary: text, issues: [] }, person: by }, by);
+  // Withdrawn only once the rework exists: a failure above leaves the acceptance waiting for the person.
   for (const a of pending) rt.approvals.withdraw(a.id, { by, reason: `changes requested: ${text.slice(0, 200)}` });
-  save(rt, run.id, 'plan-and-tasks-approval', { pendingRevision: { feedback: text, by, at: now() }, escalated: false, revisions: 0, add: [{ at: now(), role: 'person', agent: by, summary: clip(text, 1500) }] });
-  rt.tasks.unblock(gateId, by);
-  rt.audit.record('objective.changes_requested', { runId: run.id, chars: text.length }, by);
+  // The acceptance that waited is superseded by the one after the rework (as an agents' rework).
+  const superseded = `sent back by ${by} for rework (${r.round}); the acceptance follows in ${r.gateId}`;
+  rt.tasks.setResult(gateTask.id, { executor: 'orchestrator', output: { summary: r.summary, decision: 'REWORK', decidedBy: 'person', reworkTasks: r.tasks, nextGate: r.gateId }, superseded, finishedAt: now() });
+  rt.tasks.transition(gateTask.id, 'CANCELLED', { by, reason: superseded });
+  // The new acceptance is reviewed again: by the agents under a mandate, by the person otherwise.
+  save(rt, run.id, gate, { escalated: false });
+  rt.audit.record('objective.rework_requested', { runId: run.id, chars: text.length, round: r.round, tasks: r.tasks, nextGate: r.gateId }, by);
   return rt.workflows.getRun(run.id);
 }
 

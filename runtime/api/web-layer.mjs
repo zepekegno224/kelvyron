@@ -735,20 +735,31 @@ export function createWebLayer({ root, env = process.env, overrides = {}, clock 
     const autonomy = mandate ? { approvalId: mandate.id, status: 'ACTIVE', until: mandate.expiresAt } : pending ? { approvalId: pending.id, status: 'PENDING', until: null } : null;
     return { runId, workflowId: planned.run.workflowId, autonomy, started, ...(warning ? { warning } : {}) };
   }
-  /** "Request changes": the plan and its tasks go back to the author with the person's comment, then the run continues. */
+  /**
+   * "Request changes": the plan and its tasks go back to the author with the person's comment, or, at
+   * the acceptance, the delivered tasks named in `tasks` go back to the agents; then the run continues.
+   */
   async function reviseRun(s, id, body) {
     const feedback = cleanText(body.feedback, { min: 3, max: 4000, what: 'The comment' });
+    let tasks;
+    if (body.tasks !== undefined) {
+      if (!Array.isArray(body.tasks) || body.tasks.length < 1 || body.tasks.length > 12 || body.tasks.some((k) => typeof k !== 'string' || !/^[a-z0-9][a-z0-9-]{0,40}$/.test(k))) {
+        throw http(422, 'VALIDATION', 'Name 1 to 12 delivered tasks to redo, by their keys.');
+      }
+      tasks = [...new Set(body.tasks)];
+    }
     const rt = runtime();
     try { rt.workflows.getRun(id); } catch (e) { if (e?.code === 'NOT_FOUND') throw http(404, 'NOT_FOUND', 'Workflow run not found.'); throw e; }
-    try { rt.orchestrator.requestChanges(id, { feedback, by: `web:${principal}` }); } catch (e) {
+    let sentBack = 'plan';
+    try { sentBack = rt.orchestrator.requestChanges(id, { feedback, by: `web:${principal}`, tasks }).sentBack ?? 'plan'; } catch (e) {
       if (e?.code === 'CONFLICT') throw http(409, 'CONFLICT', safeMessage(e, env));
       if (e?.code === 'VALIDATION') throw http(422, 'VALIDATION', safeMessage(e, env));
       throw e;
     }
-    audit('web.objective.changes_requested', { runId: id, chars: feedback.length });
+    audit('web.objective.changes_requested', { runId: id, chars: feedback.length, sentBack, ...(tasks ? { tasks: tasks.length } : {}) });
     let started = null;
     try { started = await runWorkflowWeb(s, id); } catch (e) { audit('web.workflow.resume.failed', { runId: id, reason: terminalText(String(e?.message ?? e)).slice(0, 200) }); }
-    return { runId: id, status: 'REVISING', started };
+    return { runId: id, status: sentBack === 'work' ? 'REWORKING' : 'REVISING', started };
   }
 
   /**

@@ -21,7 +21,7 @@ import { AutonomyBanner, DeliberationLog, RequestChanges } from '../components/w
 import { StatusIcon } from '../components/tasks/TicketList';
 import { STATUS_META } from '../components/tasks/ticket';
 import { runHref, validTraceId } from '../components/control/trace';
-import { isFinished, journey, nextStep, objectiveOrder, type NextStep, type Phase, type PhaseState } from '../utils/objective';
+import { isFinished, journey, nextStep, objectiveOrder, redoable, type NextStep, type Phase, type PhaseState } from '../utils/objective';
 import { dateTime, relativeTime } from '../utils/format';
 
 const LINK = 'font-medium text-primary hover:underline';
@@ -273,6 +273,7 @@ function NowCard({ run, next, phases }: { run: WorkflowRun; next: NextStep; phas
           {next.kind === 'decide' && gate && run.deliberation?.[gate] && <DeliberationLog d={run.deliberation[gate]} gate={gate} />}
           {next.kind === 'decide' && next.approval && <ApprovalDecision key={next.approval.id} approval={next.approval} onDecided={refresh} />}
           {next.kind === 'decide' && next.approval && gate === 'plan-and-tasks-approval' && <RequestChanges key={`rc-${next.approval.id}`} runId={run.id} />}
+          {next.kind === 'decide' && next.approval && gate === 'delivery-acceptance' && <RequestChanges key={`rc-${next.approval.id}`} runId={run.id} work={redoable(phases)} />}
           {next.command && <p className="text-xs text-muted">In a terminal: <code className="rounded bg-surface-2 px-1.5 py-0.5 font-mono text-[11.5px] text-text">{next.command}</code></p>}
           {next.kind === 'done' && <p className="text-[13px]"><Link to={runHref(run.id)} className={LINK}>See every deliverable in the Control center</Link></p>}
         </div>

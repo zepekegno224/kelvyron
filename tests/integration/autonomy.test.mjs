@@ -1,7 +1,7 @@
 // Autonomy (phase 8): with "let the agents decide", a person grants an autonomy mandate for one
 // objective. The agents then decide between themselves: a critic reviews the plan and the task list,
 // the author revises them, and the person is asked only when they do not agree after two revisions.
-// A person can send the plan back with a comment instead of rejecting it. Every step the agents take
+// A person can send the plan, or the delivered work, back with a comment instead of rejecting it. Every step the agents take
 // alone is a grant derived from the mandate; revoking the mandate revokes them. AI calls use the
 // scripted TEST DOUBLE. No live provider.
 import { test } from 'node:test';
@@ -232,6 +232,89 @@ test('request changes: the pending decision is withdrawn, the author revises wit
   } finally { pilot.close(); }
 });
 
+test('request changes at the acceptance: the agents redo the tasks the person chose with the comment, then the person accepts again', async () => {
+  const { rt } = await project([breakdownRule]);
+  const pilot = new Autopilot({ runtime: rt });
+  try {
+    const { run } = await rt().orchestrator.plan('Write an onboarding guide');
+    pilot.start();
+    await until(() => gateApproval(rt, run.id, 'plan-and-tasks-approval')?.status === 'PENDING');
+    grantAll(rt());
+    await until(() => gateApproval(rt, run.id, 'delivery-acceptance')?.status === 'PENDING');
+    const first = gateApproval(rt, run.id, 'delivery-acceptance');
+    // Checked before anything changes.
+    assert.throws(() => rt().orchestrator.requestChanges(run.id, { feedback: 'Add the setup section.', by: 'test-owner', tasks: ['no-such-task'] }), /Not a delivered task of this objective: no-such-task/);
+    assert.throws(() => rt().orchestrator.requestChanges(run.id, { feedback: 'Add the setup section.', by: 'test-owner', tasks: ['Bad Key'] }), /1 to 12 delivered tasks/);
+    assert.equal(rt().approvals.list().find((a) => a.id === first.id).status, 'PENDING');
+    assert.equal(Object.keys(byKey(rt, run.id)).filter((x) => x.includes('~r')).length, 0);
+
+    const sent = rt().orchestrator.requestChanges(run.id, { feedback: 'Add the setup section.', by: 'test-owner', tasks: ['draft'] });
+    assert.equal(sent.sentBack, 'work');
+    const withdrawn = rt().approvals.list().find((a) => a.id === first.id);
+    assert.equal(withdrawn.status, 'REVOKED');
+    assert.equal(withdrawn.withdrawn, true);
+    let k = byKey(rt, run.id);
+    // The acceptance that waited is superseded; only the chosen task is redone, with the comment.
+    assert.equal(k['delivery-acceptance'].status, 'CANCELLED');
+    assert.equal(k['delivery-acceptance'].result.output.decision, 'REWORK');
+    assert.equal(k['delivery-acceptance'].result.output.decidedBy, 'person');
+    assert.equal(k['work:outline~r1'], undefined);
+    const redo = k['work:draft~r1'];
+    assert.ok(redo.dependencies.includes(k['work:draft'].id), 'the previous result is in its context');
+    assert.match(redo.objective, /^Produce draft \(for: Write an onboarding guide\)\n\nRework 1: the person who accepts the work \(test-owner\) sent it back\.\nAdd the setup section\.\nThe previous result/);
+    assert.equal(redo.title, 'Task draft (rework 1)');
+    // The agents redo it, then the person is asked again (no mandate).
+    await until(() => { const a = gateApproval(rt, run.id, 'delivery-acceptance'); return a.id !== first.id && a.status === 'PENDING'; });
+    k = byKey(rt, run.id);
+    assert.equal(k['work:draft~r1'].status, 'COMPLETED');
+    assert.equal(k['delivery-acceptance~r1'].status, 'BLOCKED');
+    assert.ok(k['delivery-acceptance~r1'].dependencies.includes(redo.id));
+    let d = rt().workflows.getRun(run.id).deliberation['delivery-acceptance'];
+    assert.deepEqual(d.entries.map((e) => e.role), ['person', 'system']);
+    assert.equal(d.personReworks, 1);
+    assert.equal(d.revisions, 0, 'a person\'s rework does not count against the agents\' limit');
+    assert.match(d.entries[1].summary, /^Sent back by test-owner: Task draft\./);
+    assert.equal(rt().audit.read({ type: 'objective.rework_requested' }).length, 1);
+
+    // Without naming tasks: every delivered task, in the order of their dependencies.
+    const second = gateApproval(rt, run.id, 'delivery-acceptance');
+    rt().orchestrator.requestChanges(run.id, { feedback: 'Shorter, please.', by: 'test-owner' });
+    k = byKey(rt, run.id);
+    assert.ok(k['work:outline~r2'] && k['work:draft~r2'], 'both redone, in round 2');
+    assert.ok(k['work:draft~r2'].dependencies.includes(k['work:draft~r1'].id));
+    assert.ok(k['work:draft~r2'].dependencies.includes(k['work:outline~r2'].id), 'the draft still comes after the outline');
+    assert.equal(k['delivery-acceptance~r1'].status, 'CANCELLED');
+    await until(() => { const a = gateApproval(rt, run.id, 'delivery-acceptance'); return a.id !== second.id && a.status === 'PENDING'; });
+    grantAll(rt());
+    await until(() => rt().workflows.refresh(run.id).status === 'COMPLETED');
+    d = rt().workflows.getRun(run.id).deliberation['delivery-acceptance'];
+    assert.equal(d.personReworks, 2);
+    assert.equal(byKey(rt, run.id)['delivery-acceptance~r2'].status, 'COMPLETED');
+    // Nothing waits any more: nothing to send back.
+    assert.throws(() => rt().orchestrator.requestChanges(run.id, { feedback: 'One more thing.', by: 'test-owner' }), /not waiting for your decision/);
+  } finally { pilot.close(); }
+});
+
+test('request changes at the acceptance under a mandate: after the agents escalate, the person sends the work back and the critic reviews the rework', async () => {
+  // The critic names no task the first time (escalation), and agrees once it sees the rework.
+  const { rt } = await project([breakdownRule, planCritic(AGREE), { match: 'DELIVERED WORK:[\\s\\S]*\\(rework 1\\)', json: AGREE },
+    acceptance({ verdict: 'revise', summary: 'Not good enough.', issues: ['Be better'], redo: [] })]);
+  const pilot = new Autopilot({ runtime: rt });
+  try {
+    const { run } = await rt().orchestrator.plan('Write an onboarding guide');
+    rt().orchestrator.grantMandate(run.id, { approver: HUMAN });
+    pilot.start();
+    await until(() => gateApproval(rt, run.id, 'delivery-acceptance')?.status === 'PENDING');
+    assert.equal(rt().workflows.getRun(run.id).deliberation['delivery-acceptance'].escalated, true);
+    rt().orchestrator.requestChanges(run.id, { feedback: 'Add the setup section.', by: 'test-owner', tasks: ['draft'] });
+    assert.equal(rt().workflows.getRun(run.id).deliberation['delivery-acceptance'].escalated, false, 'the agents review the rework');
+    await until(() => rt().workflows.refresh(run.id).status === 'COMPLETED');
+    const k = byKey(rt, run.id);
+    assert.equal(k['delivery-acceptance~r1'].result.output.decidedBy, 'agents');
+    assert.equal(rt().approvals.list({ status: 'PENDING' }).length, 0, 'nothing else was asked');
+  } finally { pilot.close(); }
+});
+
 test('mandate rules: human on a trusted channel only; in daemon mode only a mandate the daemon signed counts; revoking it revokes what was derived from it', async () => {
   const { rt } = await project([breakdownRule, planCritic(AGREE), acceptance(AGREE)]);
   const { run } = await rt().orchestrator.plan('Write an onboarding guide');
@@ -308,4 +391,5 @@ test('CLI: --agents-decide needs the approver in an interactive terminal (nothin
   assert.equal(rv.code, 6, rv.err);
   assert.match(rv.err, /not waiting for your decision/);
   assert.equal(cli(['objective', 'revise', p.run.id], { cwd: t.dir, env }).code, 2);
+  assert.equal(cli(['objective', 'revise', p.run.id, '--text', 'Add an FAQ', '--tasks', ','], { cwd: t.dir, env }).code, 2, 'tasks named, but none');
 });
