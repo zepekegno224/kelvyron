@@ -18,7 +18,7 @@ import { redact } from '../security/secret-redaction.mjs';
 import { WEB_CHANNEL } from '../security/approval-engine.mjs';
 import { grantRefusal } from '../security/decision-policy.mjs';
 import { WebAuthnError, sameString, readAssertionBody } from '../security/webauthn.mjs';
-import { decisionBinding, configBinding, bindingChallenge, DECISIONS, STEP_UP_MS } from '../security/web-binding.mjs';
+import { decisionBinding, batchBinding, configBinding, bindingChallenge, DECISIONS, STEP_UP_MS, BATCH_MAX } from '../security/web-binding.mjs';
 import { setProviderSecret, removeProviderSecret } from '../security/provider-secrets.mjs';
 import { normalizeChange, keyMatches, applySettings, providerSettingsView } from './provider-settings.mjs';
 import { checkEnrollmentCode, enrollmentOpen } from '../security/web-credentials.mjs';
@@ -167,6 +167,16 @@ export function createWebLayer({ root, env = process.env, overrides = {}, clock 
   if (!remote) Object.defineProperty(authority, 'origins', { get: localOrigins, configurable: true });
   const principal = (() => { try { return userInfo().username.replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 64) || 'owner'; } catch { return 'owner'; } })();
   const stepUps = new Map();
+  // Phase 7, decision window (in-process mode only): for security.web.decisionWindowMinutes after a
+  // passkey assertion in a session (sign-in or a decision), SENSITIVE decisions in that session are
+  // recorded without a new passkey prompt. Destructive and external requests always ask, a window is
+  // never extended by a decision it allowed, and it lives in memory only (a restart closes it). In
+  // daemon mode every grant is signed by the separate approver, so there is no window.
+  const windowMin = Number.isInteger(webCfg.decisionWindowMinutes) && webCfg.decisionWindowMinutes >= 0 && webCfg.decisionWindowMinutes <= 60 ? webCfg.decisionWindowMinutes : 15;
+  const windows = new Map();
+  const openWindow = (hash) => { if (authority.mode === 'in-process' && windowMin > 0 && decisionsEnabled) windows.set(hash, clock() + windowMin * 60_000); };
+  const windowOpen = (hash) => authority.mode === 'in-process' && windowMin > 0 && (windows.get(hash) ?? 0) > clock();
+  const inWindow = (s, rec) => rec.class === 'SENSITIVE' && windowOpen(s.rec.hash);
   const runs = new Set();
   let credCache = null;
   const credentials = () => {
@@ -208,6 +218,7 @@ export function createWebLayer({ root, env = process.env, overrides = {}, clock 
   function newSession(req, res, { method, credentialId }) {
     sessions.destroy(sessions.rawFrom(req)); // rotation: a pre-existing id is never reused
     const { raw, rec } = sessions.create({ principal, method, credentialId });
+    if (method === 'webauthn') openWindow(rec.hash);
     res.setHeader('Set-Cookie', sessions.setCookies(raw));
     return sessions.view(raw, rec, { canDecide: canDecide() });
   }
@@ -221,6 +232,9 @@ export function createWebLayer({ root, env = process.env, overrides = {}, clock 
       mode: authority.mode, rpId: (() => { try { return authority.rpId; } catch { return null; } })(), enrolled: list.length > 0, credentials: list.length,
       enrollmentOpen: enrollmentOpen(env, clock()), totp: authority.totpEnabled(), passphraseConfigured: authority.passphraseConfigured(),
       decisions: decisionsEnabled, signedIn: Boolean(rec),
+      // Phase 7: minutes of the decision window (0: off or daemon mode), and until when this session's is open.
+      decisionWindowMinutes: authority.mode === 'in-process' && decisionsEnabled ? windowMin : 0,
+      decisionWindowUntil: rec && windowOpen(rec.hash) ? new Date(windows.get(rec.hash)).toISOString() : null,
       // Cycle 2.16: the in-process passkey store is sealed with a key derived from the approver
       // passphrase; LOCKED means the first passkey sign-in after a start also needs the passphrase.
       storeIntegrity: integrity, storeLocked: integrity === 'LOCKED',
@@ -347,10 +361,16 @@ export function createWebLayer({ root, env = process.env, overrides = {}, clock 
     const now = clock();
     const notAfter = Math.min(now + STEP_UP_MS, Date.parse(ch.expiresAt) || now + STEP_UP_MS);
     const binding = decisionBinding({ approval: rec, ...d, nonce: ch.nonce, rpId: authority.rpId, issuedAt: new Date(now).toISOString(), notAfter: new Date(notAfter).toISOString() });
+    const windowed = inWindow(s, rec);
+    keepStepUp(ch.nonce, { session: s.rec.hash, approvalId: id, binding, expiresAt: notAfter, windowed });
+    if (windowed) return { stepUpId: ch.nonce, binding, windowed: true, windowExpiresAt: new Date(windows.get(s.rec.hash)).toISOString() };
+    return { stepUpId: ch.nonce, binding, windowed: false, publicKey: { challenge: bindingChallenge(binding), rpId: authority.rpId, allowCredentials: creds.map((c) => ({ type: 'public-key', id: c.id })), userVerification: 'required', timeout: STEP_UP_MS } };
+  }
+  function keepStepUp(nonce, entry) {
+    const now = clock();
     for (const [k, v] of stepUps) if (v.expiresAt <= now) stepUps.delete(k);
     while (stepUps.size >= WEB.maxStepUps) stepUps.delete(stepUps.keys().next().value);
-    stepUps.set(ch.nonce, { session: s.rec.hash, approvalId: id, binding, expiresAt: notAfter });
-    return { stepUpId: ch.nonce, binding, publicKey: { challenge: bindingChallenge(binding), rpId: authority.rpId, allowCredentials: creds.map((c) => ({ type: 'public-key', id: c.id })), userVerification: 'required', timeout: STEP_UP_MS } };
+    stepUps.set(nonce, entry);
   }
 
   async function decide(s, id, body) {
@@ -372,14 +392,21 @@ export function createWebLayer({ root, env = process.env, overrides = {}, clock 
       audit('web.step_up.failed', { id, decision: d.decision, reason: 'decision or approval changed after the confirmation was prepared' });
       throw http(409, 'BINDING_CHANGED', 'The approval or the decision changed after the confirmation was prepared. Nothing was decided; prepare it again.');
     }
-    let assertion;
-    try { assertion = readAssertionBody(body.assertion); } catch (e) { throw http(422, 'VALIDATION', e.message); }
+    // Windowed: the window must still be open and the request still SENSITIVE; otherwise the person
+    // confirms with the passkey (prepare again).
+    if (p.windowed && !inWindow(s, rec)) {
+      audit('web.step_up.failed', { id, decision: d.decision, reason: 'decision window closed' });
+      throw http(401, 'WINDOW_CLOSED', 'The passkey window closed before the decision was sent. Nothing was decided; decide again and confirm with your passkey.');
+    }
+    let assertion = null;
+    if (!p.windowed) { try { assertion = readAssertionBody(body.assertion); } catch (e) { throw http(422, 'VALIDATION', e.message); } }
     const approver = { name: principal, channel: WEB_CHANNEL, kind: 'human' };
     let proof = null;
     const daemonVerifies = authority.mode === 'daemon' && (d.decision === 'APPROVE' || (d.decision === 'REVOKE' && rec.daemonGrant));
     try {
-      if (daemonVerifies) Object.defineProperty(approver, 'webauthn', { value: { nonce: p.binding.nonce, binding, assertion }, enumerable: false });
-      else proof = authority.assert({ purpose: 'decision', nonce: p.binding.nonce, binding, credential: body.assertion });
+      if (p.windowed) { /* confirmed by the passkey that opened the window (in-process mode only) */ }
+      else if (daemonVerifies) Object.defineProperty(approver, 'webauthn', { value: { nonce: p.binding.nonce, binding, assertion }, enumerable: false });
+      else { proof = authority.assert({ purpose: 'decision', nonce: p.binding.nonce, binding, credential: body.assertion }); openWindow(s.rec.hash); }
       if (d.decision === 'APPROVE') { rt.approvals.grant(id, { approver, expiresInMinutes: d.expiresInMinutes, maxUses: d.maxUses }); try { rt.orchestrator.refreshActive(); } catch { /* best effort, as the CLI */ } }
       else if (d.decision === 'REJECT') rt.approvals.reject(id, { approver, reason: d.reason });
       else rt.approvals.revoke(id, { approver, reason: d.reason });
@@ -389,10 +416,94 @@ export function createWebLayer({ root, env = process.env, overrides = {}, clock 
       throw e;
     }
     credCache = null;
-    audit('web.decision', { id, decision: d.decision, reason: d.reason, keyRef: proof?.credentialId?.slice(0, 16) ?? 'verified-by-daemon', mode: authority.mode, ...(d.decision === 'APPROVE' ? { expiresInMinutes: d.expiresInMinutes, maxUses: d.maxUses } : {}) });
+    audit('web.decision', { id, decision: d.decision, reason: d.reason, keyRef: proof?.credentialId?.slice(0, 16) ?? (p.windowed ? 'window' : 'verified-by-daemon'), confirmedBy: p.windowed ? 'window' : 'passkey', mode: authority.mode, ...(d.decision === 'APPROVE' ? { expiresInMinutes: d.expiresInMinutes, maxUses: d.maxUses } : {}) });
     const workflowResumed = d.decision === 'APPROVE' ? await resumeAfterApproval(id) : null;
     const fresh = runtime().approvals.list().find((x) => x.id === id);
     return { ...approvalView(fresh), workflowResumed };
+  }
+
+  // Phase 7: several pending requests approved with one confirmation. In-process mode only (in
+  // daemon mode the approver signs each grant). Every request is checked before anything is granted;
+  // destructive ones are refused (they are always decided one by one). One passkey assertion signs
+  // the exact list, or none when every request is SENSITIVE and the decision window is open.
+  function parseBatch(body) {
+    const ids = Array.isArray(body.ids) ? body.ids : null;
+    if (!ids || ids.length < 1 || ids.length > BATCH_MAX || ids.some((x) => typeof x !== 'string' || !APPROVAL_ID.test(x)) || new Set(ids).size !== ids.length) {
+      throw http(422, 'VALIDATION', `ids must list 1 to ${BATCH_MAX} distinct approval ids.`);
+    }
+    return { ids, ...parseDecision({ ...body, decision: 'APPROVE' }) };
+  }
+  function batchRecords(rt, b) {
+    return b.ids.map((id) => {
+      const rec = getApproval(rt, id);
+      if (rec.class === 'DESTRUCTIVE') throw http(403, 'BATCH_REFUSED', `${id} is DESTRUCTIVE: destructive requests are approved one by one.`);
+      decidable(rt, rec, b);
+      return rec;
+    });
+  }
+  function batchOptions(s, body) {
+    if (!decisionsEnabled) throw decisionsOff();
+    if (authority.mode !== 'in-process') throw http(409, 'BATCH_UNAVAILABLE', 'With the separate approver identity each request is approved on its own.');
+    const b = parseBatch(body);
+    const rt = runtime();
+    const recs = batchRecords(rt, b);
+    const creds = credentials();
+    if (!creds.length) throw http(409, 'NOT_ENROLLED', 'A passkey is required to confirm decisions; none is enrolled.');
+    const ch = authority.challenge('batch');
+    const now = clock();
+    const notAfter = Math.min(now + STEP_UP_MS, Date.parse(ch.expiresAt) || now + STEP_UP_MS);
+    const binding = batchBinding({ approvals: recs, expiresInMinutes: b.expiresInMinutes, maxUses: b.maxUses, reason: b.reason, nonce: ch.nonce, rpId: authority.rpId, issuedAt: new Date(now).toISOString(), notAfter: new Date(notAfter).toISOString() });
+    const windowed = recs.every((r) => inWindow(s, r));
+    keepStepUp(ch.nonce, { session: s.rec.hash, batch: b.ids.join(','), binding, expiresAt: notAfter, windowed });
+    if (windowed) return { stepUpId: ch.nonce, binding, windowed: true, windowExpiresAt: new Date(windows.get(s.rec.hash)).toISOString() };
+    return { stepUpId: ch.nonce, binding, windowed: false, publicKey: { challenge: bindingChallenge(binding), rpId: authority.rpId, allowCredentials: creds.map((c) => ({ type: 'public-key', id: c.id })), userVerification: 'required', timeout: STEP_UP_MS } };
+  }
+  async function batchDecide(s, body) {
+    if (!decisionsEnabled) throw decisionsOff();
+    if (authority.mode !== 'in-process') throw http(409, 'BATCH_UNAVAILABLE', 'With the separate approver identity each request is approved on its own.');
+    const b = parseBatch(body);
+    const stepUpId = typeof body.stepUpId === 'string' ? body.stepUpId : '';
+    const p = stepUps.get(stepUpId);
+    stepUps.delete(stepUpId);
+    if (!p || p.session !== s.rec.hash || p.batch !== b.ids.join(',') || p.expiresAt <= clock()) {
+      audit('web.step_up.failed', { ids: b.ids, decision: 'APPROVE', reason: 'missing, expired, reused or foreign batch step-up' });
+      throw http(401, 'STEP_UP_REQUIRED', 'The confirmation is missing, expired, already used, or belongs to another selection or session. Nothing was decided.');
+    }
+    const rt = runtime();
+    const recs = batchRecords(rt, b);
+    const binding = batchBinding({ approvals: recs, expiresInMinutes: b.expiresInMinutes, maxUses: b.maxUses, reason: b.reason, nonce: p.binding.nonce, rpId: p.binding.rpId, issuedAt: p.binding.issuedAt, notAfter: p.binding.notAfter });
+    if (canonical(binding) !== canonical(p.binding)) {
+      audit('web.step_up.failed', { ids: b.ids, decision: 'APPROVE', reason: 'a request changed after the confirmation was prepared' });
+      throw http(409, 'BINDING_CHANGED', 'A request changed after the confirmation was prepared. Nothing was decided; prepare it again.');
+    }
+    let proof = null;
+    if (p.windowed) {
+      if (!recs.every((r) => inWindow(s, r))) {
+        audit('web.step_up.failed', { ids: b.ids, decision: 'APPROVE', reason: 'decision window closed' });
+        throw http(401, 'WINDOW_CLOSED', 'The passkey window closed before the decision was sent. Nothing was decided; approve again and confirm with your passkey.');
+      }
+    } else {
+      try { readAssertionBody(body.assertion); } catch (e) { throw http(422, 'VALIDATION', e.message); }
+      try { proof = authority.assert({ purpose: 'batch', nonce: p.binding.nonce, binding, credential: body.assertion }); } catch (e) {
+        audit('web.step_up.failed', { ids: b.ids, decision: 'APPROVE', reason: String(e.message).slice(0, 200) });
+        if (e instanceof WebAuthnError) throw http(401, 'STEP_UP_REFUSED', `Passkey confirmation refused: ${e.message}. Nothing was decided.`);
+        throw e;
+      }
+      openWindow(s.rec.hash);
+    }
+    const approver = { name: principal, channel: WEB_CHANNEL, kind: 'human' };
+    const granted = [];
+    let failure = null;
+    for (const id of b.ids) {
+      try { rt.approvals.grant(id, { approver, expiresInMinutes: b.expiresInMinutes, maxUses: b.maxUses }); granted.push(id); } catch (e) { failure = { id, message: safeMessage(e, env) }; break; }
+    }
+    try { rt.orchestrator.refreshActive(); } catch { /* best effort, as the CLI */ }
+    credCache = null;
+    audit('web.decision.batch', { ids: granted, decision: 'APPROVE', reason: b.reason, keyRef: proof?.credentialId?.slice(0, 16) ?? 'window', confirmedBy: p.windowed ? 'window' : 'passkey', mode: authority.mode, expiresInMinutes: b.expiresInMinutes, maxUses: b.maxUses, ...(failure ? { stoppedAt: failure.id } : {}) });
+    const resumed = [];
+    for (const id of granted) { const r = await resumeAfterApproval(id); if (r && !resumed.includes(r)) resumed.push(r); }
+    const all = runtime().approvals.list();
+    return { decided: granted.map((id) => approvalView(all.find((x) => x.id === id))), workflowsResumed: resumed, ...(failure ? { stopped: failure } : {}) };
   }
 
   // ---------------------------------------------------------------- missions
@@ -780,6 +891,8 @@ export function createWebLayer({ root, env = process.env, overrides = {}, clock 
     if (pre) return { kind: 'pre', name: pre };
     if (path === '/auth/logout') return { kind: 'session', name: 'logout', intents: ['auth'] };
     if (path === '/auth/unlock') return { kind: 'session', name: 'unlock', intents: ['auth'] };
+    if (path === '/approvals/batch/options') return { kind: 'session', name: 'batchOptions', intents: ['approval-decision'] };
+    if (path === '/approvals/batch/decide') return { kind: 'session', name: 'batchDecide', intents: ['approval-decision'] };
     let m = /^\/approvals\/([^/]+)\/decision(\/options)?$/.exec(path);
     if (m) return { kind: 'session', name: m[2] ? 'decisionOptions' : 'decide', rawId: m[1], idRe: APPROVAL_ID, intents: ['approval-decision'] };
     m = /^\/tasks\/([^/]+)\/run$/.exec(path);
@@ -829,6 +942,7 @@ export function createWebLayer({ root, env = process.env, overrides = {}, clock 
     const body = await readBody(req);
     if (r.name === 'logout') {
       sessions.destroy(s.raw);
+      windows.delete(s.rec.hash);
       res.setHeader('Set-Cookie', sessions.clearCookies());
       audit('web.logout', { method: s.rec.method });
       return send(200, { authenticated: false });
@@ -846,6 +960,8 @@ export function createWebLayer({ root, env = process.env, overrides = {}, clock 
     }
     if (r.name === 'decisionOptions') return send(200, decisionOptions(s, id, body));
     if (r.name === 'decide') return send(200, await decide(s, id, body));
+    if (r.name === 'batchOptions') return send(200, batchOptions(s, body));
+    if (r.name === 'batchDecide') return send(200, await batchDecide(s, body));
     if (r.name === 'providerConfigOptions') return send(200, providerConfigOptions(s, body));
     if (r.name === 'providerConfig') return send(200, providerConfig(s, body));
     if (r.name === 'runTask') { const out = await runTask(s, id); return send(out.status === 'RUNNING' ? 202 : 200, out); }

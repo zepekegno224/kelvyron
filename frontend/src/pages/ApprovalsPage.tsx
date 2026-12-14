@@ -14,6 +14,7 @@ import { StatusBadge } from '../components/shared/StatusBadge';
 import { EmptyState } from '../components/shared/states';
 import { PageIntro } from '../components/shared/PageHeader';
 import { ApprovalDecision } from '../components/approvals/ApprovalDecision';
+import { BatchApprove } from '../components/approvals/BatchApprove';
 import { ApprovalCard, CLASS_HELP, IntegrityWarning, RiskTag, expiryOf, isHighRisk } from '../components/approvals/ApprovalCard';
 import { ApproverIdentityNotice } from '../components/security/ApproverIdentityNotice';
 import { useAuthState } from '../hooks/useAuthState';
@@ -35,6 +36,7 @@ export function ApprovalsPage() {
   const [query, setQuery] = useState('');
   const [cls, setCls] = useState<ApprovalClass | 'ALL'>('ALL');
   const [status, setStatus] = useState<ApprovalStatus | 'ALL'>('ALL');
+  const [batchDone, setBatchDone] = useState<string | null>(null);
   const decided = useMemo(() => (status === 'ALL' ? APPROVAL_STATUSES.filter((s) => s !== 'PENDING') : [status]), [status]);
   const paged = usePaged(pagedSelectors.approvals, { status: decided });
   const pending = approvals.data?.pendingApprovals ?? [];
@@ -53,6 +55,8 @@ export function ApprovalsPage() {
         <h2 id="pending-heading" className="mb-3 flex items-center gap-2 text-[14px] font-semibold">
           Pending <span className="rounded-full bg-surface-3 px-2 text-xs font-medium tabular-nums text-muted">{approvals.status === 'success' ? pendingTotal : '...'}</span>
         </h2>
+        {pending.length > 1 && <BatchApprove pending={[...pending].sort(decisionOrder)} onDecided={(m) => { setBatchDone(m); approvals.reload(); paged.reload(); }} />}
+        {batchDone && <p role="status" data-testid="batch-done" className="mb-3 text-[13px] text-success">{batchDone}</p>}
         <Resource state={approvals} label="Loading approvals">
           {() => pending.length === 0 ? <Card><EmptyState title="No pending approvals">Requests appear here when an agent needs a human decision.</EmptyState></Card> : (
             <ul aria-label="Pending approvals, highest risk and soonest expiry first" className="divide-y divide-border overflow-hidden rounded-[var(--radius-card)] border border-border bg-surface">

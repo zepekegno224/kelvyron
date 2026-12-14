@@ -162,18 +162,19 @@ test('12. validate a v2 to v2.1 migration plan', () => {
   } finally { t.cleanup(); }
 });
 
-test('13. CLI_FIRST end to end: init, discover, plan, run, approve the plan, the task list and the result, report', () => {
+test('13. CLI_FIRST end to end: init, discover, plan, run, approve the plan with its task list, then the result, report', () => {
   const t = tempDir();
   try {
     // The breakdown proposes two tasks; every other AI step gets the default scripted answer.
     const tasks = [{ key: 'figures', title: 'Collect the quarter figures', type: 'analysis', acceptanceCriteria: ['Figures listed'] },
       { key: 'review-doc', title: 'Write the quarterly review', type: 'document', acceptanceCriteria: ['Review written'], dependsOn: ['figures'] }];
-    const env = scriptedEnv(t.dir, [{ match: 'TASK: Break the approved plan', json: { ...WORK_OK, tasks } }]);
+    const env = scriptedEnv(t.dir, [{ match: 'TASK: Break the plan', json: { ...WORK_OK, tasks } }]);
     cli(['init', '--mode', 'generic'], { cwd: t.dir, env });
     assert.equal(cli(['discover'], { cwd: t.dir, env }).code, 0);
     const plan = json(cli(['plan', 'Prepare a quarterly review', '--no-autopilot', '--json'], { cwd: t.dir, env }));
     assert.equal(plan.run.workflowId, 'objective-delivery');
-    for (const gate of ['plan-approval', 'breakdown-approval', 'delivery-acceptance']) {
+    // Objective delivery 2.0.0: one decision for the plan and its tasks, then the final acceptance.
+    for (const gate of ['plan-and-tasks-approval', 'delivery-acceptance']) {
       assert.equal(json(cli(['run', '--workflow', plan.run.id, '--json'], { cwd: t.dir, env })).run.status, 'WAITING_APPROVAL', gate);
       const pending = json(cli(['approval', 'list', '--status', 'PENDING', '--json'], { cwd: t.dir, env }));
       assert.deepEqual(pending.map((a) => a.target), [`gate:${plan.run.id}:${gate}`]);

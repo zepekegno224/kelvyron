@@ -1,4 +1,4 @@
-import type { ApprovalDecisionRequest, ConnectionState, EnrollRequest, EventSubscription, PreparedDecision, PreparedProviderChange, ProviderChangeRequest, RuntimeAdapter, TotpRequest, UsageQuery } from './adapter';
+import type { ApprovalDecisionRequest, BatchDecisionRequest, BatchDecisionResult, PreparedBatchDecision, ConnectionState, EnrollRequest, EventSubscription, PreparedDecision, PreparedProviderChange, ProviderChangeRequest, RuntimeAdapter, TotpRequest, UsageQuery } from './adapter';
 import { ApiAuthError, ApiResponseError, ApiUnavailableError, BackendGapError, OperationUnavailableError } from './errors';
 import {
   DELIVERABLE_ID_RE, MAX_PAGE_LIMIT, MISSION_ID_RE, TASK_ID_RE, WORKFLOW_ID_RE, mapActivity, mapAuditEntry, mapAuditIntegrity, mapKnowledge, mapPolicies, mapDeliverableContent, mapDeliverableRecord, mapExecutionLog, mapWorkflowDefinition, mapTaskDetail, mapTaskGraph, mapTaskHistoryItem, mapAgent, mapApproval, mapAttention, mapList, mapPage, mapProject, mapProvider, mapRuntimeStatus,
@@ -7,7 +7,7 @@ import {
 } from './mappers';
 
 const RUN_ID_RE = /^run-[A-Za-z0-9-]{1,80}$/;
-import type { DecidedApproval, WorkflowChainResult, AttentionSummary, MissionActionResult, MissionDetail, Page, PageQuery, ProviderSettings, RuntimeStatus, Session, TaskExecution, UsageReport, WebAuthState } from '../../types/domain';
+import type { BatchDecisionBinding, DecidedApproval, WorkflowChainResult, AttentionSummary, MissionActionResult, MissionDetail, Page, PageQuery, ProviderSettings, RuntimeStatus, Session, TaskExecution, UsageReport, WebAuthState } from '../../types/domain';
 import type { RuntimeEvent } from '../../types/events';
 import { connectEventStream } from '../events/event-stream';
 import { bindingDigest, browserPasskeys, canonical, sha256Hex, type PasskeyClient } from '../auth/webauthn';
@@ -273,17 +273,53 @@ export class HttpRuntimeAdapter implements RuntimeAdapter {
     const g = binding.grant;
     const same = binding.approval.id === req.approvalId && binding.decision === body.decision && binding.reason === body.reason
       && (body.decision === 'APPROVE' ? !!g && g.expiresInMinutes === body.expiresInMinutes && g.maxUses === body.maxUses : g === null);
-    const digestVerified = same && typeof publicKey.challenge === 'string' && (await bindingDigest(binding)) === publicKey.challenge;
-    return { request: { ...req, reason: body.reason }, stepUpId: String(raw.stepUpId ?? ''), binding, publicKey, digestVerified };
+    // Windowed (phase 7): no passkey prompt, so there is no challenge; the binding must still match.
+    const windowed = raw.windowed === true;
+    const digestVerified = same && (windowed || (typeof publicKey.challenge === 'string' && (await bindingDigest(binding)) === publicKey.challenge));
+    return { request: { ...req, reason: body.reason }, stepUpId: String(raw.stepUpId ?? ''), binding, publicKey, digestVerified, windowed };
   };
 
   confirmDecision = async (p: PreparedDecision): Promise<DecidedApproval> => {
     if (!p.digestVerified) throw new OperationUnavailableError('The confirmation prepared by the runtime does not match your decision. Nothing was signed or sent.');
-    const assertion = await this.passkeys.get(p.publicKey);
-    const raw = await this.write(`/approvals/${encodeURIComponent(p.request.approvalId)}/decision`, { ...this.decisionBody(p.request), stepUpId: p.stepUpId, assertion }, 'approval-decision', { timeoutMs: 30000 });
+    const assertion = p.windowed ? undefined : await this.passkeys.get(p.publicKey);
+    const raw = await this.write(`/approvals/${encodeURIComponent(p.request.approvalId)}/decision`, { ...this.decisionBody(p.request), stepUpId: p.stepUpId, ...(assertion ? { assertion } : {}) }, 'approval-decision', { timeoutMs: 30000 });
     // The UI only reflects the state the backend returns; nothing is updated optimistically.
     const resumed = (raw as { workflowResumed?: unknown } | null)?.workflowResumed;
     return { ...mapApproval(raw), workflowResumed: typeof resumed === 'string' && RUN_ID_RE.test(resumed) ? resumed : null };
+  };
+
+  // Phase 7: several pending requests approved with one confirmation (one passkey, or none inside
+  // the decision window when every request is SENSITIVE). The page checks the signed list first.
+  private batchBody(req: BatchDecisionRequest) {
+    const ids = [...new Set(req.approvalIds)];
+    if (ids.length < 1 || ids.length > 20 || ids.some((id) => !APPROVAL_ID_RE.test(id))) throw new OperationUnavailableError('Choose 1 to 20 valid approval requests.');
+    const { reason, expiresInMinutes, maxUses } = this.decisionBody({ approvalId: ids[0], decision: 'APPROVE', reason: req.reason, expiresInMinutes: req.expiresInMinutes, maxUses: req.maxUses });
+    return { ids, reason, expiresInMinutes: expiresInMinutes!, maxUses: maxUses! };
+  }
+
+  prepareBatchDecision = async (req: BatchDecisionRequest): Promise<PreparedBatchDecision> => {
+    const body = this.batchBody(req);
+    const status = await this.getRuntimeStatus();
+    if (!status.capabilities.approvalDecisions) throw new OperationUnavailableError('The runtime does not accept approval decisions over HTTP. Use the trusted CLI channel.');
+    const raw = obj(await this.write('/approvals/batch/options', body, 'approval-decision'));
+    const binding = obj(raw.binding) as unknown as BatchDecisionBinding;
+    const list = Array.isArray(binding.approvals) ? binding.approvals : [];
+    const g = obj(binding.grant);
+    const same = binding.v === 1 && binding.decision === 'APPROVE' && binding.reason === body.reason && g.expiresInMinutes === body.expiresInMinutes && g.maxUses === body.maxUses
+      && list.length === body.ids.length && list.every((a, i) => obj(a).id === body.ids[i]);
+    const publicKey = obj(raw.publicKey);
+    const windowed = raw.windowed === true;
+    const digestVerified = same && (windowed || (typeof publicKey.challenge === 'string' && (await bindingDigest(binding)) === publicKey.challenge));
+    return { request: { ...req, approvalIds: body.ids, reason: body.reason }, stepUpId: String(raw.stepUpId ?? ''), binding, publicKey, digestVerified, windowed };
+  };
+
+  confirmBatchDecision = async (p: PreparedBatchDecision): Promise<BatchDecisionResult> => {
+    if (!p.digestVerified) throw new OperationUnavailableError('The confirmation prepared by the runtime does not match your selection. Nothing was signed or sent.');
+    const assertion = p.windowed ? undefined : await this.passkeys.get(p.publicKey);
+    const raw = obj(await this.write('/approvals/batch/decide', { ...this.batchBody(p.request), stepUpId: p.stepUpId, ...(assertion ? { assertion } : {}) }, 'approval-decision', { timeoutMs: 60000 }));
+    const decided = Array.isArray(raw.decided) ? raw.decided.map((a) => ({ ...mapApproval(a), workflowResumed: null })) : [];
+    const workflowsResumed = Array.isArray(raw.workflowsResumed) ? raw.workflowsResumed.filter((r): r is string => typeof r === 'string' && RUN_ID_RE.test(r)) : [];
+    return { decided, workflowsResumed };
   };
 
   // ---------------------------------------------------------------- missions

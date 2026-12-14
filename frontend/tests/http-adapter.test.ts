@@ -109,6 +109,58 @@ describe('HttpRuntimeAdapter', () => {
     expect(passkeys.get).not.toHaveBeenCalled();
   });
 
+  // Phase 7: inside the decision window the runtime prepares a binding without a passkey challenge.
+  it('a windowed decision is sent without asking the authenticator, only when the binding matches', async () => {
+    const binding = { v: 1, kind: 'bootstrap.web.decision', rpId: 'localhost', nonce: 'n2', issuedAt: 'a', notAfter: 'b', decision: 'APPROVE',
+      approval: { id: 'apr-2', action: 'agent.execute', target: 'task:task-1', environment: 'local', scope: 'task:task-1', class: 'SENSITIVE', context: null }, grant: { expiresInMinutes: 60, maxUses: 1 }, reason: 'go ahead please' };
+    const passkeys = { create: vi.fn(), get: vi.fn() };
+    const { fetchImpl } = fakeHttp({
+      '/runtime/status': { available: true, capabilities: { approvalDecisions: true } },
+      '/session': human,
+      '/approvals/apr-2/decision/options': () => jsonResponse({ stepUpId: 'n2', binding, windowed: true }),
+      '/approvals/apr-2/decision': () => jsonResponse({ id: 'apr-2', status: 'APPROVED', class: 'SENSITIVE' }),
+    });
+    const adapter = new HttpRuntimeAdapter({ baseUrl: '/api/v1', fetchImpl: fetchImpl as unknown as typeof fetch, passkeys });
+    const prepared = await adapter.prepareDecision({ approvalId: 'apr-2', decision: 'APPROVE', reason: 'go ahead please', expiresInMinutes: 60, maxUses: 1 });
+    expect([prepared.windowed, prepared.digestVerified]).toEqual([true, true]);
+    expect((await adapter.confirmDecision(prepared)).status).toBe('APPROVED');
+    expect(passkeys.get).not.toHaveBeenCalled();
+    const body = JSON.parse(String((posts(fetchImpl)[1][1] as RequestInit).body));
+    expect(body).toEqual({ decision: 'APPROVE', reason: 'go ahead please', expiresInMinutes: 60, maxUses: 1, stepUpId: 'n2' });
+    // A windowed binding for another decision is refused before anything is sent.
+    const other = await adapter.prepareDecision({ approvalId: 'apr-2', decision: 'APPROVE', reason: 'go ahead please', expiresInMinutes: 30, maxUses: 1 });
+    expect(other.digestVerified).toBe(false);
+    await expect(adapter.confirmDecision(other)).rejects.toBeInstanceOf(OperationUnavailableError);
+  });
+
+  it('batch approval: the page checks the signed list and the digest before the one passkey prompt', async () => {
+    const { bindingDigest } = await import('../src/services/auth/webauthn');
+    const ap = (id: string) => ({ id, action: 'agent.execute', target: `task:${id}`, environment: 'local', scope: `task:${id}`, class: 'SENSITIVE', context: null });
+    const binding = { v: 1, kind: 'bootstrap.web.batch-decision', rpId: 'localhost', nonce: 'n3', issuedAt: 'a', notAfter: 'b', decision: 'APPROVE', approvals: [ap('apr-a'), ap('apr-b')], grant: { expiresInMinutes: 60, maxUses: 1 }, reason: 'all fine here' } as const;
+    const challenge = await bindingDigest(binding as never);
+    const passkeys = { create: vi.fn(), get: vi.fn(async () => ({ id: 'cred', response: { clientDataJSON: 'a', authenticatorData: 'b', signature: 'c' } })) };
+    const { fetchImpl } = fakeHttp({
+      '/runtime/status': { available: true, capabilities: { approvalDecisions: true } },
+      '/session': human,
+      '/approvals/batch/options': () => jsonResponse({ stepUpId: 'n3', binding, windowed: false, publicKey: { challenge, rpId: 'localhost' } }),
+      '/approvals/batch/decide': () => jsonResponse({ decided: [{ id: 'apr-a', status: 'APPROVED' }, { id: 'apr-b', status: 'APPROVED' }], workflowsResumed: ['run-1', 'bad id'] }),
+    });
+    const adapter = new HttpRuntimeAdapter({ baseUrl: '/api/v1', fetchImpl: fetchImpl as unknown as typeof fetch, passkeys });
+    const p = await adapter.prepareBatchDecision({ approvalIds: ['apr-a', 'apr-b'], reason: 'all fine here', expiresInMinutes: 60, maxUses: 1 });
+    expect([p.windowed, p.digestVerified]).toEqual([false, true]);
+    const r = await adapter.confirmBatchDecision(p);
+    expect(r.decided.map((a) => a.status)).toEqual(['APPROVED', 'APPROVED']);
+    expect(r.workflowsResumed).toEqual(['run-1']);
+    expect(passkeys.get).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(String((posts(fetchImpl)[1][1] as RequestInit).body))).toMatchObject({ ids: ['apr-a', 'apr-b'], stepUpId: 'n3', assertion: { id: 'cred' } });
+    // A list that differs from the selection is never signed.
+    const fewer = await adapter.prepareBatchDecision({ approvalIds: ['apr-a'], reason: 'all fine here', expiresInMinutes: 60, maxUses: 1 });
+    expect(fewer.digestVerified).toBe(false);
+    await expect(adapter.confirmBatchDecision(fewer)).rejects.toBeInstanceOf(OperationUnavailableError);
+    expect(passkeys.get).toHaveBeenCalledTimes(1);
+    await expect(adapter.prepareBatchDecision({ approvalIds: Array.from({ length: 21 }, (_, i) => `apr-${i}`), reason: 'all fine here' })).rejects.toThrow(/1 to 20/);
+  });
+
   it('validates the approval id, reason, lifetime and uses before sending', async () => {
     const { adapter, fetchImpl } = fakeHttp({
       '/runtime/status': { available: true, capabilities: { approvalDecisions: true } },

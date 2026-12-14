@@ -232,7 +232,8 @@ test('startability: dependencies, approvals, review, retries, AGENT_FIRST and CL
   try {
     const rt = makeRuntime(t.dir, scriptedEnv(t.dir, []));
     await rt.orchestrator.init({ mode: 'GENERIC_MODE' });
-    const { tasks } = await rt.orchestrator.plan('Launch a newsletter');
+    // The plan-only workflow (clarify, plan, one gate): objective-delivery 2.0.0 puts the breakdown before its gate.
+    const { tasks } = await rt.orchestrator.plan('Launch a newsletter', { workflowId: 'generic-plan' });
     const [clarify, plan, gate] = tasks;
     assert.deepEqual(rt.orchestrator.startability(clarify.id), { ...rt.orchestrator.startability(clarify.id), canStart: true, code: 'READY', executor: 'ai' });
     const dep = rt.orchestrator.startability(plan.id);

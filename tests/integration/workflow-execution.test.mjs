@@ -37,7 +37,8 @@ test('rejected decision gate fails the workflow', async () => {
   try {
     const rt = makeRuntime(t.dir, scriptedEnv(t.dir, []));
     await rt.orchestrator.init({ mode: 'GENERIC_MODE' });
-    const { run } = await rt.orchestrator.plan('Plan something');
+    // The plan-only workflow (clarify, plan, one gate): objective-delivery 2.0.0 puts the breakdown before its gate.
+    const { run } = await rt.orchestrator.plan('Plan something', { workflowId: 'generic-plan' });
     await rt.orchestrator.runWorkflow(run.id);
     const [p] = rt.approvals.list({ status: 'PENDING' });
     rt.approvals.reject(p.id, { approver: HUMAN, reason: 'scope too wide' });

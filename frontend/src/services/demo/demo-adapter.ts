@@ -92,6 +92,8 @@ export class DemoRuntimeAdapter implements RuntimeAdapter {
   signOut = async (): Promise<void> => undefined;
   prepareDecision = async (_r?: unknown): Promise<never> => { throw new OperationUnavailableError('Demo mode cannot decide approvals. Nothing was approved or rejected.'); };
   confirmDecision = async (_p?: unknown): Promise<never> => { throw new OperationUnavailableError('Demo mode cannot decide approvals. Nothing was approved or rejected.'); };
+  prepareBatchDecision = async (_r?: unknown): Promise<never> => { throw new OperationUnavailableError('Demo mode cannot decide approvals. Nothing was approved.'); };
+  confirmBatchDecision = async (_p?: unknown): Promise<never> => { throw new OperationUnavailableError('Demo mode cannot decide approvals. Nothing was approved.'); };
   startTaskMission = async (_taskId?: string): Promise<never> => this.refuse('start missions');
   runWorkflow = async (_runId?: string): Promise<never> => this.refuse('run workflows');
   stopWorkflow = async (_runId?: string): Promise<never> => this.refuse('stop workflows');

@@ -166,7 +166,17 @@ function runView(rt, all, run) {
   // Steps of the definition, then those created while the run executes (tasks of an approved
   // breakdown, objective-delivery workflow).
   const dynamic = Array.isArray(run.dynamicSteps) ? run.dynamicSteps.filter((s) => typeof s?.key === 'string').slice(0, 50) : [];
-  const steps = def ? [...def.tasks, ...dynamic] : Object.keys(run.taskMap ?? {}).map((key) => dynamic.find((s) => s.key === key) ?? { key });
+  // Steps of the run absent from the current definition (a run started with an older version, such
+  // as objective-delivery 1.0.0 and its two gates) are kept, from their task, in the run's order.
+  const known = def ? [...def.tasks, ...dynamic] : dynamic;
+  const keyOf = new Map(Object.entries(run.taskMap ?? {}).map(([k, id]) => [id, k]));
+  const fromTask = (key) => {
+    const t = byId.get(run.taskMap[key]);
+    return { key, title: t?.title, gate: t?.gate ?? null, dependsOn: (t?.dependencies ?? []).map((id) => keyOf.get(id)).filter(Boolean) };
+  };
+  const steps = def && Object.keys(run.taskMap ?? {}).every((k) => known.some((s) => s.key === k))
+    ? known
+    : Object.keys(run.taskMap ?? {}).map((key) => known.find((s) => s.key === key) ?? fromTask(key));
   const stages = steps.filter((s) => run.taskMap?.[s.key]).map((s) => {
     const t = byId.get(run.taskMap[s.key]);
     return { key: s.key, title: s.title ?? t?.title ?? s.key, kind: s.parallel ? 'PARALLEL' : 'SEQUENTIAL', status: t?.status ?? 'DRAFT',

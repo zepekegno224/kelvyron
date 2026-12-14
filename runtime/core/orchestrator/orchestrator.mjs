@@ -21,6 +21,8 @@ import { ExecutionTracker } from '../execution/execution-tracker.mjs';
 
 const AI_TYPES = new Set(['analysis', 'planning', 'document', 'deliverable', 'research', 'review', 'breakdown']);
 const AGENT_TYPES = new Set(['implementation', 'code-change', 'test-fix', 'refactor', 'operation', 'code-review']);
+// The one human decision of objective delivery 2.0.0: the plan and its tasks (and their agent runs).
+const ONE_DECISION_GATE = 'plan-and-tasks-approval';
 const COMPLEXITY = { planning: 'high', breakdown: 'high', analysis: 'medium', review: 'medium', deliverable: 'medium', research: 'medium', document: 'low' };
 // AI-executed task types that may run as a read-only agent mission instead (cycle 2.17,
 // providers.ai.useAgentsForAnalysis). Research is not one of them: its sources are gathered by the
@@ -443,7 +445,12 @@ export class Orchestrator {
     const proposal = this.breakdownBefore(task);
     if (!proposal) return '';
     const list = proposal.tasks.map((t) => `${t.key} (${t.type})${t.dependsOn?.length ? ` after ${t.dependsOn.join(', ')}` : ''}`).join('; ');
-    return `. Approving creates ${proposal.tasks.length} task${proposal.tasks.length === 1 ? '' : 's'} that then run by themselves: ${list}`;
+    const agents = proposal.tasks.filter((t) => AGENT_TYPES.has(t.type)).length;
+    // Objective delivery 2.0.0: one decision covers the plan, the tasks and their agent runs.
+    const covers = task.gate === ONE_DECISION_GATE
+      ? ` Approving also lets the agents run ${agents ? `the ${agents} task${agents === 1 ? '' : 's'} that run as agent missions` : 'these tasks'} inside the sandbox and the run budget, without asking again; destructive operations, pushes and deploys still ask`
+      : '';
+    return `. Approving creates ${proposal.tasks.length} task${proposal.tasks.length === 1 ? '' : 's'} that then run by themselves: ${list}.${covers}`;
   }
 
   // The completed breakdown a task depends on, directly or through a gate, with its proposed tasks.
@@ -489,11 +496,39 @@ export class Orchestrator {
     rt.workflows.addSteps(run.id, [...created.map((c) => ({ key: `work:${c.key}`, taskId: c.taskId, title: c.title, type: c.type, agent: c.agent, dependsOn: c.dependsOn.map((d) => `work:${d}`) })),
       { key: 'delivery-acceptance', taskId: acceptance.id, title: acceptance.title, type: 'gate', gate: 'delivery-acceptance', agent: null, dependsOn: leaves.map((id) => `work:${record.children.find((c) => c.taskId === id).key}`) }], actor);
     for (const id of new Set(created.map((c) => c.agent))) rt.agents.activate(id, 'orchestrator');
-    const content = ['## Tasks created from the approved breakdown', '', ...created.map((c) => `- **${c.title}** (${c.type}, ${c.agent})${c.dependsOn.length ? `, after ${c.dependsOn.join(', ')}` : ''}: ${c.taskId}`), '', `Final human acceptance: ${acceptance.id}`].join('\n');
+    const agentRuns = this.coverAgentRuns(task, run, created, actor);
+    const content = ['## Tasks created from the approved breakdown', '', ...created.map((c) => `- **${c.title}** (${c.type}, ${c.agent})${c.dependsOn.length ? `, after ${c.dependsOn.join(', ')}` : ''}: ${c.taskId}`), '',
+      ...(agentRuns.note ? [agentRuns.note, ''] : []), `Final human acceptance: ${acceptance.id}`].join('\n');
     return { output: { summary: `Created ${created.length} task${created.length === 1 ? '' : 's'} from the approved breakdown (${record.id}), then a final human acceptance gate (${acceptance.id}).`, content,
-      tasks: created, delegationId: record.id, acceptanceTaskId: acceptance.id, findings: [],
+      tasks: created, delegationId: record.id, acceptanceTaskId: acceptance.id, agentRuns: agentRuns.granted, findings: [],
       criteria: task.acceptanceCriteria.map((c) => ({ criterion: c, met: true, evidence: `${created.length} tasks created (${record.id}) with acceptance gate ${acceptance.id}` })) },
     checks: [{ method: 'nonEmpty' }] };
+  }
+
+  // Objective delivery 2.0.0: the human approval of "the plan and its tasks" also covers the agent
+  // runs of the created tasks. Each agent task gets its own agent.execute approval on task:<id>,
+  // granted from that decision (ApprovalEngine.grantDerived: same approver, at most a few uses for
+  // retries, never in daemon mode). Without that gate (1.0.0 runs) or when a grant cannot be derived,
+  // nothing is granted and each agent run asks as before.
+  coverAgentRuns(task, run, created, actor) {
+    const rt = this.rt;
+    const gateTask = (task.dependencies ?? []).map((id) => rt.tasks.get(id)).find((t) => t.type === 'gate' && t.gate === ONE_DECISION_GATE);
+    const parentId = gateTask?.result?.output?.approvalId;
+    const agentTasks = created.filter((c) => this.executorFor(rt.tasks.get(c.taskId)) === 'agent');
+    if (!gateTask || !parentId || !agentTasks.length) return { granted: [], note: null };
+    const granted = [];
+    try {
+      for (const c of agentTasks) {
+        const target = `task:${c.taskId}`;
+        const req = rt.approvals.request({ action: 'agent.execute', target, environment: 'local', reason: `Agent run of "${c.title}", covered by the approval of the plan and its tasks (${parentId})`.slice(0, 1000), requestedBy: actor });
+        rt.approvals.grantDerived(req.id, { parentId, runId: run.id, by: actor });
+        granted.push({ taskId: c.taskId, approvalId: req.id });
+      }
+    } catch (e) {
+      rt.audit.record('approval.derived.refused', { runId: run.id, parent: parentId, reason: String(e.message).slice(0, 200) }, actor);
+      return { granted, note: `Agent runs not covered by the decision: each asks for its own approval (${String(e.message).slice(0, 160)}).` };
+    }
+    return { granted, note: `Agent runs covered by the decision ${parentId}: ${granted.length} task${granted.length === 1 ? '' : 's'} may run in the sandbox without asking again.` };
   }
 
   // Cross-provider consolidation: collects the implementation and the independent review, compares

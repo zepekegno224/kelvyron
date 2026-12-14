@@ -38,7 +38,9 @@ before(async () => {
   initRepo(t.dir, { 'README.md': '# app\n', 'src/.keep': '' });
   logDir = `${t.dir}.log`; mkdirSync(logDir, { recursive: true });
   env = scriptedEnv(t.dir, [], { FAKE_ARGS_LOG: join(logDir, 'args.log') });
-  overrides = { providers: { agents: { order: ['claude-code'], default: 'claude-code', 'claude-code': { command: process.execPath, commandArgs: [FAKE, 'claude'] } } }, security: { sandboxExtraWritable: [logDir], agentEnvPassthrough: TEST_ENV_PASSTHROUGH, web: { allowInProcessDecisions: true } } };
+// Phase 7: these tests check the passkey step-up of every decision, so the decision window
+// (security.web.decisionWindowMinutes, default 15) is off here; it is tested in web-decision-window.test.mjs.
+  overrides = { providers: { agents: { order: ['claude-code'], default: 'claude-code', 'claude-code': { command: process.execPath, commandArgs: [FAKE, 'claude'] } } }, security: { sandboxExtraWritable: [logDir], agentEnvPassthrough: TEST_ENV_PASSTHROUGH, web: { allowInProcessDecisions: true, decisionWindowMinutes: 0 } } };
   await rt().orchestrator.init({ mode: 'PROJECT_MODE' });
   setApproverPassphrase(env, PASS);
   srv = createApiServer({ root: t.dir, env, token: TOKEN, overrides, web: { origins: [ORIGIN] } });

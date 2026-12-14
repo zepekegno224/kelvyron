@@ -63,7 +63,8 @@ test('after a restart a new supervisor picks the run up where it was; a paused r
   const { t, rt } = await project([], fast);
   const pilot = pilotFor(rt);
   try {
-    const on = await rt().orchestrator.plan('Launch a newsletter');
+    // The plan-only workflow (clarify, plan, one gate): objective-delivery 2.0.0 puts the breakdown before its gate.
+    const on = await rt().orchestrator.plan('Launch a newsletter', { workflowId: 'generic-plan' });
     const paused = await rt().orchestrator.plan('Launch a podcast');
     setAutopilot(rt(), paused.run.id, { enabled: false, by: 'human', reason: 'not now' });
     const manual = await rt().orchestrator.plan('Launch a blog', { autopilot: false });
@@ -147,7 +148,8 @@ test('CLI: status lists runs with budget and spend; on is refused to an agent se
 test('the API server hosts the supervisor when asked (as "bootstrap serve" does): a run advances with no request at all', async () => {
   const { createApiServer } = await import('../../runtime/api/server.mjs');
   const { t, env, rt } = await project([], fast);
-  const { run, tasks } = await rt().orchestrator.plan('Launch a newsletter');
+  // The plan-only workflow (clarify, plan, one gate): objective-delivery 2.0.0 puts the breakdown before its gate.
+  const { run, tasks } = await rt().orchestrator.plan('Launch a newsletter', { workflowId: 'generic-plan' });
   const off = await rt().orchestrator.plan('Launch a podcast');
   setAutopilot(rt(), off.run.id, { enabled: false, by: 'human', reason: 'not now' });
   const quiet = createApiServer({ root: t.dir, env, token: 'test-token-autopilot-quiet-0123456789', overrides: fast, web: { origins: ['http://localhost:7878'] } });

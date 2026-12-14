@@ -106,6 +106,10 @@ Objectives (`/objectives`, `src/pages/ObjectivePage.tsx`, logic in `src/utils/ob
 - the journey: Understand, Plan, Tasks, Work, Acceptance for an objective-delivery run (any other workflow shows its own stages), each done, in progress, waiting for you, failed or not started. A phase opens its steps, who approved its gate and what the AI wrote;
 - the work: the tasks created from the approved list, with their description, agent, what they start after and their result.
 
+For an objective-delivery 2.0.0 run the journey has four phases: Understand, Plan and tasks, Work, Acceptance. The one decision before the work ("Approve the plan and its tasks") shows both the plan and the proposed tasks to read first; runs started with 1.0.0 keep their five phases (`src/utils/objective.ts`).
+
+Fewer passkey prompts (phase 7, in-process approver mode): within `security.web.decisionWindowMinutes` (default 15) of a passkey sign-in or decision, Approve on a SENSITIVE request decides at once, without the confirmation step or the authenticator; destructive and external requests always show the signed fields and ask for the passkey. Approving needs no typed reason (a default one is recorded); rejecting and revoking still do. The Approvals page offers "Approve all N" for the pending requests that are not destructive (at most 20, `src/components/approvals/BatchApprove.tsx`): one confirmation signs the exact list.
+
 A task named on this page opens in a side panel on the same page (`?task=` in the address, the same panel as on Tasks), with its description, its latest result and the rest of its detail, instead of leaving the page.
 
 What an agent or the AI wrote is laid out for reading (`src/components/shared/RichText.tsx`, used through `DeliverableReader.tsx`): Markdown headings, paragraphs, lists, tables, quotes and code, and JSON as labelled fields and lists. A "Raw text" switch shows the text exactly as stored. Everything is rendered as text nodes: markup in the content is never interpreted and only http(s) links are clickable. The same reader shows the latest result first in a task's detail, and the content of a deliverable in the Control center.

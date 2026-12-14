@@ -13,9 +13,10 @@ import { dateTime } from '../../utils/format';
 const EXPIRY_CHOICES = [15, 60, 240, 1440] as const;
 const LABEL: Record<ApprovalDecisionKind, string> = { APPROVE: 'Approve', REJECT: 'Reject', REVOKE: 'Revoke' };
 const BUTTON = 'h-8 rounded-md px-3 text-[13px] font-medium transition disabled:cursor-not-allowed disabled:opacity-40';
+const DEFAULT_APPROVE_REASON = 'Approved in the web console after review';
 
 /** Why decisions are unavailable here, or null when they can be made. */
-function useDecisionGate(approval: Approval): { why: string | null; signIn: boolean } {
+export function useDecisionGate(approval: Approval): { why: string | null; signIn: boolean } {
   const { adapter } = useRuntime();
   const status = useResource(selectors.status);
   const session = useResource(selectors.session);
@@ -71,24 +72,30 @@ export function ApprovalDecision({ approval, onDecided }: { approval: Approval; 
     setBusy('confirm'); setError(null);
     try { await adapter.unlockPasskeyStore(unlockPass); setStoreLocked(false); setDone('Passkey store unlocked: prepare the decision again.'); } catch (e) { const info = describeError(e); setError(`${info.title}: ${info.message}`); } finally { setUnlockPass(''); setBusy(null); }
   };
+  // Approving needs no typed reason (phase 7): a default one is recorded. Rejecting or revoking does.
   const reasonOk = reason.trim().length >= 3 && reason.trim().length <= 500;
+  const canChoose = (d: ApprovalDecisionKind) => (d === 'APPROVE' && reason.trim().length === 0) || reasonOk;
   const choices: ApprovalDecisionKind[] = approval.status === 'APPROVED' ? ['REVOKE'] : ['APPROVE', 'REJECT'];
 
   const prepare = async (decision: ApprovalDecisionKind) => {
     setBusy('prepare'); setError(null); setDone(null); setResumed(null);
     try {
-      setPrepared(await adapter.prepareDecision({ approvalId: approval.id, decision, reason, ...(decision === 'APPROVE' ? { expiresInMinutes: expires, maxUses: uses } : {}) }));
+      const why = reason.trim() || (decision === 'APPROVE' ? DEFAULT_APPROVE_REASON : reason);
+      const p = await adapter.prepareDecision({ approvalId: approval.id, decision, reason: why, ...(decision === 'APPROVE' ? { expiresInMinutes: expires, maxUses: uses } : {}) });
+      // Inside the decision window the click on the button is the confirmation: no passkey prompt.
+      if (p.windowed && p.digestVerified) { setBusy(null); await confirm(p); return; }
+      setPrepared(p);
     } catch (e) {
       const info = describeError(e); setError(`${info.title}: ${info.message}`);
-    } finally { setBusy(null); }
+    } finally { setBusy((b) => (b === 'prepare' ? null : b)); }
   };
-  const confirm = async () => {
-    if (!prepared) return;
+  const confirm = async (p: PreparedDecision | null = prepared) => {
+    if (!p) return;
     setBusy('confirm'); setError(null);
     try {
-      const result = await adapter.confirmDecision(prepared);
+      const result = await adapter.confirmDecision(p);
       setPrepared(null); setReason('');
-      setDone(`The runtime recorded: ${result.status}.`);
+      setDone(`The runtime recorded: ${result.status}${p.windowed ? ' (confirmed by your recent passkey, no new prompt)' : ''}.`);
       setResumed(result.workflowResumed);
       onDecided();
     } catch (e) {
@@ -108,7 +115,7 @@ export function ApprovalDecision({ approval, onDecided }: { approval: Approval; 
         </p>
       )}
       <label className="block text-xs text-muted">
-        Reason (required, at least 3 characters; recorded in the audit log)
+        Reason (recorded in the audit log; optional to approve, at least 3 characters to reject or revoke)
         <textarea value={reason} onChange={(e) => setReason(e.target.value)} disabled={!enabled || !!busy || !!prepared} maxLength={500} rows={2}
           className="mt-1.5 w-full rounded-md border border-border bg-surface-2 px-2.5 py-2 text-[13px] text-text focus:border-primary focus:outline-none disabled:cursor-not-allowed disabled:opacity-50" />
       </label>
@@ -140,7 +147,7 @@ export function ApprovalDecision({ approval, onDecided }: { approval: Approval; 
             <p role="alert" className="flex items-center gap-1.5 text-xs font-semibold text-danger"><ShieldAlert aria-hidden className="size-3.5" />The confirmation does not match your decision. Do not continue.</p>
           )}
           <div className="flex gap-2">
-            <button type="button" onClick={confirm} disabled={!!busy || !prepared.digestVerified} className={`${BUTTON} flex items-center gap-1.5 bg-primary-strong text-on-primary`}>
+            <button type="button" onClick={() => void confirm()} disabled={!!busy || !prepared.digestVerified} className={`${BUTTON} flex items-center gap-1.5 bg-primary-strong text-on-primary`}>
               <Fingerprint aria-hidden className="size-3.5" />{busy === 'confirm' ? 'Waiting for the passkey...' : 'Confirm with passkey'}
             </button>
             <button type="button" onClick={() => setPrepared(null)} disabled={busy === 'confirm'} className={`${BUTTON} border border-border-strong`}>Cancel</button>
@@ -149,7 +156,7 @@ export function ApprovalDecision({ approval, onDecided }: { approval: Approval; 
       ) : (
         <div className="flex gap-2">
           {choices.map((d) => (
-            <button key={d} type="button" disabled={!enabled || !reasonOk || !!busy} onClick={() => prepare(d)}
+            <button key={d} type="button" disabled={!enabled || !canChoose(d) || !!busy} onClick={() => prepare(d)}
               className={`${BUTTON} ${d === 'APPROVE' ? 'bg-primary-strong text-on-primary' : 'border border-danger/40 text-danger'}`}>{LABEL[d]}</button>
           ))}
         </div>

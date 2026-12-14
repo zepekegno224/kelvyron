@@ -23,14 +23,14 @@ export const EVIDENCE_RULES = `Evidence rules (mandatory):
 - If information is missing, say UNKNOWN and add a research step to researchPlan.
 - For each acceptance criterion, report met=true only if your output actually satisfies it, with concrete evidence (which section shows it).`;
 
-// Task breakdown (objective-delivery workflow): a "breakdown" task turns the approved plan into the
+// Task breakdown (objective-delivery workflow): a "breakdown" task turns the plan into the
 // tasks that do the work. The proposal travels in the usual work output (field "tasks"), is shown
-// to a person at the breakdown-approval gate, and only then is created ("materialize" step).
+// to a person at the plan-and-tasks-approval gate (breakdown-approval in 1.0.0 runs), and only then is created ("materialize" step).
 export const BREAKDOWN_TYPES = Object.freeze(['analysis', 'research', 'document', 'deliverable', 'planning', 'review', 'implementation', 'code-review']);
 export const BREAKDOWN_LIMITS = Object.freeze({ maxTasks: 12, maxCriteria: 8, maxFiles: 20 });
 export const BREAKDOWN_RULES = `Task breakdown rules (mandatory for this task):
 - Put the tasks in a "tasks" array in the JSON object, in addition to the usual fields. In "content", present the same tasks as a readable Markdown list for the person who approves them.
-- 1 to ${BREAKDOWN_LIMITS.maxTasks} tasks that together deliver the approved plan, small enough to verify one by one.
+- 1 to ${BREAKDOWN_LIMITS.maxTasks} tasks that together deliver the plan, small enough to verify one by one.
 - Each task: {"key": "lowercase-hyphenated-id", "title": "...", "type": one of ${BREAKDOWN_TYPES.join(', ')}, "objective": "what must be produced", "acceptanceCriteria": ["1 to ${BREAKDOWN_LIMITS.maxCriteria} checkable criteria"], "dependsOn": ["keys of tasks that must finish first"], "files": ["relative paths it may change, for implementation tasks"], "agent": "optional preferred agent id"}.
 - Use "implementation" for any change to files of the project (code, tests, configuration) and "code-review" to review such a change. Use the other types for written work.
 - No circular dependencies; dependsOn only names keys of this list. Independent tasks have no dependency between them, so they can run in parallel.

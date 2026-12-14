@@ -268,6 +268,24 @@ Body: the same fields plus { "stepUpId", "assertion": { id, response: { clientDa
 404, 409 CONFLICT (already decided), 409 INTEGRITY (TAMPERED record), 409 BINDING_CHANGED, 422 VALIDATION
 ```
 
+Phase 7, decision window (in-process approver mode only): when a passkey assertion was made in this session less than `security.web.decisionWindowMinutes` ago (global config, default 15, 0 to 60, 0 turns it off; a sign-in with a passkey or a decision confirmed with one opens it) and the request is SENSITIVE, `/decision/options` answers `{ stepUpId, binding, windowed: true, windowExpiresAt }` without `publicKey`, and `/decision` is sent without `assertion`. DESTRUCTIVE and EXTERNAL requests always get `windowed: false` and a `publicKey`. A decision the window allowed does not extend it; logout or a restart closes it. 401 `WINDOW_CLOSED` when it closed between the two calls (nothing decided). The audit entry `web.decision` has `confirmedBy: "window"` or `"passkey"`. `GET /auth/status` gives `decisionWindowMinutes` (0 when off or in daemon mode) and `decisionWindowUntil` (this session, or null).
+
+```
+POST /approvals/batch/options                  X-Bootstrap-Intent: approval-decision      (phase 7, in-process mode only)
+Body: { "ids": [1..20 distinct approval ids], "reason", "expiresInMinutes", "maxUses" }   (APPROVE only)
+200: { stepUpId, binding: BatchDecisionBinding, windowed, publicKey? }
+     BatchDecisionBinding = { v: 1, kind: "bootstrap.web.batch-decision", rpId, nonce, issuedAt, notAfter, decision: "APPROVE",
+                              approvals: [the identity fields of each, in order], grant: { expiresInMinutes, maxUses }, reason }
+
+POST /approvals/batch/decide                   X-Bootstrap-Intent: approval-decision
+Body: the same fields plus { "stepUpId", "assertion"? }
+200: { decided: Approval[], workflowsResumed: runId[], stopped?: { id, message } }
+403 BATCH_REFUSED (a DESTRUCTIVE request: decided one by one), 409 BATCH_UNAVAILABLE (daemon mode), 401 STEP_UP_REQUIRED
+(another selection, session, expired or reused), 401 STEP_UP_REFUSED, 401 WINDOW_CLOSED, 409 CONFLICT, 409 BINDING_CHANGED, 422 VALIDATION
+```
+
+Every request of a batch is checked (decidable, policy, not DESTRUCTIVE) before anything is granted. One passkey assertion signs the digest of the whole binding, or none when every request is SENSITIVE and the decision window is open. Audited as `web.decision.batch` with the granted ids and `confirmedBy`.
+
 `publicKey.challenge` is `base64url(SHA-256(canonical(binding)))` (JSON with sorted keys, as `runtime/core/util/ids.mjs`). The browser recomputes it before calling `navigator.credentials.get` and shows every binding field; it refuses to continue on a mismatch. The step-up is valid 2 minutes, single use, bound to the session and the approval. At decision time the server rebuilds the binding from the current record and the submitted fields and requires it to be identical, so a confirmation obtained for one approval, decision, expiry, number of uses or reason is useless for any other. REJECT and REVOKE remain possible in AGENT_FIRST (they remove authority). A decision is recorded with `approver.channel = "web-webauthn"`, audited as `web.decision`; refusals as `web.step_up.failed`.
 
 ### Missions
@@ -320,7 +338,7 @@ See docs/autopilot.md for the behavior. In short:
 
 A run of the `objective-delivery` workflow creates tasks once a person approved its task list (docs/objective-delivery.md). `GET /workflow-runs` items list them in `stages` after the steps of the definition, with keys `work:<key>`, their `dependsOn` (keys of other created stages) and their agents, then the `delivery-acceptance` gate. Every decision gate stage carries `gate` (its name); its approval has the target `gate:<runId>:<gate>`.
 
-The Objectives page (`/objectives/:runId`) reads these stages as five phases: Understand (`clarify`), Plan (`plan`, `plan-approval`), Tasks (`breakdown`, `breakdown-approval`, `create-tasks`), Work (`work:*`) and Acceptance (`delivery-acceptance`). What the AI wrote at each step is the latest deliverable of its task (`GET /tasks/{id}`, then `GET /deliverables/{id}/versions/{n}/content`).
+The Objectives page (`/objectives/:runId`) reads these stages as four phases for an objective-delivery 2.0.0 run: Understand (`clarify`), Plan and tasks (`plan`, `breakdown`, `plan-and-tasks-approval`, `create-tasks`), Work (`work:*`) and Acceptance (`delivery-acceptance`). A 1.0.0 run (it has a `plan-approval` stage) reads as five: Understand, Plan (`plan`, `plan-approval`), Tasks (`breakdown`, `breakdown-approval`, `create-tasks`), Work and Acceptance. A run keeps the stages of the version it started with, even when the current definition no longer has them. What the AI wrote at each step is the latest deliverable of its task (`GET /tasks/{id}`, then `GET /deliverables/{id}/versions/{n}/content`).
 
 ### Provider configuration
 

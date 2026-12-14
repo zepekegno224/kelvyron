@@ -17,7 +17,9 @@ import { SoftAuthenticator, FLAG } from '../fixtures/soft-authenticator.mjs';
 import { WebClient } from '../fixtures/web-client.mjs';
 
 const PASS = 'correct horse battery staple';
-const IN_PROCESS = { security: { web: { allowInProcessDecisions: true } } };
+// Phase 7: these tests check the passkey step-up of every decision, so the decision window
+// (security.web.decisionWindowMinutes, default 15) is off here; it is tested in web-decision-window.test.mjs.
+const IN_PROCESS = { security: { web: { allowInProcessDecisions: true, decisionWindowMinutes: 0 } } };
 const ORIGIN = 'http://localhost:7878';
 const TOKEN = 'test-token-web-0123456789abcdefghijklmn';
 let ws; let env; let srv; let port; let now = Date.now();

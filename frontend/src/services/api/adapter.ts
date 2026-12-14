@@ -1,5 +1,5 @@
 import type {
-  ActivityEvent, Agent, Approval, ApprovalDecisionKind, DecidedApproval, WorkflowChainResult, ProviderConfigBinding, ProviderSettings, UsageGroupBy, UsageReport, AttentionSummary, AuditEntry, AuditIntegrity, KnowledgeEntry, PolicySet, DecisionBinding, MissionActionResult, MissionDetail, Page, PageQuery, TaskDetail, TaskExecution, TaskGraph, TaskHistoryItem, Project, Provider, RuntimeStatus, SecurityReport, Session, Task, WebAuthState, WorkflowRun,
+  ActivityEvent, Agent, Approval, ApprovalDecisionKind, DecidedApproval, WorkflowChainResult, ProviderConfigBinding, ProviderSettings, UsageGroupBy, UsageReport, AttentionSummary, AuditEntry, AuditIntegrity, KnowledgeEntry, PolicySet, DecisionBinding, BatchDecisionBinding, MissionActionResult, MissionDetail, Page, PageQuery, TaskDetail, TaskExecution, TaskGraph, TaskHistoryItem, Project, Provider, RuntimeStatus, SecurityReport, Session, Task, WebAuthState, WorkflowRun,
 } from '../../types/domain';
 import type { RuntimeEvent } from '../../types/events';
 import type { DeliverableContent, DeliverableRecord, ExecutionLog, WorkflowDefinition } from '../../types/control';
@@ -23,8 +23,36 @@ export interface PreparedDecision {
   binding: DecisionBinding;
   /** WebAuthn request options from the runtime (challenge = digest of the binding). */
   publicKey: Record<string, unknown>;
-  /** The challenge equals SHA-256 of the canonical binding, recomputed in this browser. */
+  /** The challenge equals SHA-256 of the canonical binding, recomputed in this browser (windowed: the binding matches the request). */
   digestVerified: boolean;
+  /**
+   * Phase 7: a passkey confirmed this session less than security.web.decisionWindowMinutes ago and the
+   * request is SENSITIVE: the runtime records the decision without a new passkey prompt.
+   */
+  windowed: boolean;
+}
+
+/** Approve several pending requests with one confirmation (phase 7). Destructive ones are refused. */
+export interface BatchDecisionRequest {
+  approvalIds: string[];
+  reason: string;
+  expiresInMinutes?: number;
+  maxUses?: number;
+}
+
+export interface PreparedBatchDecision {
+  request: BatchDecisionRequest;
+  stepUpId: string;
+  binding: BatchDecisionBinding;
+  publicKey: Record<string, unknown>;
+  digestVerified: boolean;
+  windowed: boolean;
+}
+
+export interface BatchDecisionResult {
+  decided: DecidedApproval[];
+  /** Workflow runs that went on by themselves after the grants. */
+  workflowsResumed: string[];
 }
 
 /** A provider change from the web UI. The key (SET_KEY) stays in this object only until it is confirmed. */
@@ -108,6 +136,8 @@ export interface RuntimeAdapter {
    */
   prepareDecision(request: ApprovalDecisionRequest): Promise<PreparedDecision>;
   confirmDecision(prepared: PreparedDecision): Promise<DecidedApproval>;
+  prepareBatchDecision(request: BatchDecisionRequest): Promise<PreparedBatchDecision>;
+  confirmBatchDecision(prepared: PreparedBatchDecision): Promise<BatchDecisionResult>;
   // Missions from the web (human session only).
   /** Starts a task (agent mission, AI-provider run or decision gate); NOT_STARTABLE carries the reason. */
   startTaskMission(taskId: string): Promise<MissionActionResult>;

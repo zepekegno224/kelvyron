@@ -17,7 +17,9 @@ import { SoftAuthenticator } from '../fixtures/soft-authenticator.mjs';
 import { WebClient } from '../fixtures/web-client.mjs';
 
 const PASS = 'correct horse battery staple';
-const IN_PROCESS = { security: { web: { allowInProcessDecisions: true } } };
+// Phase 7: these tests check the passkey step-up of every decision, so the decision window
+// (security.web.decisionWindowMinutes, default 15) is off here; it is tested in web-decision-window.test.mjs.
+const IN_PROCESS = { security: { web: { allowInProcessDecisions: true, decisionWindowMinutes: 0 } } };
 const ORIGIN = 'http://localhost:7879';
 const TOKEN = 'test-token-usage-0123456789abcdefghijklm';
 // Shaped like no real provider key so the generic patterns do not mask a leak in the assertions.

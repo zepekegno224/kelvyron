@@ -42,6 +42,27 @@ export function isBinding(b) {
     && b.approval && typeof b.approval === 'object' && typeof b.reason === 'string' && canonical(b).length <= 8192);
 }
 
+// Phase 7: several pending requests approved with one passkey. The binding lists every approval it
+// covers (the same identity fields as one decision, in the order the person saw them) and one grant;
+// the authenticator signs the digest, so the assertion covers exactly that list.
+export const BATCH_KIND = 'bootstrap.web.batch-decision';
+export const BATCH_MAX = 20;
+
+export function batchBinding({ approvals, expiresInMinutes, maxUses, reason, nonce, rpId, issuedAt, notAfter }) {
+  return {
+    v: 1, kind: BATCH_KIND, rpId: String(rpId), nonce: String(nonce), issuedAt: String(issuedAt), notAfter: String(notAfter),
+    decision: 'APPROVE', approvals: approvals.map(approvalBinding),
+    grant: { expiresInMinutes: Number(expiresInMinutes), maxUses: Number(maxUses) }, reason: String(reason ?? ''),
+  };
+}
+
+export function isBatchBinding(b) {
+  return Boolean(b && typeof b === 'object' && !Array.isArray(b) && b.v === 1 && b.kind === BATCH_KIND && b.decision === 'APPROVE'
+    && typeof b.nonce === 'string' && typeof b.rpId === 'string' && typeof b.notAfter === 'string' && typeof b.issuedAt === 'string'
+    && Array.isArray(b.approvals) && b.approvals.length >= 1 && b.approvals.length <= BATCH_MAX && b.grant && typeof b.reason === 'string'
+    && canonical(b).length <= 8192 * 4);
+}
+
 // Provider configuration changes from the web UI (API keys and non-secret provider settings) are
 // confirmed the same way. The binding never holds a key: only its SHA-256, its length and, for keys
 // of 20 characters or more, its last 4 characters, which the page shows before the passkey prompt.

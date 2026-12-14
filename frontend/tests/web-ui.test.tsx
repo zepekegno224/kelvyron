@@ -146,6 +146,51 @@ describe('approval decision dialog', () => {
     expect(sent.headers['X-CSRF-Token']).toBe(CSRF);
   });
 
+  // Phase 7: inside the decision window (a passkey was used less than 15 minutes ago) a SENSITIVE
+  // approval needs no typed reason and no passkey prompt: the click on Approve is the confirmation.
+  it('inside the decision window, Approve decides at once: default reason, no passkey prompt', async () => {
+    const user = userEvent.setup();
+    const sensitive = { ...APPROVAL, action: 'agent.execute', target: 'task:task-1', class: 'SENSITIVE' };
+    const binding = bindingFor({ approval: { id: 'apr-1', action: 'agent.execute', target: 'task:task-1', environment: 'local', scope: 'task:task-1', class: 'SENSITIVE', context: null }, reason: 'Approved in the web console after review' });
+    const { adapter, passkeys, posts } = live({
+      '/runtime/status': STATUS, '/session': HUMAN, '/approvals': [sensitive],
+      '/approvals/apr-1/decision/options': () => jsonResponse({ stepUpId: 'n1', binding, windowed: true }),
+      '/approvals/apr-1/decision': () => jsonResponse({ ...sensitive, status: 'APPROVED', decidedBy: 'owner' }),
+    });
+    renderApp(adapter, '/approvals?id=apr-1');
+    const panel = await screen.findByTestId('approval-decision');
+    await waitFor(() => expect(within(panel).queryByTestId('decision-unavailable')).toBeNull());
+    expect(within(panel).getByRole('button', { name: 'Reject' })).toBeDisabled();
+    await user.click(within(panel).getByRole('button', { name: 'Approve' }));
+    expect(await within(panel).findByText(/no new prompt/)).toBeInTheDocument();
+    expect(within(panel).queryByRole('alertdialog')).toBeNull();
+    expect(passkeys.get).not.toHaveBeenCalled();
+    const sent = posts().find((p) => p.path === '/approvals/apr-1/decision')!;
+    expect(sent.body).toEqual({ decision: 'APPROVE', reason: 'Approved in the web console after review', expiresInMinutes: 60, maxUses: 1, stepUpId: 'n1' });
+  });
+
+  it('Approve all: one confirmation for every pending request except destructive ones', async () => {
+    const user = userEvent.setup();
+    const mk = (id: string, cls: string, action = 'agent.execute') => ({ ...APPROVAL, id, class: cls, action, target: `task:${id}` });
+    const list = [mk('apr-a', 'SENSITIVE'), mk('apr-b', 'SENSITIVE'), mk('apr-d', 'DESTRUCTIVE', 'fs.delete')];
+    const ap = (id: string) => ({ id, action: 'agent.execute', target: `task:${id}`, environment: 'local', scope: `task:${id}`, class: 'SENSITIVE', context: null });
+    const binding = { v: 1, kind: 'bootstrap.web.batch-decision', rpId: 'localhost', nonce: 'n9', issuedAt: 'a', notAfter: 'b', decision: 'APPROVE', approvals: [ap('apr-a'), ap('apr-b')], grant: { expiresInMinutes: 60, maxUses: 1 }, reason: 'Approved together in the web console after review' };
+    const { adapter, passkeys, posts } = live({
+      '/runtime/status': STATUS, '/session': HUMAN, '/approvals': list,
+      '/attention': { pendingApprovals: list, pendingTotal: 3, failedChecks: [], failedTotal: 0, truncated: false },
+      '/approvals/batch/options': () => jsonResponse({ stepUpId: 'n9', binding, windowed: true }),
+      '/approvals/batch/decide': () => jsonResponse({ decided: [{ ...list[0], status: 'APPROVED' }, { ...list[1], status: 'APPROVED' }], workflowsResumed: [] }),
+    });
+    renderApp(adapter, '/approvals');
+    const box = await screen.findByTestId('batch-approve');
+    expect(box).toHaveTextContent(/1 other \(destructive/);
+    await user.click(within(box).getByRole('button', { name: 'Approve all 2' }));
+    expect(await screen.findByTestId('batch-done')).toHaveTextContent(/2 approved \(confirmed by your recent passkey/);
+    expect(passkeys.get).not.toHaveBeenCalled();
+    const sent = posts().find((p) => p.path === '/approvals/batch/decide')!;
+    expect(sent.body).toMatchObject({ ids: ['apr-a', 'apr-b'], stepUpId: 'n9' });
+  });
+
   it('refuses to continue when the runtime prepared something else', async () => {
     const user = userEvent.setup();
     const { adapter, passkeys } = live({

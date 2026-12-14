@@ -34,7 +34,9 @@ before(async () => {
   mission = r.missions.create(r.tasks.get(task.id), { provider: 'claude-code' });
   mkdirSync(join(r.paths.missions, mission.id), { recursive: true });
   writeFileSync(join(r.paths.missions, mission.id, 'events.jsonl'), `${JSON.stringify({ at: '2026-12-01T10:00:00.000Z', type: 'session.started', model: 'm' })}\n`);
-  srv = createApiServer({ root: ws.dir, env, token: TOKEN, web: { origins: [ORIGIN] }, overrides: { security: { web: { allowInProcessDecisions: true } } } });
+// Phase 7: these tests check the passkey step-up of every decision, so the decision window
+// (security.web.decisionWindowMinutes, default 15) is off here; it is tested in web-decision-window.test.mjs.
+  srv = createApiServer({ root: ws.dir, env, token: TOKEN, web: { origins: [ORIGIN] }, overrides: { security: { web: { allowInProcessDecisions: true, decisionWindowMinutes: 0 } } } });
   await new Promise((ok) => srv.listen(0, '127.0.0.1', ok));
   port = srv.address().port;
 });
