@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // scripts/install.mjs (user-level installer): never overwrites what it did not write, merges the
 // global config with a backup, is idempotent, and uninstalls only its own files. Runs in a temp HOME
-// with systemctl disabled (BOOTSTRAP_INSTALL_NO_SYSTEMCTL=1): no real service, no real ~/.bootstrap.
+// with systemctl disabled (KELVYRON_INSTALL_NO_SYSTEMCTL=1): no real service, no real ~/.bootstrap.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -21,7 +21,7 @@ function setup(config, extraEnv = {}) {
   mkdirSync(join(home, '.bootstrap'), { recursive: true });
   if (config !== undefined) writeFileSync(join(home, '.bootstrap', 'config.json'), config);
   mkdirSync(join(home, 'proj'));
-  const env = { HOME: home, PATH: process.env.PATH, USER: 'tester', BOOTSTRAP_HOME: join(home, '.bootstrap'), XDG_CONFIG_HOME: join(home, '.config'), BOOTSTRAP_INSTALL_NO_SYSTEMCTL: '1', TMPDIR: process.env.TMPDIR || '/tmp', ...extraEnv };
+  const env = { HOME: home, PATH: process.env.PATH, USER: 'tester', KELVYRON_HOME: join(home, '.bootstrap'), XDG_CONFIG_HOME: join(home, '.config'), KELVYRON_INSTALL_NO_SYSTEMCTL: '1', TMPDIR: process.env.TMPDIR || '/tmp', ...extraEnv };
   const run = (...args) => spawnSync(process.execPath, [SCRIPT, ...args], { env, encoding: 'utf8', timeout: 120000 });
   return { home, env, run, cleanup: () => rmSync(home, { recursive: true, force: true }) };
 }
@@ -99,7 +99,7 @@ test('installer: without --project the service has no project of its own and ser
 });
 
 test('installer: on macOS it says first what will not work (agent missions, the service) and sets up the rest', () => {
-  const t = setup(undefined, { BOOTSTRAP_INSTALL_PLATFORM: 'darwin' });
+  const t = setup(undefined, { KELVYRON_INSTALL_PLATFORM: 'darwin' });
   try {
     const r = t.run('--yes', '--no-build', '--port', PORT);
     assert.equal(r.status, 0, r.stdout + r.stderr);
@@ -115,7 +115,7 @@ test('installer: on macOS it says first what will not work (agent missions, the 
 });
 
 test('installer: on Windows outside WSL2 it stops before changing anything and points to WSL2', () => {
-  const t = setup(JSON.stringify({ configVersion: '2.1', custom: { keep: 1 } }), { BOOTSTRAP_INSTALL_PLATFORM: 'win32' });
+  const t = setup(JSON.stringify({ configVersion: '2.1', custom: { keep: 1 } }), { KELVYRON_INSTALL_PLATFORM: 'win32' });
   try {
     const before = readFileSync(join(t.home, '.bootstrap', 'config.json'), 'utf8');
     const r = t.run('--yes', '--no-build', '--port', PORT);
@@ -155,7 +155,9 @@ test('installer: daemon mode is only configured when the daemon is installed; un
     const r = t.run('--yes', '--no-build', '--approver', 'daemon', '--project', join(t.home, 'proj'), '--port', PORT);
     if (!existsSync(approverInstallation().publicKeyFile)) {
       assert.match(r.stdout, /approval daemon not installed/);
-      const cfg = JSON.parse(readFileSync(join(t.home, '.bootstrap', 'config.json'), 'utf8'));
+      // Written only when something changed (no agent CLI on this machine: nothing to set).
+      const file = join(t.home, '.bootstrap', 'config.json');
+      const cfg = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
       assert.notEqual(cfg.security?.approver?.mode, 'daemon', 'never points at a daemon that does not exist');
     }
     const u = t.run('--uninstall');
