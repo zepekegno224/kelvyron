@@ -13,12 +13,12 @@ const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const SCRIPT = join(REPO, 'scripts', 'install.mjs');
 const PORT = String(20000 + (process.pid % 20000));
 
-function setup(config) {
+function setup(config, extraEnv = {}) {
   const home = mkdtempSync(join(tmpdir(), 'bs-install-'));
   mkdirSync(join(home, '.bootstrap'), { recursive: true });
   if (config !== undefined) writeFileSync(join(home, '.bootstrap', 'config.json'), config);
   mkdirSync(join(home, 'proj'));
-  const env = { HOME: home, PATH: process.env.PATH, USER: 'tester', BOOTSTRAP_HOME: join(home, '.bootstrap'), XDG_CONFIG_HOME: join(home, '.config'), BOOTSTRAP_INSTALL_NO_SYSTEMCTL: '1', TMPDIR: process.env.TMPDIR || '/tmp' };
+  const env = { HOME: home, PATH: process.env.PATH, USER: 'tester', BOOTSTRAP_HOME: join(home, '.bootstrap'), XDG_CONFIG_HOME: join(home, '.config'), BOOTSTRAP_INSTALL_NO_SYSTEMCTL: '1', TMPDIR: process.env.TMPDIR || '/tmp', ...extraEnv };
   const run = (...args) => spawnSync(process.execPath, [SCRIPT, ...args], { env, encoding: 'utf8', timeout: 120000 });
   return { home, env, run, cleanup: () => rmSync(home, { recursive: true, force: true }) };
 }
@@ -60,6 +60,36 @@ test('installer: without --project the service has no project of its own and ser
     assert.match(r.stdout, /serves every registered project/);
     assert.equal(statSync(join(t.home, '.bootstrap', 'server')).mode & 0o777, 0o700, 'its own folder, private');
     assert.ok(!existsSync(join(t.home, 'proj', '.bootstrap')), 'no project initialized for it');
+  } finally { t.cleanup(); }
+});
+
+test('installer: on macOS it says first what will not work (agent missions, the service) and sets up the rest', () => {
+  const t = setup(undefined, { BOOTSTRAP_INSTALL_PLATFORM: 'darwin' });
+  try {
+    const r = t.run('--yes', '--no-build', '--port', PORT);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.ok(r.stdout.indexOf('0. System') < r.stdout.indexOf('1. Prerequisites'), 'the system comes first');
+    assert.match(r.stdout, /macOS: partly supported/);
+    assert.match(r.stdout, /agent missions \(they need the bubblewrap sandbox, Linux only; they are refused/);
+    assert.match(r.stdout, /no service on macOS: start it by hand: bootstrap serve --no-project/);
+    assert.doesNotMatch(r.stdout, /Install the "bubblewrap" package|Codex nested sandbox/);
+    assert.ok(existsSync(join(t.home, '.local', 'bin', 'bootstrap')), 'the command is installed');
+    assert.ok(!existsSync(join(t.home, '.config', 'systemd', 'user', 'bootstrap-web.service')), 'no systemd unit');
+  } finally { t.cleanup(); }
+});
+
+test('installer: on Windows outside WSL2 it stops before changing anything and points to WSL2', () => {
+  const t = setup(JSON.stringify({ configVersion: '2.1', custom: { keep: 1 } }), { BOOTSTRAP_INSTALL_PLATFORM: 'win32' });
+  try {
+    const before = readFileSync(join(t.home, '.bootstrap', 'config.json'), 'utf8');
+    const r = t.run('--yes', '--no-build', '--port', PORT);
+    assert.equal(r.status, 1);
+    assert.match(r.stdout, /Windows: not supported: install inside WSL2/);
+    assert.match(r.stdout, /Nothing was installed/);
+    assert.doesNotMatch(r.stdout, /1\. Prerequisites/);
+    assert.equal(readFileSync(join(t.home, '.bootstrap', 'config.json'), 'utf8'), before);
+    assert.equal(backups(t.home).length, 0);
+    assert.ok(!existsSync(join(t.home, '.local', 'bin', 'bootstrap')));
   } finally { t.cleanup(); }
 });
 

@@ -15,6 +15,8 @@
 //   5. the approver passphrase (asked on your terminal if none is set);
 //   6. the web UI as a systemd user service (starts at login, restarts on failure, logs in journalctl);
 //   7. a health check of the running web UI, then the passkey enrollment code if none is enrolled.
+// Systems: Linux (systemd for the service). On macOS it sets up what works there (no agent missions:
+// the sandbox is Linux only; no service). On Windows, run it inside WSL2.
 //
 // The web UI service runs without a project of its own ("bootstrap serve --no-project") and shows
 // every project registered on this machine ("bootstrap init" in a folder registers it).
@@ -43,7 +45,7 @@ for (let i = 0; i < argv.length; i++) {
   if (!KNOWN.includes(argv[i])) { console.error(`Unknown option: ${argv[i]} (see --help)`); process.exit(2); }
   if (['--project', '--port', '--approver', '--bin-dir'].includes(argv[i])) i++;
 }
-if (has('--help') || has('-h')) { console.log(readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n').slice(1, 21).map((l) => l.replace(/^\/\/ ?/, '')).join('\n')); process.exit(0); }
+if (has('--help') || has('-h')) { console.log(readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n').slice(1).filter((l, i, all) => all.slice(0, i + 1).every((x) => x.startsWith('//'))).map((l) => l.replace(/^\/\/ ?/, '')).join('\n')); process.exit(0); }
 
 const HOME = process.env.HOME || homedir();
 const BHOME = process.env.BOOTSTRAP_HOME || join(HOME, '.bootstrap');
@@ -56,6 +58,9 @@ const DRY = has('--dry-run');
 const YES = has('--yes');
 const CHECK = has('--check');
 const NO_SYSTEMCTL = process.env.BOOTSTRAP_INSTALL_NO_SYSTEMCTL === '1'; // tests only
+const OS = process.env.BOOTSTRAP_INSTALL_PLATFORM || process.platform; // override: tests only
+const LINUX = OS === 'linux';
+const OS_NAME = { linux: 'Linux', darwin: 'macOS', win32: 'Windows' }[OS] ?? OS;
 const inAgent = AGENT_ENV.find((k) => process.env[k]);
 const interactive = !YES && process.stdin.isTTY && process.stdout.isTTY && !inAgent;
 if (!Number.isInteger(PORT) || PORT < 1 || PORT > 65535) { console.error('--port must be 1..65535'); process.exit(2); }
@@ -112,6 +117,27 @@ async function health(port, ms = 15000) {
 }
 
 // ---------------------------------------------------------------------------------------------
+// KELVYRON is built for Linux: agent missions run in a bubblewrap sandbox (Linux namespaces) and the
+// web UI service is a systemd user service. Elsewhere the installer says so first, then sets up
+// what can work (macOS), or stops (Windows outside WSL2, where the launcher cannot run).
+const isWsl = () => Boolean(process.env.WSL_DISTRO_NAME) || (() => { try { return /microsoft/i.test(readFileSync('/proc/sys/kernel/osrelease', 'utf8')); } catch { return false; } })();
+function system() {
+  section('0. System');
+  if (LINUX) {
+    const wsl = isWsl();
+    report('ok', wsl ? 'Linux (WSL2)' : 'Linux', wsl ? 'supported; the web UI service needs systemd in WSL2 ([boot] systemd=true in /etc/wsl.conf)' : 'supported');
+    return true;
+  }
+  if (OS === 'win32') {
+    report('bad', `${OS_NAME}: not supported`, 'install inside WSL2 (for example Ubuntu) and run this installer there: everything then works as on Linux');
+    return false;
+  }
+  report('warn', `${OS_NAME}: partly supported`, 'KELVYRON is built for Linux');
+  report('info', 'what works', 'the "bootstrap" command, approvals, reports, and the web UI started by hand (bootstrap serve --no-project)');
+  report('info', 'what does not', 'agent missions (they need the bubblewrap sandbox, Linux only; they are refused, never run without it) and the web UI service (systemd)');
+  return true;
+}
+
 function prerequisites() {
   section('1. Prerequisites');
   const major = Number(process.versions.node.split('.')[0]);
@@ -119,8 +145,9 @@ function prerequisites() {
   else report(major >= 24 ? 'ok' : 'warn', `Node.js ${process.versions.node}`, major >= 24 ? process.execPath : 'works, but 24 is the tested version');
   const git = which('git');
   report(git ? 'ok' : 'warn', 'git', git ?? 'not found: repository features, worktrees and the Git Guard are unavailable');
-  const bwrap = which('bwrap');
-  if (!bwrap) report('bad', 'bubblewrap (bwrap)', 'not found: agent missions are refused without the sandbox. Install the "bubblewrap" package');
+  const bwrap = LINUX ? which('bwrap') : null;
+  if (!LINUX) report('warn', 'agent sandbox', `not available on ${OS_NAME}: agent missions are refused`);
+  else if (!bwrap) report('bad', 'bubblewrap (bwrap)', 'not found: agent missions are refused without the sandbox. Install the "bubblewrap" package');
   else {
     const t = run(bwrap, ['--ro-bind', '/', '/', '--dev', '/dev', '--proc', '/proc', '--unshare-all', '--die-with-parent', 'true'], { timeout: 20000 });
     report(t.status === 0 ? 'ok' : 'bad', 'bubblewrap sandbox', t.status === 0 ? bwrap : `bwrap cannot create a sandbox here (${(t.stderr || '').trim().split('\n')[0] || `exit ${t.status}`}); see docs/security.md, "Codex nested sandbox" for the AppArmor profile`);
@@ -129,7 +156,7 @@ function prerequisites() {
   report(claude ? 'ok' : 'info', 'Claude Code', claude ?? 'not found (optional)');
   report(codex ? 'ok' : 'info', 'Codex', codex ?? 'not found (optional)');
   if (!claude && !codex) report('warn', 'agent providers', 'neither Claude Code nor Codex is installed: missions and analysis tasks need one of them (or an AI provider API key)');
-  if (existsSync('/usr/local/lib/bootstrap/bwrap')) report('ok', 'Codex nested sandbox', '/usr/local/lib/bootstrap/bwrap (dedicated AppArmor profile)');
+  if (!LINUX) { /* no nested sandbox to check */ } else if (existsSync('/usr/local/lib/bootstrap/bwrap')) report('ok', 'Codex nested sandbox', '/usr/local/lib/bootstrap/bwrap (dedicated AppArmor profile)');
   else if (codex) report('info', 'Codex nested sandbox', 'not installed; only needed when Codex runs inside Bootstrap\'s sandbox: sudo scripts/install-codex-nested-sandbox.sh');
   return { claude, codex, fatal: results.some((r) => r.level === 'bad') };
 }
@@ -346,6 +373,7 @@ WantedBy=default.target
 }
 async function service() {
   section('6. Web UI service');
+  if (!LINUX) { report('info', `no service on ${OS_NAME}`, `start it by hand: bootstrap serve --no-project --port ${PORT}`); return null; }
   if (has('--no-service')) { report('info', 'skipped (--no-service)', `start it by hand: bootstrap serve --no-project --port ${PORT}`); return null; }
   const sysd = NO_SYSTEMCTL || (which('systemctl') && run('systemctl', ['--user', 'show-environment']).status === 0);
   if (!sysd) { report('warn', 'systemd user services are not available here', `start it by hand: bootstrap serve --no-project --port ${PORT}`); return null; }
@@ -438,6 +466,7 @@ async function main() {
     return 2;
   }
   if (has('--uninstall')) { await uninstall(); return 0; }
+  if (!system()) { section(`${C.bad}Nothing was installed${C.off}`); return 1; }
   const found = prerequisites();
   if (found.fatal) report('warn', 'some prerequisites are missing', 'the installation continues; fix the FAIL lines above for agent missions');
   frontend();

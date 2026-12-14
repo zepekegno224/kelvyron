@@ -1,5 +1,25 @@
 # Installation
 
+## Supported systems
+
+KELVYRON is built for Linux. Two parts depend on it: agent missions run inside a bubblewrap sandbox
+(Linux namespaces), and the web UI runs as a systemd user service.
+
+| System | Works | Does not work |
+|---|---|---|
+| Linux with systemd | Everything | |
+| Linux without systemd | Everything except the service | Start the web UI by hand: `bootstrap serve --no-project` |
+| Windows with WSL2 | Everything, inside WSL2, as on Linux | The service, unless systemd is on in WSL2 (`[boot]` `systemd=true` in `/etc/wsl.conf`) |
+| macOS | The `bootstrap` command, approvals, reports, the web UI started by hand | Agent missions, the service |
+| Windows without WSL2 | Nothing: the installed command is a shell script | Everything |
+
+Without the sandbox an agent mission is refused, never run unprotected (fail closed). Only the global
+setting `security.agentSandbox = "disabled-unsafe"` turns the sandbox off; it removes the protection
+that keeps agents away from the approval keys, the audit and the rest of your files, and is not
+recommended. The installer checks the system first ("0. System"): on macOS it says what will not
+work and sets up the rest; on Windows outside WSL2 it stops without installing anything. These
+results come from the code paths, not from runs on macOS or Windows.
+
 ## Quick installation (recommended)
 
 ```bash

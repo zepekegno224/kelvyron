@@ -8,6 +8,7 @@ Status of every capability, with its verification result, is in [docs/implementa
 
 ## Requirements
 
+- Linux. Agent missions run in a bubblewrap sandbox (Linux only) and the web UI service is a systemd user service. On Windows, use WSL2. On macOS everything except agent missions and the service works. See [Supported systems](docs/installation.md#supported-systems).
 - Node.js 20 or newer. No npm dependencies.
 - Optional: an AI provider (an API key in `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` or `GEMINI_API_KEY`, or a local Ollama server with a pulled model).
 - Optional: Claude Code (`claude`) or Codex (`codex`) for agent missions.
