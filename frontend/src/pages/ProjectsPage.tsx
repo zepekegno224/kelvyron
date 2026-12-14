@@ -5,6 +5,7 @@ import { workspacePath } from '../app/workspace';
 import { Link } from 'react-router-dom';
 import { PROJECT_TYPES, type OperatingMode, type Project, type ProjectType } from '../types/domain';
 import { selectors, useResource } from '../hooks/useResource';
+import { useProjects } from '../hooks/useProjects';
 import { useSelection } from '../hooks/useSelection';
 import { Card, Field, Mono } from '../components/shared/Card';
 import { DataTable, type Column } from '../components/shared/DataTable';
@@ -27,7 +28,7 @@ const columns: Column<Project>[] = [
 ];
 
 export function ProjectsPage() {
-  const projects = useResource(selectors.projects);
+  const projects = useProjects();
   const tasks = useResource(selectors.tasks);
   const [query, setQuery] = useState('');
   const [type, setType] = useState<ProjectType | 'ALL'>('ALL');

@@ -7,8 +7,8 @@ export type ResourceState<T> =
   | { status: 'success'; data: T; error: undefined }
   | { status: 'error'; data: undefined; error: unknown };
 
-/** Loads one read model through the adapter. Refetches when live events arrive. */
-export function useResource<T>(load: (adapter: RuntimeAdapter) => Promise<T>): ResourceState<T> & { reload: () => void } {
+/** Loads one read model through the adapter. Refetches when live events arrive, and when `also` changes. */
+export function useResource<T>(load: (adapter: RuntimeAdapter) => Promise<T>, also = 0): ResourceState<T> & { reload: () => void } {
   const { adapter, revision } = useRuntime();
   const [state, setState] = useState<ResourceState<T>>({ status: 'loading', data: undefined, error: undefined });
   const [nonce, setNonce] = useState(0);
@@ -22,7 +22,7 @@ export function useResource<T>(load: (adapter: RuntimeAdapter) => Promise<T>): R
       (error: unknown) => !cancelled && setState({ status: 'error', data: undefined, error }),
     );
     return () => { cancelled = true; };
-  }, [adapter, run, revision, nonce]);
+  }, [adapter, run, revision, nonce, also]);
 
   const reload = useCallback(() => {
     setState({ status: 'loading', data: undefined, error: undefined });

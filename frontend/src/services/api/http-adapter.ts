@@ -543,8 +543,9 @@ export class HttpRuntimeAdapter implements RuntimeAdapter {
     return this.control(`/deliverables/${encodeURIComponent(id)}/versions/${version}/content`, ['Deliverable content', 'GET /deliverables/{id}/versions/{n}/content'], mapDeliverableContent);
   };
 
+  /** Events of the project shown, plus "projects.changed" when another project changes (the list of projects). */
   subscribe(onEvent: (event: RuntimeEvent) => void, onState: (state: ConnectionState) => void): EventSubscription {
-    return this.stream('', onEvent, onState);
+    return this.stream('?projects=all', onEvent, onState);
   }
 
   private stream(query: string, onEvent: (event: RuntimeEvent) => void, onState: (state: ConnectionState) => void): EventSubscription {

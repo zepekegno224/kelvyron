@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import type { AttentionSummary } from '../types/domain';
+import type { AttentionSummary, Project } from '../types/domain';
 import { WORK_KIND_LABEL } from '../utils/attention';
 import { visibleText } from '../utils/visible';
 
@@ -36,9 +36,31 @@ export function useDesktopNotifications(summary: AttentionSummary | undefined): 
     const known = seen.current;
     const fresh = notes.filter((n) => !known.has(n.key));
     for (const n of notes) known.add(n.key);
-    if (!fresh.length || !notificationsSupported() || Notification.permission !== 'granted' || !notificationsWanted()) return;
+    if (!fresh.length || !canNotify()) return;
     for (const n of fresh.slice(0, 3)) {
       try { new Notification(`KELVYRON: ${n.title}`, { body: visibleText(n.body).slice(0, 200), tag: n.key }); } catch { /* refused by the browser */ }
     }
   }, [summary]);
+}
+
+const canNotify = () => notificationsSupported() && Notification.permission === 'granted' && notificationsWanted();
+
+/**
+ * Workspaces: a desktop notification when more waits for a person in a project not shown here (the
+ * pages of one project only announce their own), with the same opt-in. Counts present when the page
+ * loads are not announced; one notification per project (the browser replaces an older one).
+ */
+export function useProjectNotifications(projects: Project[] | undefined): void {
+  const seen = useRef<Map<string, number> | null>(null);
+  useEffect(() => {
+    if (!projects) return;
+    const others = projects.filter((p) => !p.current && p.waiting !== null);
+    const counts = new Map(others.map((p) => [p.id, p.waiting ?? 0]));
+    const before = seen.current;
+    seen.current = counts;
+    if (before === null || !canNotify()) return;
+    for (const p of others.filter((x) => (x.waiting ?? 0) > (before.get(x.id) ?? 0)).slice(0, 3)) {
+      try { new Notification(`KELVYRON: ${visibleText(p.name).slice(0, 80)}`, { body: `${p.waiting} waiting for you in this project`, tag: `project:${p.id}` }); } catch { /* refused by the browser */ }
+    }
+  }, [projects]);
 }

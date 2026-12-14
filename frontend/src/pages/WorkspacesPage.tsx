@@ -3,6 +3,8 @@ import { Navigate, useLocation, useSearchParams } from 'react-router-dom';
 import { ArrowRight, FolderGit2 } from 'lucide-react';
 import { pageNavigation, rememberedProject, workspacePath } from '../app/workspace';
 import { selectors, useResource } from '../hooks/useResource';
+import { useProjects } from '../hooks/useProjects';
+import { useProjectNotifications } from '../hooks/useDesktopNotifications';
 import { describeError } from '../services/api/errors';
 import { Mono } from '../components/shared/Card';
 import { PageIntro } from '../components/shared/PageHeader';
@@ -23,7 +25,9 @@ const order = (x: Project, y: Project) => (y.waiting ?? 0) - (x.waiting ?? 0) ||
  * its own pages (/p/<id>/). A link is a plain one, so it also opens in a new tab: one tab per project.
  */
 export function WorkspacesPage() {
-  const projects = useResource(selectors.projects);
+  const projects = useProjects();
+  // On the list no project is shown: each can announce what newly waits in it.
+  useProjectNotifications(useMemo(() => projects.data?.map((p) => ({ ...p, current: false })), [projects.data]));
   const [params] = useSearchParams();
   const last = rememberedProject();
   return (

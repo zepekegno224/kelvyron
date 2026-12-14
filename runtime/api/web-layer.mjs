@@ -14,7 +14,7 @@ import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { userInfo } from 'node:os';
 import { createRuntime } from '../core/runtime.mjs';
-import { projectPaths } from '../core/paths.mjs';
+import { projectPaths, projectId } from '../core/paths.mjs';
 import { knownProjects } from '../core/projects-registry.mjs';
 import { canonical } from '../core/util/ids.mjs';
 import { TERMINAL_UNSAFE, terminalText } from '../core/util/terminal.mjs';
@@ -870,6 +870,18 @@ export function createWebLayer({ root, served = root, env = process.env, overrid
   const tails = new Map();
   let timer = null;
   const tailOf = (r) => { let t = tails.get(r); if (!t) { t = { file: projectPaths(r, env).audit, offset: null }; tails.set(r, t); } return t; };
+  // Streams opened with "projects=all" are also told when another project changes (the list of
+  // projects and what waits in each): one "projects.changed" event naming the project, never the
+  // content of its events. The registry is read again every 30 seconds while such a stream is open.
+  let registry = { at: null, list: [] };
+  const knownList = () => {
+    if (registry.at === null || clock() - registry.at >= 30_000) {
+      let list = registry.list;
+      try { list = knownProjects(served, env); } catch (e) { log(`project registry unreadable: ${e?.code ?? 'ERROR'}`); }
+      registry = { at: clock(), list };
+    }
+    return registry.list;
+  };
 
   function writeEvent(st, ev) {
     let json = JSON.stringify(ev);
@@ -889,7 +901,11 @@ export function createWebLayer({ root, served = root, env = process.env, overrid
     if (!streams.size && timer) { clearInterval(timer); timer = null; }
   }
   function tick() {
-    for (const pr of new Set([...streams].map((st) => st.root))) {
+    const watchers = [...streams].filter((st) => st.watch);
+    const roots = new Set([...streams].map((st) => st.root));
+    const ids = new Map();
+    if (watchers.length) for (const k of knownList()) { roots.add(k.root); ids.set(k.root, k.id); }
+    for (const pr of roots) {
       const t = tailOf(pr);
       if (t.offset === null) t.offset = fileSize(t.file);
       const r = readFrom(t.file, t.offset, WEB.maxReadPerTick);
@@ -899,11 +915,19 @@ export function createWebLayer({ root, served = root, env = process.env, overrid
       if (last < 0) continue;
       const chunk = r.buf.subarray(0, last + 1);
       t.offset += chunk.length;
+      let changed = false;
       for (const line of chunk.toString('utf8').split('\n')) {
         if (!line.trim()) continue;
         let e; try { e = JSON.parse(line); } catch { continue; }
         const ev = auditToEvent(e, env);
-        if (ev) for (const st of streams) if (st.root === pr) writeEvent(st, ev);
+        if (!ev) continue;
+        changed = true;
+        for (const st of streams) if (st.root === pr) writeEvent(st, ev);
+      }
+      const id = ids.get(pr);
+      if (changed && id) {
+        const note = { id: `projects:${id}:${t.offset}`, type: 'projects.changed', at: new Date(clock()).toISOString(), subject: id, data: { project: id } };
+        for (const st of watchers) if (st.projectId !== id) writeEvent(st, note);
       }
     }
     for (const st of streams) {
@@ -928,7 +952,9 @@ export function createWebLayer({ root, served = root, env = process.env, overrid
   function openStream(req, res, url, sendHeaders) {
     const keys = [...url.searchParams.keys()];
     // "project" was resolved by the server (it is the scope of this request).
-    if (keys.some((k) => !['mission', 'after', 'project'].includes(k)) || new Set(keys).size !== keys.length) throw http(400, 'VALIDATION', 'Allowed query parameters: mission, after, project.');
+    if (keys.some((k) => !['mission', 'after', 'project', 'projects'].includes(k)) || new Set(keys).size !== keys.length) throw http(400, 'VALIDATION', 'Allowed query parameters: mission, after, project, projects.');
+    const watch = url.searchParams.has('projects');
+    if (watch && (url.searchParams.get('projects') !== 'all' || url.searchParams.has('mission'))) throw http(400, 'VALIDATION', 'projects takes the value all, without mission.');
     let mission = null;
     const mid = url.searchParams.get('mission');
     if (mid !== null) {
@@ -950,7 +976,12 @@ export function createWebLayer({ root, served = root, env = process.env, overrid
     if (streams.size >= WEB.maxStreams) throw http(429, 'TOO_MANY_STREAMS', `At most ${WEB.maxStreams} event streams at once.`, { 'Retry-After': '10' });
     req.socket.setTimeout(0);
     sendHeaders();
-    const st = { res, mission, root: here() };
+    const st = { res, mission, root: here(), watch, projectId: projectId(here()) };
+    if (watch) {
+      registry.at = null;
+      // Changes are counted from now on in every project (not from the first tick a second later).
+      for (const k of knownList()) { const t = tailOf(k.root); if (t.offset === null) t.offset = fileSize(t.file); }
+    }
     const tl = tailOf(st.root);
     if (tl.offset === null) tl.offset = fileSize(tl.file);
     streams.add(st);

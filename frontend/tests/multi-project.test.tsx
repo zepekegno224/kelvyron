@@ -4,11 +4,12 @@
 // link) opens the project last opened, else the served one. The header shows the project and links
 // to the others. The backend is a route table that answers per project.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpRuntimeAdapter } from '../src/services/api/http-adapter';
 import { DemoRuntimeAdapter } from '../src/services/demo/demo-adapter';
 import { PROJECT_STORAGE_KEY, pageNavigation } from '../src/app/workspace';
+import { NOTIFICATIONS_KEY } from '../src/hooks/useDesktopNotifications';
 import { jsonResponse, renderApp } from './helpers';
 
 const ALPHA = 'a'.repeat(20);
@@ -20,6 +21,7 @@ const run = (id: string, name: string) => ({ id, workflowId: 'software-delivery'
 /** A runtime serving alpha and knowing beta; every answer depends on the project the request names. */
 function twoProjects() {
   const calls: { path: string; project: string | null }[] = [];
+  const state = { betaWaiting: 3 };
   const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input).replace('/api/v1', '');
     const headers = (init?.headers ?? {}) as Record<string, string>;
@@ -30,17 +32,20 @@ function twoProjects() {
     if (named && named !== BETA && named !== ALPHA) return jsonResponse({ error: { code: 'PROJECT_NOT_FOUND', message: 'This server does not know that project.' } }, 404);
     if (p === '/runtime/status') return jsonResponse(STATUS);
     if (p === '/session') return jsonResponse({ authenticated: true, principal: 'local-token', kind: 'token', method: 'bearer', canDecide: false });
-    if (p === '/projects') return jsonResponse({ items: [project(ALPHA, 'alpha', true, named === ALPHA, 0), project(BETA, 'beta', false, inBeta, 3)] });
+    if (p === '/projects') return jsonResponse({ items: [project(ALPHA, 'alpha', true, named === ALPHA, 0), project(BETA, 'beta', false, inBeta, state.betaWaiting)] });
     if (p === '/workflow-runs') return jsonResponse({ items: [inBeta ? run('run-beta-1', 'Beta launch') : run('run-alpha-1', 'Alpha cleanup')] });
     return jsonResponse({ items: [] });
   });
   const events: string[] = [];
+  const sources: { onmessage: ((m: { data: string }) => void) | null }[] = [];
   const adapter = new HttpRuntimeAdapter({ baseUrl: '/api/v1', fetchImpl: fetchImpl as unknown as typeof fetch,
-    eventSourceFactory: (url) => { events.push(url); return { close() {}, addEventListener() {}, set onmessage(_: unknown) {}, set onerror(_: unknown) {}, set onopen(_: unknown) {} } as unknown as EventSource; } });
-  return { adapter, calls, events };
+    eventSourceFactory: (url) => { events.push(url); const src = { onmessage: null, onopen: null, onerror: null, close() {}, addEventListener() {} }; sources.push(src); return src as unknown as EventSource; } });
+  /** Another project changed: what the server sends on a stream opened with projects=all. */
+  const changed = (id: string) => act(() => { for (const src of sources) src.onmessage?.({ data: JSON.stringify({ id: `projects:${id}:1`, type: 'projects.changed', at: '2026-12-14T08:00:00Z', subject: id, data: { project: id } }) }); });
+  return { adapter, calls, events, state, changed };
 }
 
-afterEach(() => { window.localStorage.removeItem(PROJECT_STORAGE_KEY); vi.restoreAllMocks(); });
+afterEach(() => { window.localStorage.removeItem(PROJECT_STORAGE_KEY); window.localStorage.removeItem(NOTIFICATIONS_KEY); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 const leaving = () => ({ assign: vi.spyOn(pageNavigation, 'assign').mockImplementation(() => {}), replace: vi.spyOn(pageNavigation, 'replace').mockImplementation(() => {}) });
 
 describe('adapter', () => {
@@ -55,7 +60,7 @@ describe('adapter', () => {
     expect(calls.at(-1)!.project).toBe(BETA);
     const sub = adapter.subscribe(() => {}, () => {});
     await waitFor(() => expect(events).toHaveLength(1));
-    expect(events[0]).toBe(`/api/v1/events?project=${BETA}`);
+    expect(events[0]).toBe(`/api/v1/events?projects=all&project=${BETA}`);
     sub.close();
     expect(() => adapter.setProject('../etc')).toThrow(/Invalid project id/);
     adapter.setProject(null);
@@ -131,6 +136,35 @@ describe('workspaces', () => {
     gone.unmount();
     renderApp(twoProjects().adapter, '/?lost=1', { root: true });
     expect(await screen.findByText(/The project you were looking at is no longer known/)).toHaveAttribute('role', 'status');
+  });
+
+  it('the list stays live: another project changing refetches the list, and nothing else', async () => {
+    const { adapter, calls, state, changed } = twoProjects();
+    renderApp(adapter, '/', { root: true });
+    expect(await screen.findByText('3 waiting for you')).toBeInTheDocument();
+    await waitFor(() => expect(calls.some((c) => c.path.startsWith('/session'))).toBe(true));
+    const others = () => calls.filter((c) => !c.path.startsWith('/projects')).length;
+    const before = others();
+    state.betaWaiting = 5;
+    changed(BETA);
+    expect(await screen.findByText('5 waiting for you')).toBeInTheDocument();
+    expect(others()).toBe(before);
+  });
+
+  it('in a project, the header counts what waits in the other projects and announces more on the desktop', async () => {
+    const shown: [string, NotificationOptions | undefined][] = [];
+    vi.stubGlobal('Notification', class { static permission = 'granted'; constructor(title: string, options?: NotificationOptions) { shown.push([title, options]); } });
+    window.localStorage.setItem(NOTIFICATIONS_KEY, 'on');
+    const { adapter, state, changed } = twoProjects();
+    renderApp(adapter, `/p/${ALPHA}/workflows`);
+    const button = await screen.findByTestId('project-switcher');
+    await waitFor(() => expect(button).toHaveAccessibleName('Project: alpha. 3 waiting in other projects. Switch project'));
+    expect(screen.getByTestId('waiting-elsewhere')).toHaveTextContent('+3');
+    expect(shown).toEqual([]);
+    state.betaWaiting = 4;
+    changed(BETA);
+    await waitFor(() => expect(screen.getByTestId('waiting-elsewhere')).toHaveTextContent('+4'));
+    expect(shown).toEqual([['KELVYRON: beta', { body: '4 waiting for you in this project', tag: `project:${BETA}` }]]);
   });
 
   it('the demo shows every project at once: no workspaces, no switcher', async () => {

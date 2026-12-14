@@ -15,6 +15,8 @@ interface RuntimeContextValue {
   workspaces: boolean;
   /** The project of this workspace (from the address), or null outside one (the list of projects). */
   project: string | null;
+  /** Incremented when another project changes ("projects.changed"): only the list of projects refetches. */
+  projectsRevision: number;
 }
 
 const RuntimeContext = createContext<RuntimeContextValue | null>(null);
@@ -23,6 +25,7 @@ export function RuntimeProvider({ adapter, project = null, children }: { adapter
   const [connection, setConnection] = useState<ConnectionState>('connecting');
   const [revision, setRevision] = useState(0);
   const [lastEvent, setLastEvent] = useState<RuntimeEvent | null>(null);
+  const [projectsRevision, setProjectsRevision] = useState(0);
   const workspaces = typeof adapter.setProject === 'function';
   // The adapter is told before the first request, so the first page already reads the right project.
   useState(() => { adapter.setProject?.(project); return null; });
@@ -38,14 +41,18 @@ export function RuntimeProvider({ adapter, project = null, children }: { adapter
   useEffect(() => {
     const sub = adapter.subscribe(
       // Mission output lines only arrive on per-mission streams; they never trigger a global refetch.
-      (event) => { if (event.type === 'mission.output') return; setLastEvent(event); setRevision((r) => r + 1); },
+      (event) => {
+        if (event.type === 'mission.output') return;
+        if (event.type === 'projects.changed') { setProjectsRevision((r) => r + 1); return; }
+        setLastEvent(event); setRevision((r) => r + 1);
+      },
       setConnection,
     );
     return () => sub.close();
   }, [adapter]);
 
   const refresh = useCallback(() => setRevision((r) => r + 1), []);
-  const value = useMemo(() => ({ adapter, connection, revision, lastEvent, refresh, workspaces, project }), [adapter, connection, revision, lastEvent, refresh, workspaces, project]);
+  const value = useMemo(() => ({ adapter, connection, revision, lastEvent, refresh, workspaces, project, projectsRevision }), [adapter, connection, revision, lastEvent, refresh, workspaces, project, projectsRevision]);
   return <RuntimeContext.Provider value={value}>{children}</RuntimeContext.Provider>;
 }
 

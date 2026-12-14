@@ -3,7 +3,8 @@ import { useLocation } from 'react-router-dom';
 import { Check, ChevronsUpDown, FolderGit2, LayoutGrid } from 'lucide-react';
 import { useRuntime } from '../../app/providers';
 import { workspacePath } from '../../app/workspace';
-import { selectors, useResource } from '../../hooks/useResource';
+import { useProjects } from '../../hooks/useProjects';
+import { useProjectNotifications } from '../../hooks/useDesktopNotifications';
 import { visibleText } from '../../utils/visible';
 
 /**
@@ -14,10 +15,11 @@ import { visibleText } from '../../utils/visible';
  */
 export function ProjectSwitcher() {
   const { workspaces } = useRuntime();
-  const projects = useResource(selectors.projects);
+  const projects = useProjects();
   const { pathname } = useLocation();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  useProjectNotifications(workspaces ? projects.data : undefined);
   useEffect(() => {
     if (!open) return undefined;
     const onDoc = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
@@ -32,15 +34,18 @@ export function ProjectSwitcher() {
   const current = list.find((p) => p.current) ?? null;
   if (!current) return null;
   const name = visibleText(current.name);
+  // What waits for a person in the other projects: shown on the button, so nothing is missed elsewhere.
+  const elsewhere = list.filter((p) => !p.current).reduce((n, p) => n + (p.waiting ?? 0), 0);
   const section = pathname.split('/').filter(Boolean)[0];
 
   return (
     <div className="relative min-w-0" ref={ref}>
       <button type="button" onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open} data-testid="project-switcher"
-        aria-label={`Project: ${name}. Switch project`} title={visibleText(current.root)}
+        aria-label={`Project: ${name}.${elsewhere ? ` ${elsewhere} waiting in other projects.` : ''} Switch project`} title={visibleText(current.root)}
         className="flex h-7 min-w-0 max-w-[14rem] items-center gap-1.5 rounded-md px-1.5 text-text transition-colors hover:bg-surface-2">
         <FolderGit2 aria-hidden className="size-3.5 shrink-0 text-muted" />
         <span className="truncate font-medium">{name}</span>
+        {elsewhere > 0 && <span aria-hidden data-testid="waiting-elsewhere" title={`${elsewhere} waiting in other projects`} className="shrink-0 rounded bg-warning/15 px-1 text-[10.5px] font-medium text-warning">+{elsewhere}</span>}
         <ChevronsUpDown aria-hidden className="size-3.5 shrink-0 text-faint" />
       </button>
       {open && (

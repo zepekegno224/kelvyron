@@ -174,6 +174,26 @@ test('an event stream follows the project it names', async () => {
   bad.close();
 });
 
+test('a stream that watches the projects is told when another one changes, never what changed there', async () => {
+  const watch = await new WebClient({ port, token: TOKEN }).stream(`/api/v1/events?project=${idA}&projects=all`);
+  try {
+    assert.equal(watch.status, 200);
+    const inB = rtB().approvals.request({ action: 'deploy', target: 'beta', reason: 'watched from alpha' }).id;
+    await watch.waitFor((e) => e.type === 'projects.changed' && e.subject === idB);
+    const inA = rtA().approvals.request({ action: 'deploy', target: 'alpha', reason: 'alpha itself' }).id;
+    await watch.waitFor((e) => JSON.stringify(e).includes(inA));
+    await new Promise((r) => setTimeout(r, 1200));
+    const notes = watch.events.filter((e) => e.type === 'projects.changed');
+    assert.deepEqual(notes[0].data, { project: idB }, 'only the project id');
+    assert.ok(!watch.events.some((e) => JSON.stringify(e).includes(inB)), 'nothing of beta\'s events');
+    assert.ok(!notes.some((e) => e.subject === idA), 'its own project comes as its own events');
+  } finally { watch.close(); }
+  for (const bad of ['projects=some', `projects=all&mission=msn-x`]) {
+    const r = await new WebClient({ port, token: TOKEN }).stream(`/api/v1/events?${bad}`);
+    assert.equal(r.status, 400, bad); r.close();
+  }
+});
+
 test('a server without a project of its own: every project is equal, a request names one, sign-in needs none, every project has its autopilot', async () => {
   const hub = createApiServer({ root: null, env, token: TOKEN, clock, web: { origins: [ORIGIN], autopilot: true }, overrides: { security: { web: { allowInProcessDecisions: true, decisionWindowMinutes: 0 } }, autopilot: { enabledByDefault: false } } });
   await new Promise((r) => hub.listen(0, '127.0.0.1', r));
@@ -203,6 +223,13 @@ test('a server without a project of its own: every project is equal, a request n
     assert.equal(write.status, 400, write.text); assert.equal(write.json.error.code, 'PROJECT_REQUIRED');
     // Its own data (the global configuration and the sign-in audit) is not a project.
     assert.ok(!knownProjects(null, env).some((k) => k.root.startsWith(join(env.BOOTSTRAP_HOME, 'server'))));
+    // The list of projects is kept live: the server's own stream, without a project, watches them all.
+    const root = await new WebClient({ port: hp, token: TOKEN }).stream('/api/v1/events?projects=all');
+    try {
+      assert.equal(root.status, 200);
+      rtA().approvals.request({ action: 'deploy', target: 'alpha', reason: 'seen from the list' });
+      await root.waitFor((e) => e.type === 'projects.changed' && e.subject === idA);
+    } finally { root.close(); }
     // Runs left on autopilot resume in every project after a restart: each has its supervisor from the start.
     assert.deepEqual(hub.bootstrapWeb.pilotRoots().sort(), knownProjects(null, env).map((k) => k.root).sort());
   } finally { hub.closeAllConnections?.(); await new Promise((r) => hub.close(r)); }

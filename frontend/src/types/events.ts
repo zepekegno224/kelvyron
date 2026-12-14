@@ -20,6 +20,8 @@ export const RUNTIME_EVENT_TYPES = [
   'execution.started',
   'execution.progress',
   'execution.finished',
+  // Workspaces: another project of the runtime changed (its id only), on a stream opened with projects=all.
+  'projects.changed',
 ] as const;
 export type RuntimeEventType = (typeof RUNTIME_EVENT_TYPES)[number];
 
