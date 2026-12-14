@@ -1,0 +1,358 @@
+import { createContext, useContext, useState, type ReactNode } from 'react';
+import { Link, Navigate, useParams } from 'react-router-dom';
+import { AlertTriangle, ArrowLeft, Check, CircleDashed, Hand, Loader2, PauseCircle, PartyPopper, PlayCircle, Radar, Target, XCircle } from 'lucide-react';
+import type { Approval, Task, WorkflowRun } from '../types/domain';
+import { selectors, useResource } from '../hooks/useResource';
+import { useRuntime } from '../app/providers';
+import { useAdapterQuery } from '../components/control/useQuery';
+import { QueryView } from '../components/control/ui';
+import { Card, ProgressBar } from '../components/shared/Card';
+import { Resource } from '../components/shared/Resource';
+import { EmptyState } from '../components/shared/states';
+import { PageIntro } from '../components/shared/PageHeader';
+import { StatusBadge } from '../components/shared/StatusBadge';
+import { ApprovalDecision } from '../components/approvals/ApprovalDecision';
+import { DeliverableReader, latestDeliverable } from '../components/shared/DeliverableReader';
+import { TicketDetail } from '../components/tasks/TicketDetail';
+import { useSelection } from '../hooks/useSelection';
+import { RunChain } from '../components/workflows/RunChain';
+import { StatusIcon } from '../components/tasks/TicketList';
+import { STATUS_META } from '../components/tasks/ticket';
+import { runHref, validTraceId } from '../components/control/trace';
+import { isFinished, journey, nextStep, objectiveOrder, type NextStep, type Phase, type PhaseState } from '../utils/objective';
+import { dateTime, relativeTime } from '../utils/format';
+
+const LINK = 'font-medium text-primary hover:underline';
+const ticket = (id: string) => `/tasks?id=${encodeURIComponent(id)}`;
+
+/** Opens a task in the side panel of this page (?task=), so its details are one click away. */
+const OpenTask = createContext<((id: string) => void) | null>(null);
+
+function TaskLink({ id, className = LINK, children }: { id: string; className?: string; children: ReactNode }) {
+  const open = useContext(OpenTask);
+  if (!open) return <Link to={ticket(id)} className={className}>{children}</Link>;
+  return <button type="button" onClick={() => open(id)} data-testid="open-task" className={`text-left ${className}`}>{children}</button>;
+}
+
+const PHASE_STYLE: Record<PhaseState, { icon: ReactNode; ring: string; label: string }> = {
+  done: { icon: <Check aria-hidden className="size-3.5" strokeWidth={3} />, ring: 'bg-success text-on-primary', label: 'Done' },
+  active: { icon: <Loader2 aria-hidden className="size-3.5 animate-spin" />, ring: 'bg-primary/15 text-primary ring-1 ring-primary/40', label: 'In progress' },
+  you: { icon: <Hand aria-hidden className="size-3.5" />, ring: 'bg-warning text-on-primary', label: 'Waiting for you' },
+  failed: { icon: <XCircle aria-hidden className="size-3.5" />, ring: 'bg-danger text-on-primary', label: 'Failed' },
+  waiting: { icon: <CircleDashed aria-hidden className="size-3.5" />, ring: 'bg-surface-3 text-faint', label: 'Not started' },
+};
+
+/** Whether a run waits for a person: a pending gate or approval, a review, a failure. */
+function needsYou(run: WorkflowRun, tasks: Task[], approvals: Approval[]): boolean {
+  const own = tasks.filter((t) => t.workflowRunId === run.id);
+  const ids = new Set(own.map((t) => t.id));
+  return own.some((t) => t.status === 'REVIEW' || t.status === 'FAILED')
+    || approvals.some((a) => a.status === 'PENDING' && ((a.taskId && ids.has(a.taskId)) || a.target.startsWith(`gate:${run.id}:`)));
+}
+
+// ---------------------------------------------------------------------------------------------
+// /objectives: every run, those waiting for a person first.
+
+export function ObjectivesPage() {
+  const runs = useResource(selectors.workflows);
+  const tasks = useResource(selectors.tasks);
+  const approvals = useResource(selectors.approvals);
+  return (
+    <>
+      <PageIntro>
+        Each objective you gave Bootstrap, where it stands and what it needs from you. Start a new one in a terminal with{' '}
+        <code className="font-mono text-xs">bootstrap plan "your objective"</code>: Bootstrap plans it, you approve the plan and the task list, then the tasks run by themselves.
+      </PageIntro>
+      <Resource state={runs} label="Loading objectives">
+        {(list) => {
+          if (!list.length) return <Card><EmptyState title="No objective yet">Give one with <code className="font-mono">bootstrap plan "your objective"</code>.</EmptyState></Card>;
+          const t = tasks.data ?? [];
+          const a = approvals.data ?? [];
+          const ordered = objectiveOrder(list, (r) => needsYou(r, t, a));
+          const open = ordered.filter((r) => !isFinished(r));
+          const over = ordered.filter(isFinished);
+          return (
+            <div className="space-y-5">
+              {open.length ? (
+                <ul className="space-y-3" aria-label="Objectives in progress">
+                  {open.map((r) => <ObjectiveRow key={r.id} run={r} tasks={t} approvals={a} />)}
+                </ul>
+              ) : <Card><EmptyState title="Nothing in progress">Every objective is finished. Give a new one with <code className="font-mono">bootstrap plan "your objective"</code>.</EmptyState></Card>}
+              {over.length > 0 && (
+                <details className="group" data-testid="objectives-finished">
+                  <summary className="cursor-pointer text-[13px] font-medium text-muted hover:text-text">Finished ({over.length})</summary>
+                  <ul className="mt-3 space-y-3" aria-label="Finished objectives">
+                    {over.map((r) => <ObjectiveRow key={r.id} run={r} tasks={t} approvals={a} />)}
+                  </ul>
+                </details>
+              )}
+            </div>
+          );
+        }}
+      </Resource>
+    </>
+  );
+}
+
+function ObjectiveRow({ run, tasks, approvals }: { run: WorkflowRun; tasks: Task[]; approvals: Approval[] }) {
+  const phases = journey(run, tasks, approvals);
+  const next = nextStep(run, phases, tasks, approvals);
+  const you = next.kind === 'decide' || next.kind === 'review' || next.kind === 'failed' || next.kind === 'paused';
+  return (
+    <li>
+      <Link to={`/objectives/${encodeURIComponent(run.id)}`} data-testid="objective-row" data-needs-you={you}
+        className={`block rounded-[var(--radius-card)] border bg-surface p-4 transition-colors hover:border-border-strong ${you ? 'border-warning/50' : 'border-border'}`}>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <p className="min-w-0 flex-1 text-[14.5px] font-medium leading-snug text-text">{run.objective ?? run.name}</p>
+          <StatusBadge status={run.status} />
+        </div>
+        <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted">
+          <PhaseDots phases={phases} />
+          <span className={you ? 'font-medium text-warning' : ''}>{you ? 'Needs you: ' : 'Now: '}{next.title}</span>
+          <span className="ml-auto">{run.name} · started {relativeTime(run.startedAt)}</span>
+        </div>
+      </Link>
+    </li>
+  );
+}
+
+function PhaseDots({ phases }: { phases: Phase[] }) {
+  return (
+    <span className="inline-flex items-center gap-1" aria-label={phases.map((p) => `${p.title}: ${PHASE_STYLE[p.state].label}`).join(', ')}>
+      {phases.map((p) => <span key={p.key} title={`${p.title}: ${PHASE_STYLE[p.state].label}`} className={`grid size-4 place-items-center rounded-full [&_svg]:size-2.5 ${PHASE_STYLE[p.state].ring}`}>{PHASE_STYLE[p.state].icon}</span>)}
+    </span>
+  );
+}
+
+// ---------------------------------------------------------------------------------------------
+// /objectives/:runId: one objective from start to end.
+
+export function ObjectivePage() {
+  const { runId } = useParams();
+  if (!validTraceId(runId)) return <Navigate to="/objectives" replace />;
+  return <ObjectiveView runId={runId} />;
+}
+
+function ObjectiveView({ runId }: { runId: string }) {
+  const runs = useResource(selectors.workflows);
+  const tasks = useResource(selectors.tasks);
+  const approvals = useResource(selectors.approvals);
+  const activity = useResource(selectors.activity);
+  const [picked, setPicked] = useState<string | null>(null);
+  const [openId, setOpenId] = useSelection('task');
+  // Tasks opened from inside the panel (dependencies), so the panel can go back.
+  const [trail, setTrail] = useState<string[]>([]);
+  const open = (id: string) => { setTrail([]); setOpenId(id); };
+  return (
+    <OpenTask.Provider value={open}>
+    <Resource state={runs} label="Loading the objective">
+      {(list) => {
+        const run = list.find((r) => r.id === runId);
+        if (!run) return <Card><EmptyState title="Objective not found">No run with id <code className="font-mono">{runId}</code>. <Link to="/objectives" className={LINK}>All objectives</Link></EmptyState></Card>;
+        const all = tasks.data ?? [];
+        const apps = approvals.data ?? [];
+        const phases = journey(run, all, apps);
+        const next = nextStep(run, phases, all, apps);
+        const focus = phases.find((p) => p.key === picked) ?? next.phase ?? phases.find((p) => p.state === 'you' || p.state === 'failed' || p.state === 'active') ?? [...phases].reverse().find((p) => p.state === 'done') ?? phases[0];
+        const work = phases.find((p) => p.key === 'work');
+        const current = openId ? all.find((t) => t.id === openId) ?? null : null;
+        return (
+          <div className="space-y-5" data-testid="objective-page">
+            <Link to="/objectives" className="inline-flex items-center gap-1 text-xs text-muted hover:text-text"><ArrowLeft aria-hidden className="size-3" />All objectives</Link>
+            <header className="space-y-2">
+              <p className="inline-flex items-center gap-1.5 text-xs font-medium uppercase tracking-[0.04em] text-faint"><Target aria-hidden className="size-3.5" />Objective</p>
+              <h2 className="max-w-[80ch] text-[20px] font-semibold leading-snug tracking-[-0.01em]" data-testid="objective-text">{run.objective ?? run.name}</h2>
+              <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
+                <StatusBadge status={run.status} />
+                <span>{run.name}</span>
+                <span>Started <time dateTime={run.startedAt ?? undefined} title={dateTime(run.startedAt)}>{relativeTime(run.startedAt)}</time></span>
+                <Link to={`/workflows/${encodeURIComponent(run.id)}`} className={LINK}>Run details</Link>
+                <Link to={runHref(run.id)} className={`inline-flex items-center gap-1 ${LINK}`}><Radar aria-hidden className="size-3.5" />Control center</Link>
+              </p>
+            </header>
+
+            <NowCard run={run} next={next} phases={phases} />
+            <RunChain run={run} />
+
+            <Card title="The journey" bodyClassName="">
+              <ol className="grid gap-px border-b border-border bg-border sm:grid-flow-col sm:auto-cols-fr" aria-label="Phases">
+                {phases.map((p, i) => (
+                  <li key={p.key} className="bg-surface">
+                    <button type="button" onClick={() => setPicked(p.key)} aria-pressed={p.key === focus.key} data-testid="phase" data-state={p.state}
+                      className={`flex h-full w-full items-start gap-2.5 px-4 py-3 text-left transition-colors hover:bg-surface-2 ${p.key === focus.key ? 'bg-surface-2 shadow-[inset_0_-2px_0_var(--color-primary)]' : ''}`}>
+                      <span className={`mt-0.5 grid size-6 shrink-0 place-items-center rounded-full ${PHASE_STYLE[p.state].ring}`}>{PHASE_STYLE[p.state].icon}</span>
+                      <span className="min-w-0">
+                        <span className="block text-[13px] font-semibold">{i + 1}. {p.title}</span>
+                        <span className="block text-xs text-muted">{PHASE_STYLE[p.state].label}{p.key === 'work' && p.total ? `, ${p.done} of ${p.total}` : ''}</span>
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ol>
+              <PhaseDetail phase={focus} run={run} />
+            </Card>
+
+            {work && (
+              <Card title={work.total ? `The work (${work.done} of ${work.total} done)` : 'The work'} bodyClassName="">
+                {work.total ? (
+                  <>
+                    <div className="border-b border-border px-4 py-3"><ProgressBar value={work.done / work.total} label="Work done" /></div>
+                    <WorkList phase={work} />
+                  </>
+                ) : <EmptyState title="No task yet">The tasks are created when you approve the task list (phase 3). Each then runs by itself.</EmptyState>}
+              </Card>
+            )}
+            {current && (
+              <TicketDetail task={current} all={all} runs={list} approvals={apps} events={activity.data ?? []}
+                previous={trail.length ? all.find((t) => t.id === trail[trail.length - 1]) ?? null : null}
+                onSelect={(id) => { setTrail((t) => [...t, current.id]); setOpenId(id); }}
+                onBack={() => { const prev = trail[trail.length - 1]; setTrail((t) => t.slice(0, -1)); if (prev) setOpenId(prev); }}
+                onClose={() => { setTrail([]); setOpenId(null); }} />
+            )}
+          </div>
+        );
+      }}
+    </Resource>
+    </OpenTask.Provider>
+  );
+}
+
+const NOW_STYLE: Record<NextStep['kind'], { icon: ReactNode; box: string }> = {
+  decide: { icon: <Hand aria-hidden className="size-5 text-warning" />, box: 'border-warning/50 bg-warning/[0.07]' },
+  review: { icon: <Hand aria-hidden className="size-5 text-warning" />, box: 'border-warning/50 bg-warning/[0.07]' },
+  failed: { icon: <AlertTriangle aria-hidden className="size-5 text-danger" />, box: 'border-danger/40 bg-danger/[0.06]' },
+  paused: { icon: <PauseCircle aria-hidden className="size-5 text-warning" />, box: 'border-warning/50 bg-warning/[0.07]' },
+  working: { icon: <Loader2 aria-hidden className="size-5 animate-spin text-primary" />, box: 'border-primary/30 bg-primary/[0.05]' },
+  start: { icon: <PlayCircle aria-hidden className="size-5 text-primary" />, box: 'border-primary/30 bg-primary/[0.05]' },
+  done: { icon: <PartyPopper aria-hidden className="size-5 text-success" />, box: 'border-success/40 bg-success/[0.06]' },
+  cancelled: { icon: <XCircle aria-hidden className="size-5 text-muted" />, box: 'border-border bg-surface' },
+  waiting: { icon: <CircleDashed aria-hidden className="size-5 text-muted" />, box: 'border-border bg-surface' },
+};
+
+/** What happens now, or what is expected from the person, with what to read and the action itself. */
+function NowCard({ run, next, phases }: { run: WorkflowRun; next: NextStep; phases: Phase[] }) {
+  const { refresh } = useRuntime();
+  const s = NOW_STYLE[next.kind];
+  const gate = next.phase?.stages.find((x) => x.gate)?.gate ?? null;
+  // What to read before deciding: the plan, the proposed task list (both, for the one decision of
+  // 2.0.0), or the last result.
+  const ofType = (type: string) => next.phase?.tasks.filter((t) => t.type === type) ?? [];
+  const readTasks: Task[] = gate === 'plan-and-tasks-approval' ? [...ofType('planning'), ...ofType('breakdown')]
+    : gate === 'plan-approval' ? ofType('planning')
+      : gate === 'breakdown-approval' ? ofType('breakdown')
+        : gate === 'delivery-acceptance' ? [...(phases.find((p) => p.key === 'work')?.tasks ?? [])].reverse().filter((t) => t.status === 'COMPLETED').slice(0, 1) : [];
+  return (
+    <section aria-labelledby="now-h" data-testid="objective-now" data-kind={next.kind} className={`rounded-[var(--radius-card)] border p-4 ${s.box}`}>
+      <div className="flex items-start gap-3">
+        <span className="mt-0.5 shrink-0">{s.icon}</span>
+        <div className="min-w-0 flex-1 space-y-2">
+          <p className="text-xs font-medium uppercase tracking-[0.04em] text-faint">Now</p>
+          <h3 id="now-h" className="text-[16px] font-semibold leading-snug">{next.title}</h3>
+          {next.detail && <p className="whitespace-pre-line text-[13px] text-muted">{next.detail}</p>}
+          {next.tasks.length > 0 && (
+            <ul className="space-y-1">
+              {next.tasks.slice(0, 6).map((t) => (
+                <li key={t.id} className="flex flex-wrap items-center gap-2 text-[13px]">
+                  <StatusIcon status={t.status} className="size-3.5" />
+                  <TaskLink id={t.id}>{t.title}</TaskLink>
+                  {t.assignedAgent && <span className="text-xs text-muted">{t.assignedAgent}</span>}
+                </li>
+              ))}
+            </ul>
+          )}
+          {readTasks.map((rt, i) => (
+            <details key={rt.id} open={i === 0} className="rounded-md border border-border bg-surface p-3">
+              <summary className="cursor-pointer text-[13px] font-medium">Read before deciding: {rt.title}</summary>
+              <div className="mt-2"><TaskOutput taskId={rt.id} /></div>
+            </details>
+          ))}
+          {next.kind === 'decide' && next.approval && <ApprovalDecision key={next.approval.id} approval={next.approval} onDecided={refresh} />}
+          {next.command && <p className="text-xs text-muted">In a terminal: <code className="rounded bg-surface-2 px-1.5 py-0.5 font-mono text-[11.5px] text-text">{next.command}</code></p>}
+          {next.kind === 'done' && <p className="text-[13px]"><Link to={runHref(run.id)} className={LINK}>See every deliverable in the Control center</Link></p>}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function PhaseDetail({ phase, run }: { phase: Phase; run: WorkflowRun }) {
+  const ai = phase.tasks.filter((t) => (t.type === 'planning' || t.type === 'breakdown' || t.type === 'analysis') && t.status === 'COMPLETED');
+  return (
+    <div className="space-y-3 p-4" data-testid="phase-detail">
+      <p className="text-[13px] text-muted">{phase.explain}</p>
+      {phase.stages.length === 0 ? <p className="text-[13px] text-faint">Nothing here yet.</p> : (
+        <ul className="space-y-1.5">
+          {phase.stages.map((st) => {
+            const t = phase.tasks.find((x) => st.taskIds.includes(x.id));
+            const status = t?.status ?? st.status;
+            return (
+              <li key={st.key} className="flex flex-wrap items-center gap-2 text-[13px]">
+                <StatusIcon status={status} className="size-3.5" />
+                {t ? <TaskLink id={t.id} className="text-text hover:underline">{st.title}</TaskLink> : <span>{st.title}</span>}
+                <span className="text-xs text-muted">{STATUS_META[status].label}{st.gate ? ', your decision' : t?.assignedAgent ? `, ${t.assignedAgent}` : ''}</span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {phase.approval && (
+        <p className="text-xs text-muted" data-testid="phase-approval">
+          {phase.approval.status === 'PENDING' ? 'Waiting for your decision' : `${phase.approval.status === 'REJECTED' ? 'Rejected' : 'Approved'}${phase.approval.decidedBy ? ` by ${phase.approval.decidedBy}` : ''}`}
+          {' '}(<Link to={`/approvals?id=${encodeURIComponent(phase.approval.id)}`} className={LINK}>{phase.approval.id}</Link>)
+        </p>
+      )}
+      {phase.key !== 'work' && ai.map((t) => (
+        <details key={t.id} className="rounded-md border border-border p-3">
+          <summary className="cursor-pointer text-[13px] font-medium">What the AI wrote: {t.title}</summary>
+          <div className="mt-2"><TaskOutput taskId={t.id} /></div>
+        </details>
+      ))}
+      {phase.key === 'work' && phase.total > 0 && <p className="text-[13px]">The tasks are listed below. <Link to={runHref(run.id)} className={LINK}>See their dependencies in the Control center</Link></p>}
+    </div>
+  );
+}
+
+/** The work tasks in creation order, each with its description, agent, dependencies and result. */
+function WorkList({ phase }: { phase: Phase }) {
+  const titleOf = new Map(phase.stages.map((s) => [s.key, s.title]));
+  return (
+    <ol className="divide-y divide-border" aria-label="Work tasks">
+      {phase.stages.map((st) => {
+        const t = phase.tasks.find((x) => st.taskIds.includes(x.id));
+        if (!t) return null;
+        const after = st.dependsOn.map((k) => titleOf.get(k)).filter(Boolean);
+        return (
+          <li key={st.key} className="px-4 py-3" data-testid="work-task">
+            <div className="flex flex-wrap items-center gap-2">
+              <StatusIcon status={t.status} />
+              <TaskLink id={t.id} className="text-[13.5px] font-medium text-text hover:underline">{t.title}</TaskLink>
+              <span className="text-xs text-muted">{STATUS_META[t.status].label}{t.assignedAgent ? `, ${t.assignedAgent}` : ''}</span>
+            </div>
+            {t.objective && t.objective !== t.title && <p className="mt-1 text-[13px] text-text/85 sm:pl-6">{t.objective}</p>}
+            {after.length > 0 && <p className="mt-0.5 text-xs text-faint sm:pl-6">Starts after: {after.join(', ')}</p>}
+            {t.status === 'COMPLETED' && (
+              <details className="mt-1.5 sm:pl-6">
+                <summary className="cursor-pointer text-xs font-medium text-primary">Result</summary>
+                <div className="mt-2"><TaskOutput taskId={t.id} /></div>
+              </details>
+            )}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+/** The latest deliverable a task wrote, laid out for reading. */
+function TaskOutput({ taskId }: { taskId: string }) {
+  const q = useAdapterQuery(`objective-task:${taskId}`, (a) => a.getTask(taskId));
+  return (
+    <QueryView q={q} label="Reading what was written">
+      {(d) => {
+        const dl = latestDeliverable(d.deliverables);
+        if (!dl) return <p className="text-[13px] text-muted">Nothing was written down for this step. <TaskLink id={taskId}>Open the task</TaskLink></p>;
+        return <DeliverableReader id={dl.id} version={dl.version} name={dl.name} testId="objective-deliverable" />;
+      }}
+    </QueryView>
+  );
+}

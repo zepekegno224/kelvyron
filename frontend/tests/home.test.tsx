@@ -56,7 +56,8 @@ describe('Home page', () => {
   it('reads as sentences, highest risk first, with section tabs and progress cues', async () => {
     const user = userEvent.setup();
     renderApp(new DemoRuntimeAdapter(), '/');
-    expect(await screen.findByTestId('home-summary')).toHaveTextContent(/^3 requests need your decision; 3 workflows are in progress/);
+    // Phase 6: the demo gained one objective-delivery run (11 tasks, 7 completed, 2 running; 2 decided approvals; 3 deliverables).
+    expect(await screen.findByTestId('home-summary')).toHaveTextContent(/^3 requests need your decision; 4 workflows are in progress/);
     const items = within(screen.getByRole('list', { name: 'Requests waiting for a decision' })).getAllByRole('listitem');
     expect(items[0]).toHaveTextContent(/fs\.delete.*deletes data and usually cannot be undone \(high risk\)/);
     const tabs = within(screen.getByRole('tablist', { name: 'Home sections' })).getAllByRole('tab');

@@ -12,6 +12,7 @@ import { StatusIcon } from './TicketList';
 import { ticketKey } from './ticket';
 import { visibleText } from '../../utils/visible';
 import { TaskRunControl } from './TaskRun';
+import { DeliverableReader, latestDeliverable } from '../shared/DeliverableReader';
 
 const LINK = 'text-primary hover:underline';
 // Only shown when connected to an older runtime that still reports these gaps.
@@ -147,12 +148,19 @@ export function TaskInsight({ taskId, onSelect, hideRun = false, showDescription
   const people = ex.reasons.filter((r) => r.needsPerson);
   const due = dueInfo(t.dueAt, t.status === 'COMPLETED' || t.status === 'CANCELLED');
   const iv = detail.intervention;
+  const result = latestDeliverable(detail.deliverables);
   return (
     <div className="space-y-6" data-testid="task-insight">
       {showDescription && <TaskDescription objective={t.objective} expectedOutputs={t.expectedOutputs} files={t.files} />}
       {!hideRun && (detail.startability || (adapter.mode === 'live' && (t.status === 'READY' || t.status === 'BLOCKED'))) && (
         <Block title={t.status === 'RUNNING' ? 'Run (in progress)' : 'Run'} id="run-h">
           <TaskRunControl detail={detail} onSelect={onSelect} />
+        </Block>
+      )}
+
+      {result && (
+        <Block title="Latest result" id="result-h">
+          <DeliverableReader key={`${result.id}@${result.version}`} id={result.id} version={result.version} name={result.name} testId="task-result" />
         </Block>
       )}
 

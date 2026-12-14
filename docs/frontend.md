@@ -76,11 +76,11 @@ The task drawer (`TaskInsight`) opens with a Run block (`src/components/tasks/Ta
 
 ## Navigation
 
-The sidebar has 15 entries in four groups (Sign in and Mission console are routed pages without an entry) (`src/app/navigation.ts`):
+The sidebar has 16 entries in four groups (Sign in and Mission console are routed pages without an entry) (`src/app/navigation.ts`):
 
 | Group | Entries |
 | --- | --- |
-| Pilot | Home, Control center |
+| Pilot | Home, Objectives, Control center |
 | Manage | Projects, Workflows, Tasks, Agents |
 | Govern | Approvals, Security, Activity, Audit, Decisions, Policies |
 | System | Providers, Usage, Settings |
@@ -97,6 +97,18 @@ Workflows (`/workflows`): the paged list of runs with search and status filter; 
 | `/workflows/:runId` | Run page (invalid id: `/workflows`) |
 | `/workflows?run=ID` | Redirects to `/workflows/ID` (invalid id: the list) |
 | `/control?facet=process&run=ID` | The same run in the control room |
+
+Objectives (`/objectives`, `src/pages/ObjectivePage.tsx`, logic in `src/utils/objective.ts`) is where to follow what you asked for. The list shows each run with its objective, a dot per phase and what it needs now; those waiting for a person come first and finished ones are folded under "Finished". One objective (`/objectives/:runId`, also reached with "Objective view" on the run page) shows, top to bottom:
+
+- the objective as written, the run's status and links to the run page and the Control center;
+- Now: the one thing that matters, most urgent first. A decision to take (which gate, the text to read before deciding, such as the plan or the proposed task list, and the decision itself with its passkey step), a result to review, a failure, a paused autopilot, what Bootstrap is working on, or that it is delivered. The equivalent terminal command is given when a person acts;
+- the autopilot of the run (the same control as on the run page);
+- the journey: Understand, Plan, Tasks, Work, Acceptance for an objective-delivery run (any other workflow shows its own stages), each done, in progress, waiting for you, failed or not started. A phase opens its steps, who approved its gate and what the AI wrote;
+- the work: the tasks created from the approved list, with their description, agent, what they start after and their result.
+
+A task named on this page opens in a side panel on the same page (`?task=` in the address, the same panel as on Tasks), with its description, its latest result and the rest of its detail, instead of leaving the page.
+
+What an agent or the AI wrote is laid out for reading (`src/components/shared/RichText.tsx`, used through `DeliverableReader.tsx`): Markdown headings, paragraphs, lists, tables, quotes and code, and JSON as labelled fields and lists. A "Raw text" switch shows the text exactly as stored. Everything is rendered as text nodes: markup in the content is never interpreted and only http(s) links are clickable. The same reader shows the latest result first in a task's detail, and the content of a deliverable in the Control center.
 
 Govern, besides Approvals, Security and Activity, holds three read-only pages (phase 5, `src/pages/AuditPage.tsx`, `DecisionsPage.tsx`, `PoliciesPage.tsx`; endpoints in docs/frontend-api-contract.md, "Visible governance"):
 

@@ -91,10 +91,11 @@ describe('Tasks as tickets', () => {
     renderApp(new DemoRuntimeAdapter(), '/tasks');
     await screen.findByRole('region', { name: 'Tasks' });
     // Chip counts are the server's complete totals (demo: 5 live plus generated archive tasks).
-    await user.click(screen.getByRole('button', { name: /^Completed 129$/ }));
+    // Phase 6: the demo gained one objective-delivery run (11 tasks, 7 completed, 2 running; 2 decided approvals; 3 deliverables).
+    await user.click(screen.getByRole('button', { name: /^Completed 136$/ }));
     // The status filter runs on the server: the first page holds 50 completed tasks.
     await waitFor(() => expect(screen.getByRole('list', { name: 'Completed tasks' }).children).toHaveLength(50));
-    expect(screen.getByTestId('page-status')).toHaveTextContent('Showing 50 of 129 tasks');
+    expect(screen.getByTestId('page-status')).toHaveTextContent('Showing 50 of 136 tasks');
   });
 });
 
@@ -125,7 +126,7 @@ describe('Tasks keyboard and URL', () => {
     expect(screen.getByRole('button', { name: /^All \d+$/ }).textContent).not.toBe(`All ${demoTasks.length}`);
     expect(await screen.findByText(/of 50 loaded match/)).toBeInTheDocument();
     // The search covers only the loaded tasks and says so, with a way to load the rest.
-    expect(screen.getByTestId('search-scope')).toHaveTextContent('Searching the 50 loaded tasks of 155, not all of them.');
+    expect(screen.getByTestId('search-scope')).toHaveTextContent('Searching the 50 loaded tasks of 166, not all of them.');
   });
 
   it('goes back to the ticket a dependency was opened from', async () => {

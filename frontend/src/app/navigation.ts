@@ -1,5 +1,5 @@
 import {
-  Activity, BookMarked, Bot, Coins, FolderKanban, GitBranch, Home, ListChecks, LogIn, Radar, Scale, ScrollText, Server, Settings, ShieldCheck, Stamp, TerminalSquare,
+  Activity, BookMarked, Bot, Coins, FolderKanban, GitBranch, Home, ListChecks, LogIn, Radar, Scale, ScrollText, Server, Settings, ShieldCheck, Stamp, Target, TerminalSquare,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -11,6 +11,7 @@ export const NAV_GROUPS: NavGroup[] = ['Pilot', 'Manage', 'Govern', 'System'];
 
 export const NAV_ITEMS: NavItem[] = [
   { path: '/', label: 'Home', icon: Home, description: 'What needs you now, where things stand and runtime health', group: 'Pilot' },
+  { path: '/objectives', label: 'Objectives', icon: Target, description: 'What you asked for, where it stands and what it needs from you, step by step', group: 'Pilot' },
   { path: '/control', label: 'Control center', icon: Radar, description: 'One page from plan to result: process, dependencies, execution and deliverables', group: 'Pilot', ownTitle: true, layout: 'room' },
   { path: '/projects', label: 'Projects', icon: FolderKanban, description: 'Workspaces managed by the runtime', group: 'Manage' },
   { path: '/workflows', label: 'Workflows', icon: GitBranch, description: 'All workflow runs, searchable, each with its full run page', group: 'Manage' },

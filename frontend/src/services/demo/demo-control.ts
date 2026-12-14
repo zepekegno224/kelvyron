@@ -121,6 +121,9 @@ const CONTENT: Record<string, string> = {
   'dlv-plan-2@1': '# Implementation plan v1\n\nFiles to change:\n- src/export/invoices.ts\n- src/export/csv.ts\n\nTest strategy: unit tests for the CSV writer.',
   'dlv-discovery-1@1': '# Discovery report\n\nStack: Node 22, TypeScript, Fastify, SQLite.\nRisks: the legacy export module has no tests. <script>alert(1)</script> appears here only as text.',
   'dlv-idea-1@1': '# Idea brief\n\nA scheduling assistant for small B2B service teams. Evidence level: hypothesis.',
+  'dlv-od-plan@1': '# Plan\n\nGoal: a 3 to 5 page market study for a gym booking app in Abidjan, ending with a go or no-go.\n\n1. Market size: how many people pay for a gym, and how much per month (growth-manager).\n2. Competitors: five gyms or booking apps, offer and prices (business-developer).\n3. Segments: three customer segments with willingness to pay (product-owner).\n4. Recommendation: combine the findings, go or no-go with reasons (ceo).\n\nAssumptions: public sources only, no paid survey. Open question: include Grand-Bassam?',
+  'dlv-od-breakdown@1': '# Task breakdown\n\n- market-size (research, growth-manager): market size with sources.\n- competitors (research, business-developer): five competitors in one table.\n- segments (analysis, product-owner), after market-size: three segments.\n- recommendation (document, ceo), after competitors and segments: the study and the go or no-go.',
+  'dlv-od-market@1': '# Market size\n\nAbidjan: about 6.3 million inhabitants (2021 census, INS).\nServiceable market: 18 to 45 year olds in the five central communes, about 1.1 million (assumption: INS age pyramid).\nObtainable in year one: 2 500 paying users at 15 000 CFA francs per month (assumption, to verify with the competitor prices).',
 };
 
 export function demoContent(d: DeliverableRecord, version: number): DeliverableContent {

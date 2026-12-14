@@ -105,12 +105,13 @@ describe('Load more flow', () => {
     const user = userEvent.setup();
     renderApp(new DemoRuntimeAdapter(), '/workflows');
     const status = await screen.findByTestId('page-status');
-    expect(status).toHaveTextContent('Showing 50 of 67 workflow runs');
+    // Phase 6: the demo gained one objective-delivery run (11 tasks, 7 completed, 2 running; 2 decided approvals; 3 deliverables).
+    expect(status).toHaveTextContent('Showing 50 of 68 workflow runs');
     expect(status).toHaveAttribute('aria-live', 'polite');
-    const more = screen.getByRole('button', { name: /Load more \(17 left\)/ });
+    const more = screen.getByRole('button', { name: /Load more \(18 left\)/ });
     more.focus();
     await user.keyboard('{Enter}');
-    await waitFor(() => expect(screen.getByTestId('page-status')).toHaveTextContent('Showing 67 of 67 workflow runs'));
+    await waitFor(() => expect(screen.getByTestId('page-status')).toHaveTextContent('Showing 68 of 68 workflow runs'));
     expect(screen.queryByRole('button', { name: /Load more/ })).toBeNull();
   });
   it('Activity and Approvals history page too', async () => {
@@ -122,17 +123,18 @@ describe('Load more flow', () => {
     renderApp(new DemoRuntimeAdapter(), '/tasks?status=COMPLETED');
     await screen.findByRole('region', { name: 'Tasks' });
     await user.click(screen.getByRole('button', { name: /^Load all/ }));
-    await waitFor(() => expect(screen.getByTestId('page-status')).toHaveTextContent('Showing 129 of 129 tasks'));
+    await waitFor(() => expect(screen.getByTestId('page-status')).toHaveTextContent('Showing 136 of 136 tasks'));
     const rows = [...document.querySelectorAll<HTMLElement>('[data-ticket-row]')];
-    expect(rows).toHaveLength(129);
+    // Phase 6: the demo gained one objective-delivery run (11 tasks, 7 completed, 2 running; 2 decided approvals; 3 deliverables).
+    expect(rows).toHaveLength(136);
     expect(rows.filter((r) => r.tabIndex === 0)).toHaveLength(1);
     rows[100].focus();
     await user.keyboard('{End}');
-    expect(rows[128]).toHaveFocus();
+    expect(rows[135]).toHaveFocus();
   });
   it('the approvals page lists pending approvals from the attention summary', async () => {
     renderApp(new DemoRuntimeAdapter(), '/approvals');
     expect(await screen.findByRole('heading', { name: /Pending 3/ })).toBeInTheDocument();
-    expect(await screen.findByText(/Showing 50 of 75 decided approvals/)).toBeInTheDocument();
+    expect(await screen.findByText(/Showing 50 of 77 decided approvals/)).toBeInTheDocument();
   });
 });

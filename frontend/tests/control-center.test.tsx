@@ -202,7 +202,11 @@ describe('Control center facets over the live endpoints', () => {
     const summary = screen.getByRole('region', { name: 'Deliverables summary' });
     expect(await within(summary).findByText('1 deliverable produced.')).toBeInTheDocument();
     const content = await screen.findByTestId('deliverable-content');
-    expect(content).toHaveTextContent('# Live plan v2');
+    // Phase 7: the content is laid out for reading (the Markdown heading becomes a heading); the
+    // raw text, with its "#", is one click away.
+    expect(within(content).getByRole('heading', { name: 'Live plan v2' })).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Raw text' }));
+    expect(screen.getByTestId('deliverable-content')).toHaveTextContent('# Live plan v2');
     expect(content.querySelector('script')).toBeNull();
     expect(screen.getByRole('list', { name: 'Versions, newest first' }).children).toHaveLength(2);
     expect(screen.queryByTestId('backend-gap')).toBeNull();
@@ -399,9 +403,10 @@ describe('Control center: one page, four facets (demo)', () => {
     await user.click(screen.getByRole('button', { name: 'Deliverables index' }));
     const panel = within(screen.getByRole('complementary', { name: 'Deliverables index' }));
     await panel.findByRole('list', { name: 'Deliverables' });
-    expect(panel.getByTestId('page-status')).toHaveTextContent('Showing 50 of 93 deliverables');
+    // Phase 6: the demo gained one objective-delivery run (11 tasks, 7 completed, 2 running; 2 decided approvals; 3 deliverables).
+    expect(panel.getByTestId('page-status')).toHaveTextContent('Showing 50 of 96 deliverables');
     await user.click(panel.getByRole('button', { name: /Load more/ }));
-    await waitFor(() => expect(panel.getByTestId('page-status')).toHaveTextContent('Showing 93 of 93 deliverables'));
+    await waitFor(() => expect(panel.getByTestId('page-status')).toHaveTextContent('Showing 96 of 96 deliverables'));
   });
 
   it('ignores an unknown facet and invalid ids in the address', async () => {

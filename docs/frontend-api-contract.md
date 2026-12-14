@@ -63,7 +63,7 @@ List endpoints (`/projects`, `/tasks`, `/workflow-runs`, `/agents`, `/approvals`
 | GET /projects | Project[] | state manager, discovery classifier |
 | GET /agents | Agent[] | runtime/agents registry plus task assignments |
 | GET /tasks | Task[] | task engine (task.schema.json plus `projectId`) |
-| GET /workflow-runs | WorkflowRun[] | workflow engine runs, stages derived from definitions |
+| GET /workflow-runs | WorkflowRun[] | workflow engine runs, stages derived from definitions; `objective` is what the person asked for (`bootstrap plan "objective"`, at most 2000 characters, paths under the home directory shown from ~), or the definition's description when none was given |
 | GET /providers | Provider[] | provider list and last provider check, without secrets. `checkedAt` is the time of the last `bootstrap provider check` (null: never checked, the status then stays `UNKNOWN` and the interface says "Not checked"). `lastSuccessAt` and `lastFailureAt` are the last recorded call or mission per outcome, from the usage ledger: history only, they never change `availability` or `auth` |
 | GET /approvals | Approval[] | approval engine (approval.schema.json plus `taskId`, `context`, `auditRef`, `decidedBy`) |
 | GET /security/report | SecurityReport | sandbox self-test, doctor, audit verify |
@@ -319,6 +319,8 @@ See docs/autopilot.md for the behavior. In short:
 ### Steps created during a run
 
 A run of the `objective-delivery` workflow creates tasks once a person approved its task list (docs/objective-delivery.md). `GET /workflow-runs` items list them in `stages` after the steps of the definition, with keys `work:<key>`, their `dependsOn` (keys of other created stages) and their agents, then the `delivery-acceptance` gate. Every decision gate stage carries `gate` (its name); its approval has the target `gate:<runId>:<gate>`.
+
+The Objectives page (`/objectives/:runId`) reads these stages as five phases: Understand (`clarify`), Plan (`plan`, `plan-approval`), Tasks (`breakdown`, `breakdown-approval`, `create-tasks`), Work (`work:*`) and Acceptance (`delivery-acceptance`). What the AI wrote at each step is the latest deliverable of its task (`GET /tasks/{id}`, then `GET /deliverables/{id}/versions/{n}/content`).
 
 ### Provider configuration
 

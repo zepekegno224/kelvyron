@@ -118,6 +118,20 @@ export interface DecisionBinding {
   reason: string;
 }
 
+/** What one passkey signs to approve several requests at once (phase 7): the exact list, one grant. */
+export interface BatchDecisionBinding {
+  v: 1;
+  kind: string;
+  rpId: string;
+  nonce: string;
+  issuedAt: string;
+  notAfter: string;
+  decision: 'APPROVE';
+  approvals: DecisionBinding['approval'][];
+  grant: { expiresInMinutes: number; maxUses: number };
+  reason: string;
+}
+
 /** Result of POST /tasks/{id}/run and /missions/{id}/messages. */
 export interface MissionActionResult {
   status: string;
@@ -334,6 +348,8 @@ export interface WorkflowRun {
   blockers: string[];
   startedAt: string | null;
   updatedAt: string;
+  /** What the person asked for (bootstrap plan "objective"); null from an older runtime. */
+  objective?: string | null;
   /**
    * A chain started from the web ("Run the workflow", or resumed after a web approval) still running
    * in the server: each finished task starts the ready ones after it. Null when none (a chain run

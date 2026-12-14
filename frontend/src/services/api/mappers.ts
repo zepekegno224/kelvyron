@@ -269,6 +269,7 @@ export function mapWorkflowRun(raw: unknown): WorkflowRun {
     blockers: strList(r.blockers).map(visibleText), startedAt: strOrNull(r.startedAt), updatedAt: str(r.updatedAt),
     chain: mapChain(r.chain),
     autopilot: mapRunAutopilot(r.autopilot),
+    objective: typeof r.objective === 'string' && r.objective.trim() ? visibleText(r.objective).slice(0, 2000) : null,
   };
 }
 

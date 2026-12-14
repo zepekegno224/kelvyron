@@ -117,6 +117,8 @@ test('plan, task list approval, creation, automatic execution and final acceptan
       assert.equal(draft.status, 'COMPLETED');
       assert.equal(item.stages.at(-1).gate, 'delivery-acceptance');
       assert.equal(item.status, 'COMPLETED');
+      // The objective the person gave is part of the run view (the "Objective" page shows it).
+      assert.equal(item.objective, 'Write an onboarding guide');
     } finally { await new Promise((ok) => srv.close(ok)); }
   } finally { pilot.close(); t.cleanup(); }
 });

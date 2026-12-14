@@ -7,6 +7,7 @@ import { StatusBadge } from '../../shared/StatusBadge';
 import { EmptyState, ErrorState, Loading } from '../../shared/states';
 import { GapNotice, QueryView, LINK } from '../ui';
 import { useAdapterQuery } from '../useQuery';
+import { RichText } from '../../shared/RichText';
 import { traceHref, useTrace, type Trace } from '../trace';
 import { isBackendGap } from '../../../services/api/errors';
 import { dateTime, matches, relativeTime } from '../../../utils/format';
@@ -226,14 +227,20 @@ function OriginStep({ label, value, to, current }: { label: string; value: strin
 
 function ContentView({ id, version }: { id: string; version: number }) {
   const c = useAdapterQuery(`content:${id}@${version}`, (a) => a.getDeliverableContent(id, version));
+  const [raw, setRaw] = useState(false);
   return (
     <section aria-labelledby="cr-content-h">
-      <h3 id="cr-content-h" className="mb-1.5 text-[13px] font-semibold">Content of version {version} {c.status === 'success' && <span className="font-normal text-muted">{c.data.contentType}</span>}</h3>
+      <div className="mb-1.5 flex flex-wrap items-center gap-2">
+        <h3 id="cr-content-h" className="text-[13px] font-semibold">Content of version {version} {c.status === 'success' && <span className="font-normal text-muted">{c.data.contentType}</span>}</h3>
+        <button type="button" onClick={() => setRaw((v) => !v)} aria-pressed={raw} className="ml-auto rounded px-1.5 py-0.5 text-xs font-medium text-muted hover:bg-surface-3 hover:text-text">{raw ? 'Formatted' : 'Raw text'}</button>
+      </div>
       <QueryView q={c} label="Loading the content">
         {(x) => (
-          <div className="rounded-md border border-border bg-[#050810]">
-            {/* Shown as text: markup in a deliverable is never interpreted. */}
-            <pre data-testid="deliverable-content" tabIndex={0} className="max-h-[420px] overflow-auto whitespace-pre-wrap break-words p-3 font-mono text-[12px] leading-relaxed text-text">{x.text}</pre>
+          <div className="rounded-md border border-border bg-surface-2">
+            {/* Laid out for reading (RichText) or raw: markup in a deliverable is never interpreted. */}
+            <div data-testid="deliverable-content" tabIndex={0} className="max-h-[480px] overflow-auto p-3.5">
+              {raw ? <pre className="whitespace-pre-wrap break-words font-mono text-[12px] leading-relaxed text-text">{x.text}</pre> : <RichText text={x.text} />}
+            </div>
             {x.truncated && <p className="px-3 pb-2 text-xs text-warning">Only the beginning is shown: the runtime truncated this content.</p>}
           </div>
         )}

@@ -81,6 +81,25 @@ export const demoTasks: Task[] = [
   task({ id: 'task-ops-runbook', title: 'Draft incident runbook', type: 'documentation', mode: 'GENERIC_MODE', projectId: 'ops-handbook', status: 'BLOCKED', blockedReason: 'dependencies', priority: 40, assignedAgent: 'operations-manager', expectedOutputs: ['runbook draft'], dependencies: ['task-ops-index-v0'] }),
 ];
 
+// One objective delivered end to end (workflow objective-delivery): the six fixed steps, then the
+// tasks created from the approved breakdown (work:*), then the final human acceptance.
+export const DEMO_OBJECTIVE = 'Write a market study for a gym booking app in Abidjan: market size, five competitors with their prices, three customer segments and a go or no-go recommendation, sources cited.';
+const OD = 'run-od-0003';
+const odStep = (id: string, title: string, type: string, status: TaskStatus, ago: number, extra: Partial<Task> = {}) => task({ id, title, type, status, projectId: 'launch-lab', workflowRunId: OD, createdAt: at(ago), updatedAt: at(Math.max(1, ago - 10)), ...extra });
+demoTasks.push(
+  odStep('task-od-clarify', 'Clarify objective, scope and constraints', 'analysis', 'COMPLETED', 120, { assignedAgent: 'project-manager', objective: 'Restate the objective, list the scope, constraints and open questions.' }),
+  odStep('task-od-plan', 'Decompose the objective into a task plan', 'planning', 'COMPLETED', 110, { assignedAgent: 'project-manager', dependencies: ['task-od-clarify'], objective: 'Write the plan: the steps, who does each, what each produces and how it is checked.' }),
+  odStep('task-od-plan-approval', 'Human approval of the plan', 'gate', 'COMPLETED', 100, { dependencies: ['task-od-plan'], objective: 'A person approves the plan before it is broken down into tasks.' }),
+  odStep('task-od-breakdown', 'Break the approved plan into executable tasks', 'breakdown', 'COMPLETED', 90, { assignedAgent: 'project-manager', dependencies: ['task-od-plan-approval'], objective: 'Turn the approved plan into at most 12 tasks with descriptions, acceptance criteria and dependencies.' }),
+  odStep('task-od-breakdown-approval', 'Human approval of the task list', 'gate', 'COMPLETED', 80, { dependencies: ['task-od-breakdown'], objective: 'A person approves the list of tasks that will be created.' }),
+  odStep('task-od-create', 'Create the approved tasks', 'materialize', 'COMPLETED', 70, { dependencies: ['task-od-breakdown-approval'], objective: 'Create the approved tasks and the final acceptance step.' }),
+  odStep('task-od-w-market', 'Estimate the market size', 'research', 'COMPLETED', 65, { assignedAgent: 'growth-manager', dependencies: ['task-od-create'], objective: 'Estimate how many people in Abidjan pay for a gym and how much they spend per month, with sources and stated assumptions.', acceptanceCriteria: ['Total, serviceable and obtainable market with figures', 'Every figure has a source or a stated assumption'], expectedOutputs: ['market size note'] }),
+  odStep('task-od-w-competitors', 'Compare five competitors', 'research', 'RUNNING', 40, { assignedAgent: 'business-developer', dependencies: ['task-od-create'], objective: 'Find five gyms or booking apps in Abidjan and compare their offer, prices and booking options in one table.', acceptanceCriteria: ['Five competitors in one table', 'Prices in CFA francs with the date seen'], expectedOutputs: ['competitor table'] }),
+  odStep('task-od-w-segments', 'Describe three customer segments', 'analysis', 'RUNNING', 30, { assignedAgent: 'product-owner', dependencies: ['task-od-w-market'], objective: 'Describe three customer segments: who they are, what they need, what they would pay and how to reach them.', acceptanceCriteria: ['Three segments', 'Willingness to pay for each'], expectedOutputs: ['segments note'] }),
+  odStep('task-od-w-reco', 'Write the go or no-go recommendation', 'document', 'BLOCKED', 20, { assignedAgent: 'ceo', blockedReason: 'dependencies', dependencies: ['task-od-w-competitors', 'task-od-w-segments'], objective: 'Combine the market, competitor and segment findings into a 3 to 5 page study ending with a go or no-go recommendation and its reasons.', acceptanceCriteria: ['3 to 5 pages', 'A clear go or no-go with reasons', 'Sources listed'], expectedOutputs: ['market study'] }),
+  odStep('task-od-acceptance', 'Human acceptance of the delivered work', 'gate', 'BLOCKED', 20, { blockedReason: 'dependencies', dependencies: ['task-od-w-reco'], objective: 'A person accepts the delivered study, or sends it back.' }),
+);
+
 export const demoWorkflowRuns: WorkflowRun[] = [
   {
     id: 'run-sd-0142', workflowId: 'software-delivery', name: 'Software delivery', projectId: 'billing-api', status: 'RUNNING', progress: 0.5, currentStage: 'implement',
@@ -123,6 +142,26 @@ export const demoWorkflowRuns: WorkflowRun[] = [
     blockers: ['Codex execution is not supported in the sandbox on this host. Reassign the review to another execution provider.'],
     startedAt: at(90), updatedAt: at(48),
     autopilot: { enabled: false, by: 'autopilot', since: at(90), budgetUsd: 5, pausedReason: 'No progress after 3 attempts in a row (3 FAILED). Look at the blocked or failed task, fix the cause, then turn the autopilot on again.', pausedAt: at(50), spentUsd: 2.1, uncostedCalls: 0 },
+  },
+  {
+    id: OD, workflowId: 'objective-delivery', name: 'Objective delivery', projectId: 'launch-lab', status: 'RUNNING', progress: 7 / 11, currentStage: 'work:competitors',
+    objective: DEMO_OBJECTIVE,
+    stages: [
+      { key: 'clarify', title: 'Clarify objective, scope and constraints', kind: 'SEQUENTIAL', status: 'COMPLETED', taskIds: ['task-od-clarify'], agents: ['project-manager'], dependsOn: [] },
+      { key: 'plan', title: 'Decompose the objective into a task plan', kind: 'SEQUENTIAL', status: 'COMPLETED', taskIds: ['task-od-plan'], agents: ['project-manager'], dependsOn: ['clarify'] },
+      { key: 'plan-approval', title: 'Human approval of the plan', kind: 'SEQUENTIAL', status: 'COMPLETED', taskIds: ['task-od-plan-approval'], agents: [], dependsOn: ['plan'], gate: 'plan-approval' },
+      { key: 'breakdown', title: 'Break the approved plan into executable tasks', kind: 'SEQUENTIAL', status: 'COMPLETED', taskIds: ['task-od-breakdown'], agents: ['project-manager'], dependsOn: ['plan', 'plan-approval'] },
+      { key: 'breakdown-approval', title: 'Human approval of the task list', kind: 'SEQUENTIAL', status: 'COMPLETED', taskIds: ['task-od-breakdown-approval'], agents: [], dependsOn: ['breakdown'], gate: 'breakdown-approval' },
+      { key: 'create-tasks', title: 'Create the approved tasks', kind: 'SEQUENTIAL', status: 'COMPLETED', taskIds: ['task-od-create'], agents: [], dependsOn: ['breakdown-approval'] },
+      { key: 'work:market-size', title: 'Estimate the market size', kind: 'SEQUENTIAL', status: 'COMPLETED', taskIds: ['task-od-w-market'], agents: ['growth-manager'], dependsOn: [] },
+      { key: 'work:competitors', title: 'Compare five competitors', kind: 'SEQUENTIAL', status: 'RUNNING', taskIds: ['task-od-w-competitors'], agents: ['business-developer'], dependsOn: [] },
+      { key: 'work:segments', title: 'Describe three customer segments', kind: 'SEQUENTIAL', status: 'RUNNING', taskIds: ['task-od-w-segments'], agents: ['product-owner'], dependsOn: ['work:market-size'] },
+      { key: 'work:recommendation', title: 'Write the go or no-go recommendation', kind: 'SEQUENTIAL', status: 'BLOCKED', taskIds: ['task-od-w-reco'], agents: ['ceo'], dependsOn: ['work:competitors', 'work:segments'] },
+      { key: 'delivery-acceptance', title: 'Human acceptance of the delivered work', kind: 'SEQUENTIAL', status: 'BLOCKED', taskIds: ['task-od-acceptance'], agents: [], dependsOn: ['work:recommendation'], gate: 'delivery-acceptance' },
+    ],
+    validation: [], blockers: [], startedAt: at(120), updatedAt: at(3),
+    chain: { active: true, startedAt: at(8), trigger: 'autopilot' },
+    autopilot: { enabled: true, by: 'human', since: at(120), budgetUsd: 3, pausedReason: null, pausedAt: null, spentUsd: 0.61, uncostedCalls: 0 },
   },
 ];
 
@@ -176,6 +215,8 @@ export const demoApprovals: Approval[] = [
   { id: 'apr-55aa10', status: 'APPROVED', action: 'plan.approve', class: 'LOCAL_WRITE', target: 'implementation-plan-approval', environment: 'billing-api', scope: 'workflow gate run-sd-0142', requestedBy: 'orchestrator', requestedAt: at(150), expiresAt: null, taskId: 'task-sd-plan', context: null, auditRef: 'audit#1790', decidedBy: 'human (cli)' },
   { id: 'apr-0e7731', status: 'REJECTED', action: 'net.fetch', class: 'EXTERNAL', target: 'https://example.com/pricing', environment: 'launch-lab', scope: 'one GET request', requestedBy: 'growth-manager', requestedAt: at(400), expiresAt: null, taskId: null, context: 'Fetch competitor pricing page.', auditRef: 'audit#1702', decidedBy: 'human (cli)' },
   { id: 'apr-9d2f66', status: 'EXPIRED', action: 'git.push', class: 'EXTERNAL', target: 'origin/docs/runbook', environment: 'ops-handbook', scope: 'single push', requestedBy: 'content-writer', requestedAt: at(60 * 27), expiresAt: at(60 * 26), taskId: 'task-ops-index', context: null, auditRef: 'audit#1650', decidedBy: null },
+  { id: 'apr-od-plan', status: 'CONSUMED', action: 'decision.approve', class: 'SENSITIVE', target: 'gate:run-od-0003:plan-approval', environment: 'local', scope: 'Human approval of the plan', requestedBy: 'orchestrator', requestedAt: at(104), expiresAt: null, taskId: 'task-od-plan-approval', context: 'Decision gate: Human approval of the plan', auditRef: 'audit#1901', decidedBy: 'operator' },
+  { id: 'apr-od-breakdown', status: 'CONSUMED', action: 'decision.approve', class: 'SENSITIVE', target: 'gate:run-od-0003:breakdown-approval', environment: 'local', scope: 'Human approval of the task list', requestedBy: 'orchestrator', requestedAt: at(84), expiresAt: null, taskId: 'task-od-breakdown-approval', context: 'Decision gate: Human approval of the task list. Approving creates 4 tasks that then run by themselves: market-size (research); competitors (research); segments (analysis) after market-size; recommendation (document) after competitors, segments.', auditRef: 'audit#1912', decidedBy: 'operator' },
 ].map((a) => ({ decidedBy: null, integrity: 'VALID', ...a }) as Approval);
 
 export const demoSecurityReport: SecurityReport = {
@@ -282,6 +323,9 @@ export const demoDeliverables: (Deliverable & { taskId: string })[] = [
   { id: 'dlv-discovery-1', taskId: 'task-sd-discover', name: 'Discovery report', version: 1, status: 'VALIDATED', producedBy: 'tech-lead', createdAt: at(200) },
   { id: 'dlv-plan-2', taskId: 'task-sd-plan', name: 'Implementation plan', version: 2, status: 'VALIDATED', producedBy: 'tech-lead', createdAt: at(150) },
   { id: 'dlv-idea-1', taskId: 'task-sl-idea', name: 'Idea brief', version: 1, status: 'DRAFT', producedBy: 'ceo', createdAt: at(30) },
+  { id: 'dlv-od-plan', taskId: 'task-od-plan', name: 'Plan', version: 1, status: 'VALIDATED', producedBy: 'project-manager', createdAt: at(105) },
+  { id: 'dlv-od-breakdown', taskId: 'task-od-breakdown', name: 'Task breakdown', version: 1, status: 'VALIDATED', producedBy: 'project-manager', createdAt: at(86) },
+  { id: 'dlv-od-market', taskId: 'task-od-w-market', name: 'Market size note', version: 1, status: 'VALIDATED', producedBy: 'growth-manager', createdAt: at(56) },
 ];
 
 // Usage (cycle 2.15). Demonstration figures, fictional like every demo record; "not reported" (null)

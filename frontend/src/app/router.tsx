@@ -17,6 +17,7 @@ import { LoginPage } from '../pages/LoginPage';
 import { MissionConsolePage } from '../pages/MissionConsolePage';
 import { UsagePage } from '../pages/UsagePage';
 import { AuditPage } from '../pages/AuditPage';
+import { ObjectivePage, ObjectivesPage } from '../pages/ObjectivePage';
 import { DecisionsPage } from '../pages/DecisionsPage';
 import { PoliciesPage } from '../pages/PoliciesPage';
 import { RouteErrorBoundary } from '../components/shared/ErrorBoundary';
@@ -51,6 +52,8 @@ export const routes: RouteObject[] = [
     element: <AppShell />,
     children: [
       { index: true, element: <HomePage /> },
+      { path: 'objectives', element: <ObjectivesPage /> },
+      { path: 'objectives/:runId', element: <RouteErrorBoundary label="Objective"><ObjectivePage /></RouteErrorBoundary> },
       { path: 'control', element: <RouteErrorBoundary label="Control center"><ControlCenterPage /></RouteErrorBoundary> },
       { path: 'projects', element: <ProjectsPage /> },
       { path: 'workflows', element: <WorkflowsPage /> },

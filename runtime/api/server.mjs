@@ -175,6 +175,8 @@ function runView(rt, all, run) {
   const done = list.filter((t) => t.status === 'COMPLETED' || t.status === 'CANCELLED').length;
   return {
     id: run.id, workflowId: run.workflowId, name: def?.name ?? run.workflowId, projectId: rt.paths.projectId,
+    // What the person asked for ("bootstrap plan OBJECTIVE"); the definition's description when none was given.
+    objective: typeof run.objective === 'string' && run.objective.trim() ? homeless(run.objective.slice(0, 2000)) : null,
     status: runStatus(run, list), progress: list.length ? done / list.length : 0,
     currentStage: stages.find((s) => s.status !== 'COMPLETED' && s.status !== 'CANCELLED')?.key ?? null, stages,
     validation: list.filter((t) => t.validation?.status && t.validation.status !== 'UNKNOWN').map((t) => ({ rule: `task ${t.id}`, status: ['PASS', 'FAIL', 'SKIP'].includes(t.validation.status) ? t.validation.status : 'UNKNOWN' })),

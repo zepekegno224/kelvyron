@@ -25,7 +25,8 @@ describe('buildBrief', () => {
   it('orders decisions by risk and summarises in one sentence', () => {
     const m = full();
     expect(m.pending?.[0].class).toBe('DESTRUCTIVE');
-    expect(m.summary).toMatch(/^3 requests need your decision; 3 workflows are in progress, 2 of them stuck; 1 safety check failed\.$/);
+    // Phase 6: the demo gained one objective-delivery run (11 tasks, 7 completed, 2 running; 2 decided approvals; 3 deliverables).
+    expect(m.summary).toMatch(/^3 requests need your decision; 4 workflows are in progress, 2 of them stuck; 1 safety check failed\.$/);
   });
   it('says which part could not be read instead of reassuring', () => {
     const m = buildBrief({ approvals: demoApprovals, projects: demoProjects, runs: demoWorkflowRuns, lastVisit: null });

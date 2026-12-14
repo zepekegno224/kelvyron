@@ -1,4 +1,4 @@
-import { AlertTriangle, ArrowLeft, Radar } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Radar, Target } from 'lucide-react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { selectors, useResource } from '../hooks/useResource';
 import { Card, Field, ProgressBar } from '../components/shared/Card';
@@ -46,9 +46,14 @@ function RunPage({ runId }: { runId: string }) {
                 </div>
                 <p className="mt-1 font-mono text-[11.5px] text-faint">{run.id}<span className="mx-1.5 text-border-strong">/</span>definition {run.workflowId}</p>
               </div>
+              <div className="flex flex-wrap gap-2">
+              <Link to={`/objectives/${encodeURIComponent(run.id)}`} className="inline-flex h-9 items-center gap-2 rounded-md border border-border-strong bg-surface-2 px-3.5 text-[13px] font-medium hover:bg-surface-3">
+                <Target aria-hidden className="size-4" />Objective view
+              </Link>
               <Link to={runHref(run.id)} className="inline-flex h-9 items-center gap-2 rounded-md bg-primary-strong px-3.5 text-[13px] font-medium text-on-primary hover:opacity-90">
                 <Radar aria-hidden className="size-4" />Open in Control center
               </Link>
+              </div>
             </header>
             <RunChain run={run} />
 
