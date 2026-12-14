@@ -150,14 +150,14 @@ test('installer: --check changes nothing; invalid config and foreign files are n
 });
 
 test('installer: daemon mode is only configured when the daemon is installed; uninstall keeps the data', () => {
-  const t = setup(undefined);
+  // An existing global config: the installer writes one only when something changes (which depends on
+  // the agent CLIs present on this machine), and uninstall must keep it either way.
+  const t = setup(JSON.stringify({ configVersion: '1', custom: { keep: 1 } }));
   try {
     const r = t.run('--yes', '--no-build', '--approver', 'daemon', '--project', join(t.home, 'proj'), '--port', PORT);
     if (!existsSync(approverInstallation().publicKeyFile)) {
       assert.match(r.stdout, /approval daemon not installed/);
-      // Written only when something changed (no agent CLI on this machine: nothing to set).
-      const file = join(t.home, '.bootstrap', 'config.json');
-      const cfg = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
+      const cfg = JSON.parse(readFileSync(join(t.home, '.bootstrap', 'config.json'), 'utf8'));
       assert.notEqual(cfg.security?.approver?.mode, 'daemon', 'never points at a daemon that does not exist');
     }
     const u = t.run('--uninstall');
@@ -165,7 +165,7 @@ test('installer: daemon mode is only configured when the daemon is installed; un
     assert.ok(!existsSync(join(t.home, '.local', 'bin', 'bootstrap')));
     assert.ok(!existsSync(join(t.home, '.local', 'bin', 'kelvyron')));
     assert.ok(!existsSync(join(t.home, '.config', 'systemd', 'user', 'kelvyron-web.service')));
-    assert.ok(existsSync(join(t.home, '.bootstrap', 'config.json')), 'global config kept');
+    assert.deepEqual(JSON.parse(readFileSync(join(t.home, '.bootstrap', 'config.json'), 'utf8')).custom, { keep: 1 }, 'global config kept');
     assert.ok(existsSync(join(t.home, 'proj', '.kelvyron')), 'project kept');
   } finally { t.cleanup(); }
 });
