@@ -1,0 +1,12 @@
+{
+  "$id": "agent-state.schema.json",
+  "type": "object",
+  "required": ["id", "status", "version"],
+  "properties": {
+    "id": { "type": "string" },
+    "version": { "type": "string" },
+    "status": { "enum": ["CREATED", "REGISTERED", "AVAILABLE", "ASSIGNED", "RUNNING", "WAITING", "REVIEW", "COMPLETED", "FAILED", "DISABLED"] },
+    "activeTasks": { "type": "array", "items": { "type": "string" } },
+    "history": { "type": "array" }
+  }
+}

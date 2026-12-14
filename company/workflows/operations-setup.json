@@ -1,0 +1,39 @@
+{
+  "id": "operations-setup",
+  "name": "Operations setup",
+  "mode": "ANY",
+  "description": "Company OS operations setup workflow.",
+  "inputs": [
+    "objective"
+  ],
+  "outputs": [
+    "Operations Plan"
+  ],
+  "requiredAgents": [
+    "operations-manager"
+  ],
+  "requiredCapabilities": [],
+  "validationRules": [
+    "evidence levels are declared"
+  ],
+  "approvalGates": [],
+  "completionCriteria": [
+    "All deliverables produced and validated"
+  ],
+  "tasks": [
+    {
+      "key": "processes",
+      "title": "Define business processes, procedures and KPIs",
+      "type": "deliverable",
+      "deliverable": "Operations Plan",
+      "agent": "operations-manager",
+      "dependsOn": [],
+      "acceptanceCriteria": [
+        "Operations Plan produced with evidence levels for every claim"
+      ]
+    }
+  ],
+  "version": "1.0.0",
+  "trigger": "manual",
+  "failurePolicy": "STOP"
+}

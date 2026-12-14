@@ -1,0 +1,339 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
+// Claude Code and Codex Agent Execution Providers, tested against MOCK CLIs
+// (tests/fixtures/fake-agent-cli.mjs) that reproduce the real argument conventions and event
+// formats. These tests do not prove the real CLIs work; see tests/live/*.live.mjs for that.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync, statSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { tempDir, scriptedEnv, makeRuntime, grantAll, initRepo, REPO } from '../helpers.mjs';
+import { CAPABILITY_KEYS } from '../../runtime/adapters/agent-providers/base.mjs';
+import { normalizeClaudeEvent } from '../../runtime/adapters/agent-providers/claude-code.mjs';
+import { normalizeCodexEvent } from '../../runtime/adapters/agent-providers/codex.mjs';
+
+const FAKE = join(REPO, 'tests', 'fixtures', 'fake-agent-cli.mjs');
+const agentsCfg = (extra = {}) => ({ providers: { agents: { order: ['claude-code', 'codex'], 'claude-code': { command: process.execPath, commandArgs: [FAKE, 'claude'] }, codex: { command: process.execPath, commandArgs: [FAKE, 'codex'] }, ...extra } } });
+
+async function setup({ env = {}, agents = {}, overrides = {}, files } = {}) {
+  const t = tempDir();
+  initRepo(t.dir, files ?? { 'README.md': '# app\n', 'src/.keep': '' });
+  // The fake CLI logs its arguments outside the workspace (read-only for review missions), in a
+  // directory granted through the global-only security.sandboxExtraWritable test setting.
+  const logDir = `${t.dir}.log`; mkdirSync(logDir, { recursive: true });
+  const log = join(logDir, 'args.log');
+  const e = scriptedEnv(t.dir, [], { FAKE_ARGS_LOG: log, ...env });
+  const rt = makeRuntime(t.dir, e, { ...agentsCfg(agents), ...overrides, security: { ...(overrides.security ?? {}), sandboxExtraWritable: [logDir] } });
+  await rt.orchestrator.init({ mode: 'PROJECT_MODE' });
+  const calls = () => (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse) : []);
+  const execCalls = () => calls().filter((c) => c.argv.includes('-p') || c.argv[0] === 'exec');
+  return { ...t, rt, env: e, calls, execCalls, cleanup: () => { t.cleanup(); rmSync(logDir, { recursive: true, force: true }); } };
+}
+
+function newTask(rt, extra = {}) {
+  return rt.tasks.create({ title: 'Add feature file', objective: 'Create src/feature.txt', type: 'implementation', assignedAgent: 'senior-engineer', files: ['src/'], acceptanceCriteria: ['src/feature.txt exists'], ...extra });
+}
+
+// Runs a task, granting the agent.execute approval it asks for (stands in for the human).
+async function runApproved(rt, taskId) {
+  let o = await rt.orchestrator.runTask(taskId);
+  if (o.status === 'BLOCKED' && o.approval) { grantAll(rt); rt.tasks.unblock(taskId); o = await rt.orchestrator.runTask(taskId); }
+  return o;
+}
+
+test('detection, authentication and explicit capability declaration (no identity leaked)', async () => {
+  const s = await setup();
+  try {
+    for (const id of ['claude-code', 'codex']) {
+      const p = s.rt.agentProviders.get(id);
+      assert.equal(p.detect().available, true);
+      const a = p.authStatus();
+      assert.equal(a.authenticated, true);
+      assert.doesNotMatch(JSON.stringify(a), /someone@example\.com|org-secret-id/);
+      const caps = p.capabilities();
+      for (const k of CAPABILITY_KEYS) assert.equal(typeof caps[k]?.supported, 'boolean', `${id}.${k} declared`);
+      for (const [k, v] of Object.entries(caps)) if (!v.supported) assert.ok(v.reason, `${id}.${k} unsupported needs a reason`);
+    }
+    assert.equal(s.rt.agentProviders.get('codex').supports('costReporting'), false);
+    assert.equal(s.rt.agentProviders.get('claude-code').supports('bootstrapGuardHook'), true);
+    assert.equal(s.rt.agentProviders.get('codex').supports('bootstrapGuardHook'), false);
+  } finally { s.cleanup(); }
+  const out = await setup({ env: { FAKE_AUTH: 'out' } });
+  try {
+    assert.equal(out.rt.agentProviders.get('claude-code').authStatus().authenticated, false);
+    assert.equal(out.rt.agentProviders.get('codex').authStatus().authenticated, false);
+    assert.equal((await out.rt.agentProviders.get('codex').health()).status, 'NOT_AUTHENTICATED');
+  } finally { out.cleanup(); }
+});
+
+test('event normalization from recorded real formats', () => {
+  assert.deepEqual(normalizeClaudeEvent({ type: 'system', subtype: 'hook_started' }), null);
+  assert.equal(normalizeClaudeEvent({ type: 'system', subtype: 'init', session_id: 's', model: 'm', permissionMode: 'plan', claude_code_version: '2.1.345', apiKeySource: 'none' }).type, 'session.started');
+  const r = normalizeClaudeEvent({ type: 'result', subtype: 'success', is_error: false, session_id: 's', num_turns: 1, permission_denials: [] });
+  assert.equal(r.type, 'result'); assert.equal(r.isError, false);
+  assert.equal(normalizeCodexEvent({ type: 'thread.started', thread_id: 't' }).sessionId, 't');
+  assert.equal(normalizeCodexEvent({ type: 'item.completed', item: { id: 'i', type: 'agent_message', text: 'OK' } }).text, 'OK');
+  assert.equal(normalizeCodexEvent({ type: 'turn.completed', usage: { input_tokens: 12133, cached_input_tokens: 0, output_tokens: 5 } }).inputTokens, 12133);
+});
+
+test('Claude Code mission: authorization first, stream-json events, guard hook, usage, verification', async () => {
+  const s = await setup({ agents: { default: 'claude-code' } });
+  try {
+    const task = newTask(s.rt);
+    const first = await s.rt.orchestrator.runTask(task.id);
+    assert.equal(first.status, 'BLOCKED');
+    assert.equal(s.execCalls().length, 0, 'nothing executed before approval');
+    grantAll(s.rt); s.rt.tasks.unblock(task.id);
+    const o = await s.rt.orchestrator.runTask(task.id);
+    assert.equal(o.status, 'COMPLETED', JSON.stringify(o));
+    const call = s.execCalls()[0];
+    assert.ok(call.argv.includes('stream-json') && call.argv.includes('--verbose'));
+    assert.equal(call.argv[call.argv.indexOf('--permission-mode') + 1], 'acceptEdits');
+    assert.match(call.argv[call.argv.indexOf('--settings') + 1], /pretooluse-guard\.mjs/);
+    assert.ok(!call.argv.includes('--no-session-persistence'), 'sessions persist so they can be continued');
+    assert.equal(call.agentSession, '1'); assert.equal(call.hasClaudeCodeMarker, false);
+    const m = s.rt.missions.list().at(-1);
+    assert.equal(m.status, 'COLLECTED'); assert.equal(m.selection.source, 'default');
+    assert.match(m.sessionId, /^[0-9a-f-]{36}$/);
+    assert.equal(m.usage.inputTokens, 120); assert.equal(m.usage.costUsdReportedByProvider, 0.0123);
+    assert.ok(m.progress.events >= 4 && m.progress.tools === 1);
+    assert.deepEqual(m.verification.observedChanges, ['src/feature.txt']);
+    const ev = s.rt.missions.events(m.id);
+    assert.ok(['session.started', 'tool.started', 'tool.completed', 'message', 'result'].every((t) => ev.some((e) => e.type === t)));
+    assert.equal(statSync(join(s.rt.paths.missions, m.id, 'events.jsonl')).mode & 0o077, 0, 'mission files are private');
+    assert.equal(statSync(join(s.rt.paths.missions, m.id)).mode & 0o077, 0);
+  } finally { s.cleanup(); }
+});
+
+test('Codex mission: exec --json events, sandbox, working directory, file changes, usage', async () => {
+  const s = await setup({ agents: { default: 'codex' } });
+  try {
+    const task = newTask(s.rt);
+    const o = await runApproved(s.rt, task.id);
+    assert.equal(o.status, 'COMPLETED', JSON.stringify(o));
+    const call = s.execCalls()[0];
+    assert.equal(call.argv[0], 'exec');
+    assert.equal(call.argv[call.argv.indexOf('--sandbox') + 1], 'workspace-write');
+    assert.equal(call.argv[call.argv.indexOf('-C') + 1], s.dir);
+    assert.ok(call.argv.includes('--json') && call.argv.includes('-o') && !call.argv.includes('--ephemeral'));
+    const m = s.rt.missions.list().at(-1);
+    assert.equal(m.provider, 'codex'); assert.equal(m.usage.inputTokens, 200); assert.equal(m.usage.outputTokens, 60);
+    assert.deepEqual(m.progress.filesChanged, ['src/feature.txt']);
+    assert.ok(s.rt.missions.events(m.id).some((e) => e.type === 'tool.completed' && e.input?.command === 'ls'));
+  } finally { s.cleanup(); }
+});
+
+test('session continuation: same session, own approval, provider-specific resume syntax', async () => {
+  for (const id of ['claude-code', 'codex']) {
+    const s = await setup({ agents: { default: id } });
+    try {
+      // A task waiting for human review can be continued; a COMPLETED one cannot (M3).
+      const done = newTask(s.rt);
+      assert.equal((await runApproved(s.rt, done.id)).status, 'COMPLETED');
+      await assert.rejects(s.rt.missions.continue(s.rt.missions.list().at(-1).id, 'more'), /COMPLETED; a closed task cannot be continued/);
+      const task = newTask(s.rt, { title: 'Second feature', executionPolicy: { humanReview: true } });
+      assert.equal((await runApproved(s.rt, task.id)).status, 'REVIEW');
+      const m = s.rt.missions.list().at(-1);
+      await assert.rejects(s.rt.missions.continue(m.id, 'Also add a newline'), /agent\.execute denied/);
+      s.rt.approvals.request({ action: 'agent.execute', target: `task:${task.id}` }); grantAll(s.rt);
+      const c = await s.rt.missions.continue(m.id, 'Also add a newline');
+      assert.equal(c.status, 'COLLECTED', JSON.stringify(c.mission.history));
+      assert.equal(c.mission.parentMissionId, m.id);
+      assert.equal(c.mission.sessionId, m.sessionId, 'same agent session');
+      const call = s.execCalls().at(-1);
+      if (id === 'claude-code') assert.equal(call.argv[call.argv.indexOf('--resume') + 1], m.sessionId);
+      else { assert.deepEqual(call.argv.slice(0, 2), ['exec', 'resume']); assert.ok(call.argv.includes(m.sessionId)); assert.ok(call.argv.includes('sandbox_mode="workspace-write"')); }
+    } finally { s.cleanup(); }
+  }
+});
+
+test('error classification: auth, rate limit, crash, missing result, timeout, cancellation', async () => {
+  const cases = [['auth-error', 'AUTH', false], ['rate-limit', 'RATE_LIMIT', true], ['crash', 'AGENT_ERROR', false], ['no-result', 'INVALID_OUTPUT', false]];
+  for (const id of ['claude-code', 'codex']) {
+    for (const [mode, cls, retryable] of cases) {
+      const s = await setup({ env: { FAKE_MODE: mode }, agents: { default: id } });
+      try {
+        const task = newTask(s.rt);
+        const o = await runApproved(s.rt, task.id);
+        assert.equal(o.status, 'FAILED', `${id} ${mode}`);
+        const m = s.rt.missions.list().at(-1);
+        assert.equal(m.errorClass, cls, `${id} ${mode}: ${JSON.stringify(m.history.at(-1))}`);
+        if (mode !== 'no-result') assert.equal(m.retryable, retryable, `${id} ${mode} retryable`);
+      } finally { s.cleanup(); }
+    }
+  }
+  const s = await setup({ env: { FAKE_MODE: 'slow' }, agents: { default: 'claude-code' } });
+  try {
+    const task = newTask(s.rt, { timeoutMs: 1500 });
+    s.rt.approvals.request({ action: 'agent.execute', target: `task:${task.id}` }); grantAll(s.rt);
+    const started = Date.now();
+    const o = await s.rt.orchestrator.runTask(task.id);
+    assert.ok(Date.now() - started < 12000); assert.match(o.reason, /TIMED_OUT/);
+    const m = s.rt.missions.list().at(-1);
+    assert.equal(m.errorClass, 'TIMEOUT'); assert.ok(m.sessionId, 'session captured live before the timeout'); assert.equal(m.resumable, true);
+    const t2 = newTask(s.rt, { title: 'Second' });
+    s.rt.approvals.request({ action: 'agent.execute', target: `task:${t2.id}` }); grantAll(s.rt);
+    const running = s.rt.orchestrator.runTask(t2.id);
+    await new Promise((r) => setTimeout(r, 800));
+    const live = s.rt.missions.list().at(-1);
+    assert.equal(live.status, 'RUNNING');
+    assert.equal(s.rt.missions.cancel(live.id).status, 'CANCELLED');
+    const o2 = await running;
+    assert.equal(o2.status, 'FAILED');
+    assert.equal(s.rt.missions.list().at(-1).errorClass, 'CANCELLED');
+  } finally { s.cleanup(); }
+});
+
+test('selection: pinned provider is never silently replaced; explicit fallback is recorded', async () => {
+  // Codex pinned per task but not authenticated (FAKE_AUTH applies to both mocks, so pin with a broken command instead).
+  const s = await setup({ agents: { codex: { command: '/nonexistent/codex' } } });
+  try {
+    const task = newTask(s.rt, { executionPolicy: { provider: 'codex' } });
+    s.rt.approvals.request({ action: 'agent.execute', target: `task:${task.id}` }); grantAll(s.rt);
+    const o = await s.rt.orchestrator.runTask(task.id);
+    assert.equal(o.status, 'BLOCKED'); assert.match(o.reason, /codex \(selected by task\).*No fallback is configured/);
+    assert.equal(s.execCalls().length, 0, 'claude-code was not used instead');
+  } finally { s.cleanup(); }
+  const f = await setup({ agents: { codex: { command: '/nonexistent/codex' }, fallback: { codex: ['claude-code'] } } });
+  try {
+    const task = newTask(f.rt, { executionPolicy: { provider: 'codex' } });
+    const o = await runApproved(f.rt, task.id);
+    assert.equal(o.status, 'COMPLETED');
+    const m = f.rt.missions.list().at(-1);
+    assert.equal(m.provider, 'claude-code'); assert.equal(m.selection.fellBackFrom, 'codex'); assert.match(m.selection.fallbackReason, /not available/);
+    assert.ok(f.rt.audit.read({ type: 'mission.provider.fallback' }).length >= 1, 'fallback audited');
+  } finally { f.cleanup(); }
+});
+
+test('selection: per-agent assignment, per-task override, capability-based choice', async () => {
+  const s = await setup({ agents: { order: ['codex', 'claude-code'], assignments: { 'senior-engineer': 'codex' } } });
+  try {
+    const a = newTask(s.rt);
+    await runApproved(s.rt, a.id);
+    assert.deepEqual([s.rt.missions.list().at(-1).provider, s.rt.missions.list().at(-1).selection.source], ['codex', 'agent']);
+    const b = newTask(s.rt, { title: 'B', executionPolicy: { provider: 'claude-code' } });
+    await runApproved(s.rt, b.id);
+    assert.deepEqual([s.rt.missions.list().at(-1).provider, s.rt.missions.list().at(-1).selection.source], ['claude-code', 'task']);
+    const c = newTask(s.rt, { title: 'C', assignedAgent: null, executionPolicy: { requiredCapabilities: ['costReporting'] } });
+    await runApproved(s.rt, c.id);
+    assert.deepEqual([s.rt.missions.list().at(-1).provider, s.rt.missions.list().at(-1).selection.source], ['claude-code', 'capability'], 'codex is first in order but cannot report cost');
+  } finally { s.cleanup(); }
+});
+
+test('native permissions: bypass modes are refused unless the global security config allows them', async () => {
+  const s = await setup({ agents: { default: 'claude-code', 'claude-code': { command: process.execPath, commandArgs: [FAKE, 'claude'], permissionMode: 'bypassPermissions' } } });
+  try {
+    const task = newTask(s.rt);
+    s.rt.approvals.request({ action: 'agent.execute', target: `task:${task.id}` }); grantAll(s.rt);
+    const o = await s.rt.orchestrator.runTask(task.id);
+    assert.notEqual(o.status, 'COMPLETED'); assert.match(JSON.stringify(o), /disables its permission checks/);
+    assert.equal(s.execCalls().length, 0);
+  } finally { s.cleanup(); }
+  const c = await setup({ agents: { default: 'codex', codex: { command: process.execPath, commandArgs: [FAKE, 'codex'], sandbox: 'danger-full-access' } } });
+  try {
+    const task = newTask(c.rt);
+    c.rt.approvals.request({ action: 'agent.execute', target: `task:${task.id}` }); grantAll(c.rt);
+    assert.match(JSON.stringify(await c.rt.orchestrator.runTask(task.id)), /disables sandboxing/);
+  } finally { c.cleanup(); }
+});
+
+test('read-only review missions: plan mode / read-only sandbox, and file changes fail the review', async () => {
+  for (const id of ['claude-code', 'codex']) {
+    const s = await setup({ agents: { default: id } });
+    try {
+      const task = s.rt.tasks.create({ title: 'Review', objective: 'Review src', type: 'code-review', assignedAgent: 'qa-engineer', acceptanceCriteria: ['reviewed'] });
+      assert.equal((await runApproved(s.rt, task.id)).status, 'COMPLETED');
+      const call = s.execCalls().at(-1);
+      if (id === 'claude-code') assert.equal(call.argv[call.argv.indexOf('--permission-mode') + 1], 'plan');
+      else assert.equal(call.argv[call.argv.indexOf('--sandbox') + 1], 'read-only');
+      assert.equal(s.rt.missions.list().at(-1).kind, 'review');
+    } finally { s.cleanup(); }
+  }
+  const w = await setup({ env: { FAKE_MODE: 'review-writes' }, agents: { default: 'codex' } });
+  try {
+    const task = w.rt.tasks.create({ title: 'Review', objective: 'Review src', type: 'code-review', assignedAgent: 'qa-engineer', acceptanceCriteria: ['reviewed'] });
+    const o = await runApproved(w.rt, task.id);
+    // Prevention, not detection: the workspace is mounted read-only, the write fails (EROFS) and
+    // nothing reaches the disk.
+    assert.equal(o.status, 'FAILED');
+    assert.equal(existsSync(join(w.dir, 'reviewer-was-here.txt')), false, 'read-only workspace: the file was never written');
+  } finally { w.cleanup(); }
+});
+
+test('duplicate execution guard and recovery keep the session for a human-driven continuation', async () => {
+  const s = await setup({ agents: { default: 'claude-code' } });
+  try {
+    const task = newTask(s.rt);
+    const m1 = s.rt.missions.create(task, {});
+    s.rt.missions.setStatus(m1.id, 'RUNNING', { pid: 999999, sessionId: 'sess-1' });
+    const m2 = s.rt.missions.create(task, {});
+    await assert.rejects(s.rt.missions.execute(m2, { task }), /already RUNNING/);
+    const r = s.rt.recovery.recover();
+    assert.ok(r.missions.some((x) => x.id === m1.id && /session sess-1 can be continued/.test(x.action)));
+    const after = s.rt.state.get('missions', m1.id);
+    assert.equal(after.errorClass, 'INTERRUPTED'); assert.equal(after.resumable, true);
+  } finally { s.cleanup(); }
+});
+
+test('cross-provider collaboration: Claude Code implements, Codex reviews, consolidation agrees', async () => {
+  const s = await setup();
+  try {
+    const { run } = await s.rt.orchestrator.plan('Add feature file', { workflowId: 'cross-provider-review' });
+    for (let i = 0; i < 4; i++) { await s.rt.orchestrator.runWorkflow(run.id); grantAll(s.rt); }
+    const tasks = s.rt.tasks.list({ workflowRunId: run.id });
+    const byKey = Object.fromEntries(tasks.map((t) => [t.workflowKey, t]));
+    assert.equal(byKey.implement.status, 'COMPLETED', JSON.stringify(byKey.implement.history.at(-1)));
+    assert.equal(byKey.review.status, 'COMPLETED', JSON.stringify(byKey.review.history.at(-1)));
+    assert.equal(byKey.consolidate.status, 'COMPLETED', JSON.stringify(byKey.consolidate.history.at(-1)));
+    const out = byKey.consolidate.result.output;
+    assert.equal(out.implementation.provider, 'claude-code'); assert.equal(out.review.provider, 'codex');
+    assert.equal(out.independentProviders, true); assert.deepEqual(out.conflicts, []); assert.deepEqual(out.appliedChanges, []);
+    assert.ok(s.rt.deliverables.list().some((d) => d.taskId === byKey.consolidate.id));
+  } finally { s.cleanup(); }
+});
+
+test('cross-provider collaboration: conflicting review is escalated, nothing applied, human decides', async () => {
+  const s = await setup({ env: { FAKE_MODE: 'ok' } });
+  try {
+    const { run } = await s.rt.orchestrator.plan('Add feature file', { workflowId: 'cross-provider-review', inputs: { providers: { implement: 'claude-code', review: 'codex' } } });
+    // Implementation with the normal mock, then switch the reviewer mock to reject.
+    await s.rt.orchestrator.runWorkflow(run.id); grantAll(s.rt);
+    await s.rt.orchestrator.runWorkflow(run.id);
+    const byKey = () => Object.fromEntries(s.rt.tasks.list({ workflowRunId: run.id }).map((t) => [t.workflowKey, t]));
+    assert.equal(byKey().implement.status, 'COMPLETED');
+    s.rt.agentProviders.get('codex').env = { ...s.rt.agentProviders.get('codex').env, FAKE_MODE: 'review-reject' };
+    grantAll(s.rt);
+    await s.rt.orchestrator.runWorkflow(run.id);
+    assert.equal(byKey().review.status, 'COMPLETED', 'the review itself ran correctly');
+    await s.rt.orchestrator.runWorkflow(run.id);
+    const c = byKey().consolidate;
+    assert.equal(c.status, 'BLOCKED', JSON.stringify(c.history.slice(-3)) + JSON.stringify(c.result)); assert.match(c.blockedReason, /conflicts between providers/);
+    const pending = s.rt.approvals.list({ status: 'PENDING' }).find((a) => a.target.startsWith('conflict:'));
+    assert.ok(pending, 'human decision requested');
+    assert.ok(s.rt.bus.inbox('human-owner').some((m) => m.type === 'ESCALATION'));
+    const kinds = c.result.output.conflicts.map((x) => x.kind).sort();
+    assert.deepEqual(kinds, ['criterion-disagreement', 'criterion-disagreement', 'high-severity-finding', 'review-verdict']);
+    assert.equal(readFileSync(join(s.dir, 'src/feature.txt'), 'utf8').startsWith('implemented'), true, 'implementation left as is, review recommendation not applied');
+    grantAll(s.rt);
+    await s.rt.orchestrator.runWorkflow(run.id);
+    const done = byKey().consolidate;
+    assert.equal(done.status, 'COMPLETED');
+    assert.equal(done.result.output.resolution.decision, 'ACCEPTED_BY_HUMAN');
+  } finally { s.cleanup(); }
+});
+
+test('parallel execution across providers: one session per provider, both providers at once', async () => {
+  const s = await setup({ env: { FAKE_MODE: 'ok' } });
+  try {
+    const mk = (title, provider, file) => s.rt.tasks.create({ title, objective: title, type: 'implementation', assignedAgent: 'senior-engineer', files: [file], acceptanceCriteria: ['done'], executionPolicy: { provider } });
+    const tasks = [mk('A', 'claude-code', 'a/'), mk('B', 'codex', 'b/'), mk('C', 'claude-code', 'c/')];
+    const run = { id: 'par' };
+    for (const x of tasks) s.rt.state.update('tasks', x.id, (y) => ({ ...y, workflowRunId: run.id }));
+    s.rt.state.put('workflowRuns', { id: run.id, workflowId: 'adhoc', version: '1.0.0', status: 'RUNNING', startedAt: new Date().toISOString(), taskMap: {}, failurePolicy: 'CONTINUE' });
+    const { planBatch } = await import('../../runtime/core/parallelism/scheduler.mjs');
+    const o = s.rt.orchestrator;
+    const plan = planBatch(s.rt.tasks.ready(run.id), [], { maxConcurrency: 5, providerLimits: { ...o.agentLimits(), agent: 3 }, providerOf: (t) => ['agent', `agent:${o.plannedAgentProvider(t)}`] });
+    assert.deepEqual(plan.selected.map((t) => t.title).sort(), ['A', 'B'], 'claude-code and codex together, second claude-code task deferred');
+    assert.match(plan.deferred[0].reason, /agent:claude-code limit/);
+  } finally { s.cleanup(); }
+});

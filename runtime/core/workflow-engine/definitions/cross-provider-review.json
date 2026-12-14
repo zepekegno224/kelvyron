@@ -1,0 +1,88 @@
+{
+  "id": "cross-provider-review",
+  "name": "Cross-provider implementation and review",
+  "version": "1.0.0",
+  "mode": "ANY",
+  "description": "One agent provider implements a change, a different provider reviews it independently (read-only), and the tech lead consolidates both; conflicts are escalated to the human owner and nothing is applied automatically.",
+  "inputs": [
+    "objective",
+    "providers (optional: {\"implement\": \"claude-code\", \"review\": \"codex\"})"
+  ],
+  "outputs": [
+    "code change in the working tree",
+    "independent review",
+    "consolidated report"
+  ],
+  "requiredAgents": [
+    "senior-engineer",
+    "qa-engineer",
+    "tech-lead"
+  ],
+  "requiredCapabilities": [
+    "agent.execute"
+  ],
+  "validationRules": [
+    "the review mission is read-only and must not change files",
+    "conflicts require a human decision"
+  ],
+  "approvalGates": [
+    {
+      "gate": "conflict-resolution",
+      "action": "decision.approve"
+    }
+  ],
+  "completionCriteria": [
+    "Implementation validated",
+    "Independent review collected",
+    "Conflicts resolved or none found"
+  ],
+  "failurePolicy": "STOP",
+  "tasks": [
+    {
+      "key": "implement",
+      "title": "Implement the change",
+      "type": "implementation",
+      "agent": "senior-engineer",
+      "executionPolicy": {
+        "provider": "claude-code"
+      },
+      "acceptanceCriteria": [
+        "The requested change is implemented",
+        "Existing tests still pass or failures are reported"
+      ]
+    },
+    {
+      "key": "review",
+      "title": "Independent review of the change",
+      "type": "code-review",
+      "agent": "qa-engineer",
+      "dependsOn": [
+        "implement"
+      ],
+      "executionPolicy": {
+        "provider": "codex",
+        "readOnly": true
+      },
+      "acceptanceCriteria": [
+        "The requested change is implemented",
+        "Existing tests still pass or failures are reported"
+      ]
+    },
+    {
+      "key": "consolidate",
+      "title": "Consolidate implementation and review",
+      "type": "consolidation",
+      "agent": "tech-lead",
+      "dependsOn": [
+        "implement",
+        "review"
+      ],
+      "deliverable": "Cross-provider review report",
+      "acceptanceCriteria": [
+        "Both outputs collected",
+        "Conflicts identified and escalated or none found"
+      ]
+    }
+  ],
+  "trigger": "manual"
+}

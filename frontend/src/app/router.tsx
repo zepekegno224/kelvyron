@@ -1,0 +1,102 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
+import { Navigate, useLocation, type RouteObject } from 'react-router-dom';
+import { AppShell } from '../components/layout/AppShell';
+import { HomePage } from '../pages/HomePage';
+import { ProjectsPage } from '../pages/ProjectsPage';
+import { WorkflowsPage } from '../pages/WorkflowsPage';
+import { WorkflowDetailPage } from '../pages/WorkflowDetailPage';
+import { AgentsPage } from '../pages/AgentsPage';
+import { TasksPage } from '../pages/TasksPage';
+import { ControlCenterPage } from '../pages/ControlCenterPage';
+import { ApprovalsPage } from '../pages/ApprovalsPage';
+import { ProvidersPage } from '../pages/ProvidersPage';
+import { SecurityPage } from '../pages/SecurityPage';
+import { ActivityPage } from '../pages/ActivityPage';
+import { SettingsPage } from '../pages/SettingsPage';
+import { NotFoundPage } from '../pages/NotFoundPage';
+import { LoginPage } from '../pages/LoginPage';
+import { MissionConsolePage } from '../pages/MissionConsolePage';
+import { UsagePage } from '../pages/UsagePage';
+import { AuditPage } from '../pages/AuditPage';
+import { ObjectivePage, ObjectivesPage } from '../pages/ObjectivePage';
+import { DecisionsPage } from '../pages/DecisionsPage';
+import { PoliciesPage } from '../pages/PoliciesPage';
+import { RouteErrorBoundary } from '../components/shared/ErrorBoundary';
+import { RootShell } from '../components/layout/RootShell';
+import { OpenWorkspace, WorkspacesPage } from '../pages/WorkspacesPage';
+
+/**
+ * Redirect for an address that moved: same query parameters (and hash), plus `set` (for example
+ * a Control center facet). Each page still validates every parameter it reads.
+ */
+export function Moved({ to, set }: { to: string; set?: Record<string, string> }) {
+  const { search, hash } = useLocation();
+  const params = new URLSearchParams(search);
+  for (const [k, v] of Object.entries(set ?? {})) params.set(k, v);
+  const s = params.toString();
+  return <Navigate to={`${to}${s ? `?${s}` : ''}${hash}`} replace />;
+}
+
+/** Old addresses and where they now lead. Kept so bookmarks and shared links still work. */
+export const REDIRECTS: { from: string; to: string; set?: Record<string, string> }[] = [
+  { from: 'brief', to: '/' },
+  { from: 'overview', to: '/' },
+  { from: 'console', to: '/' },
+  { from: 'control/workflows', to: '/control', set: { facet: 'process' } },
+  { from: 'control/dependencies', to: '/control', set: { facet: 'dependencies' } },
+  { from: 'control/executions', to: '/control', set: { facet: 'execution' } },
+  { from: 'control/deliverables', to: '/control', set: { facet: 'deliverables' } },
+  { from: 'executions', to: '/control', set: { facet: 'execution' } },
+  { from: 'deliverables', to: '/control', set: { facet: 'deliverables' } },
+];
+
+export const routes: RouteObject[] = [
+  {
+    element: <AppShell />,
+    children: [
+      { index: true, element: <HomePage /> },
+      { path: 'objectives', element: <ObjectivesPage /> },
+      { path: 'objectives/:runId', element: <RouteErrorBoundary label="Objective"><ObjectivePage /></RouteErrorBoundary> },
+      { path: 'control', element: <RouteErrorBoundary label="Control center"><ControlCenterPage /></RouteErrorBoundary> },
+      { path: 'projects', element: <ProjectsPage /> },
+      { path: 'workflows', element: <WorkflowsPage /> },
+      { path: 'workflows/:runId', element: <WorkflowDetailPage /> },
+      { path: 'tasks', element: <TasksPage /> },
+      { path: 'agents', element: <AgentsPage /> },
+      { path: 'approvals', element: <ApprovalsPage /> },
+      { path: 'providers', element: <ProvidersPage /> },
+      { path: 'security', element: <SecurityPage /> },
+      { path: 'activity', element: <ActivityPage /> },
+      { path: 'audit', element: <AuditPage /> },
+      { path: 'decisions', element: <DecisionsPage /> },
+      { path: 'policies', element: <PoliciesPage /> },
+      { path: 'settings', element: <SettingsPage /> },
+      { path: 'usage', element: <UsagePage /> },
+      { path: 'login', element: <LoginPage /> },
+      { path: 'missions/:missionId', element: <RouteErrorBoundary label="Mission"><MissionConsolePage /></RouteErrorBoundary> },
+      ...REDIRECTS.map(({ from, to, set }) => ({ path: from, element: <Moved to={to} set={set} /> })),
+      { path: '*', element: <NotFoundPage /> },
+    ],
+  },
+];
+
+/**
+ * Workspaces (app/workspace.ts): the pages outside any project. The list of projects, the sign-in
+ * page, and any other address (an old link without a project) opened in the project it most likely
+ * meant. The project pages above (`routes`) run under /p/<project id>/.
+ */
+const SERVER_LOG_INTRO = 'What this server recorded outside any project, newest first: sign-ins, sign-outs, sessions and passkey use from the list of projects. Each project keeps its own log, on its Audit page. Read only; chained and signed like a project log.';
+
+export const rootRoutes: RouteObject[] = [
+  {
+    element: <RootShell />,
+    children: [
+      { index: true, element: <WorkspacesPage /> },
+      { path: 'login', element: <LoginPage /> },
+      { path: 'server/audit', element: <AuditPage intro={SERVER_LOG_INTRO} /> },
+      { path: 'usage', element: <UsagePage everyProject /> },
+      { path: '*', element: <OpenWorkspace /> },
+    ],
+  },
+];

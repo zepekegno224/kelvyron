@@ -1,0 +1,87 @@
+# Objective delivery
+
+`kelvyron plan "objective"` in GENERIC mode starts the `objective-delivery` workflow (version 2.0.0). You give the objective and decide twice: once on the plan with its tasks, once on the result. KELVYRON does the rest with the autopilot (docs/autopilot.md).
+
+```
+clarify -> plan -> breakdown -> [plan and tasks approval] -> create tasks -> the tasks -> [acceptance]
+```
+
+1. **Clarify** and **plan** (project-manager): scope, constraints, open questions, then a plan.
+2. **Breakdown** (project-manager): the plan becomes a list of executable tasks. The plan is in the context of this step.
+3. **Plan and tasks approval** (`plan-and-tasks-approval`): the one decision gate before the work. The person reads the plan and the proposed tasks (both are saved as deliverables, and the Objectives page shows them before the decision). The approval request lists the tasks ("Approving creates 4 tasks that then run by themselves: outline (document); draft (deliverable) after outline; ..."). Nothing is created before the approval; rejecting it stops the run.
+4. **Create tasks**: the approved tasks are created in the run, each with the agent scoped for its type, its dependencies and its acceptance criteria. Tasks without a dependency get the plan and the breakdown as context. A final gate, **Human acceptance of the delivered work**, is added after the last tasks.
+5. The autopilot runs the created tasks: each one starts as soon as its dependencies are done, independent ones run in parallel, and every task still goes through the Execution Guard.
+6. **Acceptance**: a person accepts the result, and the run is COMPLETED.
+
+### What the one decision covers
+
+Approving the plan and its tasks also lets the agents run the created tasks that run as agent missions (`implementation`, which changes files, and `code-review`): for each of them the create step requests an `agent.execute` approval on `task:<id>` and grants it from the gate approval (`ApprovalEngine.grantDerived`). The request text says so before the person decides. Such a derived grant:
+
+- covers only `agent.execute` (SENSITIVE) on one task of this run, and only from a `decision.approve` on `gate:<this run>:plan-and-tasks-approval` that a human granted through a trusted channel (terminal or web passkey);
+- keeps who approved and through which channel, with `derivedFrom` set to the gate approval, and is audited as `approval.derived`;
+- is valid 7 days for at most 5 uses (the run and its retries);
+- runs inside the agent sandbox and the run budget, like any mission.
+
+It also covers the remote model calls of the created tasks: before a created task runs, each remote provider its call may use (primary, escalation, fallbacks) gets an `ai.invoke.remote` grant derived from the gate approval, bound to that task (`context.taskId`; valid 1 day, 10 uses). A call for another task, or with no task, still asks.
+
+It never covers anything else: destructive operations, pushes, deploys and any other external operation still ask. With the separate approver identity (`security.approver.mode = "daemon"`) the approval daemon signs each derived grant itself (operation `derive`), after checking that the decision it comes from is one it signed for a person, is still in its ledger, not revoked, and less than 7 days old; when it refuses, each agent run asks for its own approval, and the create step says so (`approval.derived.refused`).
+
+### Request changes instead of rejecting
+
+While the plan and its tasks wait for the decision, the person can send them back with a comment: "Request changes" on the Objectives page (`POST /workflow-runs/{id}/revise`) or `kelvyron objective revise RUN_ID --text "what to change"`. The pending request is withdrawn (REVOKED with `withdrawn: true`, audited `approval.withdrawn`), the gate goes back to READY, and at its next run the author (project-manager) revises the plan and the task list with the comment. Both are saved as new versions of their deliverables and checked with the same rules as a breakdown. Then the person decides again (or the agents deliberate, under a mandate). Nothing is created meanwhile. Sending a plan back grants nothing, so it needs a signed-in session but no passkey; it is refused from inside an agent session. Audited `objective.changes_requested`.
+
+The delivered work can be sent back the same way while it waits for acceptance: "Request changes" on the Objective page, where the person ticks the delivered tasks to redo (all ticked at first), `POST /workflow-runs/{id}/revise` with `tasks` (their keys), or `kelvyron objective revise RUN_ID --text "..." --tasks draft,faq` (every delivered task without `--tasks`). The pending request is withdrawn, the acceptance that waited is superseded (CANCELLED, `decision: "REWORK"`, `decidedBy: "person"`), and the agents redo each chosen task as an agents' rework does: a new version `work:<key>~r<n>` after the version it redoes and after the new version of any task it depends on, with the original objective, the comment and the previous result, then a new acceptance `delivery-acceptance~r<n>` after them. That acceptance is decided by the person, or reviewed by the agents again under a mandate (even after they escalated). A person can send the work back at most 5 times per objective; these do not count against the agents' 2 reworks. Audited `objective.rework_requested` and `deliberation.rework` (`by: "person"`).
+
+### The agents decide between themselves
+
+When an objective is started with "Let the agents decide between themselves" (checked by default on the web form, `kelvyron plan "..." --agents-decide` in a terminal), the person grants an autonomy mandate for this run: a `run.autonomy` approval (SENSITIVE) on `run:<id>`, valid 7 days, confirmed with the passkey (or by the decision window) on the web, with the approver passphrase in an interactive terminal. Authority never comes from an agent: every step the agents then take alone is a grant derived from the mandate (`ApprovalEngine.grantDerived`), that keeps the person and the channel, names the mandate in `derivedFrom`, and is audited `approval.derived`.
+
+Under a mandate:
+
+| Step | Who decides |
+| --- | --- |
+| Plan and tasks gate | A critic (product-owner, on another AI provider when one is configured) reviews the plan and the task list against the objective. When it agrees, the gate is approved from the mandate (`decidedBy: "agents"`, with the deliberation record). When it asks for changes, the author (project-manager) revises the plan and the tasks with the critique, at most 2 times. If they still disagree, the person decides: the request states both positions. |
+| Acceptance gate | The critic (qa-engineer when code changed, product-owner otherwise) reviews the delivered work against the objective and every criterion. When it agrees, the run is accepted from the mandate. When it does not, it names the tasks to redo: the agents redo them (a new version of each task, `work:<key>~r<round>`, with the critique in its objective and the previous version as a dependency, so its result is in the context; a task that depends on a redone task waits for the new version), then a new acceptance gate (`delivery-acceptance~r<round>`) reviews the work again. The superseded gate is cancelled with the reason, never approved. At most 2 reworks (`MAX_REWORKS`); after that, or when the critic names no task, the person decides with the critique. Audited `deliberation.rework`. |
+| A result the checks left undecided | The critic settles it (validation method `agents`, audited `deliberation.review`). Never for executable configuration changes or a task whose policy asks for a human review. |
+| Agent runs and remote model calls of the run | Derived from the mandate, as for the one decision. |
+| Destructive operations, push, deploy, other external operations | Always the person. |
+
+The deliberation is kept on the run (`run.deliberation[gate]`: critiques, revisions, escalation, the last 30 entries) and shown on the Objective page ("How the agents decided"). Revoking the mandate ("Take back the decisions", or `kelvyron approval revoke ID`) revokes the grants derived from it that are still usable; the next decisions ask the person. With the separate approver identity (`security.approver.mode = "daemon"`) the person signs the mandate with the approval daemon: in a terminal, `kelvyron plan --agents-decide` asks for the approver passphrase, which the daemon verifies; on the web, the objective is created with the mandate pending and the person approves it on the Objective page with their passkey, which the daemon verifies, and the run then starts (rejecting it starts the run with the person deciding). The same pending mandate can be decided in a terminal instead (`kelvyron approve ID`, or `kelvyron approval reject ID`): the run waits for that decision (`run.awaitingMandate`), and once it is taken the run's autopilot is turned on, by the terminal command or at the next pass of the autopilot (`kelvyron serve`, `kelvyron autopilot watch`), audited `autonomy.decided.start`. A run a person paused meanwhile stays paused. Whatever the channel, a mandate is granted for 7 days, once: a terminal refuses `--expires` or `--uses` for it. The daemon then signs every grant derived from the mandate (operation `derive`) after checking, in its own ledger, that the mandate is still valid, and the same limits as above (docs/security.md, "Separate approver identity"). Revoking the mandate is recorded by the daemon, which then refuses every grant derived from it, even if the local approval store is restored from a copy.
+
+Limits: an agent's question during a task goes to the person, even under a mandate: the task waits, BLOCKED, until a person answers (`kelvyron task answer`, or the web UI; docs/security.md, "Agent questions"). After 2 reworks the acceptance is not redone automatically (the person decides), and a critic that cannot answer (provider error, invalid answer) hands the decision to the person.
+
+### Plan only
+
+`kelvyron plan "objective" --workflow generic-plan` stops at the plan: clarify, plan and plan approval, nothing is created or executed.
+
+## The task list
+
+The breakdown step answers with the usual work fields plus `tasks`:
+
+```json
+{ "key": "draft", "title": "Write the draft", "type": "deliverable", "objective": "...",
+  "acceptanceCriteria": ["..."], "dependsOn": ["outline"], "files": ["docs/guide.md"], "agent": "content-writer" }
+```
+
+A proposal is refused, and the model is asked again, when:
+
+| Rule | Limit |
+| --- | --- |
+| Number of tasks | 1 to 12 |
+| key | lowercase letters, digits and hyphens, unique |
+| title | required, at most 200 characters |
+| type | analysis, research, document, deliverable, planning, review, implementation, code-review (no operation, deployment or external action) |
+| acceptanceCriteria | 1 to 8 |
+| dependsOn | only keys of the list, no task depending on itself, no cycle |
+| files | at most 20 relative paths inside the project (no absolute path, `~` or `..`) |
+| agent | optional preference; some agent must be scoped for the type |
+
+The same checks run again when the tasks are created, so a proposal changed after its approval is refused (the create step fails with the reason and nothing is created). Creation is idempotent: running the step again does not duplicate tasks.
+
+## In the run
+
+The created tasks appear in the run after the steps of the definition, with keys `work:<key>` and `delivery-acceptance` (`run.taskMap`, `run.dynamicSteps`). The run page and the Control center show them as stages with their dependencies, and each gate shows its approval (pending, approved, rejected).
+
+## Audit
+
+`workflow.steps.added` (run, number of steps), `delegation.created` (the created tasks and their agents), the decision gates (`approval.*`), `approval.derived` (an agent run, a remote model call or a gate covered by the plan and tasks approval or by the mandate) or `approval.derived.refused`, `autonomy.granted`, `deliberation.critique`, `deliberation.revised`, `deliberation.escalated`, `deliberation.review`, `approval.withdrawn`, `objective.changes_requested`, and the usual task and autopilot events.

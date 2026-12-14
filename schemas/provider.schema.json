@@ -1,0 +1,13 @@
+{
+  "$id": "provider.schema.json",
+  "type": "object",
+  "required": ["id", "kind", "version", "capabilities"],
+  "properties": {
+    "id": { "type": "string" },
+    "kind": { "enum": ["ai", "agent"] },
+    "version": { "type": "string" },
+    "capabilities": { "type": "object" },
+    "configured": { "type": "boolean" },
+    "health": { "type": "object" }
+  }
+}

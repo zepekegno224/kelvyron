@@ -1,0 +1,109 @@
+{
+  "id": "software-delivery",
+  "name": "Software delivery",
+  "mode": "PROJECT_MODE",
+  "description": "Plan, approve, implement and verify a change in a software repository.",
+  "inputs": [
+    "objective"
+  ],
+  "outputs": [
+    "implementation plan",
+    "code change",
+    "verification report"
+  ],
+  "requiredAgents": [
+    "tech-lead",
+    "senior-engineer",
+    "qa-engineer"
+  ],
+  "requiredCapabilities": [
+    "fs.read",
+    "agent.execute"
+  ],
+  "validationRules": [
+    "quality gates must pass before completion"
+  ],
+  "approvalGates": [
+    {
+      "gate": "implementation-plan-approval",
+      "action": "decision.approve"
+    }
+  ],
+  "completionCriteria": [
+    "Change implemented",
+    "Quality gates pass",
+    "Reviewed"
+  ],
+  "tasks": [
+    {
+      "key": "discover",
+      "title": "Discover repository",
+      "type": "discovery",
+      "agent": "tech-lead",
+      "acceptanceCriteria": [
+        "Project profile persisted"
+      ]
+    },
+    {
+      "key": "plan",
+      "title": "Prepare implementation plan",
+      "type": "planning",
+      "agent": "tech-lead",
+      "dependsOn": [
+        "discover"
+      ],
+      "acceptanceCriteria": [
+        "Plan lists files to change, tests and risks"
+      ]
+    },
+    {
+      "key": "plan-approval",
+      "title": "Human approval of the implementation plan",
+      "type": "gate",
+      "gate": "implementation-plan-approval",
+      "dependsOn": [
+        "plan"
+      ]
+    },
+    {
+      "key": "implement",
+      "title": "Implement the approved plan",
+      "type": "implementation",
+      "agent": "senior-engineer",
+      "dependsOn": [
+        "plan-approval"
+      ],
+      "acceptanceCriteria": [
+        "Planned change implemented",
+        "Tests added or updated"
+      ]
+    },
+    {
+      "key": "verify",
+      "title": "Run quality gates and verify the change",
+      "type": "validation",
+      "agent": "qa-engineer",
+      "dependsOn": [
+        "implement"
+      ],
+      "acceptanceCriteria": [
+        "Mandatory quality gates pass"
+      ]
+    },
+    {
+      "key": "review",
+      "title": "Technical review of the change",
+      "type": "analysis",
+      "agent": "tech-lead",
+      "dependsOn": [
+        "verify"
+      ],
+      "acceptanceCriteria": [
+        "Review findings recorded"
+      ]
+    }
+  ],
+  "version": "1.0.0",
+  "trigger": "manual",
+  "failurePolicy": "STOP"
+}

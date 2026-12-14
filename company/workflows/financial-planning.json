@@ -1,0 +1,53 @@
+{
+  "id": "financial-planning",
+  "name": "Financial planning",
+  "mode": "ANY",
+  "description": "Company OS financial planning workflow.",
+  "inputs": [
+    "objective"
+  ],
+  "outputs": [
+    "Financial Model",
+    "Budget"
+  ],
+  "requiredAgents": [
+    "finance-manager"
+  ],
+  "requiredCapabilities": [],
+  "validationRules": [
+    "evidence levels are declared"
+  ],
+  "approvalGates": [],
+  "completionCriteria": [
+    "All deliverables produced and validated"
+  ],
+  "tasks": [
+    {
+      "key": "model",
+      "title": "Build cost structure, revenue and cash flow model",
+      "type": "deliverable",
+      "deliverable": "Financial Model",
+      "agent": "finance-manager",
+      "dependsOn": [],
+      "acceptanceCriteria": [
+        "Financial Model produced with evidence levels for every claim"
+      ]
+    },
+    {
+      "key": "budget",
+      "title": "Prepare budget from the financial model",
+      "type": "deliverable",
+      "deliverable": "Budget",
+      "agent": "finance-manager",
+      "dependsOn": [
+        "model"
+      ],
+      "acceptanceCriteria": [
+        "Budget produced with evidence levels for every claim"
+      ]
+    }
+  ],
+  "version": "1.0.0",
+  "trigger": "manual",
+  "failurePolicy": "STOP"
+}

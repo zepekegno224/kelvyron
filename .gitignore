@@ -1,0 +1,11 @@
+node_modules/
+.bootstrap/
+.kelvyron/
+*.log
+.playwright-mcp/
+frontend/dist/
+*.tsbuildinfo
+.env
+.env.*
+*.key
+*.pem

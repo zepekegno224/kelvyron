@@ -1,0 +1,126 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
+import { useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { APPROVAL_CLASSES, APPROVAL_STATUSES, type Approval, type ApprovalClass, type ApprovalStatus } from '../types/domain';
+import { selectors, useResource } from '../hooks/useResource';
+import { pagedSelectors, usePaged } from '../hooks/usePaged';
+import { PageFooter, SearchScope } from '../components/shared/Paging';
+import { useSelection } from '../hooks/useSelection';
+import { Card, Field, Mono, SectionLabel } from '../components/shared/Card';
+import { DataTable, type Column } from '../components/shared/DataTable';
+import { DetailPanel } from '../components/shared/DetailPanel';
+import { SearchInput, SelectFilter, Toolbar } from '../components/shared/Filters';
+import { Resource } from '../components/shared/Resource';
+import { StatusBadge } from '../components/shared/StatusBadge';
+import { EmptyState } from '../components/shared/states';
+import { PageIntro } from '../components/shared/PageHeader';
+import { ApprovalDecision } from '../components/approvals/ApprovalDecision';
+import { BatchApprove } from '../components/approvals/BatchApprove';
+import { ApprovalCard, CLASS_HELP, IntegrityWarning, RiskTag, expiryOf, isHighRisk } from '../components/approvals/ApprovalCard';
+import { ApproverIdentityNotice } from '../components/security/ApproverIdentityNotice';
+import { useAuthState } from '../hooks/useAuthState';
+import { dateTime, humanize, matches, relativeTime } from '../utils/format';
+import { decisionOrder } from '../utils/brief';
+
+const columns: Column<Approval>[] = [
+  { key: 'action', header: 'Action', sortValue: (a) => a.action, render: (a) => (<div><p className="font-mono text-[12.5px] font-medium">{a.action}</p><p className="max-w-xs truncate font-mono text-[11.5px] text-faint">{a.target}</p></div>) },
+  { key: 'class', header: 'Class', sortValue: (a) => APPROVAL_CLASSES.indexOf(a.class), render: (a) => <RiskTag cls={a.class} /> },
+  { key: 'status', header: 'Status', sortValue: (a) => a.status, render: (a) => <StatusBadge status={a.status} /> },
+  { key: 'by', header: 'Requested by', sortValue: (a) => a.requestedBy, render: (a) => <span className="text-muted">{a.requestedBy}</span>, hideOnMobile: true },
+  { key: 'at', header: 'Requested', sortValue: (a) => a.requestedAt, render: (a) => <span className="text-muted">{relativeTime(a.requestedAt)}</span>, hideOnMobile: true },
+];
+
+export function ApprovalsPage() {
+  // Pending: the complete attention summary. History: paged, status filtered on the server.
+  const approvals = useResource(selectors.attention);
+  const [selected, select] = useSelection();
+  const [query, setQuery] = useState('');
+  const [cls, setCls] = useState<ApprovalClass | 'ALL'>('ALL');
+  const [status, setStatus] = useState<ApprovalStatus | 'ALL'>('ALL');
+  const [batchDone, setBatchDone] = useState<string | null>(null);
+  const decided = useMemo(() => (status === 'ALL' ? APPROVAL_STATUSES.filter((s) => s !== 'PENDING') : [status]), [status]);
+  const paged = usePaged(pagedSelectors.approvals, { status: decided });
+  const pending = approvals.data?.pendingApprovals ?? [];
+  const pendingTotal = approvals.data?.pendingTotal ?? 0;
+  const filtering = !!query || cls !== 'ALL';
+  const history = useMemo(() => paged.items.filter((a) => a.status !== 'PENDING' && (cls === 'ALL' || a.class === cls)
+    && matches(query, a.action, a.target, a.requestedBy, a.environment, a.id)), [paged.items, cls, query]);
+  const current = pending.find((a) => a.id === selected) ?? paged.items.find((a) => a.id === selected) ?? null;
+  const auth = useAuthState();
+
+  return (
+    <>
+      <ApproverIdentityNotice auth={auth.data} what="web approval decisions" />
+      <PageIntro>Operations that need a human decision. Approvals are signed and bound to task, target and action by the runtime approval broker. This interface never changes an approval locally.</PageIntro>
+      <section aria-labelledby="pending-heading" className="mb-6">
+        <h2 id="pending-heading" className="mb-3 flex items-center gap-2 text-[14px] font-semibold">
+          Pending <span className="rounded-full bg-surface-3 px-2 text-xs font-medium tabular-nums text-muted">{approvals.status === 'success' ? pendingTotal : '...'}</span>
+        </h2>
+        {pending.length > 1 && <BatchApprove pending={[...pending].sort(decisionOrder)} onDecided={(m) => { setBatchDone(m); approvals.reload(); paged.reload(); }} />}
+        {batchDone && <p role="status" data-testid="batch-done" className="mb-3 text-[13px] text-success">{batchDone}</p>}
+        <Resource state={approvals} label="Loading approvals">
+          {() => pending.length === 0 ? <Card><EmptyState title="No pending approvals">Requests appear here when an agent needs a human decision.</EmptyState></Card> : (
+            <ul aria-label="Pending approvals, highest risk and soonest expiry first" className="divide-y divide-border overflow-hidden rounded-[var(--radius-card)] border border-border bg-surface">
+              {[...pending].sort(decisionOrder).map((a) => (
+                <li key={a.id}><ApprovalCard approval={a} selected={selected === a.id} onOpen={() => select(a.id)} /></li>
+              ))}
+            </ul>
+          )}
+        </Resource>
+        {approvals.data?.truncated && <p role="note" className="mt-2 text-xs text-warning">Showing {pending.length} of {pendingTotal} pending approvals: the runtime caps this list. Use <Mono>kelvyron approval list</Mono> for all of them.</p>}
+      </section>
+      <Card title="History" bodyClassName="">
+        <Toolbar>
+          <SearchInput value={query} onChange={setQuery} label="Search approval history" />
+          <SelectFilter label="Class" value={cls} onChange={setCls} options={APPROVAL_CLASSES.map((c) => ({ value: c, label: humanize(c) }))} />
+          <SelectFilter label="Status" value={status} onChange={setStatus} options={APPROVAL_STATUSES.filter((s) => s !== 'PENDING').map((s) => ({ value: s, label: humanize(s) }))} />
+        </Toolbar>
+        <SearchScope paged={paged} noun="decided approvals" active={filtering} />
+        <Resource state={paged} label="Loading history">
+          {() => history.length === 0 ? <EmptyState title="No loaded approval in history matches" /> : (
+            <DataTable caption="Approval history" rows={history} columns={columns} rowKey={(a) => a.id} onRowClick={(a) => select(a.id)} selectedKey={selected} initialSort={{ key: 'at', dir: 'desc' }} />
+          )}
+        </Resource>
+        <PageFooter paged={paged} noun="decided approvals" shown={filtering ? history.length : undefined} />
+      </Card>
+      {current && (
+        <DetailPanel title={<span className="font-mono text-[14px]">{current.action}</span>} subtitle={<span className="font-mono">{current.id}</span>} onClose={() => select(null)}>
+          {current.integrity === 'TAMPERED' && <IntegrityWarning className="" />}
+          <div className={`relative overflow-hidden rounded-lg border p-3.5 pl-4 ${current.class === 'DESTRUCTIVE' ? 'border-danger/35 bg-danger/[0.06]' : isHighRisk(current.class) ? 'border-warning/35 bg-warning/[0.06]' : 'border-border bg-surface-2'}`}>
+            <div className="flex items-center justify-between gap-2"><RiskTag cls={current.class} size="md" /><StatusBadge status={current.status} /></div>
+            <p className="mt-2 text-[13px]"><strong>{humanize(current.class)}:</strong> {CLASS_HELP[current.class]}</p>
+            <p className="mt-2 text-[13px]"><span className="text-faint">Why: </span>{current.context ?? 'No context provided by the requester.'}</p>
+            <p className="mt-1.5 text-xs text-muted">
+              Asked by {current.requestedBy} {relativeTime(current.requestedAt)}
+              {current.status === 'PENDING' && <> · <span className={expiryOf(current.expiresAt).urgent ? 'font-medium text-danger' : ''}>{expiryOf(current.expiresAt).text}</span></>}
+              {current.taskId && <> · task <Link to={`/tasks?id=${encodeURIComponent(current.taskId)}`} className="font-mono text-primary hover:underline">{current.taskId}</Link></>}
+            </p>
+          </div>
+          <div>
+            <SectionLabel>Exact request</SectionLabel>
+            <dl className="grid grid-cols-[6rem_1fr] gap-x-3 gap-y-2 rounded-lg border border-border bg-surface-2 p-3.5 text-[13px]">
+              <dt className="text-faint">Action</dt><dd className="min-w-0 font-mono text-[12.5px] font-semibold">{current.action}</dd>
+              <dt className="text-faint">Target</dt><dd className="min-w-0 break-all font-mono text-[12.5px]">{current.target}</dd>
+              <dt className="text-faint">Scope</dt><dd className="min-w-0">{current.scope || 'not specified'}</dd>
+              <dt className="text-faint">Environment</dt><dd className="min-w-0 font-mono text-[12.5px]">{current.environment}</dd>
+            </dl>
+          </div>
+          {(current.status === 'PENDING' || current.status === 'APPROVED') && <ApprovalDecision key={`${current.id}:${current.status}`} approval={current} onDecided={() => { approvals.reload(); paged.reload(); }} />}
+          <div>
+            <SectionLabel>Record</SectionLabel>
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-3">
+              <Field label="Requested by">{current.requestedBy}</Field>
+              <Field label="Requested at"><span className="tabular-nums">{dateTime(current.requestedAt)}</span></Field>
+              <Field label="Expires"><span className="tabular-nums">{current.expiresAt ? `${dateTime(current.expiresAt)} (${relativeTime(current.expiresAt)})` : 'no expiry'}</span></Field>
+              <Field label="Task">{current.taskId ? <Link to={`/tasks?id=${encodeURIComponent(current.taskId)}`} className="font-mono text-[12.5px] text-primary hover:underline">{current.taskId}</Link> : 'none'}</Field>
+              <Field label="Audit reference">{current.auditRef ? <Mono>{current.auditRef}</Mono> : 'none'}</Field>
+              <Field label="Decided by">{current.decidedBy ?? (current.status === 'PENDING' ? 'pending' : 'unknown')}</Field>
+              <Field label="Record integrity"><span data-integrity={current.integrity} className={current.integrity === 'TAMPERED' ? 'font-semibold text-danger' : undefined}>{current.integrity === 'VALID' ? 'Signature verified' : current.integrity === 'TAMPERED' ? 'Tampered: do not grant' : 'Not verified'}</span></Field>
+            </dl>
+          </div>
+        </DetailPanel>
+      )}
+    </>
+  );
+}

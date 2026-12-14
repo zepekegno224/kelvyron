@@ -1,0 +1,497 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
+// Autonomy: the agents decide between themselves, the person is asked only when they do not
+// agree.
+//
+// Authority never comes from an agent. When a person starts an objective with "let the agents
+// decide", they grant an autonomy mandate (run.autonomy on run:<id>) through a trusted channel (web
+// passkey, or the terminal with the approver passphrase). Every step the agents then take on their own
+// is a grant derived from that mandate (ApprovalEngine.grantDerived): it names the person, the channel
+// and the mandate, and is audited. Revoking the mandate revokes what was derived from it.
+//
+// What the agents may do under a mandate: run the tasks of this objective in the sandbox
+// (agent.execute), call the AI providers for them (ai.invoke.remote, bound to the task), decide the
+// gates of the run when the author and the critic agree, and settle a result the checks left
+// undecided. Never: destructive operations, push, deploy or any other external operation, executable
+// configuration changes, or a task that asks for a human review by policy. In daemon mode (separate
+// approver identity) the person signs the mandate with the approval daemon (passphrase or passkey), and
+// the daemon itself signs every grant derived from it, after checking the same limits in its own ledger.
+//
+// Deliberation (author and critic): at the plan-and-tasks gate the critic (product-owner, on another
+// AI provider when one is configured) reviews the plan and the task list against the objective. When
+// it agrees, the gate is approved from the mandate. When it asks for changes, the author
+// (project-manager) revises the plan and the tasks with the critique, at most MAX_REVISIONS times; if
+// they still disagree, the person decides, with both positions summarized. At the acceptance gate the
+// critic (qa-engineer when code changed, product-owner otherwise) reviews the delivered work; when it
+// does not agree it names the tasks to redo, and the agents redo them (a new version of each task,
+// with the critique and the previous result as context, then a new acceptance gate), at most
+// MAX_REWORKS times; after that, or when the critic names no task, the person decides.
+//
+// A person can also send the plan back with a comment ("request changes"): the author revises it with
+// the comment, then the agents deliberate again (mandate) or the person decides again. At the
+// acceptance, "request changes" sends the delivered work back: the agents redo the tasks the person
+// chose with the comment, then the work is accepted again (by the agents under a mandate, or by the
+// person). A person can do so at most MAX_PERSON_REWORKS times per objective.
+import { KelvyronError } from '../util/errors.mjs';
+import { now } from '../util/ids.mjs';
+
+export const MAX_REVISIONS = 2;
+export const MAX_REWORKS = 2;
+export const MAX_PERSON_REWORKS = 5;
+export const MANDATE_DAYS = 7;
+export const DELIBERATED_GATES = new Set(['plan-and-tasks-approval', 'delivery-acceptance']);
+const MAX_ENTRIES = 30;
+const AGENT_TYPES = new Set(['implementation', 'code-change', 'test-fix', 'refactor', 'operation', 'code-review']);
+
+export const MANDATE_SCOPE = 'The agents may run the tasks of this objective in the sandbox and within its budget, call the AI providers for them, '
+  + 'decide its plan, task list and acceptance when the author and the critic agree, and settle results the checks left undecided. '
+  + 'They may not delete or overwrite, push, deploy or take any other external action, nor accept executable configuration changes: those still ask you. '
+  + 'You are asked whenever they do not agree.';
+
+const CRITIC_SCHEMA = {
+  type: 'object', required: ['verdict', 'summary', 'issues'],
+  properties: {
+    verdict: { type: 'string', enum: ['agree', 'revise'] },
+    summary: { type: 'string', minLength: 1, maxLength: 1500 },
+    issues: { type: 'array', maxItems: 10, items: { type: 'string', maxLength: 500 } },
+  },
+};
+// The acceptance critic also names the tasks to redo (their keys), when it does not agree.
+const WORK_CRITIC_SCHEMA = {
+  ...CRITIC_SCHEMA,
+  properties: { ...CRITIC_SCHEMA.properties, redo: { type: 'array', maxItems: 12, items: { type: 'string', maxLength: 80 } } },
+};
+const REVISION_SCHEMA = {
+  type: 'object', required: ['plan', 'tasks', 'summary'],
+  properties: {
+    plan: { type: 'string', minLength: 1, maxLength: 40000 },
+    tasks: { type: 'array' },
+    summary: { type: 'string', minLength: 1, maxLength: 1500 },
+  },
+};
+
+const clip = (s, n) => { const t = String(s ?? ''); return t.length > n ? `${t.slice(0, n)}\n[...]` : t; };
+const contentOf = (task) => (task?.result?.output?.content ?? '');
+
+/** The valid autonomy mandate of a run (human, trusted channel, not expired), or null. */
+export function mandateFor(rt, runId) {
+  if (!runId) return null;
+  return rt.approvals.list().find((a) => a.action === 'run.autonomy' && a.target === `run:${runId}` && a.status === 'APPROVED' && a.integrity === 'VALID'
+    && a.approver?.kind === 'human' && !a.approver?.derivedFrom && Date.parse(a.expiresAt) > Date.now() && signedByDaemon(rt, a)) ?? null;
+}
+/** In daemon mode, only a record the approval daemon signed counts; otherwise always true. */
+const signedByDaemon = (rt, a) => !rt.approvals.remote || Boolean(rt.approvals.remote.verifyGrant(a));
+
+/** Asks for the autonomy mandate of a run (pending until the person confirms it with the approval daemon, web flow in daemon mode). */
+// With startWhenDecided, the run waits for this decision (awaitingMandate) and starts once the person
+// decides it, on any channel (see startAfterMandate in autopilot.mjs).
+export function requestMandate(rt, runId, { requestedBy, budgetUsd = null, startWhenDecided = false }) {
+  const run = rt.workflows.getRun(runId);
+  const req = rt.approvals.request({ action: 'run.autonomy', target: `run:${run.id}`, environment: 'local', scope: `Agents decide for ${run.id}`,
+    reason: `${MANDATE_SCOPE}${budgetUsd ? ` Budget: $${budgetUsd}.` : ''}`.slice(0, 1000), requestedBy });
+  if (startWhenDecided) rt.state.update('workflowRuns', run.id, (r) => { r.awaitingMandate = req.id; r.updatedAt = now(); return r; });
+  return req;
+}
+
+/**
+ * The terms of a mandate decided in a terminal: always MANDATE_DAYS and one use, as on the web. A
+ * lifetime or a number of uses given for it is refused rather than silently changed.
+ */
+export function mandateTerms({ expires, uses } = {}) {
+  const minutes = MANDATE_DAYS * 24 * 60;
+  if ((expires !== undefined && expires !== minutes) || (uses !== undefined && uses !== 1)) {
+    throw new KelvyronError('USAGE', `A mandate for the agents is always granted for ${MANDATE_DAYS} days, once: leave out --expires and --uses.`);
+  }
+  return { expiresInMinutes: minutes, maxUses: 1 };
+}
+
+/** Grants the autonomy mandate of a run. The approver must be a human on a trusted channel (ApprovalEngine.grant checks it). */
+// In daemon mode the approver carries the passphrase (terminal), which the daemon verifies.
+export function grantMandate(rt, runId, { approver, budgetUsd = null }) {
+  const req = requestMandate(rt, runId, { requestedBy: approver.name, budgetUsd });
+  const rec = rt.approvals.grant(req.id, { approver, expiresInMinutes: MANDATE_DAYS * 24 * 60, maxUses: 1 });
+  rt.audit.record('autonomy.granted', { runId, approvalId: rec.id, expiresAt: rec.expiresAt, ...(rt.approvals.remote ? { signedBy: 'approval-daemon' } : {}) }, approver.name);
+  return rec;
+}
+
+/** What covers the operations of a task: the run's mandate, or for created work tasks the human approval of the plan and its tasks. */
+export function coverParent(rt, task) {
+  const runId = task.workflowRunId;
+  if (!runId) return null;
+  const m = mandateFor(rt, runId);
+  if (m) return m;
+  if (!String(task.workflowKey ?? '').startsWith('work:')) return null;
+  return rt.approvals.list().find((a) => a.action === 'decision.approve' && a.target === `gate:${runId}:plan-and-tasks-approval` && ['APPROVED', 'CONSUMED'].includes(a.status)
+    && a.approver?.kind === 'human' && !a.approver?.derivedFrom && signedByDaemon(rt, a)) ?? null;
+}
+
+/** Derives one grant when nothing usable covers the operation yet. Returns the grant, or null when already allowed. */
+function derive(rt, parent, task, { action, target, context = null, deliberation = null }, actor) {
+  if (rt.guard.check({ action, target, ...(context ? { context } : {}) }).allowed && action !== 'decision.approve') return null;
+  const via = parent.action === 'run.autonomy' ? 'the autonomy mandate' : 'the approval of the plan and its tasks';
+  const req = rt.approvals.request({ action, target, environment: 'local', reason: `Covered by ${via} (${parent.id}): ${task.title}`.slice(0, 1000), requestedBy: actor, ...(context ? { context } : {}) });
+  return rt.approvals.grantDerived(req.id, { parentId: parent.id, runId: task.workflowRunId, by: actor, deliberation });
+}
+
+/** Remote providers an AI call with these requirements may use (primary, escalation, fallbacks). */
+async function remoteProviders(rt, requirements) {
+  if (!rt.ai.registry.discovered.size) await rt.ai.refresh();
+  const sel = rt.ai.plan({ needsStructured: true, ...requirements });
+  const chain = [sel.primary, ...(sel.escalation ?? []), ...(sel.fallbacks ?? [])].filter(Boolean);
+  return [...new Set(chain.map((m) => m.provider))].filter((p) => rt.ai.providers.get(p)?.remote);
+}
+
+/**
+ * Before a task runs: the grants its operations need, derived from what covers it (mandate, or the
+ * plan and tasks approval for created work tasks). Best effort: when nothing can be derived the task
+ * asks for its approval as before.
+ */
+export async function coverTask(orc, task, executor, actor, requirements = null) {
+  const rt = orc.rt;
+  const parent = coverParent(rt, task);
+  if (!parent) return [];
+  const granted = [];
+  try {
+    const agentRun = executor === 'agent' || (executor === 'ai' && orc.analysisPlan(task, { probe: false }).executor === 'agent');
+    if (agentRun) { const g = derive(rt, parent, task, { action: 'agent.execute', target: `task:${task.id}` }, actor); if (g) granted.push(g.id); }
+    if (executor === 'ai' || requirements) {
+      const req = requirements ?? { complexity: orc.complexityOf(task), ...(task.executionPolicy?.modelRequirements ?? {}) };
+      for (const p of await remoteProviders(rt, req)) {
+        const g = derive(rt, parent, task, { action: 'ai.invoke.remote', target: `provider:${p}`, context: { taskId: task.id } }, actor);
+        if (g) granted.push(g.id);
+      }
+    }
+  } catch (e) {
+    rt.audit.record('approval.derived.refused', { taskId: task.id, parent: parent.id, reason: String(e.message).slice(0, 200) }, actor);
+  }
+  return granted;
+}
+
+// ---------------------------------------------------------------- deliberation state (on the run)
+
+function state(rt, runId, gate) {
+  const run = rt.workflows.getRun(runId);
+  return { revisions: 0, critiques: 0, escalated: false, revisedAt: null, pendingRevision: null, entries: [], ...(run.deliberation?.[gate] ?? {}) };
+}
+function save(rt, runId, gate, patch) {
+  return rt.state.update('workflowRuns', runId, (r) => {
+    const cur = { revisions: 0, critiques: 0, escalated: false, revisedAt: null, pendingRevision: null, entries: [], ...(r.deliberation?.[gate] ?? {}) };
+    const next = { ...cur, ...patch, entries: [...cur.entries, ...(patch.add ?? [])].slice(-MAX_ENTRIES) };
+    delete next.add;
+    r.deliberation = { ...(r.deliberation ?? {}), [gate]: next };
+    r.updatedAt = now();
+    return r;
+  });
+}
+export const deliberationOf = (run, gate) => run?.deliberation?.[gate] ?? null;
+
+// ---------------------------------------------------------------- versions of the work (reworks)
+
+// A work task is "work:<key>"; its reworks are "work:<key>~r<round>". The acceptance gate of a round is
+// "delivery-acceptance~r<round>" (its gate stays "delivery-acceptance").
+export const workBase = (wk) => String(wk ?? '').replace(/^work:/, '').replace(/~r\d+$/, '');
+const roundOf = (wk) => Number(/~r(\d+)$/.exec(String(wk ?? ''))?.[1] ?? 0);
+/** The current version of each work task of a run: a rework replaces the version it redoes. */
+export function currentWork(rt, runId) {
+  const latest = new Map();
+  for (const t of rt.tasks.list({ workflowRunId: runId })) {
+    if (!String(t.workflowKey ?? '').startsWith('work:')) continue;
+    const k = workBase(t.workflowKey); const cur = latest.get(k);
+    if (!cur || roundOf(t.workflowKey) > roundOf(cur.workflowKey)) latest.set(k, t);
+  }
+  return [...latest.values()].sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+}
+
+// ---------------------------------------------------------------- the critic and the author
+
+/** The AI provider the critic uses: another one than the author's when one is configured. */
+async function criticProvider(rt, authorProvider) {
+  if (!rt.ai.registry.discovered.size) await rt.ai.refresh();
+  const sel = rt.ai.plan({ needsStructured: true, complexity: 'high' });
+  const chain = [sel.primary, ...(sel.escalation ?? []), ...(sel.fallbacks ?? [])].filter(Boolean).map((m) => m.provider);
+  return chain.find((p) => p !== authorProvider) ?? null;
+}
+
+function contractText(rt, id) {
+  try {
+    const c = rt.agents.contract(id);
+    return `You act as the ${c.name}. Mission: ${c.mission}\nQuality criteria: ${c.qualityCriteria.join('; ')}`;
+  } catch { return 'You are a careful reviewer working inside KELVYRON.'; }
+}
+
+async function invoke(orc, gateTask, parent, { agent, provider, system, user, schema, validateOutput, actor }) {
+  const rt = orc.rt;
+  const requirements = { complexity: 'high', ...(provider ? { provider } : {}) };
+  if (parent) await coverTask(orc, gateTask, 'gate', actor, requirements);
+  const res = await rt.ai.invoke({ purpose: `deliberation:${agent}`, taskId: gateTask.id, actor, schema, requirements, system: `${contractText(rt, agent)}\n\n${system}`,
+    messages: [{ role: 'user', content: user }], maxTokens: 4000, validateOutput });
+  return res;
+}
+
+function planMaterial(rt, run) {
+  const plan = run.taskMap?.plan ? rt.tasks.get(run.taskMap.plan) : null;
+  const breakdown = run.taskMap?.breakdown ? rt.tasks.get(run.taskMap.breakdown) : null;
+  return { plan, breakdown, planText: contentOf(plan), tasks: breakdown?.result?.output?.tasks ?? [] };
+}
+
+async function critiquePlan(orc, gateTask, run, parent, actor) {
+  const rt = orc.rt;
+  const m = planMaterial(rt, run);
+  const provider = await criticProvider(rt, m.plan?.result?.provider?.provider ?? null);
+  const res = await invoke(orc, gateTask, parent, {
+    agent: 'product-owner', provider, schema: CRITIC_SCHEMA, actor,
+    system: 'Review the plan and the task list proposed for the objective. Answer "agree" when they deliver the objective with checkable tasks and sensible dependencies, even if you would phrase things differently. Answer "revise" only for problems that matter: a missing part of the objective, a wrong order, an unverifiable task, an unrealistic scope. List each problem in "issues" as an instruction the author can apply. Respond only with the JSON object.',
+    user: `OBJECTIVE: ${run.objective}\n\nPLAN:\n${clip(m.planText, 12000)}\n\nTASKS:\n${clip(JSON.stringify(m.tasks, null, 2), 12000)}`,
+  });
+  return { ...res.json, agent: 'product-owner', provider: res.provider };
+}
+
+async function critiqueWork(orc, gateTask, run, parent, actor) {
+  const rt = orc.rt;
+  const work = currentWork(rt, run.id);
+  const code = work.some((t) => AGENT_TYPES.has(t.type));
+  const agent = code ? 'qa-engineer' : 'product-owner';
+  const authors = new Set(work.map((t) => t.result?.provider?.provider).filter(Boolean));
+  const provider = await criticProvider(rt, authors.size === 1 ? [...authors][0] : null);
+  const parts = work.map((t) => `## [${workBase(t.workflowKey)}] ${t.title} (${t.status})\nCriteria: ${t.acceptanceCriteria.join('; ')}\nValidation: ${t.validation?.status ?? 'UNKNOWN'}\n${clip(contentOf(t) || t.result?.output?.summary || '(no written output)', 4000)}`);
+  const res = await invoke(orc, gateTask, parent, {
+    agent, provider, schema: WORK_CRITIC_SCHEMA, actor,
+    system: 'Review the delivered work against the objective and each task\'s acceptance criteria. Answer "agree" when the objective is delivered and every criterion is met with evidence. Answer "revise" when something required is missing or wrong, list each problem in "issues" as an instruction the author of the task can apply, and list in "redo" the keys (shown in brackets) of the tasks that must be redone, including a task that must change because a task it depends on changes. Respond only with the JSON object.',
+    user: `OBJECTIVE: ${run.objective}\n\nDELIVERED WORK:\n${clip(parts.join('\n\n'), 24000)}`,
+  });
+  return { ...res.json, agent, provider: res.provider };
+}
+
+/** The author revises the plan and the task list with a critique or a person's comment, then both are saved as new versions. */
+export async function revisePlan(orc, gateTask, run, { feedback, from }, parent, actor) {
+  const rt = orc.rt;
+  const m = planMaterial(rt, run);
+  if (!m.plan || !m.breakdown) throw new KelvyronError('VALIDATION', 'This run has no plan and task breakdown to revise');
+  const res = await invoke(orc, gateTask, parent, {
+    agent: 'project-manager', provider: null, schema: REVISION_SCHEMA, actor,
+    system: `Revise the plan and the task list with the feedback below. Keep what is right; change what the feedback asks. "plan" is the full revised plan in Markdown; "tasks" is the full revised task list; "summary" says what changed and, when you disagree with part of the feedback, why.\n\n${BREAKDOWN_RULES_HINT}`,
+    user: `OBJECTIVE: ${run.objective}\n\nFEEDBACK (${from}):\n${clip(feedback, 6000)}\n\nCURRENT PLAN:\n${clip(m.planText, 12000)}\n\nCURRENT TASKS:\n${clip(JSON.stringify(m.tasks, null, 2), 12000)}`,
+    validateOutput: (r) => orc.breakdownIssues(r.json?.tasks),
+  });
+  const { plan: planText, tasks, summary } = res.json;
+  const list = ['## Tasks', '', ...tasks.map((t) => `- **${t.title}** (${t.type})${t.dependsOn?.length ? `, after ${t.dependsOn.join(', ')}` : ''}: ${t.objective ?? ''}`)].join('\n');
+  const by = `project-manager via ${res.provider}/${res.model} (revision)`;
+  const planOut = { ...(m.plan.result?.output ?? {}), content: planText, summary: `Revised: ${summary}`.slice(0, 1000) };
+  const bdOut = { ...(m.breakdown.result?.output ?? {}), content: list, tasks, summary: `Revised: ${summary}`.slice(0, 1000) };
+  const planDlv = rt.deliverables.save({ name: m.plan.deliverable ?? m.plan.title, taskId: m.plan.id, workflowRunId: run.id, content: planOut, producedBy: by, evidence: { revision: from } });
+  const bdDlv = rt.deliverables.save({ name: m.breakdown.deliverable ?? m.breakdown.title, taskId: m.breakdown.id, workflowRunId: run.id, content: bdOut, producedBy: by, evidence: { revision: from } });
+  rt.tasks.setResult(m.plan.id, { ...m.plan.result, output: planOut, deliverable: planDlv?.id ?? m.plan.result?.deliverable ?? null });
+  rt.tasks.setResult(m.breakdown.id, { ...m.breakdown.result, output: bdOut, deliverable: bdDlv?.id ?? m.breakdown.result?.deliverable ?? null });
+  rt.audit.record('deliberation.revised', { runId: run.id, from, tasks: tasks.length }, actor);
+  return { summary, tasks: tasks.length, provider: res.provider };
+}
+const BREAKDOWN_RULES_HINT = 'Each task: {"key": "lowercase-hyphenated-id", "title": "...", "type": one of analysis, research, document, deliverable, planning, review, implementation, code-review, "objective": "...", "acceptanceCriteria": ["1 to 8 checkable criteria"], "dependsOn": ["keys"], "files": ["relative paths, implementation tasks only"]}. 1 to 12 tasks, no cycle.';
+
+/**
+ * The deliberation of a gate under a mandate. Returns { agreed, record } when the critic agrees,
+ * { escalate, summary } when the person must decide.
+ */
+export async function deliberate(orc, gateTask, run, parent, actor) {
+  const rt = orc.rt;
+  const gate = gateTask.gate;
+  let st = state(rt, run.id, gate);
+  for (;;) {
+    let c;
+    try {
+      c = gate === 'delivery-acceptance' ? await critiqueWork(orc, gateTask, run, parent, actor) : await critiquePlan(orc, gateTask, run, parent, actor);
+    } catch (e) {
+      const summary = `The critic could not review (${String(e.message).slice(0, 200)}): you decide.`;
+      save(rt, run.id, gate, { escalated: true, add: [{ at: now(), role: 'system', summary }] });
+      return { escalate: true, summary };
+    }
+    const entry = { at: now(), role: 'critic', agent: c.agent, provider: c.provider, verdict: c.verdict, summary: clip(c.summary, 1500), issues: (c.issues ?? []).slice(0, 10).map((i) => clip(i, 500)) };
+    st = state(rt, run.id, gate);
+    save(rt, run.id, gate, { critiques: st.critiques + 1, add: [entry] });
+    rt.audit.record('deliberation.critique', { runId: run.id, gate, verdict: c.verdict, agent: c.agent, provider: c.provider }, actor);
+    if (c.verdict === 'agree') return { agreed: true, record: { runId: run.id, gate, critic: c.agent, provider: c.provider, critiques: st.critiques + 1, revisions: st.revisions, summary: entry.summary } };
+    // The delivered work: the agents redo the tasks the critic names, at most MAX_REWORKS times.
+    let redo = [];
+    if (gate === 'delivery-acceptance') {
+      const known = new Map(currentWork(rt, run.id).filter((t) => t.status === 'COMPLETED').map((t) => [workBase(t.workflowKey), t]));
+      redo = [...new Set((Array.isArray(c.redo) ? c.redo : []).map((k) => workBase(String(k).replace(/^\[|\]$/g, '').trim())))].filter((k) => known.has(k));
+      if (redo.length && st.revisions < MAX_REWORKS) return { rework: { keys: redo, entry, critic: c.agent } };
+    }
+    if (gate === 'delivery-acceptance' || st.revisions >= MAX_REVISIONS) {
+      const why = st.revisions >= MAX_REWORKS ? ` (after ${st.revisions} rework${st.revisions === 1 ? '' : 's'})` : !redo.length ? ' (it named no task to redo)' : '';
+      const summary = gate === 'delivery-acceptance'
+        ? `The ${c.agent} does not accept the delivered work${why}: ${entry.summary}${entry.issues.length ? ` Issues: ${entry.issues.join('; ')}` : ''}`
+        : `The agents did not agree after ${st.revisions} revision${st.revisions === 1 ? '' : 's'}. ${c.agent}: ${entry.summary}${entry.issues.length ? ` Issues: ${entry.issues.join('; ')}` : ''} Author (project-manager): ${st.entries.filter((e) => e.role === 'author').at(-1)?.summary ?? 'see the revised plan'}`;
+      save(rt, run.id, gate, { escalated: true, add: [{ at: now(), role: 'system', summary: 'Escalated to you.' }] });
+      rt.audit.record('deliberation.escalated', { runId: run.id, gate }, actor);
+      return { escalate: true, summary: clip(summary, 900) };
+    }
+    try {
+      const r = await revisePlan(orc, gateTask, rt.workflows.getRun(run.id), { feedback: [entry.summary, ...entry.issues].join('\n- '), from: `critic ${c.agent}` }, parent, actor);
+      st = state(rt, run.id, gate);
+      save(rt, run.id, gate, { revisions: st.revisions + 1, revisedAt: now(), add: [{ at: now(), role: 'author', agent: 'project-manager', provider: r.provider, summary: clip(r.summary, 1500) }] });
+    } catch (e) {
+      const summary = `The author could not revise the plan (${String(e.message).slice(0, 200)}). Critic: ${entry.summary}`;
+      save(rt, run.id, gate, { escalated: true, add: [{ at: now(), role: 'system', summary }] });
+      return { escalate: true, summary: clip(summary, 900) };
+    }
+  }
+}
+
+/**
+ * The critic did not accept the delivered work: a new version of each task it named, with the critique
+ * and the previous result (a dependency, so it is in the context), then a new acceptance gate after
+ * them. The current gate is superseded (the caller cancels it). Returns { round, tasks, gateId }.
+ */
+export function scheduleRework(orc, gateTask, run, { keys, entry, critic, person = null }, actor) {
+  const rt = orc.rt;
+  const gate = gateTask.gate;
+  const st0 = state(rt, run.id, gate);
+  const round = st0.revisions + (st0.personReworks ?? 0) + 1;
+  const byBase = new Map(currentWork(rt, run.id).map((t) => [workBase(t.workflowKey), t]));
+  // The dependencies between the tasks, by key, come from their first version (a rework of a rework
+  // depends only on the version it redoes), and the order they were created in follows them.
+  const all = rt.tasks.list({ workflowRunId: run.id });
+  const first = new Map(all.filter((t) => /^work:[^~]+$/.test(String(t.workflowKey ?? ''))).map((t) => [workBase(t.workflowKey), t]));
+  const baseOfId = new Map(all.filter((t) => String(t.workflowKey ?? '').startsWith('work:')).map((t) => [t.id, workBase(t.workflowKey)]));
+  const firstAt = (t) => String(first.get(workBase(t.workflowKey))?.createdAt ?? t.createdAt);
+  const chosen = keys.map((k) => byBase.get(k)).filter((t) => t?.status === 'COMPLETED').sort((a, b) => firstAt(a).localeCompare(firstAt(b)));
+  if (!chosen.length) throw new KelvyronError('VALIDATION', 'none of the tasks named by the critic can be redone');
+  const feedback = clip([entry.summary, ...entry.issues.map((i) => `- ${i}`)].join('\n'), 2500);
+  const keyOf = new Map(Object.entries(run.taskMap ?? {}).map(([k, id]) => [id, k]));
+  const nextByBase = new Map(); const created = [];
+  for (const t of chosen) {
+    const base = workBase(t.workflowKey);
+    const baseDeps = (first.get(base)?.dependencies ?? t.dependencies).map((d) => baseOfId.get(d)).filter((b) => b && b !== base);
+    const key = `work:${base}~r${round}`;
+    const origTitle = t.inputs?.originalTitle ?? t.title;
+    const origObjective = t.inputs?.originalObjective ?? t.objective;
+    // After the version it redoes, and after the new version of any task it depends on.
+    const deps = [...new Set([t.id, ...baseDeps.filter((b) => nextByBase.has(b)).map((b) => nextByBase.get(b))])];
+    const n = rt.tasks.create({
+      title: `${origTitle} (rework ${round})`, type: t.type, mode: t.mode, assignedAgent: t.assignedAgent, owner: t.owner,
+      objective: clip(`${origObjective}\n\n${person ? `Rework ${round}: the person who accepts the work (${person}) sent it back.` : `Rework ${st0.revisions + 1} of ${MAX_REWORKS}: the ${critic} did not accept the delivered work.`}\n${feedback}\nThe previous result is in the context (task ${t.id}): keep what is right, fix what is listed.`, 4000),
+      dependencies: deps, acceptanceCriteria: t.acceptanceCriteria, files: t.files ?? [], workflowKey: key, workflowRunId: run.id,
+      executionPolicy: t.executionPolicy, ...(t.deliverable ? { deliverable: t.deliverable } : {}),
+      inputs: { ...(t.inputs?.parentTask ? { parentTask: t.inputs.parentTask } : {}), reworkOf: t.id, round, originalTitle: origTitle, originalObjective: origObjective },
+      idempotencyKey: `rework:${gateTask.id}:${base}`, createdBy: actor,
+    });
+    nextByBase.set(base, n.id); keyOf.set(n.id, key);
+    created.push({ key, task: n, deps });
+  }
+  const gateKey = `${gate}~r${round}`;
+  const newGate = rt.tasks.create({ title: gateTask.title, objective: gateTask.objective, type: 'gate', gate, mode: gateTask.mode, workflowRunId: run.id, workflowKey: gateKey,
+    dependencies: [...new Set([...gateTask.dependencies, ...created.map((c) => c.task.id)])], acceptanceCriteria: gateTask.acceptanceCriteria,
+    idempotencyKey: `rework:${gateTask.id}:${gate}`, createdBy: actor });
+  rt.workflows.addSteps(run.id, [
+    ...created.map((c) => ({ key: c.key, taskId: c.task.id, title: c.task.title, type: c.task.type, agent: c.task.assignedAgent, dependsOn: c.deps.map((id) => keyOf.get(id)).filter(Boolean) })),
+    { key: gateKey, taskId: newGate.id, title: newGate.title, type: 'gate', gate, agent: null, dependsOn: newGate.dependencies.map((id) => keyOf.get(id)).filter(Boolean) },
+  ], actor);
+  const titles = chosen.map((t) => t.inputs?.originalTitle ?? t.title).join(', ');
+  const them = chosen.length === 1 ? 'it' : 'them';
+  const summary = person
+    ? `Sent back by ${person}: ${titles}. The agents redo ${them} with the comment, then the work is accepted again.`
+    : `Sent back for rework (${st0.revisions + 1} of ${MAX_REWORKS}): ${titles}. The agents redo ${them}, then the work is reviewed again.`;
+  save(rt, run.id, gate, { ...(person ? { personReworks: (st0.personReworks ?? 0) + 1 } : { revisions: st0.revisions + 1 }), revisedAt: now(), add: [{ at: now(), role: 'system', summary: clip(summary, 1500) }] });
+  rt.audit.record('deliberation.rework', { runId: run.id, gate, round, by: person ? 'person' : 'agents', tasks: created.map((c) => c.task.id), nextGate: newGate.id }, actor);
+  return { round, tasks: created.map((c) => c.task.id), gateId: newGate.id, summary };
+}
+
+/**
+ * A person sends work back with a comment instead of rejecting it. While the plan and its tasks wait
+ * for a decision: the pending request is withdrawn, the author revises at the next run of the gate.
+ * While the delivered work waits for acceptance: the pending request is withdrawn, the agents redo the
+ * tasks named in `tasks` (their keys; every delivered task when none is named), and a new acceptance
+ * follows them. Returns the run, with `sentBack` 'plan' or 'work'.
+ */
+export function requestChanges(orc, runId, { feedback, by, tasks }) {
+  const rt = orc.rt;
+  const text = String(feedback ?? '').trim();
+  if (text.length < 3 || text.length > 4000) throw new KelvyronError('VALIDATION', 'Say what to change, in 3 to 4000 characters.');
+  if (tasks !== undefined && tasks !== null && (!Array.isArray(tasks) || tasks.length > 12 || tasks.some((k) => typeof k !== 'string' || !/^[a-z0-9][a-z0-9-]{0,40}$/.test(k)))) {
+    throw new KelvyronError('VALIDATION', 'Name 1 to 12 delivered tasks to redo, by their keys.');
+  }
+  const run = rt.workflows.getRun(runId);
+  const waiting = (gateTask) => {
+    if (gateTask?.status !== 'BLOCKED') return [];
+    const target = `gate:${run.id}:${gateTask.gate}`;
+    return rt.approvals.list({ status: 'PENDING' }).filter((a) => a.action === 'decision.approve' && a.target === target);
+  };
+  const planId = run.taskMap?.['plan-and-tasks-approval'];
+  const planGate = planId ? rt.tasks.get(planId) : null;
+  const planPending = waiting(planGate);
+  if (planPending.length) {
+    if (tasks?.length) throw new KelvyronError('VALIDATION', 'Tasks to redo apply to the delivered work, not to the plan.');
+    for (const a of planPending) rt.approvals.withdraw(a.id, { by, reason: `changes requested: ${text.slice(0, 200)}` });
+    save(rt, run.id, 'plan-and-tasks-approval', { pendingRevision: { feedback: text, by, at: now() }, escalated: false, revisions: 0, add: [{ at: now(), role: 'person', agent: by, summary: clip(text, 1500) }] });
+    rt.tasks.unblock(planId, by);
+    rt.audit.record('objective.changes_requested', { runId: run.id, chars: text.length }, by);
+    return { ...rt.workflows.getRun(run.id), sentBack: 'plan' };
+  }
+  const acceptance = rt.tasks.list({ workflowRunId: run.id }).filter((t) => t.type === 'gate' && t.gate === 'delivery-acceptance' && t.status === 'BLOCKED');
+  const accGate = acceptance.at(-1) ?? null;
+  const accPending = waiting(accGate);
+  if (!accPending.length) {
+    if (!planGate) throw new KelvyronError('VALIDATION', 'Only a plan and its tasks, or the delivered work, waiting for your decision can be sent back for changes.');
+    throw new KelvyronError('CONFLICT', 'The plan, its tasks and the delivered work are not waiting for your decision.');
+  }
+  return { ...sendBackWork(orc, run, accGate, accPending, { text, by, tasks }), sentBack: 'work' };
+}
+
+/** "Request changes" at the acceptance: the agents redo the tasks the person chose, then a new acceptance follows. */
+function sendBackWork(orc, run, gateTask, pending, { text, by, tasks }) {
+  const rt = orc.rt;
+  const gate = gateTask.gate;
+  const st = state(rt, run.id, gate);
+  if ((st.personReworks ?? 0) >= MAX_PERSON_REWORKS) throw new KelvyronError('CONFLICT', `The delivered work was already sent back ${MAX_PERSON_REWORKS} times: accept it or reject it.`);
+  const delivered = new Map(currentWork(rt, run.id).filter((t) => t.status === 'COMPLETED').map((t) => [workBase(t.workflowKey), t]));
+  const keys = tasks?.length ? [...new Set(tasks)] : [...delivered.keys()];
+  const unknown = keys.filter((k) => !delivered.has(k));
+  if (unknown.length) throw new KelvyronError('VALIDATION', `Not a delivered task of this objective: ${unknown.slice(0, 3).join(', ')}.`);
+  if (!keys.length) throw new KelvyronError('CONFLICT', 'No delivered task of this objective can be redone.');
+  save(rt, run.id, gate, { add: [{ at: now(), role: 'person', agent: by, summary: clip(text, 1500) }] });
+  const r = scheduleRework(orc, gateTask, rt.workflows.getRun(run.id), { keys, entry: { summary: text, issues: [] }, person: by }, by);
+  // Withdrawn only once the rework exists: a failure above leaves the acceptance waiting for the person.
+  for (const a of pending) rt.approvals.withdraw(a.id, { by, reason: `changes requested: ${text.slice(0, 200)}` });
+  // The acceptance that waited is superseded by the one after the rework (as an agents' rework).
+  const superseded = `sent back by ${by} for rework (${r.round}); the acceptance follows in ${r.gateId}`;
+  rt.tasks.setResult(gateTask.id, { executor: 'orchestrator', output: { summary: r.summary, decision: 'REWORK', decidedBy: 'person', reworkTasks: r.tasks, nextGate: r.gateId }, superseded, finishedAt: now() });
+  rt.tasks.transition(gateTask.id, 'CANCELLED', { by, reason: superseded });
+  // The new acceptance is reviewed again: by the agents under a mandate, by the person otherwise.
+  save(rt, run.id, gate, { escalated: false });
+  rt.audit.record('objective.rework_requested', { runId: run.id, chars: text.length, round: r.round, tasks: r.tasks, nextGate: r.gateId }, by);
+  return rt.workflows.getRun(run.id);
+}
+
+/** Applies a pending "request changes" at the next run of the gate. */
+export async function applyPendingRevision(orc, gateTask, run, parent, actor) {
+  const rt = orc.rt;
+  const st = state(rt, run.id, gateTask.gate);
+  if (!st.pendingRevision) return null;
+  const r = await revisePlan(orc, gateTask, run, { feedback: st.pendingRevision.feedback, from: `person ${st.pendingRevision.by}` }, parent, actor);
+  save(rt, run.id, gateTask.gate, { pendingRevision: null, revisedAt: now(), add: [{ at: now(), role: 'author', agent: 'project-manager', provider: r.provider, summary: clip(r.summary, 1500) }] });
+  return r;
+}
+
+/** Under a mandate, a result the checks left undecided is settled by the critic (never executable configuration changes, never a human-review policy). */
+export async function agentReview(orc, task, actor) {
+  const rt = orc.rt;
+  const parent = mandateFor(rt, task.workflowRunId);
+  if (!parent || task.executionPolicy?.humanReview) return null;
+  const agent = AGENT_TYPES.has(task.type) ? 'qa-engineer' : 'product-owner';
+  let res;
+  try {
+    const provider = await criticProvider(rt, task.result?.provider?.provider ?? null);
+    res = await invoke(orc, task, parent, {
+      agent, provider, schema: CRITIC_SCHEMA, actor,
+      system: 'The automatic checks could not decide whether this result meets its acceptance criteria. Answer "agree" when every criterion is met with evidence, "revise" otherwise, listing what is missing in "issues". Respond only with the JSON object.',
+      user: `TASK: ${task.title}\nOBJECTIVE: ${task.objective}\nCRITERIA:\n${task.acceptanceCriteria.map((c, i) => `${i + 1}. ${c}`).join('\n')}\n\nRESULT:\n${clip(contentOf(task) || task.result?.output?.summary || '(no written output)', 16000)}`,
+    });
+  } catch (e) {
+    rt.audit.record('deliberation.review.unavailable', { taskId: task.id, reason: String(e.message).slice(0, 200) }, actor);
+    return null;
+  }
+  const v = res.json;
+  const evidence = { reviewer: `${agent} (agents, mandate ${parent.id})`, provider: res.provider, verdict: v.verdict, summary: clip(v.summary, 1000), issues: (v.issues ?? []).slice(0, 10) };
+  rt.audit.record('deliberation.review', { taskId: task.id, verdict: v.verdict, agent, provider: res.provider, mandate: parent.id }, actor);
+  return { accept: v.verdict === 'agree', evidence, note: clip(v.summary, 300) };
+}

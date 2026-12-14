@@ -1,0 +1,39 @@
+{
+  "id": "customer-success-setup",
+  "name": "Customer success setup",
+  "mode": "ANY",
+  "description": "Company OS customer success setup workflow.",
+  "inputs": [
+    "objective"
+  ],
+  "outputs": [
+    "Customer Success Plan"
+  ],
+  "requiredAgents": [
+    "customer-success-manager"
+  ],
+  "requiredCapabilities": [],
+  "validationRules": [
+    "evidence levels are declared"
+  ],
+  "approvalGates": [],
+  "completionCriteria": [
+    "All deliverables produced and validated"
+  ],
+  "tasks": [
+    {
+      "key": "onboarding",
+      "title": "Design onboarding and support process",
+      "type": "deliverable",
+      "deliverable": "Customer Success Plan",
+      "agent": "customer-success-manager",
+      "dependsOn": [],
+      "acceptanceCriteria": [
+        "Customer Success Plan produced with evidence levels for every claim"
+      ]
+    }
+  ],
+  "version": "1.0.0",
+  "trigger": "manual",
+  "failurePolicy": "STOP"
+}

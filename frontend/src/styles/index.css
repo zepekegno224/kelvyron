@@ -1,0 +1,253 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later
+ * SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md) */
+@import 'tailwindcss';
+
+/*
+ * Design tokens. Graphite surfaces, one indigo accent, desaturated semantic colors.
+ * Values live in CSS variables so both themes share one token system; Tailwind utilities
+ * (bg-surface, text-muted, border-border, bg-success/10 ...) resolve through them.
+ */
+@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-text: var(--text);
+  --color-muted: var(--muted);
+  --color-faint: var(--faint);
+  --color-primary: var(--accent);
+  --color-primary-strong: var(--accent-strong);
+  --color-on-primary: var(--on-accent);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-danger: var(--danger);
+  --color-info: var(--info);
+  --color-workflow: var(--accent);
+  --font-sans: 'Inter Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono Variable', ui-monospace, 'SFMono-Regular', Menlo, monospace;
+  --radius-card: 10px;
+  --shadow-card: none;
+  --shadow-pop: var(--pop-shadow);
+}
+
+:root, [data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #0b0c0e;
+  --surface: #111215;
+  --surface-2: #16181c;
+  --surface-3: #1d1f24;
+  --border: rgb(255 255 255 / 0.07);
+  --border-strong: rgb(255 255 255 / 0.12);
+  --text: #ecedef;
+  --muted: #a3a6ad;
+  --faint: #878b94;
+  --accent: #8b8ffb;
+  --accent-strong: #5e63e6;
+  --on-accent: #ffffff;
+  --success: #4fbf87;
+  --warning: #e0a650;
+  --danger: #ee6b67;
+  --info: #84a6d6;
+  --pop-shadow: 0 0 0 1px rgb(255 255 255 / 0.08), 0 16px 40px -12px rgb(0 0 0 / 0.7);
+}
+
+[data-theme='light'] {
+  color-scheme: light;
+  --bg: #f7f7f8;
+  --surface: #ffffff;
+  --surface-2: #f3f3f5;
+  --surface-3: #e9eaed;
+  --border: rgb(17 19 24 / 0.08);
+  --border-strong: rgb(17 19 24 / 0.15);
+  --text: #15171b;
+  --muted: #565a63;
+  --faint: #656a73;
+  --accent: #4a50d8;
+  --accent-strong: #4a50d8;
+  --on-accent: #ffffff;
+  --success: #126b41;
+  --warning: #864d00;
+  --danger: #ad2a27;
+  --info: #3a649e;
+  --pop-shadow: 0 0 0 1px rgb(17 19 24 / 0.08), 0 16px 40px -16px rgb(17 19 24 / 0.25);
+}
+
+/* Without JavaScript (or before it runs) the system preference still picks the theme. Keep in sync. */
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) {
+    color-scheme: light;
+    --bg: #f7f7f8;
+    --surface: #ffffff;
+    --surface-2: #f3f3f5;
+    --surface-3: #e9eaed;
+    --border: rgb(17 19 24 / 0.08);
+    --border-strong: rgb(17 19 24 / 0.15);
+    --text: #15171b;
+    --muted: #565a63;
+    --faint: #656a73;
+    --accent: #4a50d8;
+    --accent-strong: #4a50d8;
+    --on-accent: #ffffff;
+    --success: #126b41;
+    --warning: #864d00;
+    --danger: #ad2a27;
+    --info: #3a649e;
+    --pop-shadow: 0 0 0 1px rgb(17 19 24 / 0.08), 0 16px 40px -16px rgb(17 19 24 / 0.25);
+  }
+}
+
+@layer base {
+html, body, #root { height: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 13.5px;
+  line-height: 1.5;
+  font-feature-settings: 'cv11', 'ss01';
+  -webkit-font-smoothing: antialiased;
+}
+code, kbd, .font-mono { font-feature-settings: normal; }
+h1, h2, h3 { letter-spacing: -0.011em; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+::selection { background: color-mix(in srgb, var(--accent) 30%, transparent); }
+}
+
+@keyframes drawer-in { from { transform: translateX(16px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes pop-in { from { transform: translateY(-4px) scale(0.99); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes shimmer { 0% { opacity: 0.55; } 50% { opacity: 1; } 100% { opacity: 0.55; } }
+.anim-drawer { animation: drawer-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+.anim-fade { animation: fade-in 150ms ease-out; }
+.anim-pop { animation: pop-in 160ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+.skeleton { background: var(--surface-3); border-radius: 4px; animation: shimmer 1.4s ease-in-out infinite; }
+
+/*
+ * Brand (src/components/layout/BrandLogo.tsx). The dark logo has a white wordmark for dark
+ * backgrounds, the light logo a navy one for pale backgrounds; same theme rules as the tokens above.
+ */
+.brand-logo { background: url('/kelvyron-logo-horizontal-dark.svg') left center / contain no-repeat; }
+[data-theme='light'] .brand-logo { background-image: url('/kelvyron-logo-horizontal-light.svg'); }
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) .brand-logo { background-image: url('/kelvyron-logo-horizontal-light.svg'); }
+}
+.brand-symbol { background: url('/kelvyron-symbol.svg') center / contain no-repeat; }
+
+/*
+ * Control room (/control), design v3. Always dark: a supervision surface read for long stretches,
+ * where state colors must keep one meaning and one contrast whatever the app theme. Tonal layers:
+ * room (#060a12), canvas lanes (+2%), nodes (#0e1628), glass overlays (#0c1424 at 80% with blur and
+ * a 1px hairline). One accent (signal blue) and four semantic states, each paired with an icon, a
+ * word or a line pattern. Spacing follows an 8px grid. Text pairs pass WCAG AA on every layer.
+ */
+.cr-room {
+  color-scheme: dark;
+  --cr-bg: #060a12;
+  --cr-grid: rgb(122 150 199 / 0.06);
+  --cr-lane: rgb(140 168 214 / 0.025);
+  --cr-panel: rgb(10 16 28 / 0.94);
+  --cr-hud: rgb(12 20 36 / 0.8);
+  --cr-line: rgb(140 168 214 / 0.14);
+  --cr-line-strong: rgb(140 168 214 / 0.26);
+  --cr-edge: #56657f;
+  --cr-node: #0e1628;
+  --cr-node-hi: #16223a;
+  --cr-text: #e3eaf5;
+  --cr-muted: #a2b1c8;
+  --cr-faint: #8494ad;
+  --cr-accent: #6aa8ff;
+  --cr-run: #6aa8ff;
+  --cr-done: #43c98d;
+  --cr-hold: #e8b54a;
+  --cr-block: #f39a52;
+  --cr-fail: #ff7a7a;
+  --cr-idle: #6b7b96;
+  --cr-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --cr-spring: cubic-bezier(0.34, 1.36, 0.64, 1);
+  --bg: var(--cr-bg); --surface: #0c1322; --surface-2: #121b2e; --surface-3: #18233a;
+  --border: rgb(140 168 214 / 0.12); --border-strong: rgb(140 168 214 / 0.22);
+  --text: var(--cr-text); --muted: var(--cr-muted); --faint: var(--cr-faint);
+  --accent: var(--cr-accent); --accent-strong: #3f7fe0; --on-accent: #ffffff;
+  --success: var(--cr-done); --warning: var(--cr-hold); --danger: var(--cr-fail); --info: #8fbfff;
+  --pop-shadow: 0 0 0 1px rgb(140 168 214 / 0.16), 0 18px 48px -14px rgb(0 0 0 / 0.8);
+  background-color: var(--cr-bg);
+  background-image: radial-gradient(ellipse 80% 60% at 50% 40%, rgb(40 70 130 / 0.10), transparent 70%);
+  color: var(--cr-text);
+  font-size: 13px;
+}
+.cr-grid {
+  background-image:
+    radial-gradient(ellipse 80% 60% at 50% 40%, rgb(40 70 130 / 0.10), transparent 70%),
+    linear-gradient(var(--cr-grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--cr-grid) 1px, transparent 1px);
+  background-size: 100% 100%, 32px 32px, 32px 32px;
+  background-position: 0 0, -1px -1px, -1px -1px;
+}
+.cr-hud { background: var(--cr-hud); backdrop-filter: blur(12px) saturate(140%); border: 1px solid var(--cr-line); border-radius: 12px; box-shadow: 0 8px 24px -12px rgb(0 0 0 / 0.6); }
+.cr-hud-seg { border-left: 1px solid var(--cr-line); }
+.cr-display { font-size: 15px; font-weight: 600; letter-spacing: -0.015em; line-height: 1.3; }
+.cr-mono { font-family: var(--font-mono); font-feature-settings: normal; }
+.cr-sheet { background: var(--cr-panel); backdrop-filter: blur(16px); border: 1px solid var(--cr-line); }
+.cr-tab-on { background: rgb(106 168 255 / 0.16); color: var(--cr-text); box-shadow: inset 0 -2px 0 var(--cr-accent); }
+.cc-help > summary::-webkit-details-marker { display: none; }
+.cr-viewport { touch-action: none; }
+.cr-viewport.cr-dragging { cursor: grabbing; }
+.cr-world { transition: transform 420ms var(--cr-ease); }
+.cr-dragging .cr-world, .cr-world.cr-instant { transition: none; }
+.cr-node { cursor: pointer; outline: none; }
+.cr-node .cr-card, .cr-row-bg { transition: fill 140ms ease, stroke 140ms ease; }
+.cr-node:hover .cr-card { fill: var(--cr-node-hi); }
+.cr-row:hover .cr-row-bg { fill: rgb(140 168 214 / 0.08); }
+.cr-node:focus-visible .cr-focus { stroke: var(--cr-text); stroke-width: 2; stroke-opacity: 1; }
+.cr-focus { stroke-opacity: 0; fill: none; }
+.cr-node-wrap { transition: opacity 200ms ease; }
+.cr-edge { transition: opacity 200ms ease, stroke 200ms ease; }
+.cr-glow { filter: drop-shadow(0 0 10px rgb(106 168 255 / 0.35)); }
+/* Level of detail: far out, cards become state shapes and cluster names grow. */
+.cr-far { display: none; }
+.cr-lod-far .cr-far { display: inline; }
+.cr-lod-far .cr-detail { display: none; }
+@keyframes cr-pulse { 0% { opacity: 0.85; transform: scale(1); } 70% { opacity: 0; transform: scale(1.12); } 100% { opacity: 0; transform: scale(1.12); } }
+.cr-pulse { transform-box: fill-box; transform-origin: center; animation: cr-pulse 2.2s ease-out infinite; }
+@keyframes cr-flow { to { stroke-dashoffset: -14; } }
+.cr-flow { animation: cr-flow 1.4s linear infinite; }
+@keyframes cr-slide-r { from { transform: translateX(32px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes cr-slide-l { from { transform: translateX(-32px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes cr-rise { from { transform: translateY(6px); opacity: 0; } to { transform: none; opacity: 1; } }
+.cr-in-right { animation: cr-slide-r 320ms var(--cr-spring); }
+.cr-in-left { animation: cr-slide-l 320ms var(--cr-spring); }
+.cr-rise { animation: cr-rise 240ms var(--cr-ease); }
+.cr-ghost { fill: var(--cr-node-hi); animation: shimmer 1.4s ease-in-out infinite; }
+/* Reduced motion, from the system setting (also mirrored as the .cr-reduced-motion class by JS). */
+.cr-reduced-motion *, .cr-reduced-motion *::before, .cr-reduced-motion *::after { transition: none !important; animation: none !important; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; }
+}
+
+/* Print: always the light palette on white paper; the demo banner stays (it says the data is not real). */
+@media print {
+  :root, [data-theme='dark'], [data-theme='light'] {
+    color-scheme: light;
+    --bg: #ffffff; --surface: #ffffff; --surface-2: #f3f3f5; --surface-3: #e9eaed;
+    --border: rgb(17 19 24 / 0.15); --border-strong: rgb(17 19 24 / 0.3);
+    --text: #000000; --muted: #3d4047; --faint: #565a63;
+    --accent: #2f35b8; --accent-strong: #2f35b8;
+    --success: #126b41; --warning: #864d00; --danger: #ad2a27; --info: #3a649e;
+  }
+  html, body, #root { height: auto; background: #ffffff; }
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  a { text-decoration: none; }
+}
+
+/* Print: every tab panel is printed, whatever tab is active (same layer and higher specificity than the preflight [hidden] rule). */
+@layer base {
+  @media print {
+    [role='tabpanel'][hidden] { display: block !important; }
+  }
+}

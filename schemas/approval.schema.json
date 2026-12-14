@@ -1,0 +1,21 @@
+{
+  "$id": "approval.schema.json",
+  "type": "object",
+  "required": ["id", "status", "action", "class", "target", "environment", "scope", "requestedBy", "requestedAt", "history"],
+  "properties": {
+    "id": { "type": "string", "pattern": "^apr-" },
+    "status": { "enum": ["PENDING", "APPROVED", "REJECTED", "REVOKED", "CONSUMED", "EXPIRED"] },
+    "action": { "type": "string" },
+    "class": { "enum": ["READ_ONLY", "LOCAL_WRITE", "SENSITIVE", "DESTRUCTIVE", "EXTERNAL"] },
+    "target": { "type": "string", "minLength": 1 },
+    "environment": { "type": "string", "minLength": 1 },
+    "scope": { "type": "string" },
+    "constraints": { "type": "object" },
+    "approver": { "type": "object", "required": ["name", "channel"] },
+    "expiresAt": { "type": "string", "format": "date-time" },
+    "maxUses": { "type": "integer" },
+    "uses": { "type": "integer" },
+    "signature": { "type": "string" },
+    "history": { "type": "array" }
+  }
+}

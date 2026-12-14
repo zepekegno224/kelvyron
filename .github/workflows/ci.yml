@@ -1,0 +1,59 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  runtime:
+    name: Runtime tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: bubblewrap for the agent sandbox tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap
+          # Ubuntu 24.04 restricts unprivileged user namespaces; the sandbox tests need them.
+          # This changes the disposable CI machine only.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+      - name: Remove large preinstalled toolchains
+        # Before every mission the sandbox scans the system trees it leaves visible (/etc, /usr/local)
+        # for Unix sockets, within a fixed budget, and refuses to start past it (fail closed). The
+        # runner image keeps SDKs this project does not use under /usr/local; this changes the
+        # disposable CI machine only.
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/local/.ghcup /usr/local/share/powershell /usr/local/share/chromium /usr/local/share/vcpkg /usr/local/share/boost /usr/local/lib/node_modules /usr/local/aws-cli /usr/local/julia*
+          echo "entries left under /etc and /usr/local: $(sudo find /etc /usr/local 2>/dev/null | wc -l)"
+          sudo du --inodes -d 2 /usr/local 2>/dev/null | sort -n | tail -8
+      - name: Test suite
+        run: |
+          export KELVYRON_HOME="$(mktemp -d)"
+          node --test --test-concurrency=1 "tests/**/*.test.mjs"
+
+  frontend:
+    name: Web UI checks
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npx tsc --noEmit -p .
+      - run: npx vitest run
+      - run: npx vite build

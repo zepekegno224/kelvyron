@@ -1,0 +1,83 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
+// Structured output contract for AI-executed work (analysis, planning, documents, deliverables, research).
+export const EVIDENCE_LEVEL_ENUM = ['VERIFIED_FACT', 'SOURCE_SUPPORTED_FINDING', 'ESTIMATE', 'ASSUMPTION', 'HYPOTHESIS', 'RECOMMENDATION', 'UNKNOWN'];
+export const WORK_SCHEMA = {
+  type: 'object',
+  required: ['summary', 'content', 'findings', 'criteria'],
+  properties: {
+    summary: { type: 'string', minLength: 1 },
+    content: { type: 'string', minLength: 1 },
+    findings: { type: 'array', items: { type: 'object', required: ['statement', 'level'], properties: {
+      statement: { type: 'string' }, level: { enum: EVIDENCE_LEVEL_ENUM }, sourceId: { type: 'string' }, confidence: { type: 'string' }, limitations: { type: 'string' } } } },
+    assumptions: { type: 'array', items: { type: 'string' } },
+    recommendations: { type: 'array', items: { type: 'string' } },
+    openQuestions: { type: 'array', items: { type: 'string' } },
+    researchPlan: { type: 'array', items: { type: 'string' } },
+    criteria: { type: 'array', items: { type: 'object', required: ['criterion', 'met', 'evidence'], properties: { criterion: { type: 'string' }, met: { type: 'boolean' }, evidence: { type: 'string' } } } },
+  },
+};
+
+export const EVIDENCE_RULES = `Evidence rules (mandatory):
+- Classify every finding with exactly one level: VERIFIED_FACT, SOURCE_SUPPORTED_FINDING, ESTIMATE, ASSUMPTION, HYPOTHESIS, RECOMMENDATION, UNKNOWN.
+- VERIFIED_FACT and SOURCE_SUPPORTED_FINDING are allowed ONLY when you cite a sourceId from the SOURCES list provided. Never invent sources, URLs, statistics, market sizes, customer numbers, competitor prices, survey results, revenue figures or regulations.
+- Numbers you derive or guess must be labeled ESTIMATE or ASSUMPTION and explain their basis in limitations.
+- If information is missing, say UNKNOWN and add a research step to researchPlan.
+- For each acceptance criterion, report met=true only if your output actually satisfies it, with concrete evidence (which section shows it).`;
+
+// Task breakdown (objective-delivery workflow): a "breakdown" task turns the plan into the
+// tasks that do the work. The proposal travels in the usual work output (field "tasks"), is shown
+// to a person at the plan-and-tasks-approval gate (breakdown-approval in 1.0.0 runs), and only then is created ("materialize" step).
+export const BREAKDOWN_TYPES = Object.freeze(['analysis', 'research', 'document', 'deliverable', 'planning', 'review', 'implementation', 'code-review']);
+export const BREAKDOWN_LIMITS = Object.freeze({ maxTasks: 12, maxCriteria: 8, maxFiles: 20 });
+export const BREAKDOWN_RULES = `Task breakdown rules (mandatory for this task):
+- Put the tasks in a "tasks" array in the JSON object, in addition to the usual fields. In "content", present the same tasks as a readable Markdown list for the person who approves them.
+- 1 to ${BREAKDOWN_LIMITS.maxTasks} tasks that together deliver the plan, small enough to verify one by one.
+- Each task: {"key": "lowercase-hyphenated-id", "title": "...", "type": one of ${BREAKDOWN_TYPES.join(', ')}, "objective": "what must be produced", "acceptanceCriteria": ["1 to ${BREAKDOWN_LIMITS.maxCriteria} checkable criteria"], "dependsOn": ["keys of tasks that must finish first"], "files": ["relative paths it may change, for implementation tasks"], "agent": "optional preferred agent id"}.
+- Use "implementation" for any change to files of the project (code, tests, configuration) and "code-review" to review such a change. Use the other types for written work.
+- No circular dependencies; dependsOn only names keys of this list. Independent tasks have no dependency between them, so they can run in parallel.
+- Do not include deployment, publication, payment or any external action: those stay with the person.`;
+
+const KEY_RE = /^[a-z0-9][a-z0-9-]{0,40}$/;
+const str = (v, max) => typeof v === 'string' && v.trim().length > 0 && v.length <= max;
+
+/**
+ * Problems with a proposed breakdown (empty when valid). match(type, preferred) returns the agents
+ * scoped for a type (registry.match); a type nobody can execute is refused here, before approval.
+ */
+export function breakdownIssues(tasks, { match } = {}) {
+  if (!Array.isArray(tasks) || !tasks.length) return ['"tasks" must list at least one task'];
+  if (tasks.length > BREAKDOWN_LIMITS.maxTasks) return [`at most ${BREAKDOWN_LIMITS.maxTasks} tasks (got ${tasks.length})`];
+  const issues = [];
+  const keys = new Set();
+  for (const [i, t] of tasks.entries()) {
+    const at = `task ${i + 1}`;
+    if (!t || typeof t !== 'object' || Array.isArray(t)) { issues.push(`${at} is not an object`); continue; }
+    if (!(typeof t.key === 'string' && KEY_RE.test(t.key))) issues.push(`${at}: key must be lowercase-hyphenated (a-z, 0-9, -)`);
+    else if (keys.has(t.key)) issues.push(`${at}: duplicate key ${t.key}`); else keys.add(t.key);
+    if (!str(t.title, 200)) issues.push(`${at}: title is required (at most 200 characters)`);
+    if (!BREAKDOWN_TYPES.includes(t.type)) issues.push(`${at}: type must be one of ${BREAKDOWN_TYPES.join(', ')}`);
+    else if (match && !match(t.type, typeof t.agent === 'string' ? t.agent : undefined).length) issues.push(`${at}: no agent can execute "${t.type}" tasks`);
+    if (t.objective !== undefined && !str(t.objective, 2000)) issues.push(`${at}: objective must be text of at most 2000 characters`);
+    const crit = t.acceptanceCriteria;
+    if (!Array.isArray(crit) || !crit.length || crit.length > BREAKDOWN_LIMITS.maxCriteria || !crit.every((c) => str(c, 500))) issues.push(`${at}: 1 to ${BREAKDOWN_LIMITS.maxCriteria} acceptance criteria (text)`);
+    if (t.dependsOn !== undefined && !(Array.isArray(t.dependsOn) && t.dependsOn.every((d) => typeof d === 'string'))) issues.push(`${at}: dependsOn must list task keys`);
+    if (t.files !== undefined) {
+      const ok = Array.isArray(t.files) && t.files.length <= BREAKDOWN_LIMITS.maxFiles && t.files.every((f) => str(f, 300) && !f.startsWith('/') && !f.startsWith('~') && !/(^|[\\/])\.\.([\\/]|$)/.test(f) && !/[\0\r\n]/.test(f));
+      if (!ok) issues.push(`${at}: files must be at most ${BREAKDOWN_LIMITS.maxFiles} relative paths inside the project`);
+    }
+    if (t.agent !== undefined && !(typeof t.agent === 'string' && KEY_RE.test(t.agent))) issues.push(`${at}: agent must be an agent id`);
+  }
+  if (issues.length) return issues;
+  for (const t of tasks) for (const d of t.dependsOn ?? []) if (!keys.has(d)) issues.push(`${t.key} depends on unknown task ${d}`);
+  for (const t of tasks) if ((t.dependsOn ?? []).includes(t.key)) issues.push(`${t.key} depends on itself`);
+  if (issues.length) return issues;
+  // Cycles: repeatedly remove tasks whose dependencies are all removed.
+  const left = new Map(tasks.map((t) => [t.key, new Set(t.dependsOn ?? [])]));
+  for (let changed = true; changed;) {
+    changed = false;
+    for (const [k, deps] of left) if ([...deps].every((d) => !left.has(d))) { left.delete(k); changed = true; }
+  }
+  if (left.size) issues.push(`circular dependencies between ${[...left.keys()].join(', ')}`);
+  return issues;
+}

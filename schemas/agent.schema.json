@@ -1,0 +1,28 @@
+{
+  "$id": "agent.schema.json",
+  "type": "object",
+  "required": ["id", "name", "version", "domain", "mission", "scope", "responsibilities", "inputs", "outputs", "requiredCapabilities", "tools", "restrictions", "qualityCriteria", "escalation", "dependencies", "reporting", "kpis", "communication", "approvalRequirements"],
+  "properties": {
+    "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
+    "name": { "type": "string" },
+    "version": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$" },
+    "domain": { "type": "string" },
+    "mission": { "type": "string", "minLength": 10 },
+    "scope": { "type": "object", "required": ["taskTypes"], "properties": { "taskTypes": { "type": "array", "items": { "type": "string" }, "minItems": 1 } } },
+    "responsibilities": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
+    "inputs": { "type": "array", "items": { "type": "string" } },
+    "outputs": { "type": "array", "items": { "type": "string" } },
+    "requiredCapabilities": { "type": "array", "items": { "type": "string" } },
+    "tools": { "type": "array", "items": { "type": "string" } },
+    "restrictions": { "type": "array", "items": { "type": "string" } },
+    "qualityCriteria": { "type": "array", "items": { "type": "string" } },
+    "escalation": { "type": "object" },
+    "dependencies": { "type": "array", "items": { "type": "string" } },
+    "reporting": { "type": "object" },
+    "kpis": { "type": "array", "items": { "type": "string" } },
+    "communication": { "type": "object" },
+    "approvalRequirements": { "type": "array", "items": { "type": "string" } },
+    "allowedOperations": { "type": "array", "items": { "type": "string" } },
+    "custom": { "type": "boolean" }
+  }
+}

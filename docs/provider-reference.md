@@ -1,0 +1,120 @@
+# Provider reference
+
+## AI model providers (`runtime/adapters/ai-providers`)
+
+| Provider | Configured when | Structured output | Streaming | Tools | Usage reporting | Verified |
+|---|---|---|---|---|---|---|
+| anthropic | `ANTHROPIC_API_KEY` set, or a key stored from the web UI | forced tool call | SSE | yes | yes | Not run (no key in the test environment) |
+| openai | `OPENAI_API_KEY` set, or a stored key | `response_format` json_schema | SSE | yes | yes | Not run |
+| gemini | `GEMINI_API_KEY` set, or a stored key | `responseJsonSchema` | SSE | yes | yes | Not run |
+| xai | `XAI_API_KEY` set, or a stored key | `response_format` json_schema | SSE | yes | yes (reasoning tokens counted as output) | Fake server tests (`tests/unit/xai-provider.test.mjs`); live test `tests/live/xai.live.mjs` |
+| ollama | server reachable (`OLLAMA_HOST` or `providers.ai.ollama.baseUrl`) | `format` schema | NDJSON | model-dependent | yes | Live test with qwen3:8b |
+
+A key provider is configured when its environment variable is set or when a key was stored from the web UI (Providers page, confirmed with a passkey; `hasCredential` in `base.mjs`). The environment variable wins when both exist; a stored key is read only at call time. Key variable names can be changed with `providers.ai.<id>.apiKeyEnv`. Base URLs with `baseUrl`.
+
+xai (Grok models, `https://api.x.ai`) uses the OpenAI compatible chat completions API: same request, tool calls and json_schema structured output, so it shares the OpenAI adapter with its own id, key variable and destination (`runtime/adapters/ai-providers/xai.mjs`). Model discovery lists `/v1/models` and leaves out models that do not generate text (image, video, embedding, audio). No xAI model is declared in the catalog: models come from discovery with tier `unknown`, and `providers.ai.preferredModel` or `providers.ai.xai.models` (with `tier` and `pricing`) choose and price them. The live test runs only when `XAI_API_KEY` is set: `XAI_API_KEY=... node --test tests/live/xai.live.mjs` (`BOOTSTRAP_LIVE_XAI_MODEL` picks the model).
+
+The Model Registry combines declared models (built-in catalog for Anthropic, plus `providers.ai.<id>.models`) and discovered models (provider model APIs). Unknown values such as context window and price stay null. Cost is estimated only when the provider reports tokens and pricing is configured:
+
+```json
+{ "providers": { "ai": { "anthropic": { "models": [ { "id": "claude-sonnet-5-5", "tier": "medium", "pricing": { "inputPerMTok": 3, "outputPerMTok": 15 } } ] } } } }
+```
+
+(The numbers above are placeholders; set your actual prices.)
+
+Selection considers complexity tier, tool and structured output needs, context size, locality, cost policy, provider order, availability and `providers.ai.preferredModel`. Escalation goes to a higher tier when output fails validation; fallback goes to other eligible models on provider errors. Retryable errors (rate limit, timeout, unavailable) are retried with backoff. Every attempt is recorded in usage and audit.
+
+Remote calls are EXTERNAL (`ai.invoke.remote` on `provider:<id>`): approve them, or pre-authorize in the global config. Local calls are LOCAL_WRITE.
+
+Adding a provider: implement the `AIProvider` interface (`base.mjs`) and call `registerAIProvider(id, factory)`. The orchestrator core does not change.
+
+### Visible task runs
+
+Every run of an AI-executor task creates an execution record (`<project>/executions`, `runtime/core/execution/execution-tracker.mjs`): the executor chosen and why, the attempt being made (provider, model, attempt number out of the upper bound `maxAttempts`, role primary, escalation or fallback, start time), and every finished attempt with its outcome (`succeeded`, `invalid-output`, `failed`, `cancelled`), duration, error class and a short redacted error. Each change is audited (`task.execution.started`, `task.execution.selected`, `task.execution.attempt`, `task.execution.cancelled`, `task.execution.finished`), which feeds the web UI's live events. `AIService.invoke` reports attempts through its `onAttempt` option and checks its abort signal before each model and each retry; backoff waits are abortable, and the HTTP providers pass the signal to `fetch`. A cancelled run returns the task to READY (within its retry budget) and is audited as `task.cancelled_run`. Read it with `GET /executions`, `GET /executions/{id}` or the task detail (docs/frontend-api-contract.md).
+
+### Analysis and planning on an agent subscription (`providers.ai.useAgentsForAnalysis`)
+
+Tasks of type analysis, planning, review, document and deliverable normally go to the AI provider layer, which needs an API key or a local model. Users with only a Claude Code or ChatGPT (Codex) subscription can have these tasks run as a read-only sandbox mission on the agent CLI instead:
+
+| Value | Behaviour |
+|---|---|
+| `auto` (default) | An AI provider with an API key (anthropic, openai, gemini, xai) is configured: it runs the task as before. Otherwise an installed, authenticated agent provider that supports `readOnlyMode` runs it as a read-only mission. If none is usable, the AI provider layer runs it, which uses a local model (Ollama) only when one is configured and serving. |
+| `always` | Always a read-only agent mission. When no agent provider is usable the task is blocked with the reason; it is never sent to an AI provider instead. |
+| `never` | Always the AI provider layer, which then needs an API key or a local model. |
+
+Research tasks are excluded (they gather sources through web research first and stay on the AI path). The agent provider is chosen with the usual rules (see "Selection and fallback" below), plus the `readOnlyMode` capability.
+
+The mission reuses the read-only mission path: workspace mounted read-only, Claude Code in `plan` permission mode, Codex with `--sandbox read-only`, the same sandbox boundary, guard hook and workspace manifest. The prompt asks for an analysis (no file change) and for the result block to hold the same JSON as the AI path (`summary`, `content`, `claims`, `sources`, `confidence`, `openQuestions`, `risks`), which is validated against the same schema and evidence rules. A missing or invalid result, or any file change, fails the task with errorClass `INVALID_OUTPUT`. The deliverable is saved as for an AI run, noted "via <provider> (read-only mission <id>)".
+
+Governance does not change: the mission needs its `agent.execute` approval on `task:<id>` (the first run asks for it and blocks the task, exactly like an agent task), counts against `resources.maxAgentSessions` and the per-provider concurrency, and every guard rule applies. The executor, the provider and the reason are recorded on the task (`provider.selectionReason`), on the execution record, in the audit (`task.executor.selected`) and shown in the web UI. Settable from the web UI provider settings (`providers.ai.useAgentsForAnalysis`, passkey step-up) or the config file:
+
+```json
+{ "providers": { "ai": { "useAgentsForAnalysis": "auto" } } }
+```
+
+## Agent execution providers (`runtime/adapters/agent-providers`)
+
+Claude Code and Codex are agent CLIs, distinct from the Anthropic and OpenAI API providers above. They use the login the CLI already has (claude.ai or Console login, ChatGPT login, or an API key known to the CLI); KELVYRON never needs an API key to drive them.
+
+### Shared contract (`base.mjs`)
+
+Every provider implements `detect()`, `authStatus()`, `capabilities()`, `execute(mission, opts)`, `interactiveCommand(mission)` and `classifyError(raw)`. `capabilities()` declares each of these keys as `{ supported: true, via }` or `{ supported: false, reason }`; nothing unsupported is simulated:
+
+`nonInteractiveExecution`, `interactiveExecution`, `structuredEvents`, `structuredResult`, `sessionTracking`, `sessionContinuation`, `cancellation`, `usageReporting`, `costReporting`, `nativePermissions`, `bootstrapGuardHook`, `readOnlyMode`, `worktreeIsolation`, `authDetection`, `sdk`.
+
+`kelvyron provider show <id>` prints the table for one provider.
+
+| Capability | claude-code | codex |
+|---|---|---|
+| Non-interactive run | `claude -p --output-format stream-json --verbose` (prompt on stdin) | `codex exec --json -o <file> -` (prompt on stdin) |
+| Interactive run | `kelvyron mission interactive TASK --provider claude-code` | same with `--provider codex` |
+| Events, parsed live | stream-json: init, assistant text and tool_use, tool_result, rate limit, result | JSONL: thread.started, item.* (command_execution, file_change, agent_message, mcp_tool_call), turn.completed, turn.failed, error |
+| Session continuation | `--resume <session_id>` | `codex exec resume <thread_id>` with `-c sandbox_mode=...` |
+| Native permissions | `--permission-mode` (default acceptEdits; plan for read-only) | `--sandbox` (default workspace-write; read-only for reviews) |
+| KELVYRON guard hook | PreToolUse hook injected with `--settings` (verified live) | not injected; Codex sandbox plus post-run verification |
+| Usage | tokens, turns, CLI-reported cost (an estimate on a subscription) | tokens; no cost |
+| Authentication check | `claude auth status --json` (only method and plan are kept) | `codex login status` |
+| SDK | not used (not installed); the CLI protocol is used | not used (not installed) |
+
+### Selection and fallback
+
+Order of precedence: `task.executionPolicy.provider`, then `providers.agents.assignments.<agentId>`, then `providers.agents.default`, then the first provider in `providers.agents.order` that is installed, logged in and supports every capability in `task.executionPolicy.requiredCapabilities`. A provider chosen by the first three rules is never replaced silently: if it is unusable the task is blocked with the reason. Alternatives are used only when listed in `providers.agents.fallback.<id>`, and each fallback is recorded on the mission (`selection.fellBackFrom`) and in the audit log. Workflow runs can choose providers per step with `inputs.providers = { "<stepKey>": "<providerId>" }`.
+
+Parallelism: at most `resources.maxAgentSessions` agent missions at once and `providers.agents.<id>.maxConcurrent` (default 1) per provider, so a Claude Code mission and a Codex mission can run together when their file scopes do not overlap.
+
+### Governance
+
+- Every mission, continuation and interactive session needs an `agent.execute` approval on `task:<id>`.
+- Native modes that disable the CLI's own protections (`bypassPermissions`, `danger-full-access`) are refused unless the global security config sets `allowAgentPermissionBypass`.
+- Mission files (`<KELVYRON_HOME>/projects/<id>/missions/<mission>/`: stdout, stderr, events, result) are private (0600, folder 0700) and redacted for secrets. Agents run without a shell, in their own process group, so cancellation and timeouts stop everything they started.
+- Only one mission per task can be active. Missions are never retried automatically; a mission is marked `retryable` only for provider-side failures (rate limit, server error) that left no file change. Interrupted missions keep their session id so a human can continue them.
+- Read-only missions (reviews) run with the workspace mounted read-only; any change is also detected by the workspace manifest.
+
+### Isolation profile (`isolationProfile()`)
+
+Adapters do not sandbox themselves. They declare, and the shared execution boundary (`runtime/security/execution-boundary.mjs`) applies:
+
+| Field | Meaning | claude-code | codex |
+|---|---|---|---|
+| `egress` | Hosts reachable through the egress proxy (port 443) | `api.anthropic.com` | `api.openai.com`, `chatgpt.com`, `auth.openai.com` |
+| `env` | Host variables passed when set | `ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_MODEL`, `ANTHROPIC_SMALL_FAST_MODEL` | `OPENAI_API_KEY`, `CODEX_API_KEY` |
+| `homeEnv` | Config directory inside the private home | `CLAUDE_CONFIG_DIR=.claude` | `CODEX_HOME=.codex` |
+| `credentials` | Minimal credential injection | OAuth access token from `.credentials.json` as `CLAUDE_CODE_OAUTH_TOKEN` (no refresh token, refused under 10 minutes of validity) | minimal copy of `auth.json`: the refresh token is emptied, the access token (or an API key in the file) must be present and the access token valid for at least 10 minutes |
+| `sessionState` | Directories kept per task for continuations | `.claude/projects` | `.codex/sessions` |
+| `setEnv` | Fixed variables | auto-update, telemetry and non-essential traffic disabled | none |
+
+An unknown capability is treated as unsupported. A provider that cannot run inside the boundary fails closed; there is no automatic fallback to another provider or to an unsandboxed run.
+
+### Errors
+
+`errorClass` on a mission is one of NOT_INSTALLED, AUTH, RATE_LIMIT, BUDGET, TIMEOUT, CANCELLED, PERMISSION_DENIED, INVALID_OUTPUT, AGENT_ERROR, PROVIDER_ERROR, INTERRUPTED, UNKNOWN.
+
+### Cross-provider review (`cross-provider-review` workflow)
+
+Claude Code implements, Codex reviews in read-only mode, and the tech lead's consolidation compares them: criteria the implementer marked met but the reviewer did not, a REQUEST_CHANGES verdict, and high severity findings are conflicts. Conflicts block the consolidation and ask the human owner for a decision; nothing is applied automatically.
+
+### Custom command providers
+
+`providers.agents.custom.<id> = { command, commandArgs, args, versionArgs, capabilities }`: result block on stdout; only declared capabilities are reported as supported.
+
+Missions require the agent to print a `KELVYRON_RESULT_BEGIN ... KELVYRON_RESULT_END` JSON block. KELVYRON compares git status before and after the run, flags unclaimed, out-of-scope and read-only violations, and runs the task's validation.

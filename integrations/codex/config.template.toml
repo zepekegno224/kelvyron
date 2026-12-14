@@ -1,0 +1,7 @@
+# Suggested Codex settings for a KELVYRON-governed workspace. KELVYRON does not edit your Codex
+# configuration; copy the lines you want into your own config.toml.
+sandbox_mode = "workspace-write"
+approval_policy = "on-request"
+
+[sandbox_workspace_write]
+network_access = false

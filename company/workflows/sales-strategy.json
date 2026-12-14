@@ -1,0 +1,53 @@
+{
+  "id": "sales-strategy",
+  "name": "Sales strategy",
+  "mode": "ANY",
+  "description": "Company OS sales strategy workflow.",
+  "inputs": [
+    "objective"
+  ],
+  "outputs": [
+    "Sales Plan",
+    "Partnership Plan"
+  ],
+  "requiredAgents": [
+    "business-developer"
+  ],
+  "requiredCapabilities": [],
+  "validationRules": [
+    "evidence levels are declared"
+  ],
+  "approvalGates": [],
+  "completionCriteria": [
+    "All deliverables produced and validated"
+  ],
+  "tasks": [
+    {
+      "key": "pipeline",
+      "title": "Design lead management and sales pipeline",
+      "type": "deliverable",
+      "deliverable": "Sales Plan",
+      "agent": "business-developer",
+      "dependsOn": [],
+      "acceptanceCriteria": [
+        "Sales Plan produced with evidence levels for every claim"
+      ]
+    },
+    {
+      "key": "partnerships",
+      "title": "Identify partnership opportunities",
+      "type": "deliverable",
+      "deliverable": "Partnership Plan",
+      "agent": "business-developer",
+      "dependsOn": [
+        "pipeline"
+      ],
+      "acceptanceCriteria": [
+        "Partnership Plan produced with evidence levels for every claim"
+      ]
+    }
+  ],
+  "version": "1.0.0",
+  "trigger": "manual",
+  "failurePolicy": "STOP"
+}

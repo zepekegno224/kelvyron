@@ -1,0 +1,94 @@
+{
+  "id": "objective-delivery",
+  "name": "Objective delivery",
+  "mode": "ANY",
+  "description": "Clarify an objective, plan it and break the plan into tasks, then one human decision approves the plan and its tasks together: the tasks are created and run by themselves, and a person accepts the result.",
+  "inputs": [
+    "objective"
+  ],
+  "outputs": [
+    "plan",
+    "task breakdown",
+    "delivered work"
+  ],
+  "requiredAgents": [
+    "project-manager"
+  ],
+  "requiredCapabilities": [],
+  "validationRules": [],
+  "approvalGates": [
+    {
+      "gate": "plan-and-tasks-approval",
+      "action": "decision.approve"
+    },
+    {
+      "gate": "delivery-acceptance",
+      "action": "decision.approve"
+    }
+  ],
+  "completionCriteria": [
+    "Plan and task list approved by a human in one decision",
+    "Every created task completed and validated",
+    "Delivered work accepted by a human"
+  ],
+  "tasks": [
+    {
+      "key": "clarify",
+      "title": "Clarify objective, scope and constraints",
+      "type": "analysis",
+      "agent": "project-manager",
+      "acceptanceCriteria": [
+        "Scope, constraints and open questions listed"
+      ]
+    },
+    {
+      "key": "plan",
+      "title": "Decompose the objective into a task plan",
+      "type": "planning",
+      "agent": "project-manager",
+      "dependsOn": [
+        "clarify"
+      ],
+      "acceptanceCriteria": [
+        "Tasks have owners, dependencies and acceptance criteria"
+      ]
+    },
+    {
+      "key": "breakdown",
+      "title": "Break the plan into executable tasks",
+      "type": "breakdown",
+      "agent": "project-manager",
+      "dependsOn": [
+        "plan"
+      ],
+      "acceptanceCriteria": [
+        "Every task has a type, acceptance criteria and its dependencies",
+        "Together the tasks deliver the plan"
+      ]
+    },
+    {
+      "key": "plan-and-tasks-approval",
+      "title": "Human approval of the plan and its tasks",
+      "type": "gate",
+      "gate": "plan-and-tasks-approval",
+      "dependsOn": [
+        "plan",
+        "breakdown"
+      ]
+    },
+    {
+      "key": "create-tasks",
+      "title": "Create the approved tasks",
+      "type": "materialize",
+      "dependsOn": [
+        "plan-and-tasks-approval"
+      ],
+      "acceptanceCriteria": [
+        "The approved tasks exist in the run with their agents and dependencies"
+      ]
+    }
+  ],
+  "version": "2.0.0",
+  "trigger": "manual",
+  "failurePolicy": "STOP"
+}

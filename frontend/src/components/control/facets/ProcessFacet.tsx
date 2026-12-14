@@ -1,0 +1,194 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
+import { useCallback, useMemo, type ReactNode } from 'react';
+import { RunChain } from '../../workflows/RunChain';
+import { Link } from 'react-router-dom';
+import { AlertTriangle } from 'lucide-react';
+import { selectors, useResource } from '../../../hooks/useResource';
+import { pagedSelectors, usePaged } from '../../../hooks/usePaged';
+import { StatusBadge } from '../../shared/StatusBadge';
+import { ErrorState, Loading } from '../../shared/states';
+import { AgentMatrix, DefinitionPanel, RunEventsPanel, ValidationList } from '../../workflows/RunPanels';
+import { ProcessScene, fitProcessLayout, processFocusRect, processMini, type DeliverableMark, type ProcessMode } from '../ProcessCanvas';
+import { Viewport } from '../room/Viewport';
+import { CanvasNotice, CanvasSkeleton, ContextLine, ProcessText, SlideOver, TextSurface, useRoom } from '../room/RoomUi';
+import { isBackendGap } from '../../../services/api/errors';
+import { useAdapterQuery } from '../useQuery';
+import { GapNotice, useShowMore } from '../ui';
+import { useControlNav, useTrace, type Trace } from '../trace';
+import { dateTime, relativeTime } from '../../../utils/format';
+import type { Task, WorkflowRun } from '../../../types/domain';
+
+/** Run progress is a 0 to 1 ratio. */
+export const pct = (ratio: number) => Math.round(Math.min(1, Math.max(0, ratio)) * 100);
+
+/** The facet's context line, shown in the second row of the room HUD (never over the canvas). */
+export function FacetCard({ children, label }: { children: ReactNode; label: string }) {
+  return <ContextLine label={label}>{children}</ContextLine>;
+}
+
+/** Loads a run, its tasks and approvals (shared by the Process, Execution and Deliverables canvases). */
+export function useRunScene(runId: string | undefined) {
+  const runs = useResource(selectors.workflows);
+  const tasks = useResource(selectors.tasks);
+  const approvals = useResource(selectors.approvals);
+  const run = runId ? runs.data?.find((r) => r.id === runId) ?? null : null;
+  const runTasks = useMemo(() => (run ? (tasks.data ?? []).filter((t) => t.workflowRunId === run.id) : []), [run, tasks.data]);
+  // Lanes wrap to the free area (side margins only: opening a sheet never reflows the map).
+  const { width, height, insets } = useRoom();
+  const aw = Math.max(240, width - 48); const ah = Math.max(160, height - insets.top - insets.bottom);
+  const layout = useMemo(() => (run ? fitProcessLayout(run.stages, aw, ah) : null), [run, aw, ah]);
+  const mini = useMemo(() => (run && layout ? processMini(run, layout) : []), [run, layout]);
+  return { runs, tasks, approvals, run, runTasks, layout, mini };
+}
+
+/**
+ * The process map of one run on the room canvas, or its text view. Shared by three facets: the
+ * mode decides what is emphasised (plan, live execution, deliverables).
+ */
+export function RunCanvas({ scene, mode, trace, onSelectTask, deliverables, onSelectDeliverable }: {
+  scene: ReturnType<typeof useRunScene>; mode: ProcessMode; trace: Trace; onSelectTask: (id: string) => void;
+  deliverables?: Map<string, DeliverableMark[]>; onSelectDeliverable?: (taskId: string, id: string) => void;
+}) {
+  const room = useRoom();
+  const { runs, run, runTasks, layout, mini, approvals } = scene;
+  if (runs.status === 'loading') return <CanvasSkeleton label="Loading workflow run" />;
+  if (runs.status === 'error') return <CanvasNotice><ErrorState error={runs.error} onRetry={runs.reload} /></CanvasNotice>;
+  if (!run || !layout) return <CanvasNotice><h2 className="text-[15px] font-semibold">Workflow run not found</h2><p className="mt-1 text-[13px] text-[var(--cr-muted)]">No run with id <code className="font-mono">{trace.run}</code> was returned by the runtime.</p></CanvasNotice>;
+  if (!run.stages.length) return <CanvasNotice><p className="text-[13px]">The runtime reported no stages for this run.</p></CanvasNotice>;
+  if (room.textView) {
+    return <TextSurface title={`Process of ${run.name}, as text`}><ProcessText run={run} tasks={runTasks} selected={trace.task ?? null} onSelect={onSelectTask} deliverables={deliverables} /></TextSurface>;
+  }
+  const rect = processFocusRect(run, layout, trace.task ?? null);
+  return (
+    <Viewport label={`Process map of ${run.name}`} width={layout.width} height={layout.height} mini={mini} fitKey={`${run.id}:${mode}`}
+      focus={rect ? { key: `${run.id}:${trace.task}`, ...rect } : null}
+      help="Stages run from Start on the left to End, in rows read top to bottom when the process is long; each task is a button.">
+      <ProcessScene run={run} layout={layout} tasks={runTasks} approvals={approvals.data ?? []} mode={mode} selectedTask={trace.task ?? null}
+        onSelectTask={onSelectTask} deliverables={deliverables} selectedDeliverable={trace.deliverable ?? null} onSelectDeliverable={onSelectDeliverable} />
+    </Viewport>
+  );
+}
+
+/**
+ * Process facet: the process map of the selected run fills the canvas; a card says where the run
+ * stands; "Run details" (agents per stage, validation, events, template) slides in from the left.
+ * Without a run, the canvas invites a choice.
+ */
+export function ProcessFacet() {
+  const [trace, update] = useTrace();
+  const scene = useRunScene(trace.run);
+  const room = useRoom();
+  const onSelectTask = useCallback((id: string) => {
+    update({ task: id, agent: scene.runTasks.find((t) => t.id === id)?.assignedAgent ?? null, mission: null, deliverable: null });
+  }, [update, scene.runTasks]);
+  if (!trace.run) {
+    return (
+      <>
+        <CanvasNotice><RunChooser /></CanvasNotice>
+        {room.lists && <SlideOver side="left" label="Workflow runs" title="Workflow runs" closeLabel="Close the run list" onClose={() => room.setLists(false)}><RunChooser all /></SlideOver>}
+      </>
+    );
+  }
+  const { run, runTasks } = scene;
+  return (
+    <>
+      <RunCanvas scene={scene} mode="process" trace={trace} onSelectTask={onSelectTask} />
+      {run && <RunCard run={run} />}
+      {run && room.lists && (
+        <SlideOver side="left" label="Run details" title={`Run details, ${run.name}`} closeLabel="Close run details" onClose={() => room.setLists(false)} testId="lists-sheet">
+          <RunDetails run={run} tasks={runTasks} trace={trace} onSelectAgent={(a) => update({ agent: a })} />
+        </SlideOver>
+      )}
+    </>
+  );
+}
+
+function RunCard({ run }: { run: WorkflowRun }) {
+  const stage = run.stages.find((s) => s.key === run.currentStage);
+  return (
+    <FacetCard label="Run status">
+      <div className="flex flex-wrap items-center gap-2.5">
+        <h2 className="text-[16px] font-semibold leading-snug">{run.name}</h2>
+        <StatusBadge status={run.status} />
+      </div>
+      <p className="mt-1 text-[12.5px] text-[var(--cr-muted)]">
+        {stage ? `At ${stage.title}` : 'No current stage'}, {pct(run.progress)}% done, {run.stages.length} stages. Project{' '}
+        <Link to={`/projects?id=${encodeURIComponent(run.projectId)}`} className="text-[var(--cr-accent)] underline-offset-2 hover:underline">{run.projectId}</Link>,
+        started <span title={dateTime(run.startedAt)}>{relativeTime(run.startedAt)}</span>.
+      </p>
+      <div aria-hidden className="mt-2 h-1 overflow-hidden rounded-full bg-white/10"><div className="h-full rounded-full bg-[var(--cr-accent)]" style={{ width: `${pct(run.progress)}%` }} /></div>
+      {run.blockers.length > 0 && (
+        <ul aria-label="Run blockers" className="mt-2 space-y-0.5">
+          {run.blockers.map((b) => <li key={b} className="flex gap-1.5 text-[12.5px] text-[var(--cr-hold)]"><AlertTriangle aria-hidden className="mt-0.5 size-3.5 shrink-0" />{b}</li>)}
+        </ul>
+      )}
+      <TemplateGap run={run} />
+      <p className="mt-2 text-xs"><Link to={`/workflows/${encodeURIComponent(run.id)}`} className="text-[var(--cr-accent)] underline-offset-2 hover:underline">Open the full run page</Link></p>
+    </FacetCard>
+  );
+}
+
+/** Says on the canvas when the runtime cannot serve the process template (no request is sent for it). */
+function TemplateGap({ run }: { run: WorkflowRun }) {
+  const def = useAdapterQuery(`def:${run.workflowId}`, (a) => a.getWorkflowDefinition(run.workflowId));
+  if (def.status !== 'error' || !isBackendGap(def.error)) return null;
+  return <div className="mt-3"><GapNotice error={def.error}>The map is built from the run itself, which the runtime does serve.</GapNotice></div>;
+}
+
+function Section({ title, meta, children }: { title: string; meta?: string; children: ReactNode }) {
+  return (
+    <section aria-label={title} className="border-t border-[var(--cr-line)] py-4 first:border-t-0 first:pt-1">
+      <h3 className="mb-2 text-[13px] font-semibold">{title}{meta && <span className="ml-2 font-normal text-[var(--cr-muted)]">{meta}</span>}</h3>
+      {children}
+    </section>
+  );
+}
+
+function RunDetails({ run, tasks, trace, onSelectAgent }: { run: WorkflowRun; tasks: Task[]; trace: Trace; onSelectAgent: (id: string) => void }) {
+  return (
+    <div>
+      <div className="pb-3"><RunChain run={run} /></div>
+      <Section title="Agents across the process" meta={`${new Set(run.stages.flatMap((s) => s.agents)).size} agents`}>
+        <AgentMatrix run={run} tasks={tasks} onSelectAgent={onSelectAgent} selectedAgent={trace.agent ?? null} />
+      </Section>
+      <Section title="Validation results" meta={run.validation.length ? `${run.validation.length}` : 'none yet'}><ValidationList run={run} /></Section>
+      <Section title="Execution events"><div className="-mx-1 overflow-hidden rounded-md border border-[var(--cr-line)]"><RunEventsPanel run={run} pageSize={10} /></div></Section>
+      <Section title="Process template" meta={run.workflowId}><DefinitionPanel run={run} /></Section>
+      <p className="pt-2 text-xs"><Link to={`/workflows/${encodeURIComponent(run.id)}`} className="text-[var(--cr-accent)] underline-offset-2 hover:underline">Stage graph, timeline and every task on the run page</Link></p>
+    </div>
+  );
+}
+
+function RunChooser({ all = false }: { all?: boolean }) {
+  const runs = usePaged(pagedSelectors.workflows, { limit: 25 });
+  const go = useControlNav();
+  const [shown, more] = useShowMore(runs.items, all ? 25 : 5, 'more runs');
+  return (
+    <div>
+      {!all && <h2 className="text-[16px] font-semibold">Choose a workflow run</h2>}
+      {!all && <p className="mt-1 text-[13px] text-[var(--cr-muted)]">Its process map fills this canvas; the other facets follow the same run.</p>}
+      <div className={all ? '' : 'mt-4'}>
+        {runs.status === 'loading' && <Loading label="Loading workflow runs" rows={3} />}
+        {runs.status === 'error' && <ErrorState error={runs.error} onRetry={runs.reload} />}
+        {runs.status === 'success' && (runs.items.length === 0 ? <p className="text-[13px] text-[var(--cr-muted)]">No workflow run yet. Start one with the CLI.</p> : (
+          <>
+            <ul aria-label={all ? 'Workflow runs' : 'Recent workflow runs'} className="space-y-0.5">
+              {shown.map((r) => (
+                <li key={r.id}>
+                  <button type="button" onClick={() => go({ run: r.id, task: null, mission: null, deliverable: null, agent: null }, 'process')}
+                    className="flex w-full items-baseline justify-between gap-4 rounded-md px-2.5 py-2 text-left hover:bg-white/5">
+                    <span className="text-[13.5px]">{r.name}</span>
+                    <span className="shrink-0 text-xs text-[var(--cr-muted)]">{pct(r.progress)}% done, {r.status.toLowerCase()}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+            {more}
+            <p className="mt-2 text-xs"><Link to="/workflows" className="text-[var(--cr-accent)] underline-offset-2 hover:underline">All workflow runs, with search and filters</Link></p>
+          </>
+        ))}
+      </div>
+    </div>
+  );
+}
