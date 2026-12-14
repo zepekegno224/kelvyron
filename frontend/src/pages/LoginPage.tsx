@@ -90,8 +90,11 @@ export function LoginPage() {
                   <input className={INPUT} type="password" value={unlock} onChange={(e) => setUnlock(e.target.value)} autoComplete="current-password" maxLength={1024} required disabled={!!busy} />
                 </label>
               )}
-              {(a?.storeIntegrity === 'TAMPERED' || a?.storeIntegrity === 'UNSEALED') && (
+              {a?.storeIntegrity === 'TAMPERED' && (
                 <p role="alert" className="text-[13px] text-danger">The passkey store fails its integrity check: passkeys are refused. In your terminal, review <Mono>bootstrap web credentials list</Mono>, revoke what you do not recognise, then run <Mono>bootstrap web credentials seal</Mono>.</p>
+              )}
+              {a?.storeIntegrity === 'UNSEALED' && (
+                <p role="alert" className="text-[13px] text-warning" data-testid="store-unsealed">The passkey store is not sealed yet (it was created before passkey sealing was added), so passkeys are refused until it is. Nothing indicates tampering. In your terminal, check that you recognise every passkey in <Mono>bootstrap web credentials list</Mono>, then run <Mono>bootstrap web credentials seal</Mono> (it asks your approver passphrase).</p>
               )}
               <button type="submit" className={PRIMARY} disabled={!!busy || !a || (locked && !unlock)}>
                 <Fingerprint aria-hidden className="size-4" />{busy === 'passkey' ? 'Waiting for the passkey...' : 'Sign in with a passkey'}

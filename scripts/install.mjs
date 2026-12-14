@@ -279,6 +279,29 @@ async function configure(found) {
   return { mode: webState === 'daemon' ? 'daemon' : 'simple', changed: changes.length > 0 };
 }
 
+// Passkey store of the simple (in-process) mode: a store enrolled before cycle 2.16 is not sealed and
+// its passkeys are refused until it is sealed with the approver passphrase. Only labels and dates are
+// shown; the seal itself is done by "bootstrap web credentials seal" (asks the passphrase).
+async function passkeyStore(mode) {
+  if (mode === 'daemon') return;
+  let state; let creds = [];
+  try {
+    const { readWebStore, storeIntegrity } = await import('../runtime/security/web-credentials.mjs');
+    const s = readWebStore({ ...process.env, BOOTSTRAP_HOME: BHOME });
+    state = storeIntegrity(s); creds = (s.credentials ?? []).map((c) => `${c.label} (enrolled ${String(c.createdAt).slice(0, 16).replace('T', ' ')})`);
+  } catch (e) { report('warn', 'passkey store', `could not be read: ${e.message}`); return; }
+  if (state === 'EMPTY') { report('info', 'no passkey enrolled yet'); return; }
+  if (state === 'LOCKED') { report('ok', `passkey store sealed (${creds.length} passkey(s))`); return; }
+  if (state === 'TAMPERED') { report('bad', 'the passkey store fails its seal check', 'review: bootstrap web credentials list, revoke what you do not recognise, then: bootstrap web credentials seal'); return; }
+  // UNSEALED
+  console.log(`  The passkey store is not sealed yet (enrolled before sealing existed); passkeys are refused until it is.\n  Passkeys in it: ${creds.join('; ')}`);
+  if (CHECK || DRY || !interactive || !(await yesNo('Do you recognise every passkey above, and seal the store now? (asks your approver passphrase)', true))) {
+    report('todo', 'passkey store not sealed', 'review: bootstrap web credentials list, then run: bootstrap web credentials seal'); return;
+  }
+  const r = run(process.execPath, [CLI, 'web', 'credentials', 'seal'], { stdio: 'inherit', env: cleanEnv(), timeout: 0 });
+  report(r.status === 0 ? 'ok' : 'todo', r.status === 0 ? 'passkey store sealed' : 'passkey store not sealed', r.status === 0 ? 'sign in again in the web UI' : 'run: bootstrap web credentials seal');
+}
+
 async function passphrase(mode) {
   section('5. Approver passphrase');
   if (mode === 'daemon') { report('info', 'held by the approval daemon', `change it with: ${DAEMON.setPassphrase}`); return; }
@@ -419,7 +442,7 @@ async function main() {
   frontend();
   command();
   const cfg = await configure(found);
-  if (cfg) await passphrase(cfg.mode);
+  if (cfg) { await passphrase(cfg.mode); await passkeyStore(cfg.mode); }
   const svc = cfg ? await service() : null;
   await verify(svc, cfg?.mode ?? 'simple');
   rl?.close();

@@ -102,6 +102,12 @@ describe('sealed in-process passkey store', () => {
     renderApp(adapter, '/login');
     expect(await screen.findByText(/fails its integrity check/)).toHaveTextContent(/bootstrap web credentials seal/);
   });
+  it('an unsealed store (created before 2.16) is explained without claiming tampering', async () => {
+    const { adapter } = live({ '/runtime/status': READ_ONLY_STATUS, '/session': { authenticated: false }, '/auth/status': { ...AUTH_RO, signedIn: false, storeIntegrity: 'UNSEALED' } });
+    renderApp(adapter, '/login');
+    expect(await screen.findByTestId('store-unsealed')).toHaveTextContent(/not sealed yet.*bootstrap web credentials seal/);
+    expect(screen.queryByText(/fails its integrity check/)).toBeNull();
+  });
   it('a decision refused because the store is locked offers to unlock it with the passphrase', async () => {
     const user = userEvent.setup();
     const binding: DecisionBinding = { v: 1, kind: 'bootstrap.web.decision', rpId: 'localhost', nonce: 'n1', issuedAt: '2026-12-13T10:00:00.000Z', notAfter: '2026-12-13T10:02:00.000Z', decision: 'REJECT', approval: { id: 'apr-1', action: 'git.push', target: 'origin/main', environment: 'local', scope: 'origin/main', class: 'EXTERNAL', context: null }, grant: null, reason: 'not now please' };
