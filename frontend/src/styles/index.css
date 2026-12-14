@@ -126,6 +126,17 @@ h1, h2, h3 { letter-spacing: -0.011em; }
 .skeleton { background: var(--surface-3); border-radius: 4px; animation: shimmer 1.4s ease-in-out infinite; }
 
 /*
+ * Brand (src/components/layout/BrandLogo.tsx). The dark logo has a white wordmark for dark
+ * backgrounds, the light logo a navy one for pale backgrounds; same theme rules as the tokens above.
+ */
+.brand-logo { background: url('/kelvyron-logo-horizontal-dark.svg') left center / contain no-repeat; }
+[data-theme='light'] .brand-logo { background-image: url('/kelvyron-logo-horizontal-light.svg'); }
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) .brand-logo { background-image: url('/kelvyron-logo-horizontal-light.svg'); }
+}
+.brand-symbol { background: url('/kelvyron-symbol.svg') center / contain no-repeat; }
+
+/*
  * Control room (/control), design v3. Always dark: a supervision surface read for long stretches,
  * where state colors must keep one meaning and one contrast whatever the app theme. Tonal layers:
  * room (#060a12), canvas lanes (+2%), nodes (#0e1628), glass overlays (#0c1424 at 80% with blur and

@@ -38,7 +38,7 @@ export function useDesktopNotifications(summary: AttentionSummary | undefined): 
     for (const n of notes) known.add(n.key);
     if (!fresh.length || !notificationsSupported() || Notification.permission !== 'granted' || !notificationsWanted()) return;
     for (const n of fresh.slice(0, 3)) {
-      try { new Notification(`Bootstrap: ${n.title}`, { body: visibleText(n.body).slice(0, 200), tag: n.key }); } catch { /* refused by the browser */ }
+      try { new Notification(`KELVYRON: ${n.title}`, { body: visibleText(n.body).slice(0, 200), tag: n.key }); } catch { /* refused by the browser */ }
     }
   }, [summary]);
 }

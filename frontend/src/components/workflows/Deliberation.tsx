@@ -101,7 +101,7 @@ const ROLE: Record<DeliberationEntry['role'], { icon: ReactNode; label: (e: Deli
   critic: { icon: <ShieldCheck aria-hidden className="size-3.5 text-primary" />, label: (e) => `${e.agent ?? 'Critic'} ${e.verdict === 'agree' ? 'agrees' : 'asks for changes'}` },
   author: { icon: <PenLine aria-hidden className="size-3.5 text-success" />, label: (e) => `${e.agent ?? 'Author'} revised the plan and the tasks` },
   person: { icon: <UserRound aria-hidden className="size-3.5 text-warning" />, label: (e) => `${e.agent ?? 'You'} asked for changes` },
-  system: { icon: <MessageSquareText aria-hidden className="size-3.5 text-muted" />, label: () => 'Bootstrap' },
+  system: { icon: <MessageSquareText aria-hidden className="size-3.5 text-muted" />, label: () => 'KELVYRON' },
 };
 
 /** How the agents (and the person) discussed a gate: critiques, revisions, escalation. */

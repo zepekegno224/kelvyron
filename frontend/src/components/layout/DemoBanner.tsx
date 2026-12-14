@@ -9,7 +9,7 @@ export function DemoBanner() {
         <FlaskConical aria-hidden className="size-3" />Demonstration data
       </span>
       <span className="min-w-0 text-muted sm:hidden">Sample records only. No action runs.</span>
-      <span className="hidden min-w-0 text-muted sm:inline">Nothing on screen comes from a Bootstrap Runtime, and no action executes anything.</span>
+      <span className="hidden min-w-0 text-muted sm:inline">Nothing on screen comes from a KELVYRON runtime, and no action executes anything.</span>
     </div>
   );
 }

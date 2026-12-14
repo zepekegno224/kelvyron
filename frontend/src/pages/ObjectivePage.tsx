@@ -62,8 +62,8 @@ export function ObjectivesPage() {
   return (
     <>
       <PageIntro>
-        Each objective you gave Bootstrap, where it stands and what it needs from you. Give a new one here (or in a terminal with{' '}
-        <code className="font-mono text-xs">bootstrap plan "your objective"</code>): Bootstrap plans it and breaks it into tasks; you approve them, or let the agents decide between themselves and step in only when they do not agree.
+        Each objective you gave KELVYRON, where it stands and what it needs from you. Give a new one here (or in a terminal with{' '}
+        <code className="font-mono text-xs">bootstrap plan "your objective"</code>): KELVYRON plans it and breaks it into tasks; you approve them, or let the agents decide between themselves and step in only when they do not agree.
       </PageIntro>
       <div className="mb-4"><NewObjective /></div>
       <Resource state={runs} label="Loading objectives">

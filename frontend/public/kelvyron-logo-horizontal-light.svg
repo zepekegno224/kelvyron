@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="400" viewBox="0 0 800 200">
+<defs>
+      <linearGradient id="mark" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0" stop-color="#08D8F2"/><stop offset=".52" stop-color="#1768F5"/><stop offset="1" stop-color="#8A35F5"/>
+      </linearGradient>
+      <linearGradient id="orbit" x1="0" y1="1" x2="1" y2="0">
+        <stop offset="0" stop-color="#087CF5"/><stop offset="1" stop-color="#18D9F2"/>
+      </linearGradient>
+    </defs>
+<g transform="translate(12,8) scale(.78)"><path d="M62 25 H91 V82 L145 38 H183 L124 91 L187 148 H150 L91 97 V148 H62 Z" fill="url(#mark)"/>
+    <path d="M35 129 C12 108 43 61 101 35 C144 16 190 17 207 35" fill="none" stroke="url(#orbit)" stroke-width="6" stroke-linecap="round"/>
+    <circle cx="208" cy="35" r="7" fill="#13D5F5"/></g>
+<text x="225" y="105" fill="#09142F" font-family="Arial, Helvetica, sans-serif" font-size="66" font-weight="700" letter-spacing="3">KELVYRON</text>
+<text x="229" y="139" fill="#53627D" font-family="Arial, Helvetica, sans-serif" font-size="16" letter-spacing="4.4">INTELLIGENCE INTO ACTION.</text>
+</svg>

@@ -13,7 +13,7 @@ export const CONNECTION_LABEL: Record<ConnectionState, string> = {
 export const INTERACTION_MODEL: Record<InteractionModel, { label: string; detail: string }> = {
   CLI_FIRST: {
     label: 'You drive, agents run in the sandbox',
-    detail: 'You start work from this interface or the terminal. Claude Code and Codex run as missions confined in the Bootstrap sandbox, and approvals and provider changes can be made here.',
+    detail: 'You start work from this interface or the terminal. Claude Code and Codex run as missions confined in the KELVYRON sandbox, and approvals and provider changes can be made here.',
   },
   AGENT_FIRST: {
     label: 'An agent session drives',

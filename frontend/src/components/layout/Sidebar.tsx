@@ -2,22 +2,7 @@ import { attentionFromSummary } from '../../utils/attention';
 import { NavLink } from 'react-router-dom';
 import { NAV_GROUPS, SIDEBAR_ITEMS } from '../../app/navigation';
 import { useResource, selectors } from '../../hooks/useResource';
-
-/** Orchestration mark: one source node fanning out to two branches. Same drawing as public/favicon.svg. */
-function Mark() {
-  return (
-    <svg aria-hidden viewBox="0 0 24 24" className="size-5">
-      <rect x="1" y="1" width="22" height="22" rx="6" className="fill-primary-strong" />
-      <g fill="none" stroke="white" strokeWidth="1.6" strokeLinecap="round">
-        <path d="M9 12h1.6c2.6 0 2.4-5 5-5" />
-        <path d="M10.6 12c2.6 0 2.4 5 5 5" />
-      </g>
-      <circle cx="7" cy="12" r="2.2" fill="white" />
-      <circle cx="17" cy="7" r="1.9" fill="none" stroke="white" strokeWidth="1.6" />
-      <circle cx="17" cy="17" r="1.9" fill="none" stroke="white" strokeWidth="1.6" />
-    </svg>
-  );
-}
+import { BrandLogo, BrandSymbol, PRODUCT_NAME } from './BrandLogo';
 
 /**
  * Primary navigation. `compact` (the control room) collapses it to an icon rail on wide screens so
@@ -37,9 +22,11 @@ export function Sidebar({ open, onNavigate, compact = false }: { open: boolean; 
       aria-label="Primary"
       className={`print:hidden fixed inset-y-0 left-0 z-40 flex w-[232px] shrink-0 flex-col ${compact ? 'lg:w-[60px]' : ''} border-r border-border bg-surface transition-transform duration-200 lg:static lg:translate-x-0 lg:bg-bg ${open ? 'translate-x-0' : '-translate-x-full'}`}
     >
-      <div className="flex h-12 items-center gap-2.5 px-4">
-        <Mark />
-        <p className={`text-[13.5px] font-semibold tracking-[-0.01em] ${hide}`}>Bootstrap <span className="font-normal text-faint">Orchestrator</span></p>
+      {/* Full logo; the icon rail (compact, wide screens) shows the symbol alone. The artwork sits a
+          little above its box centre (tagline below), hence the small top margin. */}
+      <div className="flex h-12 items-center px-4">
+        <BrandLogo className={`-ml-1.5 mt-1.5 block h-10 w-40 ${compact ? 'lg:hidden' : ''}`} />
+        {compact && <BrandSymbol className="hidden h-[21px] w-7 lg:block" />}
       </div>
       <nav className="flex-1 overflow-y-auto px-2.5 pb-4 pt-2">
         {NAV_GROUPS.map((group) => (
@@ -76,7 +63,7 @@ export function Sidebar({ open, onNavigate, compact = false }: { open: boolean; 
       </nav>
       {/* Runtime status lives in the header; demo mode is signalled by the banner. Only the version stays here. */}
       <div className={`flex items-center justify-between border-t border-border px-4 py-3 text-xs text-faint ${compact ? 'lg:hidden' : ''}`}>
-        <span>Bootstrap Runtime</span>
+        <span>{PRODUCT_NAME} runtime</span>
         <span className="font-mono text-[11px]">{status.status === 'success' ? `v${status.data.version}` : ''}</span>
       </div>
     </aside>

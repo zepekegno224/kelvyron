@@ -413,7 +413,7 @@ export function HomePage() {
             <div data-testid="home-retries">
               <h3 className="font-semibold">Retried by itself</h3>
               <p className="text-[14px] text-muted">Passing provider errors. Nothing to do unless it fails again.</p>
-              <WorkItemList items={retries} label="Retries scheduled by Bootstrap" />
+              <WorkItemList items={retries} label="Retries scheduled by KELVYRON" />
             </div>
           )}
           </div>

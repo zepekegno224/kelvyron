@@ -10,6 +10,7 @@ import { useTheme, type ThemePreference } from '../../app/theme';
 import { selectors, useResource } from '../../hooks/useResource';
 import { StatusBadge } from '../shared/StatusBadge';
 import { visibleText } from '../../utils/visible';
+import { BrandSymbol, PRODUCT_NAME } from './BrandLogo';
 
 function useDisclosure() {
   const [open, setOpen] = useState(false);
@@ -62,7 +63,13 @@ export function Header({ onMenu, sidebarOpen, onSearch }: { onMenu: () => void; 
       </button>
       <nav aria-label="Breadcrumb" className="min-w-0 flex-1 text-[13px]">
         <ol className="flex min-w-0 items-center gap-1.5">
-          <li className="hidden text-faint sm:block"><Link to="/" className="transition-colors hover:text-text">Bootstrap</Link></li>
+          {/* Product root: the name from sm up, the symbol alone on phones (one of the two is displayed). */}
+          <li className="flex shrink-0 items-center text-faint">
+            <Link to="/" className="flex items-center transition-colors hover:text-text">
+              <BrandSymbol className="block h-[18px] w-6 sm:hidden" />
+              <span className="hidden sm:inline">{PRODUCT_NAME}</span>
+            </Link>
+          </li>
           <li className="flex min-w-0 items-center gap-1.5">
             <ChevronRight aria-hidden className="hidden size-3.5 text-faint/70 sm:block" />
             <Link to={item.path} aria-current={subPath.length ? undefined : 'page'} className={subPath.length ? 'text-faint transition-colors hover:text-text' : 'font-medium text-text'}>{item.label}</Link>

@@ -4,7 +4,7 @@ import type { Approval, Task, WorkflowRun, WorkflowStage } from '../types/domain
 import { gateInfo } from '../components/workflows/stageState';
 
 export type PhaseKey = 'understand' | 'plan' | 'breakdown' | 'work' | 'accept' | string;
-/** done; active: Bootstrap works on it; you: waits for a person; failed; waiting: not started yet. */
+/** done; active: KELVYRON works on it; you: waits for a person; failed; waiting: not started yet. */
 export type PhaseState = 'done' | 'active' | 'you' | 'failed' | 'waiting';
 
 export interface Phase {
@@ -26,7 +26,7 @@ export const OBJECTIVE_WORKFLOW = 'objective-delivery';
 const GROUPS: { key: PhaseKey; title: string; explain: string; match: (k: string) => boolean }[] = [
   { key: 'understand', title: 'Understand', explain: 'The AI restates your objective and lists the scope, constraints and open questions.', match: (k) => k === 'clarify' },
   { key: 'plan', title: 'Plan', explain: 'The AI writes a plan. You read it and approve it (or reject it).', match: (k) => k === 'plan' || k === 'plan-approval' },
-  { key: 'breakdown', title: 'Tasks', explain: 'The AI turns the approved plan into at most 12 tasks. You approve the list, then Bootstrap creates them.', match: (k) => k === 'breakdown' || k === 'breakdown-approval' || k === 'create-tasks' },
+  { key: 'breakdown', title: 'Tasks', explain: 'The AI turns the approved plan into at most 12 tasks. You approve the list, then KELVYRON creates them.', match: (k) => k === 'breakdown' || k === 'breakdown-approval' || k === 'create-tasks' },
   { key: 'work', title: 'Work', explain: 'The created tasks run by themselves, in the order of their dependencies, independent ones in parallel.', match: (k) => k.startsWith('work:') },
   { key: 'accept', title: 'Acceptance', explain: 'You accept the delivered work, or send it back.', match: (k) => k === 'delivery-acceptance' || k.startsWith('delivery-acceptance~') },
 ];
@@ -72,7 +72,7 @@ function phaseOf(key: PhaseKey, title: string, explain: string, stages: Workflow
 export function journey(run: WorkflowRun, tasks: Task[], approvals: Approval[]): Phase[] {
   const byId = new Map(tasks.map((t) => [t.id, t]));
   if (run.workflowId !== OBJECTIVE_WORKFLOW) {
-    return run.stages.map((s) => phaseOf(s.key, s.title, s.gate ? 'A person decides before the run goes on.' : 'Bootstrap runs this step with its assigned agent.', [s], byId, approvals, run.id));
+    return run.stages.map((s) => phaseOf(s.key, s.title, s.gate ? 'A person decides before the run goes on.' : 'KELVYRON runs this step with its assigned agent.', [s], byId, approvals, run.id));
   }
   const groups = run.stages.some((s) => s.key === ONE_DECISION_GATE) ? GROUPS_V2 : GROUPS;
   return groups.map((g) => phaseOf(g.key, g.title, g.explain, run.stages.filter((s) => g.match(s.key)), byId, approvals, run.id));
@@ -126,7 +126,7 @@ export function nextStep(run: WorkflowRun, phases: Phase[], tasks: Task[], appro
       title: g === 'delivery-acceptance' ? 'The agents are checking the delivered work against the objective' : 'The agents are reviewing the plan and the task list',
       detail: 'A critic reviews; the author revises when needed (at most twice). You are asked only if they do not agree.' };
   }
-  if (running.length) return { ...base, kind: 'working', title: running.length === 1 ? `Bootstrap is working on "${running[0].title}"` : `Bootstrap is working on ${running.length} tasks`, tasks: running };
+  if (running.length) return { ...base, kind: 'working', title: running.length === 1 ? `KELVYRON is working on "${running[0].title}"` : `KELVYRON is working on ${running.length} tasks`, tasks: running };
   if (run.status === 'COMPLETED' || (own.length > 0 && own.every((t) => finished(t.status)))) return { ...base, kind: 'done', title: 'Delivered and accepted' };
   const ready = own.filter((t) => t.status === 'READY');
   if (ready.length && !ap?.enabled) return { ...base, kind: 'start', title: 'Ready to go on: turn the autopilot on, or run the next step', tasks: ready, command: `bootstrap autopilot on ${run.id}` };

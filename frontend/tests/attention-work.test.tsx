@@ -74,7 +74,7 @@ describe('desktop notifications', () => {
     const { rerender } = render(<Probe s={first} />);
     expect(shown, 'what is there at load is not announced').toEqual([]);
     rerender(<Probe s={summary([item(), item({ kind: 'review', taskId: 'task-b-2', title: 'Check draft', reason: 'Waiting for a human review of its result.' }), item({ kind: 'retry-scheduled', needsYou: false, taskId: 'task-c-3' })])} />);
-    expect(shown).toEqual([{ title: 'Bootstrap: Review needed', body: 'Check draft: Waiting for a human review of its result.' }]);
+    expect(shown).toEqual([{ title: 'KELVYRON: Review needed', body: 'Check draft: Waiting for a human review of its result.' }]);
     window.localStorage.removeItem(NOTIFICATIONS_KEY);
     rerender(<Probe s={summary([item({ kind: 'paused', taskId: null, title: 'Launch', reason: 'Autopilot paused: budget.' })])} />);
     expect(shown, 'turned off: nothing more').toHaveLength(1);

@@ -73,7 +73,7 @@ describe('mapping and reading (pure)', () => {
     const n = nextStep(run, journey(run, running, []), running, []);
     expect(n).toMatchObject({ kind: 'working', title: 'The agents are reviewing the plan and the task list' });
     const mine = { ...run, autonomy: null };
-    expect(nextStep(mine, journey(mine, running, []), running, []).title).toMatch(/Bootstrap is working on/);
+    expect(nextStep(mine, journey(mine, running, []), running, []).title).toMatch(/KELVYRON is working on/);
   });
 });
 

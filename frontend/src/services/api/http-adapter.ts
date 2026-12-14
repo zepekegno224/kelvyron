@@ -109,7 +109,7 @@ export class HttpRuntimeAdapter implements RuntimeAdapter {
       });
     } catch {
       throw new ApiUnavailableError(
-        'No Bootstrap Runtime API answered. The runtime currently has no HTTP server; use the CLI or start the frontend in demo mode.',
+        'No KELVYRON runtime API answered. The runtime currently has no HTTP server; use the CLI or start the frontend in demo mode.',
         path,
       );
     } finally {
@@ -131,7 +131,7 @@ export class HttpRuntimeAdapter implements RuntimeAdapter {
     if (!response.ok) throw new ApiResponseError(`The runtime answered with HTTP ${response.status}.`, response.status);
     const type = response.headers.get('content-type') ?? '';
     if (!type.includes('application/json')) {
-      throw new ApiUnavailableError(`${path} did not return JSON. No Bootstrap Runtime API is serving this address.`, path);
+      throw new ApiUnavailableError(`${path} did not return JSON. No KELVYRON runtime API is serving this address.`, path);
     }
     try {
       return await response.json();

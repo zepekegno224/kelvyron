@@ -165,7 +165,7 @@ describe('settings', () => {
     renderApp(new DemoRuntimeAdapter(), '/settings');
     const box = await screen.findByTestId('interaction-model');
     await waitFor(() => expect(box).toHaveTextContent('You drive, agents run in the sandbox'));
-    expect(box).toHaveTextContent('confined in the Bootstrap sandbox');
+    expect(box).toHaveTextContent('confined in the KELVYRON sandbox');
     expect(box).toHaveTextContent('CLI_FIRST');
     expect(screen.queryByText('open')).toBeNull();
   });

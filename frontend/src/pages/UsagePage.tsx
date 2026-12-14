@@ -118,7 +118,7 @@ function Report({ r }: { r: UsageReport }) {
         <Tile label="Output tokens" value={tokens(t.outputTokens)} />
         <Tile label="Cache tokens (read / write)" value={t.cacheReadTokens === null && t.cacheWriteTokens === null ? NOT_REPORTED : `${tokens(t.cacheReadTokens)} / ${tokens(t.cacheWriteTokens)}`} />
         <Tile label="Cost reported by providers" value={usd(t.reportedCostUsd)} sub={`${t.reportedCostCalls} of ${t.calls} calls reported a cost`} />
-        <Tile label="Estimated cost (Bootstrap estimate)" value={usd(t.estimatedCostUsd)} sub={`${t.estimatedCostCalls} calls with configured pricing`} />
+        <Tile label="Estimated cost (KELVYRON estimate)" value={usd(t.estimatedCostUsd)} sub={`${t.estimatedCostCalls} calls with configured pricing`} />
       </section>
       <Card title="Budgets against actuals">
         <div className="relative overflow-x-auto">
@@ -179,7 +179,7 @@ export function UsagePage() {
   return (
     <>
       <PageIntro>
-        Tokens and money per day, provider, task, mission, model or project, from the runtime's usage ledger. <strong>Reported cost</strong> is what a provider itself reported; an <strong>estimate</strong> is computed by Bootstrap from reported tokens and the pricing you configured. Anything a provider did not report is shown as "not reported", never as zero. Summary on the CLI: <Mono>bootstrap usage</Mono>.
+        Tokens and money per day, provider, task, mission, model or project, from the runtime's usage ledger. <strong>Reported cost</strong> is what a provider itself reported; an <strong>estimate</strong> is computed by KELVYRON from reported tokens and the pricing you configured. Anything a provider did not report is shown as "not reported", never as zero. Summary on the CLI: <Mono>bootstrap usage</Mono>.
       </PageIntro>
       <div className="mb-4 flex flex-wrap items-end gap-3" role="group" aria-label="Usage filters">
         <label className="text-xs text-muted">Group by

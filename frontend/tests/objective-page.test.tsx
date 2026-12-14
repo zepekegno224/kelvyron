@@ -30,7 +30,7 @@ describe('journey and next step (pure)', () => {
     expect(phases.find((p) => p.key === 'plan')!.approval?.id).toBe('apr-od-plan');
     const next = nextStep(od, phases, odTasks, demoApprovals);
     expect(next.kind).toBe('working');
-    expect(next.title).toBe('Bootstrap is working on 2 tasks');
+    expect(next.title).toBe('KELVYRON is working on 2 tasks');
   });
 
   it('a pending gate comes first: what to approve, the gate phase waits for you, the work does not exist yet', () => {
@@ -90,7 +90,7 @@ describe('Objective pages (demo data)', () => {
     const rows = await screen.findAllByTestId('objective-row');
     const row = rows.find((r) => r.textContent?.includes(DEMO_OBJECTIVE))!;
     expect(row).toHaveAttribute('href', '/objectives/run-od-0003');
-    expect(row.textContent).toMatch(/Now: Bootstrap is working on 2 tasks/);
+    expect(row.textContent).toMatch(/Now: KELVYRON is working on 2 tasks/);
     // Runs that wait for a person come first; finished ones are folded away.
     expect(rows[0]).toHaveAttribute('data-needs-you', 'true');
     const finished = screen.getByTestId('objectives-finished');
