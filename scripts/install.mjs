@@ -16,7 +16,9 @@
 //   6. the web UI as a systemd user service (starts at login, restarts on failure, logs in journalctl);
 //   7. a health check of the running web UI, then the passkey enrollment code if none is enrolled.
 //
-// Options: --yes (no questions, defaults), --project DIR (folder served by the web UI), --port N,
+// The web UI service runs without a project of its own ("bootstrap serve --no-project") and shows
+// every project registered on this machine ("bootstrap init" in a folder registers it).
+// Options: --yes (no questions, defaults), --project DIR (serve that folder's project by default), --port N,
 // --approver simple|daemon, --no-service, --no-build, --bin-dir DIR, --dry-run, --force.
 // Never: sudo, editing shell rc files, touching ~/.claude or ~/.codex, deleting BOOTSTRAP_HOME.
 import { spawnSync } from 'node:child_process';
@@ -316,6 +318,8 @@ async function passphrase(mode) {
 }
 
 // ---------------------------------------------------------------------------------------------
+// A server without a project keeps its own data here (the same folder "bootstrap serve --no-project" uses).
+const SERVER_DIR = join(BHOME, 'server');
 function unitText(project) {
   const env = [`PATH=${process.env.PATH}`];
   if (process.env.BOOTSTRAP_HOME) env.push(`BOOTSTRAP_HOME=${process.env.BOOTSTRAP_HOME}`);
@@ -329,8 +333,8 @@ Documentation=file://${REPO}/docs/frontend.md
 
 [Service]
 Type=simple
-WorkingDirectory=${project}
-ExecStart=${q(process.execPath)} ${q(CLI)} serve --port ${PORT}
+WorkingDirectory=${project ?? HOME}
+ExecStart=${q(process.execPath)} ${q(CLI)} serve --port ${PORT}${project ? '' : ' --no-project'}
 ${env.map((e) => `Environment=${q(e)}`).join('\n')}
 Restart=on-failure
 RestartSec=3
@@ -340,23 +344,17 @@ TimeoutStopSec=20
 WantedBy=default.target
 `;
 }
-function servedProject() {
-  if (!existsSync(UNIT_FILE)) return null;
-  const m = readFileSync(UNIT_FILE, 'utf8').match(/^WorkingDirectory=(.+)$/m);
-  return m ? m[1] : null;
-}
 async function service() {
   section('6. Web UI service');
-  if (has('--no-service')) { report('info', 'skipped (--no-service)', `start it by hand: cd YOUR_PROJECT && bootstrap serve --port ${PORT}`); return null; }
+  if (has('--no-service')) { report('info', 'skipped (--no-service)', `start it by hand: bootstrap serve --no-project --port ${PORT}`); return null; }
   const sysd = NO_SYSTEMCTL || (which('systemctl') && run('systemctl', ['--user', 'show-environment']).status === 0);
-  if (!sysd) { report('warn', 'systemd user services are not available here', `start it by hand: cd YOUR_PROJECT && bootstrap serve --port ${PORT}`); return null; }
-  const prev = servedProject();
-  const guess = prev ?? (existsSync(join(HOME, 'bootstrap-demo', '.bootstrap')) ? join(HOME, 'bootstrap-demo') : existsSync(join(process.cwd(), '.bootstrap')) ? process.cwd() : null);
-  let project = opt('--project', null) ?? (CHECK ? guess : await ask('Project folder served by the web UI', guess ?? process.cwd()));
-  if (!project) { report('todo', 'no project folder', 'run again with --project DIR'); return null; }
-  project = resolve(project.replace(/^~(?=\/|$)/, HOME));
-  if (!existsSync(project)) { report('bad', project, 'folder not found'); return null; }
-  if (!existsSync(join(project, '.bootstrap'))) {
+  if (!sysd) { report('warn', 'systemd user services are not available here', `start it by hand: bootstrap serve --no-project --port ${PORT}`); return null; }
+  // Without --project the service has no project of its own: every registered project is shown.
+  let project = opt('--project', null);
+  const serves = () => (project ? `serves ${project} and every registered project` : 'serves every registered project');
+  if (project) project = resolve(project.replace(/^~(?=\/|$)/, HOME));
+  if (project && !existsSync(project)) { report('bad', project, 'folder not found'); return null; }
+  if (project && !existsSync(join(project, '.bootstrap'))) {
     if (CHECK || DRY || !(await yesNo(`${project} is not a Bootstrap project yet. Run "bootstrap init" there?`, true))) { report('todo', `${project} is not initialized`, `run: cd ${project} && bootstrap init`); return null; }
     const r = run(process.execPath, [CLI, 'init'], { cwd: project, env: cleanEnv(), stdio: ['ignore', 'pipe', 'pipe'] });
     if (r.status !== 0) { report('bad', 'bootstrap init', (r.stderr || r.stdout).trim().split('\n').slice(-2).join(' | ')); return null; }
@@ -367,19 +365,20 @@ async function service() {
   if (cur && !cur.includes(MARKER) && !has('--force')) { report('bad', UNIT_FILE, 'exists and was not written by this installer; left untouched'); return null; }
   const active = !NO_SYSTEMCTL && run('systemctl', ['--user', 'is-active', UNIT]).stdout.trim() === 'active';
   if (CHECK) {
-    report(cur === want ? 'ok' : 'warn', UNIT_FILE, cur === want ? `serves ${project}` : cur ? 'out of date (re-run the installer)' : 'not installed');
+    report(cur === want ? 'ok' : 'warn', UNIT_FILE, cur === want ? serves() : cur ? 'out of date (re-run the installer)' : 'not installed');
     report(active ? 'ok' : 'warn', `service ${UNIT}`, active ? 'running' : 'not running');
-    return { project, port: PORT, started: active };
+    return { project: project ?? SERVER_DIR, port: PORT, started: active };
   }
-  if (DRY) { report('info', `would write ${UNIT_FILE} and start it`, `serves ${project} on port ${PORT}`); return null; }
+  if (DRY) { report('info', `would write ${UNIT_FILE} and start it`, `${serves()} on port ${PORT}`); return null; }
   // Another "bootstrap serve" (started by hand) holding the port is never stopped by this script.
   if (!active) {
     const h = await health(PORT, 1500);
     if (h.up) { report('bad', `port ${PORT} is already used by another "bootstrap serve"`, 'stop it (Ctrl+C in its terminal), then run this installer again'); return null; }
   }
   mkdirSync(UNIT_DIR, { recursive: true, mode: 0o755 });
-  if (cur !== want) { writeFileAtomic(UNIT_FILE, want, 0o644); report('ok', `${cur ? 'updated' : 'created'} ${UNIT_FILE}`, `serves ${project}`); }
-  else report('ok', UNIT_FILE, `serves ${project}`);
+  if (!project) mkdirSync(SERVER_DIR, { recursive: true, mode: 0o700 });
+  if (cur !== want) { writeFileAtomic(UNIT_FILE, want, 0o644); report('ok', `${cur ? 'updated' : 'created'} ${UNIT_FILE}`, serves()); }
+  else report('ok', UNIT_FILE, serves());
   for (const a of [['daemon-reload'], ['enable', UNIT]]) {
     const r = systemctl(...a);
     if (r.status !== 0) { report('bad', `systemctl --user ${a.join(' ')}`, (r.stderr || '').trim()); return null; }
@@ -388,7 +387,8 @@ async function service() {
   const r = systemctl('restart', UNIT);
   if (r.status !== 0) { report('bad', `systemctl --user restart ${UNIT}`, (r.stderr || '').trim()); return null; }
   report('ok', `service ${UNIT} enabled and (re)started`, 'starts at login, restarts on failure; logs: journalctl --user -u bootstrap-web -f');
-  return { project, port: PORT, started: true };
+  if (!project) report('info', 'projects', 'add one with "bootstrap init" in its folder: it appears in the web UI');
+  return { project: project ?? SERVER_DIR, port: PORT, started: true };
 }
 
 async function verify(svc, mode) {

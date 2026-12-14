@@ -189,6 +189,7 @@ export function mapProject(raw: unknown): Project {
     // Older runtimes serve one project and send neither: it is both.
     served: r.served === undefined ? true : r.served === true,
     current: r.current === undefined ? true : r.current === true,
+    waiting: typeof r.waiting === 'number' && Number.isInteger(r.waiting) && r.waiting >= 0 ? r.waiting : null,
   };
 }
 

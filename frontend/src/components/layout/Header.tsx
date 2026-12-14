@@ -40,7 +40,7 @@ const POPOVER = 'anim-pop absolute right-0 top-full z-50 mt-1.5 rounded-lg borde
 export function Header({ onMenu, sidebarOpen, onSearch }: { onMenu: () => void; sidebarOpen: boolean; onSearch: () => void }) {
   const { pathname } = useLocation();
   const item = navItemFor(pathname);
-  const { adapter, connection, refresh } = useRuntime();
+  const { adapter, connection, refresh, workspaces } = useRuntime();
   const navigate = useNavigate();
   const [signOutError, setSignOutError] = useState<string | null>(null);
   const theme = useTheme();
@@ -64,15 +64,23 @@ export function Header({ onMenu, sidebarOpen, onSearch }: { onMenu: () => void; 
       </button>
       <nav aria-label="Breadcrumb" className="min-w-0 flex-1 text-[13px]">
         <ol className="flex min-w-0 items-center gap-1.5">
-          {/* Product root: the name from sm up, the symbol alone on phones (one of the two is displayed). */}
+          {/* Product root: the name from sm up, the symbol alone on phones (one of the two is displayed).
+              In a workspace it leads to the list of every project (outside this workspace's pages). */}
           <li className="flex shrink-0 items-center text-faint">
-            <Link to="/" className="flex items-center transition-colors hover:text-text">
-              <BrandSymbol className="block h-[18px] w-6 sm:hidden" />
-              <span className="hidden sm:inline">{PRODUCT_NAME}</span>
-            </Link>
+            {workspaces ? (
+              <a href="/" title="All projects" data-testid="product-root" className="flex items-center transition-colors hover:text-text">
+                <BrandSymbol className="block h-[18px] w-6 sm:hidden" />
+                <span className="hidden sm:inline">{PRODUCT_NAME}</span>
+              </a>
+            ) : (
+              <Link to="/" className="flex items-center transition-colors hover:text-text">
+                <BrandSymbol className="block h-[18px] w-6 sm:hidden" />
+                <span className="hidden sm:inline">{PRODUCT_NAME}</span>
+              </Link>
+            )}
           </li>
-          {/* Multi-project: the project shown, and the switch to another one (not in demo mode). */}
-          {adapter.setProject && (
+          {/* Workspaces: the project shown, and the other projects (not in demo mode). */}
+          {workspaces && (
             <li className="flex min-w-0 shrink items-center gap-1.5">
               <ChevronRight aria-hidden className="hidden size-3.5 text-faint/70 sm:block" />
               <ProjectSwitcher />

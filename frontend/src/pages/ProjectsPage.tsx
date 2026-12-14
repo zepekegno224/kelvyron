@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { runHref } from '../components/control/trace';
 import { useRuntime } from '../app/providers';
+import { workspacePath } from '../app/workspace';
 import { Link } from 'react-router-dom';
 import { PROJECT_TYPES, type OperatingMode, type Project, type ProjectType } from '../types/domain';
 import { selectors, useResource } from '../hooks/useResource';
@@ -32,8 +33,7 @@ export function ProjectsPage() {
   const [type, setType] = useState<ProjectType | 'ALL'>('ALL');
   const [mode, setMode] = useState<OperatingMode | 'ALL'>('ALL');
   const [selected, select] = useSelection();
-  const { adapter, setProject } = useRuntime();
-  const switchable = Boolean(adapter.setProject);
+  const { workspaces: switchable } = useRuntime();
 
   const filtered = useMemo(() => (projects.data ?? []).filter((p) =>
     matches(query, p.name, p.id, p.root, p.objective) && (type === 'ALL' || p.type === type) && (mode === 'ALL' || p.mode === mode),
@@ -42,7 +42,7 @@ export function ProjectsPage() {
 
   return (
     <>
-      <PageIntro>Workspaces registered with the runtime, with their discovery classification and operating mode. The other pages show one project at a time: switch from the header, or open a project here. Register new projects with <Mono>bootstrap init</Mono>.</PageIntro>
+      <PageIntro>Workspaces registered with the runtime, with their discovery classification and operating mode. The other pages show one project at a time, each at its own address: switch from the header, or open a project here (in a new tab to see two at once). Register new projects with <Mono>bootstrap init</Mono>.</PageIntro>
       <div>
         <Card bodyClassName="">
           <Toolbar>
@@ -72,8 +72,8 @@ export function ProjectsPage() {
             {switchable && !current.current ? (
               <div className="space-y-2">
                 <p className="text-[13px] text-muted">The pages show one project at a time. Open this one to see its objectives, tasks, runs and approvals.</p>
-                <button type="button" data-testid="open-project" onClick={() => { select(null); setProject(current.served ? null : current.id); }}
-                  className="h-8 rounded-md bg-primary-strong px-3 text-[13px] font-medium text-on-primary">Show this project</button>
+                <a href={workspacePath(current.id)} data-testid="open-project"
+                  className="inline-flex h-8 items-center rounded-md bg-primary-strong px-3 text-[13px] font-medium text-on-primary">Show this project</a>
               </div>
             ) : (
             <div>

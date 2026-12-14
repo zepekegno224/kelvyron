@@ -1,19 +1,20 @@
-// Multi-project: the header shows the project the pages show and switches to another project of
-// the runtime. The adapter names the chosen project on every request (X-Bootstrap-Project) and on
-// the event stream (?project=); switching rebuilds the pages, so nothing of the previous project
-// stays shown. The backend is a route table that answers per project.
+// Workspaces: every project of the runtime has its own address (/p/<id>/...), and the pages under it
+// read and act on that project only. The adapter names it on every request (X-Bootstrap-Project) and
+// on the event stream (?project=). "/" lists the projects; an address without a project (an old
+// link) opens the project last opened, else the served one. The header shows the project and links
+// to the others. The backend is a route table that answers per project.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpRuntimeAdapter } from '../src/services/api/http-adapter';
 import { DemoRuntimeAdapter } from '../src/services/demo/demo-adapter';
-import { PROJECT_STORAGE_KEY } from '../src/app/providers';
+import { PROJECT_STORAGE_KEY, pageNavigation } from '../src/app/workspace';
 import { jsonResponse, renderApp } from './helpers';
 
 const ALPHA = 'a'.repeat(20);
 const BETA = 'b'.repeat(20);
 const STATUS = { available: true, version: '2.1.0', capabilities: { events: true, approvalDecisions: false, missions: false, webAuth: true, agentQuestions: false } };
-const project = (id: string, name: string, served: boolean, current: boolean) => ({ id, name, root: `/work/${name}`, mode: 'GENERIC_MODE', type: 'SOFTWARE_PROJECT', status: 'IDLE', served, current });
+const project = (id: string, name: string, served: boolean, current: boolean, waiting: number) => ({ id, name, root: `/work/${name}`, mode: 'GENERIC_MODE', type: 'SOFTWARE_PROJECT', status: 'IDLE', served, current, waiting });
 const run = (id: string, name: string) => ({ id, workflowId: 'software-delivery', name, projectId: 'p', status: 'RUNNING', progress: 0.5, currentStage: null, stages: [], validation: [], blockers: [], startedAt: '2026-12-14T07:00:00Z', updatedAt: '2026-12-14T07:10:00Z' });
 
 /** A runtime serving alpha and knowing beta; every answer depends on the project the request names. */
@@ -29,7 +30,7 @@ function twoProjects() {
     if (named && named !== BETA && named !== ALPHA) return jsonResponse({ error: { code: 'PROJECT_NOT_FOUND', message: 'This server does not know that project.' } }, 404);
     if (p === '/runtime/status') return jsonResponse(STATUS);
     if (p === '/session') return jsonResponse({ authenticated: true, principal: 'local-token', kind: 'token', method: 'bearer', canDecide: false });
-    if (p === '/projects') return jsonResponse({ items: [project(ALPHA, 'alpha', true, !inBeta), project(BETA, 'beta', false, inBeta)] });
+    if (p === '/projects') return jsonResponse({ items: [project(ALPHA, 'alpha', true, named === ALPHA, 0), project(BETA, 'beta', false, inBeta, 3)] });
     if (p === '/workflow-runs') return jsonResponse({ items: [inBeta ? run('run-beta-1', 'Beta launch') : run('run-alpha-1', 'Alpha cleanup')] });
     return jsonResponse({ items: [] });
   });
@@ -39,7 +40,8 @@ function twoProjects() {
   return { adapter, calls, events };
 }
 
-afterEach(() => { window.localStorage.removeItem(PROJECT_STORAGE_KEY); });
+afterEach(() => { window.localStorage.removeItem(PROJECT_STORAGE_KEY); vi.restoreAllMocks(); });
+const leaving = () => ({ assign: vi.spyOn(pageNavigation, 'assign').mockImplementation(() => {}), replace: vi.spyOn(pageNavigation, 'replace').mockImplementation(() => {}) });
 
 describe('adapter', () => {
   it('names the chosen project on every request and on the event stream; refuses an id that is not one', async () => {
@@ -72,52 +74,69 @@ describe('adapter', () => {
   });
 });
 
-describe('header', () => {
-  it('shows the project, switches to another one, and only shows what belongs to it', async () => {
+describe('workspaces', () => {
+  it('a project\'s address reads only that project from the first request; the header links to the others at the same section', async () => {
     const user = userEvent.setup();
     const { adapter, calls } = twoProjects();
-    renderApp(adapter, '/workflows');
+    renderApp(adapter, `/p/${BETA}/workflows`);
+    expect(await screen.findByText('Beta launch')).toBeInTheDocument();
+    expect(screen.queryByText('Alpha cleanup')).toBeNull();
+    expect(calls.length).toBeGreaterThan(0);
+    expect(calls.every((c) => c.project === BETA)).toBe(true);
+    expect(window.localStorage.getItem(PROJECT_STORAGE_KEY)).toBe(BETA);
     const button = await screen.findByTestId('project-switcher');
-    expect(button).toHaveAccessibleName('Project: alpha. Switch project');
-    expect(await screen.findByText('Alpha cleanup')).toBeInTheDocument();
+    expect(button).toHaveAccessibleName('Project: beta. Switch project');
     await user.click(button);
     const menu = screen.getByRole('menu', { name: 'Projects' });
     const options = within(menu).getAllByTestId('project-option');
-    expect(options.map((o) => [o.textContent?.includes('served here'), o.getAttribute('aria-checked')])).toEqual([[true, 'true'], [false, 'false']]);
-    await user.click(options[1]);
-    expect(await screen.findByText('Beta launch')).toBeInTheDocument();
-    expect(screen.queryByText('Alpha cleanup')).toBeNull();
-    expect(await screen.findByTestId('project-switcher')).toHaveAccessibleName('Project: beta. Switch project');
-    expect(window.localStorage.getItem(PROJECT_STORAGE_KEY)).toBe(BETA);
-    expect(calls.filter((c) => c.path.startsWith('/workflow-runs')).at(-1)!.project).toBe(BETA);
-    // Back to the served project: no project is named any more.
-    await user.click(screen.getByTestId('project-switcher'));
-    await user.click(within(screen.getByRole('menu', { name: 'Projects' })).getAllByTestId('project-option')[0]);
-    expect(await screen.findByText('Alpha cleanup')).toBeInTheDocument();
-    expect(window.localStorage.getItem(PROJECT_STORAGE_KEY)).toBeNull();
-    expect(calls.filter((c) => c.path.startsWith('/workflow-runs')).at(-1)!.project).toBeNull();
+    expect(options.map((o) => [o.getAttribute('href'), o.getAttribute('aria-checked'), o.textContent?.includes('served here')])).toEqual([
+      [`/p/${ALPHA}/workflows`, 'false', true], [`/p/${BETA}/workflows`, 'true', false],
+    ]);
+    expect(options[1]).toHaveTextContent('3 waiting');
+    expect(within(menu).getByTestId('all-projects')).toHaveAttribute('href', '/');
+    expect(screen.getByTestId('product-root')).toHaveAttribute('href', '/');
+    // Links inside the workspace stay in it (the prefix is the router's basename).
+    expect(screen.getByRole('link', { name: /^Tasks/ })).toHaveAttribute('href', `/p/${BETA}/tasks`);
   });
 
-  it('the remembered project is used from the first request', async () => {
+  it('"/" lists every project, most to do first, each opening its own address', async () => {
+    const { adapter, calls } = twoProjects();
+    renderApp(adapter, '/', { root: true });
+    const cards = await screen.findAllByTestId('workspace');
+    expect(cards.map((c) => [c.getAttribute('href'), c.querySelector('[data-testid="waiting"]')?.textContent])).toEqual([
+      [`/p/${BETA}/`, '3 waiting for you'], [`/p/${ALPHA}/`, 'Nothing waits for you'],
+    ]);
+    expect(screen.getByRole('heading', { level: 1, name: 'Projects' })).toBeInTheDocument();
+    expect(calls.every((c) => c.project === null)).toBe(true);
+    expect(screen.queryByTestId('project-switcher')).toBeNull();
+  });
+
+  it('an address without a project opens the project last opened, else the served one', async () => {
+    const nav = leaving();
     window.localStorage.setItem(PROJECT_STORAGE_KEY, BETA);
-    const first = twoProjects();
-    renderApp(first.adapter, '/workflows');
-    expect(await screen.findByText('Beta launch')).toBeInTheDocument();
-    expect(first.calls.every((c) => c.project === BETA)).toBe(true);
-  });
-
-  it('an unknown remembered project falls back to the served one', async () => {
+    const first = renderApp(twoProjects().adapter, '/workflows?status=RUNNING', { root: true });
+    await waitFor(() => expect(nav.replace).toHaveBeenCalledWith(`/p/${BETA}/workflows?status=RUNNING`));
+    first.unmount();
     window.localStorage.setItem(PROJECT_STORAGE_KEY, 'c'.repeat(20));
-    const { adapter } = twoProjects();
-    renderApp(adapter, '/workflows');
-    expect(await screen.findByText('Alpha cleanup')).toBeInTheDocument();
-    expect(window.localStorage.getItem(PROJECT_STORAGE_KEY)).toBeNull();
+    renderApp(twoProjects().adapter, '/tasks', { root: true });
+    await waitFor(() => expect(nav.replace).toHaveBeenCalledWith(`/p/${ALPHA}/tasks`));
   });
 
-  it('the demo shows every project at once: no switcher', async () => {
+  it('a project the runtime no longer knows sends back to the list, which says so', async () => {
+    const nav = leaving();
+    window.localStorage.setItem(PROJECT_STORAGE_KEY, 'c'.repeat(20));
+    const gone = renderApp(twoProjects().adapter, `/p/${'c'.repeat(20)}/workflows`);
+    await waitFor(() => expect(nav.assign).toHaveBeenCalledWith('/?lost=1'));
+    expect(window.localStorage.getItem(PROJECT_STORAGE_KEY)).toBeNull();
+    gone.unmount();
+    renderApp(twoProjects().adapter, '/?lost=1', { root: true });
+    expect(await screen.findByText(/The project you were looking at is no longer known/)).toHaveAttribute('role', 'status');
+  });
+
+  it('the demo shows every project at once: no workspaces, no switcher', async () => {
     renderApp(new DemoRuntimeAdapter(), '/workflows');
     await screen.findByRole('heading', { level: 1 });
     expect(screen.queryByTestId('project-switcher')).toBeNull();
-    expect(screen.queryByTestId('project-current')).toBeNull();
+    expect(screen.queryByTestId('workspace')).toBeNull();
   });
 });

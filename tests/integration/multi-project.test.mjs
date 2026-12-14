@@ -32,9 +32,9 @@ const read = async (path, project) => {
   const r = await fetch(`http://127.0.0.1:${port}/api/v1${path}`, { headers: { authorization: `Bearer ${TOKEN}`, ...(project ? { 'x-bootstrap-project': project } : {}) } });
   return { status: r.status, json: await r.json() };
 };
-async function login(c) {
+async function login(c, extra = {}) {
   const o = await c.post('/api/v1/auth/login/options', {}, 'auth');
-  const r = await c.post('/api/v1/auth/login', { loginId: o.json.loginId, credential: auth.get({ challenge: o.json.publicKey.challenge }) }, 'auth');
+  const r = await c.post('/api/v1/auth/login', { loginId: o.json.loginId, credential: auth.get({ challenge: o.json.publicKey.challenge }), ...extra }, 'auth');
   assert.equal(r.status, 200, r.text);
   return c;
 }
@@ -149,4 +149,38 @@ test('an event stream follows the project it names', async () => {
   const bad = await new WebClient({ port, token: TOKEN }).stream(`/api/v1/events?project=${'f'.repeat(20)}`);
   assert.equal(bad.status, 404);
   bad.close();
+});
+
+test('a server without a project of its own: every project is equal, a request names one, sign-in needs none, every project has its autopilot', async () => {
+  const hub = createApiServer({ root: null, env, token: TOKEN, clock, web: { origins: [ORIGIN], autopilot: true }, overrides: { security: { web: { allowInProcessDecisions: true, decisionWindowMinutes: 0 } }, autopilot: { enabledByDefault: false } } });
+  await new Promise((r) => hub.listen(0, '127.0.0.1', r));
+  const hp = hub.address().port;
+  const get = async (path, project) => {
+    const r = await fetch(`http://127.0.0.1:${hp}/api/v1${path}`, { headers: { authorization: `Bearer ${TOKEN}`, ...(project ? { 'x-bootstrap-project': project } : {}) } });
+    return { status: r.status, json: await r.json() };
+  };
+  try {
+    const list = await get('/projects');
+    assert.equal(list.status, 200);
+    assert.deepEqual(list.json.items.map((p) => [p.name, p.served, p.current]).sort(), [['alpha', false, false], ['beta', false, false]]);
+    assert.ok(list.json.items.every((p) => Number.isInteger(p.waiting)), 'each project says how much waits for a person');
+    // Anything about a project needs its id; with it, the project answers.
+    for (const path of ['/tasks', '/runtime/status', '/attention', '/approvals']) {
+      const r = await get(path);
+      assert.equal(r.status, 400, path); assert.equal(r.json.error.code, 'PROJECT_REQUIRED', path);
+    }
+    assert.equal((await get('/tasks', idB)).status, 200);
+    assert.equal((await get('/session')).status, 200);
+    assert.equal((await get('/tasks', 'f'.repeat(20))).status, 404);
+    // Signing in names no project; a write without one is refused before anything is read.
+    // A server just started: its first passkey sign-in also takes the approver passphrase (in-process store).
+    const c = await login(new WebClient({ port: hp, origin: ORIGIN }), { passphrase: PASS });
+    assert.equal((await c.call('/api/v1/auth/status')).status, 200);
+    const write = await c.post('/api/v1/objectives', { objective: 'Plan it', agentsDecide: false }, 'mission');
+    assert.equal(write.status, 400, write.text); assert.equal(write.json.error.code, 'PROJECT_REQUIRED');
+    // Its own data (the global configuration and the sign-in audit) is not a project.
+    assert.ok(!knownProjects(null, env).some((k) => k.root.startsWith(join(env.BOOTSTRAP_HOME, 'server'))));
+    // Runs left on autopilot resume in every project after a restart: each has its supervisor from the start.
+    assert.deepEqual(hub.bootstrapWeb.pilotRoots().sort(), knownProjects(null, env).map((k) => k.root).sort());
+  } finally { hub.closeAllConnections?.(); await new Promise((r) => hub.close(r)); }
 });

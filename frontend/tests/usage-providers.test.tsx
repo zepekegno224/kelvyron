@@ -8,7 +8,7 @@ import { DemoRuntimeAdapter } from '../src/services/demo/demo-adapter';
 import { bindingDigest, sha256Hex } from '../src/services/auth/webauthn';
 import { mapProviderSettings, mapUsageReport } from '../src/services/api/mappers';
 import type { ProviderConfigBinding } from '../src/types/domain';
-import { jsonResponse, renderApp } from './helpers';
+import { jsonResponse, renderApp, TEST_PROJECT } from './helpers';
 
 const CSRF = 'csrf-token-0123456789abcdefghij';
 const HUMAN = { authenticated: true, principal: 'owner', kind: 'human', method: 'webauthn', canDecide: true, csrfToken: CSRF };
@@ -174,7 +174,7 @@ describe('provider configuration', () => {
     const { unmount } = renderApp(adapter, '/providers');
     const note = await screen.findByTestId('provider-config-unavailable');
     expect(note).toHaveTextContent(/Sign in with a passkey/);
-    expect(within(note).getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/login?next=%2Fproviders');
+    expect(within(note).getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', `/p/${TEST_PROJECT}/login?next=%2Fproviders`);
     expect(screen.getByLabelText(/New key for ANTHROPIC_API_KEY/)).toBeDisabled();
     unmount();
     renderApp(new DemoRuntimeAdapter(), '/providers');

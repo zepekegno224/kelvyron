@@ -22,11 +22,13 @@ Mode is chosen at start or build time with `VITE_BOOTSTRAP_MODE` (`demo` or anyt
 
 ## Live mode
 
-1. In the workspace to supervise, start the API (bound to 127.0.0.1 by default):
+1. Start the API (bound to 127.0.0.1 by default), from any folder:
 
    ```
-   bootstrap serve --port 7878
+   bootstrap serve --no-project --port 7878
    ```
+
+   It shows every project registered on this machine (`bootstrap init` in a folder registers it). Started in a project folder without `--no-project`, it also serves that project by default.
 
    It writes a new random bearer token to `$BOOTSTRAP_HOME/api/token` (mode 0600) at each start and prints only the file path, never the token. Stop it with Ctrl+C (the token file is removed).
 
@@ -313,7 +315,7 @@ Spacing: 4px grid; cards use 16px padding, sections are 20px apart, table rows a
 Components:
 - Sidebar grouped as Pilot, Plan, Execute, Govern, System, with a 2px accent bar on the active item and the pending approval count.
 - Header: breadcrumbs, a search trigger (Cmd/Ctrl+K) that opens the command palette, runtime health (labelled "Demo runtime" in demo mode, never "online"), notifications, session menu with the theme switch.
-- Projects (multi-project): the pages show one project at a time. The header breadcrumb names it (KELVYRON, the project, the page); with several projects on the runtime it is a menu of the projects (the one the server was started in is marked "served here"), and the Projects page can open one (`src/components/layout/ProjectSwitcher.tsx`). The choice is kept in this browser (`kelvyron.project`, the id only) and sent on every request (`X-Bootstrap-Project`, `?project=` on the event stream). Switching goes back to the top of the current section and rebuilds every page, so nothing of the previous project stays shown. A project the runtime no longer knows falls back to the served one. Not in demo mode, which shows every project at once.
+- Workspaces (multi-project, `src/app/workspace.ts`): each project of the runtime has its own address, `/p/<project id>/`, and every page under it reads and acts on that project only (the id is sent on every request as `X-Bootstrap-Project`, and as `?project=` on the event stream). The prefix is the router's basename, so links inside a project stay in it, and two tabs can show two projects. `/` lists every project (`src/pages/WorkspacesPage.tsx`): its folder, objective, status, last activity and how much waits for a person there, most to do first, each a plain link to its address (it opens in a new tab as usual); `/login` is the sign-in page outside any project. In a project, the header breadcrumb names it (KELVYRON, the project, the page): KELVYRON leads to the list, the project is a menu of links to the other projects at the same section, with "All projects" (`src/components/layout/ProjectSwitcher.tsx`), and the Projects page can open one. Leaving a project loads the page again, so nothing of the previous one stays shown. The last project opened is remembered in this browser (`kelvyron.project`, the id only): an address without a project (a bookmark from before workspaces) opens in it, else in the project the server serves, else the only one, else the list. A project the runtime no longer knows sends back to the list, which says so. Not in demo mode, which shows every project at once at the usual addresses.
 - Command palette: jumps to any page, and to workflow runs, tasks, approvals, projects and agents present in the loaded data. Arrow keys, Enter, Escape.
 - Metric strip: number first, label, and a sub line with real derived context (blocked, destructive), no decorative charts.
 - Tables: dense rows, sticky header, hover, sortable headers, right aligned numbers, row click opens the detail drawer. Below the md breakpoint the same column definitions render as stacked cards (first column primary, status top right, other columns as labelled fields) with a Sort by control; selection and row opening work the same.

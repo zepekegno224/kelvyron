@@ -56,7 +56,9 @@ Two principals (cycle 2.15):
 
 One server shows every project of its Bootstrap home (`runtime/core/projects-registry.mjs`). A request names the project it acts on by its id (the 20 hexadecimal characters of the hash of its folder): the `X-Bootstrap-Project` header on every request, or the `project` query parameter on `GET /events` (a browser opens an event stream without headers). Without it, a request acts on the project the server was started in. A project id the server does not know answers `404 PROJECT_NOT_FOUND`; a folder path is never accepted. Reads, web writes, passkey step-ups (a confirmation prepared in one project is refused in another), the autopilot and the event stream all follow the project named. Sessions, passkeys and the decision window belong to the server, not to a project.
 
-`GET /projects` lists every known project, the server's own first. Each item adds `served` (the folder the server was started in) and `current` (the project this request acts on) to the fields below.
+A server started with `bootstrap serve --no-project` has no project of its own. Without a project named, it answers only sign-in (`/auth/*`), `GET /session`, `GET /projects` and its own event stream; anything else answers `400 PROJECT_REQUIRED`. What belongs to the server itself (the global configuration it reads, the audit of sign-ins made without a project) is kept in `<BOOTSTRAP_HOME>/server`, which is never listed as a project. With the periodic pass on (the default of `bootstrap serve`), every project has its autopilot from the start; a project registered later gets it within a minute.
+
+`GET /projects` lists every known project, the server's own first (none without a project). Each item adds `served` (the folder the server was started in), `current` (the project this request acts on) and `waiting` (pending approvals plus work that needs a person there, or null when it cannot be read) to the fields below.
 
 ## Read endpoints
 

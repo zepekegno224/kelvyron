@@ -49,6 +49,20 @@ test('installer: install merges the config with a backup, writes launcher and un
   } finally { t.cleanup(); }
 });
 
+test('installer: without --project the service has no project of its own and serves every registered one', () => {
+  const t = setup();
+  try {
+    const r = t.run('--yes', '--no-build', '--port', PORT);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    const unit = readFileSync(join(t.home, '.config', 'systemd', 'user', 'bootstrap-web.service'), 'utf8');
+    assert.match(unit, new RegExp(`^WorkingDirectory=${t.home}$`, 'm'));
+    assert.match(unit, new RegExp(`serve --port ${PORT} --no-project$`, 'm'));
+    assert.match(r.stdout, /serves every registered project/);
+    assert.equal(statSync(join(t.home, '.bootstrap', 'server')).mode & 0o777, 0o700, 'its own folder, private');
+    assert.ok(!existsSync(join(t.home, 'proj', '.bootstrap')), 'no project initialized for it');
+  } finally { t.cleanup(); }
+});
+
 test('installer: --check changes nothing; invalid config and foreign files are never touched', () => {
   const t = setup('{ not json');
   try {

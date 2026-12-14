@@ -21,6 +21,8 @@ import { ObjectivePage, ObjectivesPage } from '../pages/ObjectivePage';
 import { DecisionsPage } from '../pages/DecisionsPage';
 import { PoliciesPage } from '../pages/PoliciesPage';
 import { RouteErrorBoundary } from '../components/shared/ErrorBoundary';
+import { RootShell } from '../components/layout/RootShell';
+import { OpenWorkspace, WorkspacesPage } from '../pages/WorkspacesPage';
 
 /**
  * Redirect for an address that moved: same query parameters (and hash), plus `set` (for example
@@ -73,6 +75,22 @@ export const routes: RouteObject[] = [
       { path: 'missions/:missionId', element: <RouteErrorBoundary label="Mission"><MissionConsolePage /></RouteErrorBoundary> },
       ...REDIRECTS.map(({ from, to, set }) => ({ path: from, element: <Moved to={to} set={set} /> })),
       { path: '*', element: <NotFoundPage /> },
+    ],
+  },
+];
+
+/**
+ * Workspaces (app/workspace.ts): the pages outside any project. The list of projects, the sign-in
+ * page, and any other address (an old link without a project) opened in the project it most likely
+ * meant. The project pages above (`routes`) run under /p/<project id>/.
+ */
+export const rootRoutes: RouteObject[] = [
+  {
+    element: <RootShell />,
+    children: [
+      { index: true, element: <WorkspacesPage /> },
+      { path: 'login', element: <LoginPage /> },
+      { path: '*', element: <OpenWorkspace /> },
     ],
   },
 ];

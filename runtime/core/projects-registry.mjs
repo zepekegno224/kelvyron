@@ -8,6 +8,7 @@
 //     project id (the hash of its real path) is the directory name: a file naming another folder
 //     than the one it belongs to is ignored.
 // The server's own project (the folder it was started in) is always first, whatever its layout.
+// A server started without a project ("bootstrap serve --no-project") has none: primaryRoot is null.
 // A client names a project only by its id; a folder path is never taken from a request.
 import { join, isAbsolute } from 'node:path';
 import { lstatSync, readdirSync, realpathSync, statSync } from 'node:fs';
@@ -36,16 +37,17 @@ export function rootOf(home, id) {
   return real;
 }
 
+const realOrSelf = (p) => { try { return realpathSync(p); } catch { return p; } };
+
 /**
- * The projects this server can show: its own first, then every registered project that checks out,
- * by id. Returns [{ id, root, served }].
+ * The projects this server can show: its own first (when it has one), then every registered project
+ * that checks out, by id. Returns [{ id, root, served }].
  */
 export function knownProjects(primaryRoot, env = process.env) {
   const home = globalHome(env);
-  let primary = primaryRoot;
-  try { primary = realpathSync(primaryRoot); } catch { /* not created yet */ }
-  const out = [{ id: projectId(primary), root: primary, served: true }];
-  const seen = new Set([out[0].id]);
+  const out = [];
+  if (primaryRoot) { const primary = realOrSelf(primaryRoot); out.push({ id: projectId(primary), root: primary, served: true }); }
+  const seen = new Set(out.map((k) => k.id));
   let names = [];
   try { names = readdirSync(join(home, 'projects')).filter((n) => PROJECT_ID_RE.test(n)).sort(); } catch { /* no registry yet */ }
   for (const id of names) {
@@ -62,8 +64,6 @@ export function knownProjects(primaryRoot, env = process.env) {
 /** The folder of a project named by a client (its id), or null when this server does not know it. */
 export function resolveProject(primaryRoot, id, env = process.env) {
   if (typeof id !== 'string' || !PROJECT_ID_RE.test(id)) return null;
-  let primary = primaryRoot;
-  try { primary = realpathSync(primaryRoot); } catch { /* not created yet */ }
-  if (projectId(primary) === id) return primary;
+  if (primaryRoot) { const primary = realOrSelf(primaryRoot); if (projectId(primary) === id) return primary; }
   return rootOf(globalHome(env), id);
 }

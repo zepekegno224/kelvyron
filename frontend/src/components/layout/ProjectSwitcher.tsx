@@ -1,21 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
-import { Check, ChevronsUpDown, FolderGit2 } from 'lucide-react';
+import { useLocation } from 'react-router-dom';
+import { Check, ChevronsUpDown, FolderGit2, LayoutGrid } from 'lucide-react';
 import { useRuntime } from '../../app/providers';
+import { workspacePath } from '../../app/workspace';
 import { selectors, useResource } from '../../hooks/useResource';
 import { visibleText } from '../../utils/visible';
-import type { Project } from '../../types/domain';
 
 /**
- * Multi-project: the project the page shows, always visible in the header, and the list of the
- * projects this server knows to switch to another one. Switching goes back to the top of the current
- * section (an id of one project means nothing in another), then every page is rebuilt for the
- * project chosen. Hidden in demo mode (the demo shows every project at once).
+ * Workspaces: the project these pages show, always visible in the header, and the other projects of
+ * the runtime. Each entry is a link to that project's address (app/workspace.ts), at the top of the
+ * same section (an id of one project means nothing in another): it opens in this tab, or in a new
+ * one with the browser's usual gestures. "All projects" is the list at "/". Not in demo mode.
  */
 export function ProjectSwitcher() {
-  const { adapter, setProject } = useRuntime();
+  const { workspaces } = useRuntime();
   const projects = useResource(selectors.projects);
-  const navigate = useNavigate();
   const { pathname } = useLocation();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -28,23 +27,13 @@ export function ProjectSwitcher() {
     return () => { document.removeEventListener('mousedown', onDoc); document.removeEventListener('keydown', onKey); };
   }, [open]);
 
-  if (!adapter.setProject || projects.status !== 'success') return null;
+  if (!workspaces || projects.status !== 'success') return null;
   const list = projects.data;
-  const current = list.find((p) => p.current) ?? list.find((p) => p.served) ?? null;
+  const current = list.find((p) => p.current) ?? null;
   if (!current) return null;
   const name = visibleText(current.name);
+  const section = pathname.split('/').filter(Boolean)[0];
 
-  const choose = (p: Project) => {
-    setOpen(false);
-    if (p.current) return;
-    const section = pathname.split('/').filter(Boolean)[0];
-    navigate(section ? `/${section}` : '/');
-    setProject(p.served ? null : p.id);
-  };
-
-  if (list.length < 2) {
-    return <span className="flex min-w-0 items-center gap-1.5 truncate text-muted" title={visibleText(current.root)} data-testid="project-current"><FolderGit2 aria-hidden className="size-3.5 shrink-0" /><span className="truncate">{name}</span></span>;
-  }
   return (
     <div className="relative min-w-0" ref={ref}>
       <button type="button" onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open} data-testid="project-switcher"
@@ -59,20 +48,25 @@ export function ProjectSwitcher() {
           <p className="px-2.5 pb-1 pt-1.5 text-xs font-medium text-faint">Projects on this runtime</p>
           <div className="max-h-[60vh] overflow-y-auto">
             {list.map((p) => (
-              <button key={p.id} type="button" role="menuitemradio" aria-checked={p.current} onClick={() => choose(p)} data-testid="project-option"
+              <a key={p.id} role="menuitemradio" aria-checked={p.current} href={workspacePath(p.id, section ? `/${section}` : '/')} data-testid="project-option"
+                onClick={(e) => { if (p.current) { e.preventDefault(); setOpen(false); } }}
                 className="flex w-full items-start gap-2 rounded-md px-2.5 py-2 text-left hover:bg-surface-2">
                 <Check aria-hidden className={`mt-0.5 size-3.5 shrink-0 ${p.current ? 'text-primary' : 'invisible'}`} />
                 <span className="min-w-0 flex-1">
                   <span className="flex items-center gap-1.5 text-[13px] font-medium">
                     <span className="truncate">{visibleText(p.name)}</span>
                     {p.served && <span className="shrink-0 rounded border border-border px-1 text-[10.5px] font-normal text-faint">served here</span>}
+                    {(p.waiting ?? 0) > 0 && <span className="shrink-0 rounded bg-warning/15 px-1 text-[10.5px] font-normal text-warning">{p.waiting} waiting</span>}
                   </span>
                   <span className="block truncate font-mono text-[11.5px] text-faint">{visibleText(p.root)}</span>
                 </span>
-              </button>
+              </a>
             ))}
           </div>
-          <p className="border-t border-border px-2.5 pb-1 pt-2 text-xs text-faint">Add a project with <code className="font-mono">bootstrap init</code> in its folder.</p>
+          <a role="menuitem" href="/" data-testid="all-projects" className="mt-1 flex items-center gap-2 rounded-md border-t border-border px-2.5 py-2 text-[13px] text-muted hover:bg-surface-2 hover:text-text">
+            <LayoutGrid aria-hidden className="size-3.5" />All projects
+          </a>
+          <p className="px-2.5 pb-1 pt-1 text-xs text-faint">Add a project with <code className="font-mono">bootstrap init</code> in its folder.</p>
         </div>
       )}
     </div>

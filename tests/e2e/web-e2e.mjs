@@ -349,7 +349,7 @@ async function main() {
 
   await step('mission-start-and-open-console', async () => {
     await goto(`/tasks?id=${encodeURIComponent(task.id)}`);
-    const known = `[...document.querySelectorAll('[data-testid=task-insight] a[href^="/missions/"]')].map((a) => a.getAttribute('href'))`;
+    const known = `[...document.querySelectorAll('[data-testid=task-insight] a[href*="/missions/"]')].map((a) => a.getAttribute('href'))`;
     const before = await evaluate(known);
     await click('[data-testid=start-task] button, [data-testid=start-mission] button', 'Start mission');
     const href = await waitFor('a new mission link', `(() => { const b = ${JSON.stringify(before)}; return ${known}.find((h) => !b.includes(h)) ?? null; })()`, 30000);

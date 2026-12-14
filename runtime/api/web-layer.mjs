@@ -15,6 +15,7 @@ import { createHash } from 'node:crypto';
 import { userInfo } from 'node:os';
 import { createRuntime } from '../core/runtime.mjs';
 import { projectPaths } from '../core/paths.mjs';
+import { knownProjects } from '../core/projects-registry.mjs';
 import { canonical } from '../core/util/ids.mjs';
 import { TERMINAL_UNSAFE, terminalText } from '../core/util/terminal.mjs';
 import { redact } from '../security/secret-redaction.mjs';
@@ -143,7 +144,7 @@ export function auditToEvent(e, env) {
 
 // ------------------------------------------------------------------ the layer
 
-export function createWebLayer({ root, env = process.env, overrides = {}, clock = () => Date.now(), log = () => {}, logLine, approvalView, missionView, safeMessage, options = {} }) {
+export function createWebLayer({ root, served = root, env = process.env, overrides = {}, clock = () => Date.now(), log = () => {}, logLine, approvalView, missionView, safeMessage, options = {} }) {
   // Multi-project: each request acts on the project it names (resolved by the server from the
   // registry, never from a client path), kept for the whole request, its awaits included. Sessions,
   // passkeys and the decision window belong to the server, not to a project.
@@ -605,8 +606,10 @@ export function createWebLayer({ root, env = process.env, overrides = {}, clock 
   // looks at the run at once; Stop pauses it (persisted) and aborts its chain here. The periodic
   // pass (options.autopilot, on in "bootstrap serve") also picks up approvals granted with the CLI
   // and resumes runs after a restart.
-  // One autopilot per project: the server's own from the start, another project's from the first
-  // time a signed-in person opens it (openProject) or acts on it.
+  // One autopilot per project. With the periodic pass on, every project of the registry has its own
+  // from the start (a project registered later: within a minute), so runs left on autopilot resume
+  // after a restart in every project. Otherwise a project's is made the first time a signed-in
+  // person opens it (openProject) or acts on it. A server without a project has none of its own.
   const pilots = new Map();
   function pilotFor(r = here()) {
     let p = pilots.get(r);
@@ -616,7 +619,14 @@ export function createWebLayer({ root, env = process.env, overrides = {}, clock 
     if (options.autopilot) p.start();
     return p;
   }
-  pilotFor(root);
+  if (served) pilotFor(root);
+  let projectScan = null;
+  if (options.autopilot) {
+    const everyProject = () => { try { for (const k of knownProjects(served, env)) if (!k.served) pilotFor(k.root); } catch (e) { log(`project registry unreadable: ${e?.code ?? 'ERROR'}`); } };
+    everyProject();
+    projectScan = setInterval(everyProject, 60_000);
+    projectScan.unref?.();
+  }
   const chainOf = (runId) => { for (const p of pilots.values()) { const c = p.chainOf(runId); if (c) return c; } return null; };
   /** Why nothing starts now: a fixed, actionable sentence (no request data echoed). */
   function chainBlocker(rt, runId) {
@@ -1051,6 +1061,9 @@ export function createWebLayer({ root, env = process.env, overrides = {}, clock 
 
   // ---------------------------------------------------------------- routing
 
+  /** Sign-in, sign-out and the event stream: answered without a project (a server without one). */
+  const projectFree = (r) => ['public', 'pre', 'events'].includes(r.kind) || r.intents?.includes('auth') === true;
+
   /** Returns a route descriptor for a web endpoint, or null when the path is not one. */
   function route(method, path) {
     if (path === '/auth/status') return { kind: 'public', name: 'status' };
@@ -1163,11 +1176,12 @@ export function createWebLayer({ root, env = process.env, overrides = {}, clock 
     for (const st of [...streams]) closeStream(st);
     for (const e of runs) e.ac.abort();
     for (const p of pilots.values()) p.close();
+    if (projectScan) clearInterval(projectScan);
     if (timer) clearInterval(timer);
   }
 
   return {
-    route, dispatch, openProject, readSession, close, sessions, limiter, authority, streams, runs, providerWritable, executionHeld, chainOf,
+    route, projectFree, dispatch, openProject, readSession, pilotRoots: () => [...pilots.keys()], close, sessions, limiter, authority, streams, runs, providerWritable, executionHeld, chainOf,
     setPort(p) { port = p; },
     report() { let n = 0; try { n = credentials().length; } catch { /* unreadable: reported as none */ } return { decisions: decisionsEnabled, credentials: n, mode: authority.mode, approverDaemonRequired: daemonRequired, storeIntegrity: authority.integrity() }; },
     capabilities: () => ({ events: true, approvalDecisions: decisionsEnabled, missions: true, webAuth: true, agentQuestions: false, usage: true, providerConfig: true, taskRuns: true, executionCancel: true, workflowRuns: true, approverDaemonRequired: daemonRequired }),

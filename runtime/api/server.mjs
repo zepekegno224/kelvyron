@@ -96,7 +96,8 @@ function status(rt, capabilities = CAPABILITIES) {
 }
 
 // Multi-project: every project this server knows (runtime/core/projects-registry.mjs), its own first.
-// "served": the folder the server was started in; "current": the project this request acts on.
+// "served": the folder the server was started in (none when it runs without a project); "current":
+// the project this request acts on; "waiting": how many things wait for a person there.
 function projects(rt) {
   const known = rt.knownProjects?.() ?? [{ id: rt.paths.projectId, root: rt.paths.root, served: true }];
   const rows = [];
@@ -107,13 +108,16 @@ function projects(rt) {
     if (!p) continue;
     const profile = prt.state.getSingleton('profile');
     const types = profile?.classification?.types ?? [];
+    // What waits for a person there (pending approvals, reviews, failures...), for the list of projects.
+    let waiting = null;
+    try { waiting = prt.approvals.list().filter((a) => a.status === 'PENDING').length + attentionItems(prt).filter((i) => i.needsYou).length; } catch { /* unknown */ }
     rows.push({
       id: k.id, name: String(p.name ?? k.id), root: prt.paths.root, mode: p.mode ?? null,
       type: types.length === 1 ? types[0] : types.length > 1 ? 'MIXED_PROJECT' : 'UNKNOWN_PROJECT',
       classificationConfidence: typeof profile?.classification?.confidence === 'number' ? profile.classification.confidence : null,
       status: p.activeWorkflowRun ? 'ACTIVE' : 'IDLE', objective: p.objective ?? null,
       activeWorkflowRun: p.activeWorkflowRun ?? null, lastActivityAt: iso(p.updatedAt),
-      served: k.served === true, current: k.id === rt.paths.projectId,
+      served: k.served === true, current: k.id === rt.paths.projectId, waiting,
     });
   }
   return rows;
@@ -1132,15 +1136,31 @@ function safeMessage(e, env) {
 
 // web: { enabled = true, origins, rpId, secureCookies } (cycle 2.15); uiDir: built frontend to serve
 // (startApiServer passes frontend/dist when it exists); clock: injectable for session expiry tests.
-export function createApiServer({ root, env = process.env, token, allowedHosts = [], overrides = {}, log = () => {}, web: webOptions = {}, uiDir = null, clock = () => Date.now() } = {}) {
+/** Reads that do not belong to a project, answered by a server without one. */
+const PROJECT_FREE_READS = new Set(['/session', '/projects']);
+
+/** Where a server without a project keeps what is its own (created 0700 on first use). */
+export function serverHome(env = process.env) {
+  const dir = join(globalHome(env), 'server');
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  try { chmodSync(dir, 0o700); } catch { /* best effort */ }
+  return dir;
+}
+
+export function createApiServer({ root: served = null, env = process.env, token, allowedHosts = [], overrides = {}, log = () => {}, web: webOptions = {}, uiDir = null, clock = () => Date.now() } = {}) {
   if (!token || typeof token !== 'string') throw new Error('createApiServer requires a token');
   const allowed = new Set(['localhost', '127.0.0.1', '[::1]', ...allowedHosts.map((h) => String(h).toLowerCase())]);
   let inFlight = 0;
   const codec = createCursorCodec();
+  // Without a project of its own ("bootstrap serve --no-project"), the server still needs a place
+  // for what belongs to it and not to a project: the global configuration (read through a runtime)
+  // and the audit of sign-ins. That is <BOOTSTRAP_HOME>/server, which holds no task and is never
+  // listed as a project (it has no registry entry). Every other request names its project.
+  const root = served ?? serverHome(env);
   const viewRuntime = () => createRuntime(root, { env, overrides });
   let servedReal = root; try { servedReal = realpathSync(root); } catch { /* not created yet */ }
   const web = webOptions.enabled === false ? null : createWebLayer({
-    root, env, overrides, clock, log, logLine, safeMessage, options: webOptions,
+    root, served, env, overrides, clock, log, logLine, safeMessage, options: webOptions,
     approvalView: (a, rt) => redact(approvalView(approvalAuditRefs(rt ?? viewRuntime()), a), { env }),
     missionView: (m) => redact(missionView(m), { env }),
   });
@@ -1185,7 +1205,7 @@ export function createApiServer({ root, env = process.env, token, allowedHosts =
     let projectRoot = root;
     const named = path === '/events' && url.searchParams.has('project') ? url.searchParams.get('project') : req.headers['x-bootstrap-project'];
     if (named !== undefined) {
-      const r = resolveProject(root, String(named), env);
+      const r = resolveProject(served, String(named), env);
       if (!r) return fail(res, 404, 'PROJECT_NOT_FOUND', 'This server does not know that project.');
       // The server's own project keeps the folder it was started with (one autopilot per project).
       projectRoot = r === servedReal ? root : r;
@@ -1194,6 +1214,11 @@ export function createApiServer({ root, env = process.env, token, allowedHosts =
 
     // Write side and sign-in ceremonies (web-layer.mjs). The bearer token never authorizes a write.
     const webRoute = web?.route(req.method, path) ?? null;
+    // A server without a project answers only what is not about a project (sign-in, the session,
+    // the list of projects, its own event stream) until the request names one.
+    if (!served && named === undefined && !(webRoute ? web.projectFree(webRoute) : PROJECT_FREE_READS.has(path))) {
+      return fail(res, 400, 'PROJECT_REQUIRED', 'This server serves no project of its own: name one (X-Bootstrap-Project, the id from /projects).');
+    }
     if (webRoute) {
       const ctx = { tokenOk, markAuthed, projectRoot, send: (code, body, extra) => send(res, code, body, extra) };
       return web.dispatch(webRoute, req, res, url, ctx).catch((e) => {
@@ -1284,7 +1309,7 @@ export function createApiServer({ root, env = process.env, token, allowedHosts =
       const rt = createRuntime(projectRoot, { env, overrides });
       // A signed-in person looking at another project: its autopilot runs from now on.
       if (session) web?.openProject(projectRoot);
-      rt.knownProjects = () => knownProjects(root, env);
+      rt.knownProjects = () => knownProjects(served, env);
       rt.openProject = (r) => createRuntime(r, { env, overrides });
       rt.executionHeld = (id) => web?.executionHeld(id) ?? false;
       rt.workflowChain = (id) => web?.chainOf(id) ?? null;

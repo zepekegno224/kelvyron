@@ -269,10 +269,12 @@ export interface Project {
   objective: string | null;
   activeWorkflowRun: string | null;
   lastActivityAt: string | null;
-  /** Multi-project: the project the server was started in. */
+  /** Multi-project: the project the server was started in (none when it runs without a project). */
   served: boolean;
   /** Multi-project: the project the page is showing (the one requests act on). */
   current: boolean;
+  /** How many things wait for a person in this project (approvals, reviews, failures), when known. */
+  waiting: number | null;
 }
 
 export interface Task {

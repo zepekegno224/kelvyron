@@ -1,6 +1,7 @@
-import { createContext, Fragment, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { ConnectionState, RuntimeAdapter } from '../services/api/adapter';
 import type { RuntimeEvent } from '../types/events';
+import { pageNavigation, rememberProject } from './workspace';
 
 interface RuntimeContextValue {
   adapter: RuntimeAdapter;
@@ -10,51 +11,29 @@ interface RuntimeContextValue {
   lastEvent: RuntimeEvent | null;
   /** Refetches every read model (after sign-in, sign-out or an action). */
   refresh: () => void;
-  /** Multi-project: the chosen project's id, or null for the project the server serves. */
+  /** Workspaces (app/workspace.ts): each project has its own address. False in demo mode. */
+  workspaces: boolean;
+  /** The project of this workspace (from the address), or null outside one (the list of projects). */
   project: string | null;
-  /** Chooses another project: every page is rebuilt, so nothing of the previous project stays shown. */
-  setProject: (id: string | null) => void;
 }
 
 const RuntimeContext = createContext<RuntimeContextValue | null>(null);
 
-/** Where the chosen project is remembered in this browser (its id only). */
-export const PROJECT_STORAGE_KEY = 'kelvyron.project';
-const PROJECT_ID_RE = /^[0-9a-f]{20}$/;
-
-function storedProject(): string | null {
-  try { const v = window.localStorage.getItem(PROJECT_STORAGE_KEY); return v && PROJECT_ID_RE.test(v) ? v : null; } catch { return null; }
-}
-function storeProject(id: string | null): void {
-  try { if (id) window.localStorage.setItem(PROJECT_STORAGE_KEY, id); else window.localStorage.removeItem(PROJECT_STORAGE_KEY); } catch { /* storage unavailable: kept in memory */ }
-}
-
-export function RuntimeProvider({ adapter, children }: { adapter: RuntimeAdapter; children: ReactNode }) {
+export function RuntimeProvider({ adapter, project = null, children }: { adapter: RuntimeAdapter; project?: string | null; children: ReactNode }) {
   const [connection, setConnection] = useState<ConnectionState>('connecting');
   const [revision, setRevision] = useState(0);
   const [lastEvent, setLastEvent] = useState<RuntimeEvent | null>(null);
+  const workspaces = typeof adapter.setProject === 'function';
   // The adapter is told before the first request, so the first page already reads the right project.
-  const [project, setProjectState] = useState<string | null>(() => {
-    if (!adapter.setProject) return null;
-    const id = storedProject();
-    adapter.setProject(id);
-    return id;
-  });
+  useState(() => { adapter.setProject?.(project); return null; });
 
-  const setProject = useCallback((id: string | null) => {
-    if (!adapter.setProject) return;
-    adapter.setProject(id);
-    storeProject(id);
-    setLastEvent(null);
-    setProjectState(id);
-  }, [adapter]);
-
-  // The server no longer knows the chosen project (removed, or another Bootstrap home): back to its own.
+  useEffect(() => { if (workspaces && project) rememberProject(project); }, [workspaces, project]);
+  // The server no longer knows this project (removed, or another Bootstrap home): back to the list.
   useEffect(() => {
-    if (!adapter.setProject) return undefined;
-    adapter.onProjectLost = () => { storeProject(null); setProjectState(null); };
+    if (!workspaces) return undefined;
+    adapter.onProjectLost = () => { rememberProject(null); pageNavigation.assign('/?lost=1'); };
     return () => { adapter.onProjectLost = null; };
-  }, [adapter]);
+  }, [adapter, workspaces]);
 
   useEffect(() => {
     const sub = adapter.subscribe(
@@ -63,12 +42,11 @@ export function RuntimeProvider({ adapter, children }: { adapter: RuntimeAdapter
       setConnection,
     );
     return () => sub.close();
-  }, [adapter, project]);
+  }, [adapter]);
 
   const refresh = useCallback(() => setRevision((r) => r + 1), []);
-  const value = useMemo(() => ({ adapter, connection, revision, lastEvent, refresh, project, setProject }), [adapter, connection, revision, lastEvent, refresh, project, setProject]);
-  // Keyed by project: switching rebuilds every page and drops what was loaded for the previous one.
-  return <RuntimeContext.Provider value={value}><Fragment key={project ?? 'served'}>{children}</Fragment></RuntimeContext.Provider>;
+  const value = useMemo(() => ({ adapter, connection, revision, lastEvent, refresh, workspaces, project }), [adapter, connection, revision, lastEvent, refresh, workspaces, project]);
+  return <RuntimeContext.Provider value={value}>{children}</RuntimeContext.Provider>;
 }
 
 export function useRuntime(): RuntimeContextValue {

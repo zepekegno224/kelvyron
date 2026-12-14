@@ -8,7 +8,7 @@ import { DemoRuntimeAdapter } from '../src/services/demo/demo-adapter';
 import { b64urlDecode, b64urlEncode, bindingDigest, canonical } from '../src/services/auth/webauthn';
 import { safeNext } from '../src/pages/LoginPage';
 import type { DecisionBinding } from '../src/types/domain';
-import { jsonResponse, renderApp } from './helpers';
+import { jsonResponse, renderApp, TEST_PROJECT } from './helpers';
 
 const CSRF = 'csrf-token-0123456789abcdefghij';
 const HUMAN = { authenticated: true, principal: 'owner', kind: 'human', method: 'webauthn', canDecide: true, csrfToken: CSRF };
@@ -239,13 +239,13 @@ describe('mission console', () => {
     renderApp(adapter, '/missions/msn-1');
     expect(await screen.findByText('session started')).toBeInTheDocument();
     const stream = await waitFor(() => { const f = FakeSource.instances.find((x) => x.url.includes('mission=')); expect(f).toBeTruthy(); return f!; });
-    expect(stream.url).toBe('/api/v1/events?mission=msn-1&after=0');
+    expect(stream.url).toBe(`/api/v1/events?mission=msn-1&after=0&project=${TEST_PROJECT}`);
     stream.onmessage?.({ data: JSON.stringify({ id: 'msn-1:40', type: 'mission.output', at: '2026-12-13T09:00:02Z', subject: 'msn-1', data: { seq: 40, stream: 'stdout', text: 'writing src/feature.txt ‮' } }) });
     const line = await screen.findByText(/writing src\/feature\.txt/);
     expect(line.textContent).toContain('\\u{202E}');
     await user.type(screen.getByRole('textbox', { name: /Follow-up message \(/ }), 'Also add a newline');
     await user.click(screen.getByRole('button', { name: 'Send' }));
-    expect(await screen.findByRole('link', { name: 'Open approval apr-9' })).toHaveAttribute('href', '/approvals?id=apr-9');
+    expect(await screen.findByRole('link', { name: 'Open approval apr-9' })).toHaveAttribute('href', `/p/${TEST_PROJECT}/approvals?id=apr-9`);
     const sent = posts().find((p) => p.path === '/missions/msn-1/messages')!;
     expect(sent.body).toEqual({ text: 'Also add a newline' }); expect(sent.headers['X-Bootstrap-Intent']).toBe('mission');
     expect(screen.getByText(/not supported by the runtime/)).toBeInTheDocument();
