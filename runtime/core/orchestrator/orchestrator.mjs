@@ -18,7 +18,7 @@ import { renderActive } from '../reporting/reports.mjs';
 import { outOfScope as outOfScopeOf } from '../validation/scope.mjs';
 import { validate as schemaValidate } from '../util/schema.mjs';
 import { ExecutionTracker } from '../execution/execution-tracker.mjs';
-import { mandateFor, deliberationOf, deliberate, applyPendingRevision, coverTask, agentReview, DELIBERATED_GATES, grantMandate, requestMandate, requestChanges, coverParent } from './autonomy.mjs';
+import { mandateFor, deliberationOf, deliberate, applyPendingRevision, coverTask, agentReview, DELIBERATED_GATES, grantMandate, requestMandate, requestChanges, coverParent, scheduleRework } from './autonomy.mjs';
 
 const AI_TYPES = new Set(['analysis', 'planning', 'document', 'deliverable', 'research', 'review', 'breakdown']);
 const AGENT_TYPES = new Set(['implementation', 'code-change', 'test-fix', 'refactor', 'operation', 'code-review']);
@@ -294,6 +294,11 @@ export class Orchestrator {
       } else if (out.blocked) {
         rt.tasks.block(taskId, out.blocked, actor);
         outcome = { taskId, status: 'BLOCKED', reason: out.blocked };
+      } else if (out.superseded) {
+        // Phase 8: an acceptance gate whose work goes back to the agents; a new gate follows the rework.
+        rt.tasks.setResult(taskId, { executor, output: out.output ?? null, superseded: out.superseded, finishedAt: now() });
+        rt.tasks.transition(taskId, 'CANCELLED', { by: actor, reason: out.superseded });
+        outcome = { taskId, status: 'CANCELLED', reason: out.superseded, superseded: true };
       } else if (out.failed) {
         rt.tasks.setResult(taskId, { executor, output: out.output ?? null, error: out.failed, errorClass: out.errorClass ?? null, ...(out.provider ? { provider: out.provider } : {}), finishedAt: now() });
         rt.tasks.transition(taskId, 'FAILED', { by: actor, reason: out.failed });
@@ -422,7 +427,7 @@ export class Orchestrator {
       executed += selected.length;
       // Cycle 2.14 (S-3): a budget overrun stops the workflow; no further step is started.
       if (results.some((r) => r.status === 'fulfilled' && r.value.budgetExceeded)) { rt.audit.record('workflow.stopped', { runId, reason: 'mission budget exceeded' }, actor); break; }
-      if (!results.some((r) => r.status === 'fulfilled' && r.value.status === 'COMPLETED')) break;
+      if (!results.some((r) => r.status === 'fulfilled' && (r.value.status === 'COMPLETED' || r.value.superseded))) break;
     }
     const run = rt.workflows.refresh(runId);
     this.refreshActive();
@@ -468,6 +473,16 @@ export class Orchestrator {
         const g = rt.approvals.request({ action: 'decision.approve', target, environment: 'local', scope: task.title, reason: `Decided by the agents: ${d.record.summary}`.slice(0, 1000), requestedBy: actor });
         rt.approvals.grantDerived(g.id, { parentId: mandate.id, runId: run.id, by: actor, deliberation: d.record });
         return this.gateApproved(task, rt.approvals.consume(g.id, actor));
+      }
+      if (d.rework) {
+        try {
+          const r = scheduleRework(this, task, rt.workflows.getRun(run.id), d.rework, actor);
+          return { superseded: `sent back to the agents for rework (${r.round}); the acceptance follows in ${r.gateId}`,
+            output: { summary: r.summary, decision: 'REWORK', decidedBy: 'agents', reworkTasks: r.tasks, nextGate: r.gateId } };
+        } catch (e) {
+          d.summary = `The work could not be sent back for rework (${String(e.message).slice(0, 200)}). The ${d.rework.critic}: ${d.rework.entry.summary}`;
+          rt.state.update('workflowRuns', run.id, (x) => { x.deliberation = { ...(x.deliberation ?? {}), [task.gate]: { ...(x.deliberation?.[task.gate] ?? {}), escalated: true } }; return x; });
+        }
       }
       escalation = ` ${d.summary}`;
     } else if (mandate && deliberationOf(rt.workflows.getRun(run.id), task.gate)?.escalated) {

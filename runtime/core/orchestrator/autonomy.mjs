@@ -21,7 +21,9 @@
 // (project-manager) revises the plan and the tasks with the critique, at most MAX_REVISIONS times; if
 // they still disagree, the person decides, with both positions summarized. At the acceptance gate the
 // critic (qa-engineer when code changed, product-owner otherwise) reviews the delivered work; when it
-// does not agree, the person decides with the critique.
+// does not agree it names the tasks to redo, and the agents redo them (a new version of each task,
+// with the critique and the previous result as context, then a new acceptance gate), at most
+// MAX_REWORKS times; after that, or when the critic names no task, the person decides.
 //
 // A person can also send the plan back with a comment ("request changes"): the author revises it with
 // the comment, then the agents deliberate again (mandate) or the person decides again.
@@ -29,6 +31,7 @@ import { BootstrapError } from '../util/errors.mjs';
 import { now } from '../util/ids.mjs';
 
 export const MAX_REVISIONS = 2;
+export const MAX_REWORKS = 2;
 export const MANDATE_DAYS = 7;
 export const DELIBERATED_GATES = new Set(['plan-and-tasks-approval', 'delivery-acceptance']);
 const MAX_ENTRIES = 30;
@@ -46,6 +49,11 @@ const CRITIC_SCHEMA = {
     summary: { type: 'string', minLength: 1, maxLength: 1500 },
     issues: { type: 'array', maxItems: 10, items: { type: 'string', maxLength: 500 } },
   },
+};
+// The acceptance critic also names the tasks to redo (their keys), when it does not agree.
+const WORK_CRITIC_SCHEMA = {
+  ...CRITIC_SCHEMA,
+  properties: { ...CRITIC_SCHEMA.properties, redo: { type: 'array', maxItems: 12, items: { type: 'string', maxLength: 80 } } },
 };
 const REVISION_SCHEMA = {
   type: 'object', required: ['plan', 'tasks', 'summary'],
@@ -155,6 +163,23 @@ function save(rt, runId, gate, patch) {
 }
 export const deliberationOf = (run, gate) => run?.deliberation?.[gate] ?? null;
 
+// ---------------------------------------------------------------- versions of the work (reworks)
+
+// A work task is "work:<key>"; its reworks are "work:<key>~r<round>". The acceptance gate of a round is
+// "delivery-acceptance~r<round>" (its gate stays "delivery-acceptance").
+export const workBase = (wk) => String(wk ?? '').replace(/^work:/, '').replace(/~r\d+$/, '');
+const roundOf = (wk) => Number(/~r(\d+)$/.exec(String(wk ?? ''))?.[1] ?? 0);
+/** The current version of each work task of a run: a rework replaces the version it redoes. */
+export function currentWork(rt, runId) {
+  const latest = new Map();
+  for (const t of rt.tasks.list({ workflowRunId: runId })) {
+    if (!String(t.workflowKey ?? '').startsWith('work:')) continue;
+    const k = workBase(t.workflowKey); const cur = latest.get(k);
+    if (!cur || roundOf(t.workflowKey) > roundOf(cur.workflowKey)) latest.set(k, t);
+  }
+  return [...latest.values()].sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+}
+
 // ---------------------------------------------------------------- the critic and the author
 
 /** The AI provider the critic uses: another one than the author's when one is configured. */
@@ -201,15 +226,15 @@ async function critiquePlan(orc, gateTask, run, parent, actor) {
 
 async function critiqueWork(orc, gateTask, run, parent, actor) {
   const rt = orc.rt;
-  const work = rt.tasks.list({ workflowRunId: run.id }).filter((t) => String(t.workflowKey ?? '').startsWith('work:'));
+  const work = currentWork(rt, run.id);
   const code = work.some((t) => AGENT_TYPES.has(t.type));
   const agent = code ? 'qa-engineer' : 'product-owner';
   const authors = new Set(work.map((t) => t.result?.provider?.provider).filter(Boolean));
   const provider = await criticProvider(rt, authors.size === 1 ? [...authors][0] : null);
-  const parts = work.map((t) => `## ${t.title} (${t.status})\nCriteria: ${t.acceptanceCriteria.join('; ')}\nValidation: ${t.validation?.status ?? 'UNKNOWN'}\n${clip(contentOf(t) || t.result?.output?.summary || '(no written output)', 4000)}`);
+  const parts = work.map((t) => `## [${workBase(t.workflowKey)}] ${t.title} (${t.status})\nCriteria: ${t.acceptanceCriteria.join('; ')}\nValidation: ${t.validation?.status ?? 'UNKNOWN'}\n${clip(contentOf(t) || t.result?.output?.summary || '(no written output)', 4000)}`);
   const res = await invoke(orc, gateTask, parent, {
-    agent, provider, schema: CRITIC_SCHEMA, actor,
-    system: 'Review the delivered work against the objective and each task\'s acceptance criteria. Answer "agree" when the objective is delivered and every criterion is met with evidence. Answer "revise" when something required is missing or wrong, and list each problem in "issues". Respond only with the JSON object.',
+    agent, provider, schema: WORK_CRITIC_SCHEMA, actor,
+    system: 'Review the delivered work against the objective and each task\'s acceptance criteria. Answer "agree" when the objective is delivered and every criterion is met with evidence. Answer "revise" when something required is missing or wrong, list each problem in "issues" as an instruction the author of the task can apply, and list in "redo" the keys (shown in brackets) of the tasks that must be redone, including a task that must change because a task it depends on changes. Respond only with the JSON object.',
     user: `OBJECTIVE: ${run.objective}\n\nDELIVERED WORK:\n${clip(parts.join('\n\n'), 24000)}`,
   });
   return { ...res.json, agent, provider: res.provider };
@@ -262,10 +287,17 @@ export async function deliberate(orc, gateTask, run, parent, actor) {
     save(rt, run.id, gate, { critiques: st.critiques + 1, add: [entry] });
     rt.audit.record('deliberation.critique', { runId: run.id, gate, verdict: c.verdict, agent: c.agent, provider: c.provider }, actor);
     if (c.verdict === 'agree') return { agreed: true, record: { runId: run.id, gate, critic: c.agent, provider: c.provider, critiques: st.critiques + 1, revisions: st.revisions, summary: entry.summary } };
-    // The acceptance is not redone by the agents: the person decides with the critique.
+    // The delivered work: the agents redo the tasks the critic names, at most MAX_REWORKS times.
+    let redo = [];
+    if (gate === 'delivery-acceptance') {
+      const known = new Map(currentWork(rt, run.id).filter((t) => t.status === 'COMPLETED').map((t) => [workBase(t.workflowKey), t]));
+      redo = [...new Set((Array.isArray(c.redo) ? c.redo : []).map((k) => workBase(String(k).replace(/^\[|\]$/g, '').trim())))].filter((k) => known.has(k));
+      if (redo.length && st.revisions < MAX_REWORKS) return { rework: { keys: redo, entry, critic: c.agent } };
+    }
     if (gate === 'delivery-acceptance' || st.revisions >= MAX_REVISIONS) {
+      const why = st.revisions >= MAX_REWORKS ? ` (after ${st.revisions} rework${st.revisions === 1 ? '' : 's'})` : !redo.length ? ' (it named no task to redo)' : '';
       const summary = gate === 'delivery-acceptance'
-        ? `The ${c.agent} does not accept the delivered work: ${entry.summary}${entry.issues.length ? ` Issues: ${entry.issues.join('; ')}` : ''}`
+        ? `The ${c.agent} does not accept the delivered work${why}: ${entry.summary}${entry.issues.length ? ` Issues: ${entry.issues.join('; ')}` : ''}`
         : `The agents did not agree after ${st.revisions} revision${st.revisions === 1 ? '' : 's'}. ${c.agent}: ${entry.summary}${entry.issues.length ? ` Issues: ${entry.issues.join('; ')}` : ''} Author (project-manager): ${st.entries.filter((e) => e.role === 'author').at(-1)?.summary ?? 'see the revised plan'}`;
       save(rt, run.id, gate, { escalated: true, add: [{ at: now(), role: 'system', summary: 'Escalated to you.' }] });
       rt.audit.record('deliberation.escalated', { runId: run.id, gate }, actor);
@@ -281,6 +313,53 @@ export async function deliberate(orc, gateTask, run, parent, actor) {
       return { escalate: true, summary: clip(summary, 900) };
     }
   }
+}
+
+/**
+ * The critic did not accept the delivered work: a new version of each task it named, with the critique
+ * and the previous result (a dependency, so it is in the context), then a new acceptance gate after
+ * them. The current gate is superseded (the caller cancels it). Returns { round, tasks, gateId }.
+ */
+export function scheduleRework(orc, gateTask, run, { keys, entry, critic }, actor) {
+  const rt = orc.rt;
+  const gate = gateTask.gate;
+  const round = state(rt, run.id, gate).revisions + 1;
+  const byBase = new Map(currentWork(rt, run.id).map((t) => [workBase(t.workflowKey), t]));
+  const chosen = keys.map((k) => byBase.get(k)).filter((t) => t?.status === 'COMPLETED').sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+  if (!chosen.length) throw new BootstrapError('VALIDATION', 'none of the tasks named by the critic can be redone');
+  const feedback = clip([entry.summary, ...entry.issues.map((i) => `- ${i}`)].join('\n'), 2500);
+  const keyOf = new Map(Object.entries(run.taskMap ?? {}).map(([k, id]) => [id, k]));
+  const next = new Map(); const created = [];
+  for (const t of chosen) {
+    const base = workBase(t.workflowKey);
+    const key = `work:${base}~r${round}`;
+    const origTitle = t.inputs?.originalTitle ?? t.title;
+    const origObjective = t.inputs?.originalObjective ?? t.objective;
+    // After the version it redoes, and after the new version of any task it depends on.
+    const deps = [t.id, ...t.dependencies.filter((d) => next.has(d)).map((d) => next.get(d))];
+    const n = rt.tasks.create({
+      title: `${origTitle} (rework ${round})`, type: t.type, mode: t.mode, assignedAgent: t.assignedAgent, owner: t.owner,
+      objective: clip(`${origObjective}\n\nRework ${round} of ${MAX_REWORKS}: the ${critic} did not accept the delivered work.\n${feedback}\nThe previous result is in the context (task ${t.id}): keep what is right, fix what is listed.`, 4000),
+      dependencies: deps, acceptanceCriteria: t.acceptanceCriteria, files: t.files ?? [], workflowKey: key, workflowRunId: run.id,
+      executionPolicy: t.executionPolicy, ...(t.deliverable ? { deliverable: t.deliverable } : {}),
+      inputs: { ...(t.inputs?.parentTask ? { parentTask: t.inputs.parentTask } : {}), reworkOf: t.id, round, originalTitle: origTitle, originalObjective: origObjective },
+      idempotencyKey: `rework:${gateTask.id}:${base}`, createdBy: actor,
+    });
+    next.set(t.id, n.id); keyOf.set(n.id, key);
+    created.push({ key, task: n, deps });
+  }
+  const gateKey = `${gate}~r${round}`;
+  const newGate = rt.tasks.create({ title: gateTask.title, objective: gateTask.objective, type: 'gate', gate, mode: gateTask.mode, workflowRunId: run.id, workflowKey: gateKey,
+    dependencies: [...new Set([...gateTask.dependencies, ...created.map((c) => c.task.id)])], acceptanceCriteria: gateTask.acceptanceCriteria,
+    idempotencyKey: `rework:${gateTask.id}:${gate}`, createdBy: actor });
+  rt.workflows.addSteps(run.id, [
+    ...created.map((c) => ({ key: c.key, taskId: c.task.id, title: c.task.title, type: c.task.type, agent: c.task.assignedAgent, dependsOn: c.deps.map((id) => keyOf.get(id)).filter(Boolean) })),
+    { key: gateKey, taskId: newGate.id, title: newGate.title, type: 'gate', gate, agent: null, dependsOn: newGate.dependencies.map((id) => keyOf.get(id)).filter(Boolean) },
+  ], actor);
+  const summary = `Sent back for rework (${round} of ${MAX_REWORKS}): ${chosen.map((t) => t.inputs?.originalTitle ?? t.title).join(', ')}. The agents redo ${chosen.length === 1 ? 'it' : 'them'}, then the work is reviewed again.`;
+  save(rt, run.id, gate, { revisions: round, revisedAt: now(), add: [{ at: now(), role: 'system', summary: clip(summary, 1500) }] });
+  rt.audit.record('deliberation.rework', { runId: run.id, gate, round, tasks: created.map((c) => c.task.id), nextGate: newGate.id }, actor);
+  return { round, tasks: created.map((c) => c.task.id), gateId: newGate.id, summary };
 }
 
 /** A person sends the plan and its tasks back with a comment: the pending request is withdrawn, the author revises at the next run of the gate. */

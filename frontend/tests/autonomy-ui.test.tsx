@@ -77,6 +77,24 @@ describe('mapping and reading (pure)', () => {
   });
 });
 
+describe('reworks (pure)', () => {
+  it('a rework and the acceptance after it stay in the Work and Acceptance phases; the superseded gate counts as finished', () => {
+    const stages = [stage('clarify', 'COMPLETED'), stage('plan', 'COMPLETED'), stage('breakdown', 'COMPLETED'), stage('plan-and-tasks-approval', 'COMPLETED', 'plan-and-tasks-approval'), stage('create-tasks', 'COMPLETED'),
+      stage('work:draft', 'COMPLETED'), stage('delivery-acceptance', 'CANCELLED', 'delivery-acceptance'), stage('work:draft~r1', 'RUNNING'), stage('delivery-acceptance~r1', 'BLOCKED', 'delivery-acceptance')];
+    const run = mapWorkflowRun({ ...RUN, status: 'RUNNING', stages, deliberation: null }) as WorkflowRun;
+    const keys = ['clarify', 'plan', 'breakdown', 'plan-and-tasks-approval', 'create-tasks', 'work:draft', 'delivery-acceptance', 'work:draft~r1', 'delivery-acceptance~r1'];
+    const types: Record<string, string> = { 'plan-and-tasks-approval': 'gate', 'delivery-acceptance': 'gate', 'delivery-acceptance~r1': 'gate' };
+    const tasks = keys.map((k) => ({ ...task(k, types[k] ?? 'document', stages.find((s) => s.key === k)!.status as Task['status']), comments: [], criteria: [] })) as unknown as Task[];
+    const phases = journey(run, tasks, []);
+    const work = phases.find((p) => p.key === 'work')!;
+    const accept = phases.find((p) => p.key === 'accept')!;
+    expect(work.stages.map((s) => s.key)).toEqual(['work:draft', 'work:draft~r1']);
+    expect(accept.stages.map((s) => s.key)).toEqual(['delivery-acceptance', 'delivery-acceptance~r1']);
+    expect([accept.done, accept.total]).toEqual([1, 2]);
+    expect(accept.state).not.toBe('done');
+  });
+});
+
 describe('HTTP adapter: objectives', () => {
   it('prepareObjective checks the objective digest, the budget and the challenge before the passkey prompt', async () => {
     const binding = await objectiveBinding(OBJECTIVE, 3);

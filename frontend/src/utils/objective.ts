@@ -28,7 +28,7 @@ const GROUPS: { key: PhaseKey; title: string; explain: string; match: (k: string
   { key: 'plan', title: 'Plan', explain: 'The AI writes a plan. You read it and approve it (or reject it).', match: (k) => k === 'plan' || k === 'plan-approval' },
   { key: 'breakdown', title: 'Tasks', explain: 'The AI turns the approved plan into at most 12 tasks. You approve the list, then Bootstrap creates them.', match: (k) => k === 'breakdown' || k === 'breakdown-approval' || k === 'create-tasks' },
   { key: 'work', title: 'Work', explain: 'The created tasks run by themselves, in the order of their dependencies, independent ones in parallel.', match: (k) => k.startsWith('work:') },
-  { key: 'accept', title: 'Acceptance', explain: 'You accept the delivered work, or send it back.', match: (k) => k === 'delivery-acceptance' },
+  { key: 'accept', title: 'Acceptance', explain: 'You accept the delivered work, or send it back.', match: (k) => k === 'delivery-acceptance' || k.startsWith('delivery-acceptance~') },
 ];
 
 // Objective delivery 2.0.0 (phase 7): one decision covers the plan and its tasks, so the run reads

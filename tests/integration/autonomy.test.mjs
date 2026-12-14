@@ -116,7 +116,7 @@ test(`no agreement after ${MAX_REVISIONS} revisions: the person decides, with bo
   } finally { pilot.close(); }
 });
 
-test('acceptance: when the critic does not accept the work, the person decides with the critique', async () => {
+test('acceptance: when the critic does not accept the work and names no task to redo, the person decides with the critique', async () => {
   const { rt } = await project([breakdownRule, planCritic(AGREE), acceptance({ verdict: 'revise', summary: 'The draft misses the setup section.', issues: ['Add the setup section'] })]);
   const pilot = new Autopilot({ runtime: rt });
   try {
@@ -124,9 +124,86 @@ test('acceptance: when the critic does not accept the work, the person decides w
     rt().orchestrator.grantMandate(run.id, { approver: HUMAN });
     pilot.start();
     await until(() => gateApproval(rt, run.id, 'delivery-acceptance')?.status === 'PENDING');
-    assert.match(gateApproval(rt, run.id, 'delivery-acceptance').reason, /The product-owner does not accept the delivered work: The draft misses the setup section\. Issues: Add the setup section/);
+    assert.match(gateApproval(rt, run.id, 'delivery-acceptance').reason, /The product-owner does not accept the delivered work \(it named no task to redo\): The draft misses the setup section\. Issues: Add the setup section/);
     assert.equal(rt().approvals.list({ status: 'PENDING' }).length, 1);
   } finally { pilot.close(); }
+});
+
+test('acceptance: the critic names the task to redo, the agents redo it with the critique, a new acceptance follows and they agree', async () => {
+  const NOT_YET = { verdict: 'revise', summary: 'The draft misses the setup section.', issues: ['Add the setup section'], redo: ['[draft]'] };
+  // The critic sees the reworked task the second time ("(rework 1)"): it agrees then.
+  const { rt } = await project([breakdownRule, planCritic(AGREE), { match: 'DELIVERED WORK:[\\s\\S]*\\(rework 1\\)', json: AGREE }, acceptance(NOT_YET)]);
+  const pilot = new Autopilot({ runtime: rt });
+  try {
+    const { run } = await rt().orchestrator.plan('Write an onboarding guide');
+    rt().orchestrator.grantMandate(run.id, { approver: HUMAN });
+    pilot.start();
+    await until(() => rt().workflows.refresh(run.id).status === 'COMPLETED');
+    assert.equal(rt().approvals.list({ status: 'PENDING' }).length, 0, 'nothing was asked');
+    const k = byKey(rt, run.id);
+    // The first acceptance was superseded, not approved.
+    assert.equal(k['delivery-acceptance'].status, 'CANCELLED');
+    assert.match(k['delivery-acceptance'].result.superseded, /rework/);
+    assert.equal(k['delivery-acceptance'].result.output.decision, 'REWORK');
+    // Only the named task was redone, after its first version, with the critique in its objective.
+    const redo = k['work:draft~r1'];
+    assert.ok(redo, 'a new version of the draft');
+    assert.equal(k['work:outline~r1'], undefined);
+    assert.equal(redo.status, 'COMPLETED');
+    assert.ok(redo.dependencies.includes(k['work:draft'].id), 'the previous result is in its context');
+    assert.match(redo.objective, /^Produce draft/);
+    assert.match(redo.objective, /Rework 1 of 2: the product-owner did not accept the delivered work\.\nThe draft misses the setup section\.\n- Add the setup section/);
+    assert.equal(redo.title, 'Task draft (rework 1)');
+    assert.equal(redo.inputs.reworkOf, k['work:draft'].id);
+    // The new acceptance waited for the rework, then the agents agreed.
+    const gate2 = k['delivery-acceptance~r1'];
+    assert.equal(gate2.gate, 'delivery-acceptance');
+    assert.ok(gate2.dependencies.includes(redo.id));
+    assert.equal(gate2.status, 'COMPLETED');
+    assert.equal(gate2.result.output.decidedBy, 'agents');
+    const d = rt().workflows.getRun(run.id).deliberation['delivery-acceptance'];
+    assert.equal(d.revisions, 1);
+    assert.equal(d.critiques, 2);
+    assert.deepEqual(d.entries.map((e) => e.role), ['critic', 'system', 'critic']);
+    assert.match(d.entries[1].summary, /Sent back for rework \(1 of 2\): Task draft\./);
+    assert.ok(rt().audit.read({ type: 'deliberation.rework' }).length === 1);
+    // The run view lists the rework and the new acceptance as steps of the run.
+    const steps = rt().workflows.getRun(run.id).dynamicSteps.map((x) => x.key);
+    assert.ok(steps.includes('work:draft~r1') && steps.includes('delivery-acceptance~r1'));
+  } finally { pilot.close(); }
+});
+
+test('acceptance: after two reworks the critic still disagrees, the person decides; a critique naming no task goes to the person at once', async () => {
+  const NEVER = { verdict: 'revise', summary: 'Still not right.', issues: ['Fix the draft'], redo: ['draft', 'no-such-task'] };
+  const { rt } = await project([breakdownRule, planCritic(AGREE), acceptance(NEVER)]);
+  const pilot = new Autopilot({ runtime: rt });
+  try {
+    const { run } = await rt().orchestrator.plan('Write an onboarding guide');
+    rt().orchestrator.grantMandate(run.id, { approver: HUMAN });
+    pilot.start();
+    await until(() => rt().approvals.list({ status: 'PENDING' }).some((a) => a.target === `gate:${run.id}:delivery-acceptance`));
+    const k = byKey(rt, run.id);
+    assert.ok(k['work:draft~r1'] && k['work:draft~r2'], 'two reworks');
+    assert.equal(k['work:draft~r3'], undefined, 'never a third');
+    assert.ok(k['work:draft~r2'].dependencies.includes(k['work:draft~r1'].id));
+    assert.match(k['work:draft~r2'].objective, /^Produce draft \(for: Write an onboarding guide\)\n\nRework 2 of 2/, 'the original objective, not the rework of a rework');
+    assert.equal(k['work:draft~r2'].objective.match(/Rework \d of/g).length, 1);
+    assert.equal(k['delivery-acceptance'].status, 'CANCELLED');
+    assert.equal(k['delivery-acceptance~r1'].status, 'CANCELLED');
+    assert.equal(k['delivery-acceptance~r2'].status, 'BLOCKED');
+    assert.match(gateApproval(rt, run.id, 'delivery-acceptance').reason, /does not accept the delivered work \(after 2 reworks\): Still not right\./);
+  } finally { pilot.close(); }
+  // No task named: the person decides, nothing is redone.
+  const vague = await project([breakdownRule, planCritic(AGREE), acceptance({ verdict: 'revise', summary: 'Not good enough.', issues: ['Be better'], redo: [] })]);
+  const pilot2 = new Autopilot({ runtime: vague.rt });
+  try {
+    const { run } = await vague.rt().orchestrator.plan('Write an onboarding guide');
+    vague.rt().orchestrator.grantMandate(run.id, { approver: HUMAN });
+    pilot2.start();
+    await until(() => gateApproval(vague.rt, run.id, 'delivery-acceptance')?.status === 'PENDING');
+    assert.match(gateApproval(vague.rt, run.id, 'delivery-acceptance').reason, /\(it named no task to redo\): Not good enough\./);
+    assert.equal(Object.keys(byKey(vague.rt, run.id)).filter((x) => x.includes('~r')).length, 0);
+  } finally { pilot2.close(); }
 });
 
 test('request changes: the pending decision is withdrawn, the author revises with the comment, the person decides again', async () => {
