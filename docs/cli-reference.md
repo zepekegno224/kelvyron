@@ -94,6 +94,28 @@ Check runtime health: node, state integrity, audit chain, providers, git
 - Usage: `bootstrap doctor [--json]`
 - Security class: READ_ONLY
 
+### bootstrap projects list
+
+List the projects registered on this machine, as the web UI shows them
+
+- Usage: `bootstrap projects list`
+- Security class: READ_ONLY
+
+### bootstrap projects forget
+
+Stop showing a project in the web UI and running its autopilot in the server (nothing is deleted)
+
+- Usage: `bootstrap projects forget [PROJECT_ID]`
+- Security class: LOCAL_WRITE
+- Without an id, the project of the current folder. The server no longer lists or opens it, and retires its autopilot within a minute (a chain already running finishes). Its folder, state, approvals and audit are kept, and the CLI still works in it. A server started in that folder still serves it. Undo: bootstrap projects remember PROJECT_ID.
+
+### bootstrap projects remember
+
+Show a forgotten project in the web UI again
+
+- Usage: `bootstrap projects remember [PROJECT_ID]`
+- Security class: LOCAL_WRITE
+
 ## Work
 
 ### bootstrap plan

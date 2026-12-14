@@ -6,5 +6,6 @@ import { installCommands } from './install.mjs';
 import { apiCommands } from './api.mjs';
 import { webCommands } from './web.mjs';
 import { autopilotCommands } from './autopilot.mjs';
+import { projectsCommands } from './projects.mjs';
 
-export const COMMANDS = { ...coreCommands, ...workCommands, ...governanceCommands, ...providerCommands, ...installCommands, ...apiCommands, ...webCommands, ...autopilotCommands };
+export const COMMANDS = { ...coreCommands, ...workCommands, ...governanceCommands, ...providerCommands, ...installCommands, ...apiCommands, ...webCommands, ...autopilotCommands, ...projectsCommands };

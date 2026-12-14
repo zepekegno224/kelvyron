@@ -136,6 +136,13 @@ export class Autopilot {
     for (const c of this.chains.values()) c.ac.abort();
   }
 
+  /** Stops looking at runs (no new chain starts here); a chain already running finishes. */
+  retire() {
+    this.stopped = true;
+    if (this.timer) clearInterval(this.timer);
+    this.timer = null;
+  }
+
   chainOf(runId) { const c = this.chains.get(runId); return c ? { active: true, startedAt: c.startedAt, trigger: c.trigger } : null; }
 
   /** The runtimes running chains here (to find and cancel their executions). */

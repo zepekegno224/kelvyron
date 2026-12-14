@@ -613,7 +613,8 @@ export function createWebLayer({ root, served = root, env = process.env, overrid
   const pilots = new Map();
   function pilotFor(r = here()) {
     let p = pilots.get(r);
-    if (p) return p;
+    // A retired autopilot (its project was forgotten) is replaced once its last chain ended.
+    if (p && !(p.stopped && !p.holders().length)) return p;
     p = new Autopilot({ runtime: () => createRuntime(r, { env, overrides }), clock, onEvent: (e) => { if (e.type === 'paused') scope.run({ root: r }, () => audit('web.autopilot.paused', { runId: e.runId, reason: String(e.reason).slice(0, 200) })); } });
     pilots.set(r, p);
     if (options.autopilot) p.start();
@@ -621,9 +622,23 @@ export function createWebLayer({ root, served = root, env = process.env, overrid
   }
   if (served) pilotFor(root);
   let projectScan = null;
+  let rescanProjects = () => {};
   if (options.autopilot) {
-    const everyProject = () => { try { for (const k of knownProjects(served, env)) if (!k.served) pilotFor(k.root); } catch (e) { log(`project registry unreadable: ${e?.code ?? 'ERROR'}`); } };
+    // A project forgotten meanwhile ("bootstrap projects forget") has its autopilot retired here: no
+    // new chain starts, one already running finishes.
+    const everyProject = () => {
+      let known;
+      try { known = knownProjects(served, env); } catch (e) { log(`project registry unreadable: ${e?.code ?? 'ERROR'}`); return; }
+      for (const k of known) if (!k.served) pilotFor(k.root);
+      const roots = new Set(known.map((k) => k.root));
+      for (const [r, p] of pilots) {
+        if (r === root || roots.has(r) || p.stopped) continue;
+        p.retire();
+        scope.run({ root: r }, () => audit('web.autopilot.retired', { reason: 'the project was forgotten (bootstrap projects forget)' }, 'system'));
+      }
+    };
     everyProject();
+    rescanProjects = everyProject;
     projectScan = setInterval(everyProject, 60_000);
     projectScan.unref?.();
   }
@@ -1212,7 +1227,7 @@ export function createWebLayer({ root, served = root, env = process.env, overrid
   }
 
   return {
-    route, projectFree, dispatch, openProject, readSession, pilotRoots: () => [...pilots.keys()], close, sessions, limiter, authority, streams, runs, providerWritable, executionHeld, chainOf,
+    route, projectFree, dispatch, openProject, readSession, pilotRoots: () => [...pilots].filter(([, p]) => !p.stopped).map(([r]) => r), rescanProjects: () => rescanProjects(), close, sessions, limiter, authority, streams, runs, providerWritable, executionHeld, chainOf,
     setPort(p) { port = p; },
     report() { let n = 0; try { n = credentials().length; } catch { /* unreadable: reported as none */ } return { decisions: decisionsEnabled, credentials: n, mode: authority.mode, approverDaemonRequired: daemonRequired, storeIntegrity: authority.integrity() }; },
     capabilities: () => ({ events: true, approvalDecisions: decisionsEnabled, missions: true, webAuth: true, agentQuestions: false, usage: true, providerConfig: true, taskRuns: true, executionCancel: true, workflowRuns: true, approverDaemonRequired: daemonRequired }),
