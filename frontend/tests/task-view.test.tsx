@@ -129,6 +129,12 @@ describe('Tasks view modes (demo)', () => {
     expect(within(board).getByRole('button', { name: /^SD-IMPLEMENT .*blocks 1/ })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Dependencies' })).toBeNull();
     expect(screen.queryByRole('group', { name: 'Task dependency graph' })).toBeNull();
+    // Finished columns start as narrow rails with their count, and open on demand.
+    expect(within(board).queryByRole('list', { name: 'Completed column' })).toBeNull();
+    await user.click(within(board).getByRole('button', { name: /^Show the Completed column \(\d+\)$/ }));
+    expect(within(board).getByRole('list', { name: 'Completed column' })).toBeInTheDocument();
+    await user.click(within(board).getByRole('button', { name: 'Collapse' }));
+    expect(within(board).queryByRole('list', { name: 'Completed column' })).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Detailed list' }));
     expect(await screen.findByRole('region', { name: 'Tasks' })).toBeInTheDocument();
     await user.click(screen.getByRole('link', { name: 'Dependency map in the Control center' }));
