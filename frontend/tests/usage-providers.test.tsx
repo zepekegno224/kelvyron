@@ -51,6 +51,23 @@ function live(routes: Record<string, unknown>) {
 }
 
 describe('usage', () => {
+  it('in a project, "All projects" asks for every project, grouped by project; outside any project it always does', async () => {
+    const user = userEvent.setup();
+    const { adapter, fetchImpl } = live({ '/runtime/status': STATUS, '/session': TOKEN_SESSION, '/usage': USAGE, '/projects': { items: [] } });
+    const view = renderApp(adapter, '/usage');
+    await screen.findByTestId('usage-scope');
+    const usageCalls = () => fetchImpl.mock.calls.map(([u]) => String(u)).filter((u) => u.includes('/usage'));
+    expect(usageCalls().every((u) => !u.includes('scope='))).toBe(true);
+    await user.selectOptions(screen.getByTestId('usage-scope'), 'all');
+    await waitFor(() => expect(usageCalls().some((u) => /scope=all/.test(u) && /groupBy=project/.test(u))).toBe(true));
+    view.unmount();
+    const root = live({ '/runtime/status': STATUS, '/session': TOKEN_SESSION, '/usage': USAGE, '/projects': { items: [] } });
+    renderApp(root.adapter, '/usage', { root: true });
+    expect(await screen.findByRole('heading', { level: 1, name: 'Usage, all projects' })).toBeInTheDocument();
+    expect(screen.queryByTestId('usage-scope')).toBeNull();
+    await waitFor(() => expect(root.fetchImpl.mock.calls.some(([u]) => /\/usage\?.*scope=all/.test(String(u)))).toBe(true));
+  });
+
   it('maps "not reported" as null, never zero, and keeps reported and estimated money apart', () => {
     const r = mapUsageReport({ ...USAGE, groups: [{ key: 'x', label: 'x', calls: 2, inputTokens: 'lots', outputTokens: -1, reportedCostUsd: null, estimatedCostUsd: 0 }] });
     expect(r.groups[0].inputTokens).toBeNull(); expect(r.groups[0].outputTokens).toBeNull();

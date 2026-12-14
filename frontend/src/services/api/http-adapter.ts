@@ -464,6 +464,7 @@ export class HttpRuntimeAdapter implements RuntimeAdapter {
     const p = new URLSearchParams();
     for (const k of ['from', 'to'] as const) { const v = q[k]; if (v) { if (!DAY_RE.test(v)) throw new OperationUnavailableError('Dates are YYYY-MM-DD.'); p.set(k, v); } }
     if (q.groupBy) p.set('groupBy', q.groupBy);
+    if (q.scope === 'all') p.set('scope', 'all');
     const qs = p.toString();
     return this.control(`/usage${qs ? `?${qs}` : ''}`, ['Usage', 'GET /usage'], mapUsageReport);
   };

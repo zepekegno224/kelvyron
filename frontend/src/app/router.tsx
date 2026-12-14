@@ -93,6 +93,7 @@ export const rootRoutes: RouteObject[] = [
       { index: true, element: <WorkspacesPage /> },
       { path: 'login', element: <LoginPage /> },
       { path: 'server/audit', element: <AuditPage intro={SERVER_LOG_INTRO} /> },
+      { path: 'usage', element: <UsagePage everyProject /> },
       { path: '*', element: <OpenWorkspace /> },
     ],
   },

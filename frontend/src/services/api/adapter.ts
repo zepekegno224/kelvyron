@@ -96,7 +96,8 @@ export interface PreparedProviderChange {
   digestVerified: boolean;
 }
 
-export interface UsageQuery { from?: string; to?: string; groupBy?: UsageGroupBy }
+/** `scope: 'all'`: every project of the runtime (workspaces), instead of the project shown. */
+export interface UsageQuery { from?: string; to?: string; groupBy?: UsageGroupBy; scope?: 'project' | 'all' }
 
 export interface EnrollRequest { code: string; passphrase: string; label: string }
 export interface TotpRequest { code: string; passphrase: string }

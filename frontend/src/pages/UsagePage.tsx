@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useRuntime } from '../app/providers';
 import { AlertCircle, AlertOctagon } from 'lucide-react';
 import type { UsageBudget, UsageGroup, UsageGroupBy, UsageReport } from '../types/domain';
 import { useAdapterQuery } from '../components/control/useQuery';
@@ -170,18 +171,33 @@ function Report({ r }: { r: UsageReport }) {
   );
 }
 
-export function UsagePage() {
-  const [groupBy, setGroupBy] = useState<UsageGroupBy>('day');
+/**
+ * `everyProject`: the page outside any project (/usage from the list of projects) always covers every
+ * project. In a project (workspaces), a choice switches between that project and every project.
+ */
+export function UsagePage({ everyProject = false }: { everyProject?: boolean } = {}) {
+  const { workspaces } = useRuntime();
+  const [groupBy, setGroupBy] = useState<UsageGroupBy>(everyProject ? 'project' : 'day');
   const [days, setDays] = useState<number>(30);
+  const [chosen, setScope] = useState<'project' | 'all'>('project');
+  const scope = everyProject ? 'all' : chosen;
   const to = day(Date.now());
   const from = day(Date.now() - (days - 1) * 86_400_000);
-  const q = useAdapterQuery(`${groupBy}|${from}|${to}`, (a) => a.getUsage({ groupBy, from, to }));
+  const q = useAdapterQuery(`${groupBy}|${from}|${to}|${scope}`, (a) => a.getUsage({ groupBy, from, to, scope }));
   return (
     <>
       <PageIntro>
         Tokens and money per day, provider, task, mission, model or project, from the runtime's usage ledger. <strong>Reported cost</strong> is what a provider itself reported; an <strong>estimate</strong> is computed by KELVYRON from reported tokens and the pricing you configured. Anything a provider did not report is shown as "not reported", never as zero. Summary on the CLI: <Mono>bootstrap usage</Mono>.
       </PageIntro>
       <div className="mb-4 flex flex-wrap items-end gap-3" role="group" aria-label="Usage filters">
+        {workspaces && !everyProject && (
+          <label className="text-xs text-muted">Projects
+            <select value={scope} onChange={(e) => { const v = e.target.value as 'project' | 'all'; setScope(v); if (v === 'all') setGroupBy('project'); }} data-testid="usage-scope" className="mt-1 block h-8 rounded-md border border-border bg-surface-2 px-2 text-[13px] text-text">
+              <option value="project">This project</option>
+              <option value="all">All projects</option>
+            </select>
+          </label>
+        )}
         <label className="text-xs text-muted">Group by
           <select value={groupBy} onChange={(e) => setGroupBy(e.target.value as UsageGroupBy)} className="mt-1 block h-8 rounded-md border border-border bg-surface-2 px-2 text-[13px] text-text">
             {GROUPS.map((g) => <option key={g.id} value={g.id}>{g.label}</option>)}

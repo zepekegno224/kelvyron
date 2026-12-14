@@ -239,3 +239,44 @@ test('a server without a project of its own: every project is equal, a request n
     assert.deepEqual(hub.bootstrapWeb.pilotRoots().sort(), knownProjects(null, env).map((k) => k.root).sort());
   } finally { hub.closeAllConnections?.(); await new Promise((r) => hub.close(r)); }
 });
+
+test('usage across projects: "scope=all" adds every project up, one group and one budget per project; without it, only the project named', async () => {
+  const call = (input, output) => ({ provider: 'anthropic', model: 'm-1', purpose: 'plan', usage: { reported: true, inputTokens: input, outputTokens: output }, pricing: null, durationMs: 5, outcome: 'success' });
+  rtA().resources.record(call(1000, 100));
+  rtB().resources.record(call(3000, 300));
+  rtB().resources.record(call(500, 50));
+  const onlyA = await read('/usage?groupBy=project', idA);
+  const onlyB = await read('/usage?groupBy=project', idB);
+  assert.equal(onlyA.status, 200);
+  assert.deepEqual(onlyA.json.groups.map((g) => g.key), [idA], 'one project by default: the one named');
+  assert.match(onlyA.json.notes.at(-1), /one project/);
+  const every = await read('/usage?groupBy=project&scope=all', idA);
+  assert.equal(every.status, 200);
+  assert.equal(every.json.totals.calls, onlyA.json.totals.calls + onlyB.json.totals.calls);
+  assert.equal(every.json.totals.inputTokens, onlyA.json.totals.inputTokens + onlyB.json.totals.inputTokens);
+  const byId = Object.fromEntries(every.json.groups.map((g) => [g.key, g]));
+  assert.deepEqual(Object.keys(byId).sort(), [idA, idB].sort(), 'one group per known project, nothing else');
+  assert.equal(byId[idA].label, 'alpha'); assert.equal(byId[idB].label, 'beta');
+  assert.equal(byId[idB].calls, onlyB.json.totals.calls);
+  assert.deepEqual(every.json.budgets.filter((x) => x.scope === 'project').map((x) => x.subject).sort(), ['alpha', 'beta']);
+  assert.match(every.json.notes.at(-1), /every project this server knows \(2\)/);
+  // Another grouping keeps the total of every project.
+  const days = (await read('/usage?scope=all', idA)).json;
+  assert.equal(days.groups.reduce((n, g) => n + g.calls, 0), every.json.totals.calls);
+  for (const q of ['scope=nope', 'scope=all&scope=all']) assert.equal((await read(`/usage?${q}`, idA)).status, 400, q);
+  // A server without a project of its own answers the report of every project, and only that one.
+  const hub = createApiServer({ root: null, env, token: TOKEN, clock, overrides: { autopilot: { enabledByDefault: false } } });
+  await new Promise((r) => hub.listen(0, '127.0.0.1', r));
+  try {
+    const get = async (path) => {
+      const r = await fetch(`http://127.0.0.1:${hub.address().port}/api/v1${path}`, { headers: { authorization: `Bearer ${TOKEN}` } });
+      return { status: r.status, json: await r.json() };
+    };
+    const none = await get('/usage');
+    assert.equal(none.status, 400); assert.equal(none.json.error.code, 'PROJECT_REQUIRED');
+    const all = await get('/usage?scope=all&groupBy=project');
+    assert.equal(all.status, 200);
+    assert.equal(all.json.totals.calls, every.json.totals.calls);
+    assert.deepEqual(all.json.groups.map((g) => g.label).sort(), ['alpha', 'beta']);
+  } finally { hub.closeAllConnections?.(); await new Promise((r) => hub.close(r)); }
+});

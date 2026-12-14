@@ -1,5 +1,5 @@
 import { Link, Outlet, useLocation } from 'react-router-dom';
-import { LogIn, Monitor, Moon, ScrollText, Sun, UserCircle2 } from 'lucide-react';
+import { Coins, LogIn, Monitor, Moon, ScrollText, Sun, UserCircle2 } from 'lucide-react';
 import { useTheme, type ThemePreference } from '../../app/theme';
 import { selectors, useResource } from '../../hooks/useResource';
 import { visibleText } from '../../utils/visible';
@@ -19,7 +19,7 @@ export function RootShell() {
   const theme = useTheme();
   const ThemeIcon = THEME_ICON[theme.preference];
   const human = session.status === 'success' && session.data.authenticated && session.data.kind === 'human' ? session.data : null;
-  const title = pathname === '/login' ? 'Sign in' : pathname === '/server/audit' ? 'Server log' : 'Projects';
+  const title = { '/login': 'Sign in', '/server/audit': 'Server log', '/usage': 'Usage, all projects' }[pathname] ?? 'Projects';
 
   return (
     <div className="flex h-full flex-col overflow-y-auto">
@@ -27,6 +27,11 @@ export function RootShell() {
       <header className="sticky top-0 z-30 flex h-12 shrink-0 items-center gap-3 border-b border-border bg-bg/85 px-4 backdrop-blur-md lg:px-8">
         <Link to="/" aria-label="All projects" className="flex items-center"><BrandLogo className="-ml-1.5 block h-9 w-36" /></Link>
         <span className="flex-1" />
+        {human && (
+          <Link to="/usage" data-testid="all-usage" className="flex items-center gap-1.5 rounded-md px-2 py-1 text-[13px] text-muted hover:bg-surface-2 hover:text-text">
+            <Coins aria-hidden className="size-4" />Usage
+          </Link>
+        )}
         {human && (
           <Link to="/server/audit" data-testid="server-log" className="flex items-center gap-1.5 rounded-md px-2 py-1 text-[13px] text-muted hover:bg-surface-2 hover:text-text">
             <ScrollText aria-hidden className="size-4" />Server log

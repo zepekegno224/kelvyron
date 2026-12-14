@@ -111,6 +111,17 @@ function projects(rt) {
   return rows;
 }
 
+/** Every project the server knows, opened for the usage report of all projects (scope=all). */
+function usageSources(rt) {
+  const out = [];
+  for (const k of rt.knownProjects?.() ?? []) {
+    let prt; try { prt = k.id === rt.paths.projectId ? rt : rt.openProject(k.root); } catch { continue; }
+    let name = null; try { name = prt.state.getSingleton('project')?.name ?? null; } catch { /* unnamed */ }
+    out.push({ id: k.id, name, rt: prt });
+  }
+  return out;
+}
+
 /** One row of GET /projects (without "current", which depends on the request). */
 function projectRow(rt, k) {
   let prt = null;
@@ -1253,7 +1264,9 @@ export function createApiServer({ root: served = null, env = process.env, token,
     const webRoute = web?.route(req.method, path) ?? null;
     // A server without a project answers only what is not about a project (sign-in, the session,
     // the list of projects, its own event stream) until the request names one.
-    if (!served && named === undefined && !(webRoute ? web.projectFree(webRoute) : PROJECT_FREE_READS.has(path))) {
+    // The usage of every project (scope=all) is not about one project either.
+    const projectFree = webRoute ? web.projectFree(webRoute) : PROJECT_FREE_READS.has(path) || (path === '/usage' && url.searchParams.getAll('scope').join() === 'all');
+    if (!served && named === undefined && !projectFree) {
       return fail(res, 400, 'PROJECT_REQUIRED', 'This server serves no project of its own: name one (X-Bootstrap-Project, the id from /projects).');
     }
     if (webRoute) {
@@ -1287,7 +1300,7 @@ export function createApiServer({ root: served = null, env = process.env, token,
     let usageQuery = null;
     if (path === '/usage') {
       try { usageQuery = parseUsageQuery(url.searchParams, clock()); } catch (e) { return fail(res, 400, 'VALIDATION', e instanceof UsageQueryError ? e.message : 'Invalid query.'); }
-      route = (r) => usageReport(r, usageQuery, env);
+      route = (r) => usageReport(r, usageQuery, env, usageQuery.scope === 'all' ? usageSources(r) : null);
     }
     if (path === '/providers/settings') {
       if ([...url.searchParams.keys()].length) return fail(res, 400, 'VALIDATION', 'This endpoint takes no query parameters.');

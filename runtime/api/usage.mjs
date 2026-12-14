@@ -27,15 +27,17 @@ function parseDay(v, what) {
 
 /** from and to are inclusive UTC days; default the last 30 days; at most 366 days. */
 export function parseUsageQuery(searchParams, now = Date.now()) {
-  for (const k of searchParams.keys()) if (!['from', 'to', 'groupBy'].includes(k)) throw new UsageQueryError('Unknown query parameter (allowed: from, to, groupBy).');
-  for (const k of ['from', 'to', 'groupBy']) if (searchParams.getAll(k).length > 1) throw new UsageQueryError(`${k} is given more than once.`);
+  for (const k of searchParams.keys()) if (!['from', 'to', 'groupBy', 'scope'].includes(k)) throw new UsageQueryError('Unknown query parameter (allowed: from, to, groupBy, scope).');
+  for (const k of ['from', 'to', 'groupBy', 'scope']) if (searchParams.getAll(k).length > 1) throw new UsageQueryError(`${k} is given more than once.`);
   const groupBy = searchParams.get('groupBy') ?? 'day';
   if (!GROUP_BY.includes(groupBy)) throw new UsageQueryError(`groupBy must be one of ${GROUP_BY.join(', ')}.`);
   const toMs = searchParams.has('to') ? parseDay(searchParams.get('to'), 'to') : parseDay(dayOf(now), 'to');
   const fromMs = searchParams.has('from') ? parseDay(searchParams.get('from'), 'from') : toMs - (USAGE_LIMITS.defaultDays - 1) * 86_400_000;
   if (fromMs > toMs) throw new UsageQueryError('from must not be after to.');
   if ((toMs - fromMs) / 86_400_000 + 1 > USAGE_LIMITS.maxDays) throw new UsageQueryError(`The range is limited to ${USAGE_LIMITS.maxDays} days.`);
-  return { from: dayOf(fromMs), to: dayOf(toMs), fromMs, toEndMs: toMs + 86_400_000, groupBy };
+  const scope = searchParams.get('scope') ?? 'project';
+  if (!['project', 'all'].includes(scope)) throw new UsageQueryError('scope must be project or all.');
+  return { from: dayOf(fromMs), to: dayOf(toMs), fromMs, toEndMs: toMs + 86_400_000, groupBy, scope };
 }
 
 const round6 = (n) => Math.round(n * 1e6) / 1e6;
@@ -66,28 +68,42 @@ const level = (actual, cap) => (cap === null || actual === null ? 'none' : actua
 
 // Not passed through redact(): its field-name rule would hide every *Tokens number. The only
 // workspace text (task titles, ids) is redacted here, value by value.
-export function usageReport(rt, q, env = process.env) {
+// scope "all": sources lists every project the server knows ({ id, name, rt }); each row counts
+// in the project that recorded it, and each project keeps its own budget.
+export function usageReport(rt, q, env = process.env, sources = null) {
   const clean = (v) => redactString(terminalText(String(v)), { env }).slice(0, 120);
-  const all = rt.state.list('usage');
-  const rows = [];
-  let scanned = 0;
-  for (const r of all) {
-    if (++scanned > USAGE_LIMITS.maxRows) break;
-    const at = Date.parse(r?.at);
-    if (Number.isFinite(at) && at >= q.fromMs && at < q.toEndMs) rows.push(r);
-  }
+  const every = q.scope === 'all';
   const projectId = rt.paths.projectId;
+  const from = every ? sources ?? [] : [{ id: projectId, name: null, rt }];
+  const rows = [];
+  const projectOf = new Map();
+  const names = new Map();
+  const perProject = [];
+  let scanned = 0;
+  for (const s of from) {
+    let all; try { all = s.rt.state.list('usage'); } catch { continue; }
+    names.set(s.id, s.name ?? s.id);
+    const mine = [];
+    const kept = [];
+    for (const r of all) {
+      if (++scanned > USAGE_LIMITS.maxRows) break;
+      kept.push(r);
+      const at = Date.parse(r?.at);
+      if (Number.isFinite(at) && at >= q.fromMs && at < q.toEndMs) { rows.push(r); mine.push(r); projectOf.set(r, s.id); }
+    }
+    perProject.push({ s, all: kept, rows: mine });
+  }
   const titles = new Map();
-  if (q.groupBy === 'task') { try { for (const t of rt.tasks.list()) titles.set(t.id, String(t.title ?? '')); } catch { /* titles are optional */ } }
+  if (q.groupBy === 'task') for (const { s } of perProject) { try { for (const t of s.rt.tasks.list()) titles.set(t.id, String(t.title ?? '')); } catch { /* titles are optional */ } }
   const keyOf = {
-    day: (r) => String(r.at).slice(0, 10), provider: (r) => String(r.provider ?? 'unknown'), project: () => projectId,
+    day: (r) => String(r.at).slice(0, 10), provider: (r) => String(r.provider ?? 'unknown'), project: (r) => projectOf.get(r) ?? projectId,
     task: (r) => r.taskId ?? null, mission: (r) => r.missionId ?? null, model: (r) => String(r.model ?? 'unknown'),
   }[q.groupBy];
   const groups = new Map();
   for (const r of rows) { const k = keyOf(r); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r); }
   let list = [...groups.entries()].map(([key, rs]) => ({
     key: key === null ? null : clean(key),
-    label: key === null ? (q.groupBy === 'mission' ? 'No mission (direct AI calls, or recorded before 2.15)' : 'No task') : clean(q.groupBy === 'task' ? titles.get(key) ?? key : key),
+    label: key === null ? (q.groupBy === 'mission' ? 'No mission (direct AI calls, or recorded before 2.15)' : 'No task') : clean(q.groupBy === 'task' ? titles.get(key) ?? key : q.groupBy === 'project' && every ? names.get(key) ?? key : key),
     ...totals(rs),
   }));
   if (q.groupBy === 'day') list.sort((a, b) => (a.key < b.key ? -1 : 1));
@@ -97,35 +113,43 @@ export function usageReport(rt, q, env = process.env) {
 
   // Budgets. The project budget is enforced on the all-time estimated cost (ResourceManager.checkBudget);
   // per-mission caps are passed to the agent CLI and compared with the cost it reports.
-  const allTime = totals(all.slice(0, USAGE_LIMITS.maxRows));
-  const cap = typeof rt.config.resources?.budgetUsd === 'number' ? rt.config.resources.budgetUsd : null;
-  const budgets = [{
-    scope: 'project', subject: projectId, capUsd: cap, actualUsd: allTime.estimatedCostUsd, basis: 'estimated',
-    reportedUsd: allTime.reportedCostUsd, level: level(allTime.estimatedCostUsd ?? (cap === null ? null : 0), cap),
-    enforcement: cap === null ? 'none' : 'Bootstrap refuses new AI calls once the estimated all-time cost reaches the cap (soft limit; agent CLI costs are not estimates and are not counted)',
-  }];
+  const budgets = [];
   const alerts = [];
-  if (budgets[0].level === 'warning' || budgets[0].level === 'exceeded') alerts.push({ level: budgets[0].level, scope: 'project', subject: projectId, capUsd: cap, actualUsd: budgets[0].actualUsd, basis: 'estimated', message: budgets[0].level === 'exceeded' ? 'Project budget reached: new AI calls are refused.' : `Project budget at ${Math.round((budgets[0].actualUsd / cap) * 100)}% of the cap.` });
-  for (const [id, p] of rt.agentProviders) {
-    const c = Number(p.config?.maxBudgetUsd);
-    if (!(Number.isFinite(c) && c > 0)) continue;
-    const perMission = new Map();
-    for (const r of rows) if (r.provider === id && r.missionId && num(r.reportedCostUsd) !== null) perMission.set(r.missionId, (perMission.get(r.missionId) ?? 0) + r.reportedCostUsd);
-    const top = [...perMission.values()].reduce((m, v) => Math.max(m, v), 0);
-    budgets.push({ scope: 'mission', subject: id, capUsd: c, actualUsd: perMission.size ? round6(top) : null, basis: 'reported', reportedUsd: null, level: perMission.size ? level(top, c) : 'none', enforcement: 'per-mission cap passed to the agent CLI (provider-enforced soft cap; can be exceeded by about one model turn)' });
-    for (const [missionId, v] of perMission) {
-      const l = level(v, c);
-      if (l === 'warning' || l === 'exceeded') alerts.push({ level: l, scope: 'mission', subject: clean(missionId), provider: id, capUsd: c, actualUsd: round6(v), basis: 'reported', message: l === 'exceeded' ? `Mission reached its ${id} budget cap.` : `Mission at ${Math.round((v / c) * 100)}% of its ${id} budget cap.` });
+  for (const { s, all, rows: mine } of perProject) {
+    const subject = every ? clean(s.name ?? s.id) : projectId;
+    const allTime = totals(all);
+    const cap = typeof s.rt.config?.resources?.budgetUsd === 'number' ? s.rt.config.resources.budgetUsd : null;
+    const b = {
+      scope: 'project', subject, capUsd: cap, actualUsd: allTime.estimatedCostUsd, basis: 'estimated',
+      reportedUsd: allTime.reportedCostUsd, level: level(allTime.estimatedCostUsd ?? (cap === null ? null : 0), cap),
+      enforcement: cap === null ? 'none' : 'Bootstrap refuses new AI calls once the estimated all-time cost reaches the cap (soft limit; agent CLI costs are not estimates and are not counted)',
+    };
+    budgets.push(b);
+    if (b.level === 'warning' || b.level === 'exceeded') alerts.push({ level: b.level, scope: 'project', subject, capUsd: cap, actualUsd: b.actualUsd, basis: 'estimated', message: b.level === 'exceeded' ? 'Project budget reached: new AI calls are refused.' : `Project budget at ${Math.round((b.actualUsd / cap) * 100)}% of the cap.` });
+    for (const [id, p] of s.rt.agentProviders ?? []) {
+      const c = Number(p.config?.maxBudgetUsd);
+      if (!(Number.isFinite(c) && c > 0)) continue;
+      const perMission = new Map();
+      for (const r of mine) if (r.provider === id && r.missionId && num(r.reportedCostUsd) !== null) perMission.set(r.missionId, (perMission.get(r.missionId) ?? 0) + r.reportedCostUsd);
+      // Across projects, a provider cap is listed only where a mission used it in the period.
+      if (every && !perMission.size) continue;
+      const top = [...perMission.values()].reduce((m, v) => Math.max(m, v), 0);
+      const who = every ? `${subject}: ${id}` : id;
+      budgets.push({ scope: 'mission', subject: who, capUsd: c, actualUsd: perMission.size ? round6(top) : null, basis: 'reported', reportedUsd: null, level: perMission.size ? level(top, c) : 'none', enforcement: 'per-mission cap passed to the agent CLI (provider-enforced soft cap; can be exceeded by about one model turn)' });
+      for (const [missionId, v] of perMission) {
+        const l = level(v, c);
+        if (l === 'warning' || l === 'exceeded') alerts.push({ level: l, scope: 'mission', subject: clean(missionId), provider: id, ...(every ? { project: subject } : {}), capUsd: c, actualUsd: round6(v), basis: 'reported', message: l === 'exceeded' ? `Mission reached its ${id} budget cap.` : `Mission at ${Math.round((v / c) * 100)}% of its ${id} budget cap.` });
+      }
     }
   }
   return {
-    from: q.from, to: q.to, groupBy: q.groupBy, currency: 'USD', totals: totals(rows), groups: list, truncated,
+    from: q.from, to: q.to, groupBy: q.groupBy, scope: every ? 'all' : 'project', projects: perProject.length, currency: 'USD', totals: totals(rows), groups: list, truncated,
     budgets, alerts: alerts.slice(0, 50),
     notes: [
       'null means not reported: no call in the group reported that quantity. Nothing is derived or guessed.',
       'reportedCostUsd is the cost the provider reported (Claude Code reports one; on a subscription it is an estimate, not a charge). estimatedCostUsd is computed by Bootstrap only from reported tokens and configured pricing.',
       'Rows recorded before cycle 2.15 have no mission id, cache tokens or reported cost. Days are UTC.',
-      'This server reports one project: the one it serves.',
+      every ? `This report covers every project this server knows (${perProject.length}); each project keeps its own budget.` : 'This report covers one project: the one shown. Ask for every project with scope=all.',
     ],
   };
 }
