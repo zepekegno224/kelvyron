@@ -1,6 +1,6 @@
 # Contributing to KELVYRON
 
-Thank you for your interest. KELVYRON (Bootstrap Orchestrator) governs AI models and coding agents: most of its value is in its safety properties, so contributions are reviewed with security first.
+Thank you for your interest. KELVYRON governs AI models and coding agents: most of its value is in its safety properties, so contributions are reviewed with security first.
 
 ## Before you start
 

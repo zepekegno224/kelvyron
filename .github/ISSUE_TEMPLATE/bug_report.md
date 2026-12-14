@@ -18,7 +18,7 @@ labels: bug
 
 **Environment**
 
-- KELVYRON version (`bootstrap --version`) or commit:
+- KELVYRON version (`kelvyron --version`) or commit:
 - Operating system and version:
 - Node.js version:
 - How it runs: CLI / web UI service / approval daemon

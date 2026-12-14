@@ -30,7 +30,7 @@ import { spawnSync } from 'node:child_process';
 import { randomBytes, createHash, createCipheriv, createDecipheriv } from 'node:crypto';
 import { globalHome } from '../core/paths.mjs';
 import { atomicWriteJson, withLock } from '../core/util/fs.mjs';
-import { BootstrapError } from '../core/util/errors.mjs';
+import { KelvyronError } from '../core/util/errors.mjs';
 
 // Provider id -> default environment variable. The variable actually used is the provider's
 // apiKeyEnv (defaults or global config only), as for keys from the environment.
@@ -51,8 +51,8 @@ function ensureDir(env) {
   const dir = secretsDir(env);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const st = lstatSync(dir);
-  if (st.isSymbolicLink() || !st.isDirectory()) throw new BootstrapError('INTEGRITY', 'the provider secret directory is not a plain directory; refused');
-  if (typeof process.getuid === 'function' && st.uid !== process.getuid()) throw new BootstrapError('INTEGRITY', 'the provider secret directory is owned by another user; refused');
+  if (st.isSymbolicLink() || !st.isDirectory()) throw new KelvyronError('INTEGRITY', 'the provider secret directory is not a plain directory; refused');
+  if (typeof process.getuid === 'function' && st.uid !== process.getuid()) throw new KelvyronError('INTEGRITY', 'the provider secret directory is owned by another user; refused');
   if (st.mode & 0o077) chmodSync(dir, 0o700);
 }
 
@@ -155,14 +155,14 @@ function encrypt(wrap, id, value) {
   return { protection: 'keyring', keyId: wrap.keyId, iv: iv.toString('base64'), tag: c.getAuthTag().toString('base64'), ct: ct.toString('base64') };
 }
 function decrypt(wrap, id, e) {
-  if (e.keyId !== wrap.keyId) throw new BootstrapError('INTEGRITY', 'this provider key was encrypted with another keyring key (the keyring entry was replaced or belongs to another session); enter the key again');
+  if (e.keyId !== wrap.keyId) throw new KelvyronError('INTEGRITY', 'this provider key was encrypted with another keyring key (the keyring entry was replaced or belongs to another session); enter the key again');
   try {
     const d = createDecipheriv('aes-256-gcm', wrap.key, Buffer.from(e.iv, 'base64'));
     d.setAAD(aad(id, e.keyId)); d.setAuthTag(Buffer.from(e.tag, 'base64'));
     const v = Buffer.concat([d.update(Buffer.from(e.ct, 'base64')), d.final()]).toString('utf8');
     if (!VALUE.test(v)) throw new Error('bad value');
     return v;
-  } catch { throw new BootstrapError('INTEGRITY', 'a stored provider key fails its authentication check (file edited or damaged); enter the key again'); }
+  } catch { throw new KelvyronError('INTEGRITY', 'a stored provider key fails its authentication check (file edited or damaged); enter the key again'); }
 }
 
 // ------------------------------------------------------------------ file
@@ -175,18 +175,18 @@ export function readRawStore(env = process.env) {
   let fd;
   try { fd = openSync(fileOf(env), fsConstants.O_RDONLY | fsConstants.O_NONBLOCK | fsConstants.O_NOFOLLOW); } catch (e) {
     if (e.code === 'ENOENT') return empty();
-    throw new BootstrapError('INTEGRITY', 'the provider secret store is not a readable regular file; refused');
+    throw new KelvyronError('INTEGRITY', 'the provider secret store is not a readable regular file; refused');
   }
   try {
     const st = fstatSync(fd);
-    if (!st.isFile() || st.size > SECRET_LIMITS.maxFileBytes) throw new BootstrapError('INTEGRITY', 'the provider secret store is not a regular file of the expected size; refused');
-    if (typeof process.getuid === 'function' && st.uid !== process.getuid()) throw new BootstrapError('INTEGRITY', 'the provider secret store is owned by another user; refused');
-    if (st.mode & 0o077) throw new BootstrapError('INTEGRITY', 'the provider secret store is readable by other users (mode is not 0600); refused');
+    if (!st.isFile() || st.size > SECRET_LIMITS.maxFileBytes) throw new KelvyronError('INTEGRITY', 'the provider secret store is not a regular file of the expected size; refused');
+    if (typeof process.getuid === 'function' && st.uid !== process.getuid()) throw new KelvyronError('INTEGRITY', 'the provider secret store is owned by another user; refused');
+    if (st.mode & 0o077) throw new KelvyronError('INTEGRITY', 'the provider secret store is readable by other users (mode is not 0600); refused');
     const buf = Buffer.alloc(st.size);
     let n = 0;
     while (n < st.size) { const r = readSync(fd, buf, n, st.size - n, null); if (r === 0) break; n += r; }
-    let j; try { j = JSON.parse(buf.subarray(0, n).toString('utf8')); } catch { throw new BootstrapError('INTEGRITY', 'the provider secret store is not valid JSON; refused'); }
-    if (!j || ![1, 2].includes(j.version) || !j.secrets || typeof j.secrets !== 'object' || Array.isArray(j.secrets)) throw new BootstrapError('INTEGRITY', 'the provider secret store has an unknown format; refused');
+    let j; try { j = JSON.parse(buf.subarray(0, n).toString('utf8')); } catch { throw new KelvyronError('INTEGRITY', 'the provider secret store is not valid JSON; refused'); }
+    if (!j || ![1, 2].includes(j.version) || !j.secrets || typeof j.secrets !== 'object' || Array.isArray(j.secrets)) throw new KelvyronError('INTEGRITY', 'the provider secret store has an unknown format; refused');
     const secrets = {};
     for (const [id, v] of Object.entries(j.secrets)) {
       if (!Object.hasOwn(SECRET_SLOTS, id) || !v || typeof v !== 'object') continue;
@@ -211,7 +211,7 @@ export function readSecretStore(env = process.env) {
     if (e.protection === 'plain') { secrets[id] = { value: e.value, updatedAt: e.updatedAt, protection: 'file' }; continue; }
     const w = lookupWrapKey(env);
     try {
-      if (!w.key) throw new BootstrapError('INTEGRITY', w.error ?? 'the keyring entry holding the provider key encryption key is missing; enter the keys again');
+      if (!w.key) throw new KelvyronError('INTEGRITY', w.error ?? 'the keyring entry holding the provider key encryption key is missing; enter the keys again');
       secrets[id] = { value: decrypt(w, id, e), updatedAt: e.updatedAt, protection: 'keyring' };
     } catch (err) { secrets[id] = { value: null, updatedAt: e.updatedAt, protection: 'keyring', error: err.message }; }
   }
@@ -278,14 +278,14 @@ export function migrateProviderSecrets(env = process.env) {
 
 /** Validates a key typed by a person. Error messages never contain the value. */
 export function checkSecretValue(value) {
-  if (typeof value !== 'string') throw new BootstrapError('VALIDATION', 'The key must be text.');
+  if (typeof value !== 'string') throw new KelvyronError('VALIDATION', 'The key must be text.');
   const v = value.trim();
-  if (v.length < SECRET_LIMITS.minChars || v.length > SECRET_LIMITS.maxChars) throw new BootstrapError('VALIDATION', `The key must be ${SECRET_LIMITS.minChars} to ${SECRET_LIMITS.maxChars} characters.`);
-  if (!VALUE.test(v)) throw new BootstrapError('VALIDATION', 'The key may only contain letters, digits and . _ ~ + / = : - (no spaces or other characters).');
+  if (v.length < SECRET_LIMITS.minChars || v.length > SECRET_LIMITS.maxChars) throw new KelvyronError('VALIDATION', `The key must be ${SECRET_LIMITS.minChars} to ${SECRET_LIMITS.maxChars} characters.`);
+  if (!VALUE.test(v)) throw new KelvyronError('VALIDATION', 'The key may only contain letters, digits and . _ ~ + / = : - (no spaces or other characters).');
   return v;
 }
 export const last4Of = (v) => (typeof v === 'string' && v.length >= SECRET_LIMITS.last4MinChars ? v.slice(-4) : null);
-const slot = (id) => { if (!Object.hasOwn(SECRET_SLOTS, id)) throw new BootstrapError('VALIDATION', 'This provider has no API key managed by Bootstrap.'); return id; };
+const slot = (id) => { if (!Object.hasOwn(SECRET_SLOTS, id)) throw new KelvyronError('VALIDATION', 'This provider has no API key managed by KELVYRON.'); return id; };
 
 /** In-process store. Returns { replaced, last4, updatedAt, protection: 'keyring' | 'file', warning }. */
 export function setProviderSecret(env, id, value, { now = new Date().toISOString() } = {}) {
@@ -354,7 +354,7 @@ const RELEASE_CACHE_MS = 60_000;
  *   has(id)            whether a stored key exists (no value is read; daemon: one describe call)
  *   value(id, purpose) the key (in-process: decrypted; daemon: released by the daemon, audited by it)
  *   knownValues()      keys this source handed out, for prompt redaction
- * Errors are thrown as BootstrapError; callers turn them into a provider error.
+ * Errors are thrown as KelvyronError; callers turn them into a provider error.
  */
 export function createSecretSource({ env = process.env, remote = null, clock = () => Date.now() } = {}) {
   const released = new Map(); // id -> { value, at }
@@ -381,11 +381,11 @@ export function createSecretSource({ env = process.env, remote = null, clock = (
         if (e.protection === 'plain') v = e.value;
         else {
           const w = lookupWrapKey(env);
-          if (!w.key) throw new BootstrapError('INTEGRITY', `the stored ${id} key cannot be decrypted: ${w.error ?? 'the keyring entry holding the encryption key is missing'}`);
+          if (!w.key) throw new KelvyronError('INTEGRITY', `the stored ${id} key cannot be decrypted: ${w.error ?? 'the keyring entry holding the encryption key is missing'}`);
           v = decrypt(w, id, e);
         }
       }
-      if (typeof v !== 'string' || !VALUE.test(v)) throw new BootstrapError('INTEGRITY', `the stored ${id} key is unusable`);
+      if (typeof v !== 'string' || !VALUE.test(v)) throw new KelvyronError('INTEGRITY', `the stored ${id} key is unusable`);
       released.set(id, { value: v, at: clock() });
       return v;
     },

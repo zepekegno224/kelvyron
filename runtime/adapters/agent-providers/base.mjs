@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Agent Execution Provider contract, shared by Claude Code, Codex and configured command agents.
 // Providers launch an external agent to carry out a mission and report what happened. They never
-// decide success: Bootstrap validates the result independently. Capabilities are declared
+// decide success: KELVYRON validates the result independently. Capabilities are declared
 // explicitly; an unsupported capability is reported as unsupported, never simulated.
 //
 // Contract (all providers):
@@ -46,7 +46,7 @@ export function missionPrompt(mission) {
   return [
     'You are executing a mission dispatched by KELVYRON. KELVYRON enforces governance; follow these rules:',
     '- Work only within the stated scope and working directory.',
-    '- Do NOT commit, push, merge, rebase, delete files, run migrations, deploy or contact external services. These require human approval through Bootstrap and are blocked.',
+    '- Do NOT commit, push, merge, rebase, delete files, run migrations, deploy or contact external services. These require human approval through KELVYRON and are blocked.',
     '- Do not read secret files (.env, keys, credentials).',
     '- Report honestly. Never claim a test passed unless you ran it.',
     review ? '- This is an independent REVIEW. Do not modify any file. Inspect the work and report findings.' : '',

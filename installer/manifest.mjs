@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
-// Install manifest: what Bootstrap added, how, with a hash of its own content and the backup used.
+// Install manifest: what KELVYRON added, how, with a hash of its own content and the backup used.
 import { readJson, atomicWriteJson } from '../runtime/core/util/fs.mjs';
 import { assertValid } from '../runtime/core/util/schema.mjs';
 import { loadSchema } from '../runtime/core/util/schemas.mjs';

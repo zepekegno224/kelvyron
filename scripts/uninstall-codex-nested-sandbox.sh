@@ -5,8 +5,8 @@
 # AppArmor profile, deletes /etc/apparmor.d/bootstrap-bwrap and /usr/local/lib/bootstrap/bwrap.
 # Idempotent. Usage: sudo scripts/uninstall-codex-nested-sandbox.sh [--dry-run]
 # A group created for --group is left in place (remove it with groupdel if you created it).
-# Afterwards remove "security.sandbox.bwrapPath" from the global Bootstrap config: while it points
-# to a missing file, Bootstrap refuses to start sandboxes (fail closed).
+# Afterwards remove "security.sandbox.bwrapPath" from the global KELVYRON config: while it points
+# to a missing file, KELVYRON refuses to start sandboxes (fail closed).
 set -euo pipefail
 
 DEST_DIR=/usr/local/lib/bootstrap
@@ -31,7 +31,7 @@ act() { if [ "$DRY_RUN" = 1 ]; then say "[dry-run] $*"; else say "+ $*"; "$@"; f
 if [ "$DRY_RUN" = 0 ] && [ "$(id -u)" != 0 ]; then
   say "Run with sudo, or use --dry-run." >&2; exit 1
 fi
-say "== Bootstrap Codex nested sandbox: uninstall$([ "$DRY_RUN" = 1 ] && echo ' (dry run, no change)')"
+say "== KELVYRON Codex nested sandbox: uninstall$([ "$DRY_RUN" = 1 ] && echo ' (dry run, no change)')"
 
 say "-- 1. unload profile $PROFILE_NAME"
 loaded=unknown
@@ -53,4 +53,4 @@ if [ -d "$DEST_DIR" ] && [ -z "$(ls -A "$DEST_DIR" 2>/dev/null)" ]; then act rmd
 elif [ -d "$DEST_DIR" ] && [ "$DRY_RUN" = 0 ]; then say "   $DEST_DIR not empty: kept"; fi
 
 say "== done$([ "$DRY_RUN" = 1 ] && echo ' (dry run: nothing was changed)')"
-say "Now remove \"sandbox\": { \"bwrapPath\": ... } from the security section of the global Bootstrap config."
+say "Now remove \"sandbox\": { \"bwrapPath\": ... } from the security section of the global KELVYRON config."

@@ -41,7 +41,7 @@ function RiskRail({ cls }: { cls: ApprovalClass }) {
 export function IntegrityWarning({ className = 'mx-4 mb-2 ml-5' }: { className?: string }) {
   return (
     <p role="alert" data-integrity="TAMPERED" className={`${className} rounded-md bg-danger/12 px-2 py-1 text-xs font-semibold text-danger`}>
-      Integrity check failed: this record was modified outside the approval broker. Do not grant it; inspect it with bootstrap approval list in a terminal.
+      Integrity check failed: this record was modified outside the approval broker. Do not grant it; inspect it with kelvyron approval list in a terminal.
     </p>
   );
 }

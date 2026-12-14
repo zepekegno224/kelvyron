@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Load and endurance (soak) testing for the runtime, with the scripted AI provider so results
-// measure Bootstrap itself, not a model. Usage:
+// measure KELVYRON itself, not a model. Usage:
 //   node scripts/perf.mjs load            sized scenarios with thresholds (exit 1 on breach)
 //   node scripts/perf.mjs soak [seconds]  repeated workflow cycles; checks memory, locks, integrity
 // Sizes can be raised with BOOTSTRAP_PERF_SCALE (default 1). Writes a JSON report to stdout.

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
-// Human authentication for the web UI served by `bootstrap serve` (docs/security.md, "Web
+// Human authentication for the web UI served by `kelvyron serve` (docs/security.md, "Web
 // authentication and decisions"): server-side sessions, CSRF tokens, login rate limiting and the
 // two web authorities that hold the passkey public keys.
 //
@@ -29,7 +29,7 @@ import { globalHome } from '../core/paths.mjs';
 import { atomicWriteJson, readRegularFile, withLock } from '../core/util/fs.mjs';
 import { canonical } from '../core/util/ids.mjs';
 import { verifyTotp } from '../security/totp.mjs';
-import { BootstrapError } from '../core/util/errors.mjs';
+import { KelvyronError } from '../core/util/errors.mjs';
 
 export const SESSION = Object.freeze({
   idleMs: 15 * 60 * 1000, absoluteMs: 8 * 60 * 60 * 1000, maxSessions: 8,
@@ -109,7 +109,7 @@ export class WebStatePersistence {
 /**
  * Session store. The cookie carries 256 random bits; only their SHA-256 is kept (in memory and, with
  * persistence, in the sessions file). Idle timeout 15 minutes, absolute lifetime 8 hours, a new id at
- * every login (no fixation), logout and server-side revocation (`bootstrap web sessions revoke` bumps
+ * every login (no fixation), logout and server-side revocation (`kelvyron web sessions revoke` bumps
  * an epoch in the web store that every lookup compares). With persistence the sessions, their
  * expiry and the CSRF key survive a restart; without it (tests, enabled: false) they end with it.
  */
@@ -312,8 +312,8 @@ export class LocalWebAuthority {
       // A new passkey is added only to a store whose seal opens with this passphrase (or to an empty
       // one); the store is then sealed again with the passphrase.
       if (s.seal) { if (!openSeal(s, passphrase)) throw sealError('TAMPERED'); } else if (storeIntegrity(s) === 'UNSEALED') throw sealError('UNSEALED');
-      if (s.credentials.length >= WEB_LIMITS.maxCredentials) throw new BootstrapError('CONFLICT', `At most ${WEB_LIMITS.maxCredentials} passkeys; revoke one first (bootstrap web credentials revoke ID)`);
-      if (s.credentials.some((c) => c.id === reg.credentialId)) throw new BootstrapError('CONFLICT', 'This passkey is already enrolled');
+      if (s.credentials.length >= WEB_LIMITS.maxCredentials) throw new KelvyronError('CONFLICT', `At most ${WEB_LIMITS.maxCredentials} passkeys; revoke one first (kelvyron web credentials revoke ID)`);
+      if (s.credentials.some((c) => c.id === reg.credentialId)) throw new KelvyronError('CONFLICT', 'This passkey is already enrolled');
       const rec = { id: reg.credentialId, label: cleanLabel(label), alg: reg.alg, publicKeyJwk: reg.publicKeyJwk, signCount: reg.signCount, aaguid: reg.aaguid, backupEligible: reg.backupEligible, createdAt: new Date(this.clock()).toISOString(), lastUsedAt: null };
       s.credentials.push(rec);
       this.sealKey = sealStore(s, passphrase);

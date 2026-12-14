@@ -102,12 +102,12 @@ describe('sealed in-process passkey store', () => {
   it('a store that fails its seal check is reported with the repair commands', async () => {
     const { adapter } = live({ '/runtime/status': READ_ONLY_STATUS, '/session': { authenticated: false }, '/auth/status': { ...AUTH_RO, signedIn: false, storeIntegrity: 'TAMPERED' } });
     renderApp(adapter, '/login');
-    expect(await screen.findByText(/fails its integrity check/)).toHaveTextContent(/bootstrap web credentials seal/);
+    expect(await screen.findByText(/fails its integrity check/)).toHaveTextContent(/kelvyron web credentials seal/);
   });
   it('an unsealed store (created before 2.16) is explained without claiming tampering', async () => {
     const { adapter } = live({ '/runtime/status': READ_ONLY_STATUS, '/session': { authenticated: false }, '/auth/status': { ...AUTH_RO, signedIn: false, storeIntegrity: 'UNSEALED' } });
     renderApp(adapter, '/login');
-    expect(await screen.findByTestId('store-unsealed')).toHaveTextContent(/not sealed yet.*bootstrap web credentials seal/);
+    expect(await screen.findByTestId('store-unsealed')).toHaveTextContent(/not sealed yet.*kelvyron web credentials seal/);
     expect(screen.queryByText(/fails its integrity check/)).toBeNull();
   });
   it('a decision refused because the store is locked offers to unlock it with the passphrase', async () => {

@@ -42,19 +42,19 @@ function NotificationsSetting() {
               <button type="button" onClick={() => { void turnOn(); }} className="text-primary hover:underline">Turn on desktop notifications</button>
             </p>
           )}
-        <p className="text-xs text-faint">The CLI shows the same list: <Mono>bootstrap attention</Mono>.</p>
+        <p className="text-xs text-faint">The CLI shows the same list: <Mono>kelvyron attention</Mono>.</p>
       </div>
     </Card>
   );
 }
 
 const SECTIONS: [string, string | null][] = [
-  ['General and runtime', 'bootstrap config set'],
-  ['Projects and operating mode', 'bootstrap mode set'],
-  ['Agents', 'bootstrap agent activate / deactivate'],
-  ['Providers', 'bootstrap provider list / check'],
-  ['Execution policies', 'bootstrap config set (trusted with bootstrap config trust)'],
-  ['Security', 'bootstrap security relocate, bootstrap doctor'],
+  ['General and runtime', 'kelvyron config set'],
+  ['Projects and operating mode', 'kelvyron mode set'],
+  ['Agents', 'kelvyron agent activate / deactivate'],
+  ['Providers', 'kelvyron provider list / check'],
+  ['Execution policies', 'kelvyron config set (trusted with kelvyron config trust)'],
+  ['Security', 'kelvyron security relocate, kelvyron doctor'],
 ];
 
 export function SettingsPage() {

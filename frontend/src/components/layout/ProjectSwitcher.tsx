@@ -73,7 +73,7 @@ export function ProjectSwitcher() {
           <a role="menuitem" href="/" data-testid="all-projects" className="mt-1 flex items-center gap-2 rounded-md border-t border-border px-2.5 py-2 text-[13px] text-muted hover:bg-surface-2 hover:text-text">
             <LayoutGrid aria-hidden className="size-3.5" />All projects
           </a>
-          <p className="px-2.5 pb-1 pt-1 text-xs text-faint">Add a project with <code className="font-mono">bootstrap init</code> in its folder.</p>
+          <p className="px-2.5 pb-1 pt-1 text-xs text-faint">Add a project with <code className="font-mono">kelvyron init</code> in its folder.</p>
         </div>
       )}
     </div>

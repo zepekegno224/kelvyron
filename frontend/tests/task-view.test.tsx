@@ -31,13 +31,13 @@ describe('why a task is blocked (pure)', () => {
     expect(e.reasons[0].kind).toBe('dependencies');
     expect(e.reasons[0].tasks?.map((t) => t.id)).toEqual(['task-b']);
     expect(e.rootCauses.map((t) => t.id)).toEqual(['task-a']);
-    expect(e.reasons[0].command).toBe('bootstrap task unblock task-c');
+    expect(e.reasons[0].command).toBe('kelvyron task unblock task-c');
   });
   it('names the pending approval from the recorded reason, as an intervention with the CLI command', () => {
     const e = explainTask(detail(all, 'task-a'));
     const r = e.reasons.find((x) => x.kind === 'approval')!;
     expect(r.approvalId).toBe('apr-1'); expect(r.needsPerson).toBe(true);
-    expect(r.command).toBe('bootstrap approval grant apr-1');
+    expect(r.command).toBe('kelvyron approval grant apr-1');
   });
   it('reports missing dependencies, provider problems, failed missions and the retry budget', () => {
     const t = [mk('task-m', 'BLOCKED', ['task-gone'], { blockedReason: 'provider unavailable: no API key' })];
@@ -46,10 +46,10 @@ describe('why a task is blocked (pure)', () => {
     const failed = detail([mk('task-f', 'FAILED', [], { attempts: 3 })], 'task-f');
     expect(explainTask(failed).reasons.map((r) => r.kind)).toEqual(['validation', 'retries-exhausted']);
     const retry = detail([mk('task-r', 'FAILED', [], { attempts: 1 })], 'task-r');
-    expect(explainTask(retry).reasons.find((r) => r.kind === 'failed')?.command).toBe('bootstrap task retry task-r');
+    expect(explainTask(retry).reasons.find((r) => r.kind === 'failed')?.command).toBe('kelvyron task retry task-r');
   });
   it('a task in review waits for a human decision; a ready task is not stuck', () => {
-    expect(explainTask(detail([mk('task-g', 'REVIEW', [], { type: 'gate' })], 'task-g')).reasons[0]).toMatchObject({ kind: 'human-review', needsPerson: true, command: 'bootstrap task review task-g --accept' });
+    expect(explainTask(detail([mk('task-g', 'REVIEW', [], { type: 'gate' })], 'task-g')).reasons[0]).toMatchObject({ kind: 'human-review', needsPerson: true, command: 'kelvyron task review task-g --accept' });
     expect(explainTask(detail([mk('task-ok', 'READY')], 'task-ok'))).toEqual({ stuck: false, reasons: [], rootCauses: [] });
   });
   it('counts dependents and the blocked-only filter uses loaded data only', () => {
@@ -191,7 +191,7 @@ describe('Tasks view modes (demo)', () => {
     renderApp(new DemoRuntimeAdapter(), '/tasks?id=task-cr-review');
     const insight = await screen.findByTestId('task-insight');
     expect(insight).toHaveTextContent('codex mission failed closed');
-    expect(insight).toHaveTextContent('bootstrap task retry task-cr-review');
+    expect(insight).toHaveTextContent('kelvyron task retry task-cr-review');
   });
   it('the intervention counter uses the attention summary, like the Brief', async () => {
     renderApp(new DemoRuntimeAdapter(), '/tasks');

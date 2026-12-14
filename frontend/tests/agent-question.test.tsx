@@ -77,7 +77,7 @@ describe('agent question', () => {
     const { adapter, posts } = harness({}, TOKEN_SESSION);
     const { unmount } = wrap(adapter, <TaskRunControl detail={waiting()} />);
     const box = await screen.findByTestId('agent-question');
-    await waitFor(() => expect(box).toHaveTextContent(/bootstrap task answer task-1 --text ANSWER/));
+    await waitFor(() => expect(box).toHaveTextContent(/kelvyron task answer task-1 --text ANSWER/));
     expect(within(box).queryByRole('textbox')).toBeNull();
     unmount();
     const answered = mapTaskDetail({ task: { id: 'task-1', title: 'Greeting', status: 'COMPLETED', type: 'implementation' }, notTracked: [], startability: { canStart: false, code: 'FINISHED', reason: 'The task is completed; there is nothing to start.', executor: 'agent' }, question: { ...QUESTION, open: false, answer: 'bonjour', answeredAt: '2026-12-14T10:05:00Z', answeredBy: 'web:owner' } });

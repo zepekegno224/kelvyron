@@ -128,19 +128,19 @@ export function nextStep(run: WorkflowRun, phases: Phase[], tasks: Task[], appro
     const gate = gatePhase.stages.find((s) => s.gate)?.gate ?? '';
     const disagreed = run.deliberation?.[gate]?.escalated === true;
     const action = GATE_ACTION[gate] ?? `Decide: ${gatePhase.title}`;
-    return { ...base, kind: 'decide', title: disagreed ? `The agents did not agree. ${action}` : action, detail: gatePhase.approval.context || null, approval: gatePhase.approval, phase: gatePhase, command: `bootstrap approval grant ${gatePhase.approval.id}` };
+    return { ...base, kind: 'decide', title: disagreed ? `The agents did not agree. ${action}` : action, detail: gatePhase.approval.context || null, approval: gatePhase.approval, phase: gatePhase, command: `kelvyron approval grant ${gatePhase.approval.id}` };
   }
   const other = approvals.find((a) => a.status === 'PENDING' && a.taskId && ids.has(a.taskId));
   if (other) {
     const t = own.find((x) => x.id === other.taskId)!;
-    return { ...base, kind: 'decide', title: `Approve ${other.action} for "${t.title}"`, detail: other.context || other.scope, approval: other, tasks: [t], command: `bootstrap approval grant ${other.id}` };
+    return { ...base, kind: 'decide', title: `Approve ${other.action} for "${t.title}"`, detail: other.context || other.scope, approval: other, tasks: [t], command: `kelvyron approval grant ${other.id}` };
   }
   const review = own.filter((t) => t.status === 'REVIEW');
-  if (review.length) return { ...base, kind: 'review', title: review.length === 1 ? `Review the result of "${review[0].title}"` : `Review ${review.length} results`, tasks: review, command: `bootstrap task review ${review[0].id} --accept|--reject` };
+  if (review.length) return { ...base, kind: 'review', title: review.length === 1 ? `Review the result of "${review[0].title}"` : `Review ${review.length} results`, tasks: review, command: `kelvyron task review ${review[0].id} --accept|--reject` };
   const failed = own.filter((t) => t.status === 'FAILED');
-  if (failed.length) return { ...base, kind: 'failed', title: failed.length === 1 ? `"${failed[0].title}" failed` : `${failed.length} tasks failed`, detail: failed[0].blockedReason ?? null, tasks: failed, command: `bootstrap task retry ${failed[0].id}` };
+  if (failed.length) return { ...base, kind: 'failed', title: failed.length === 1 ? `"${failed[0].title}" failed` : `${failed.length} tasks failed`, detail: failed[0].blockedReason ?? null, tasks: failed, command: `kelvyron task retry ${failed[0].id}` };
   const ap = run.autopilot;
-  if (ap && !ap.enabled && ap.pausedReason && run.status !== 'COMPLETED') return { ...base, kind: 'paused', title: 'The autopilot is paused', detail: ap.pausedReason, command: `bootstrap autopilot on ${run.id}` };
+  if (ap && !ap.enabled && ap.pausedReason && run.status !== 'COMPLETED') return { ...base, kind: 'paused', title: 'The autopilot is paused', detail: ap.pausedReason, command: `kelvyron autopilot on ${run.id}` };
   const running = own.filter((t) => t.status === 'RUNNING');
   // Phase 8: under a mandate a running gate is the agents deliberating.
   const deliberating = running.find((t) => t.type === 'gate');
@@ -154,7 +154,7 @@ export function nextStep(run: WorkflowRun, phases: Phase[], tasks: Task[], appro
   if (running.length) return { ...base, kind: 'working', title: running.length === 1 ? `KELVYRON is working on "${running[0].title}"` : `KELVYRON is working on ${running.length} tasks`, tasks: running };
   if (run.status === 'COMPLETED' || (own.length > 0 && own.every((t) => finished(t.status)))) return { ...base, kind: 'done', title: 'Delivered and accepted' };
   const ready = own.filter((t) => t.status === 'READY');
-  if (ready.length && !ap?.enabled) return { ...base, kind: 'start', title: 'Ready to go on: turn the autopilot on, or run the next step', tasks: ready, command: `bootstrap autopilot on ${run.id}` };
+  if (ready.length && !ap?.enabled) return { ...base, kind: 'start', title: 'Ready to go on: turn the autopilot on, or run the next step', tasks: ready, command: `kelvyron autopilot on ${run.id}` };
   if (ready.length) return { ...base, kind: 'working', title: `Starting "${ready[0].title}"`, tasks: ready };
   return { ...base, kind: 'waiting', title: 'Waiting', detail: run.blockers[0] ?? 'Nothing can start now: the next steps wait for earlier ones.' };
 }

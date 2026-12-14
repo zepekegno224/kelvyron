@@ -55,7 +55,7 @@ export function RunChain({ run }: { run: WorkflowRun }) {
     } finally { setBusy(null); refresh(); }
   };
   const why = adapter.mode !== 'live' ? 'Demo mode: nothing is started.'
-    : !offered ? 'This runtime does not run workflows from the web UI; use bootstrap autopilot on in a terminal.' : null;
+    : !offered ? 'This runtime does not run workflows from the web UI; use kelvyron autopilot on in a terminal.' : null;
   const on = Boolean(chain || ap?.enabled);
   const canAct = offered && human && busy === null;
 

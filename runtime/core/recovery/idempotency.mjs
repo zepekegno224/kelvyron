@@ -4,7 +4,7 @@
 // interrupted mid-flight becomes UNCERTAIN, and UNCERTAIN external operations are not retried
 // automatically: they require verification by a human.
 import { now } from '../util/ids.mjs';
-import { BootstrapError } from '../util/errors.mjs';
+import { KelvyronError } from '../util/errors.mjs';
 
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
 
@@ -16,7 +16,7 @@ export class IdempotencyStore {
     const begin = this.state.transact(['operations'], (s) => {
       const cur = s.operations[key];
       if (cur?.status === 'SUCCEEDED') return { replay: cur };
-      if (cur?.status === 'STARTED' && alive(cur.pid) && cur.pid !== process.pid) throw new BootstrapError('CONFLICT', `Operation ${key} is already in progress (pid ${cur.pid})`);
+      if (cur?.status === 'STARTED' && alive(cur.pid) && cur.pid !== process.pid) throw new KelvyronError('CONFLICT', `Operation ${key} is already in progress (pid ${cur.pid})`);
       if (cur && (cur.status === 'UNCERTAIN' || (cur.status === 'STARTED' && !alive(cur.pid))) && external) {
         s.operations[key] = { ...cur, status: 'UNCERTAIN', updatedAt: now() };
         return { uncertain: s.operations[key] };
@@ -28,7 +28,7 @@ export class IdempotencyStore {
     if (begin.uncertain) {
       const verified = verify ? await verify() : null;
       if (verified?.completed) { this.state.update('operations', key, (o) => ({ ...o, status: 'SUCCEEDED', result: verified.result ?? null, verifiedAt: now() })); return { ...verified.result, replayed: true }; }
-      throw new BootstrapError('CONFLICT', `External operation ${operation} (${key}) may already have run; refusing to repeat it without human verification`, { key, status: 'UNCERTAIN' });
+      throw new KelvyronError('CONFLICT', `External operation ${operation} (${key}) may already have run; refusing to repeat it without human verification`, { key, status: 'UNCERTAIN' });
     }
     try {
       const result = await fn();

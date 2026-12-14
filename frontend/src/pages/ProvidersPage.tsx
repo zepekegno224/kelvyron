@@ -63,7 +63,7 @@ export function ProvidersPage() {
     <>
       <ApproverIdentityNotice auth={auth.data} what="provider key and settings changes" />
       <PageIntro>
-        Two separate kinds of providers. AI model providers answer direct API calls. Agent execution providers run missions through their CLI inside the KELVYRON sandbox. Keys are never shown here, only whether one is set; check providers with <Mono>bootstrap provider check</Mono>: a status reads "Not checked" until it has run once. "Last run" is the last recorded call or mission, history rather than a live test. Signed in with a passkey, you can set or remove AI provider keys and change provider settings below, each change confirmed with your passkey.
+        Two separate kinds of providers. AI model providers answer direct API calls. Agent execution providers run missions through their CLI inside the KELVYRON sandbox. Keys are never shown here, only whether one is set; check providers with <Mono>kelvyron provider check</Mono>: a status reads "Not checked" until it has run once. "Last run" is the last recorded call or mission, history rather than a live test. Signed in with a passkey, you can set or remove AI provider keys and change provider settings below, each change confirmed with your passkey.
       </PageIntro>
       <Resource state={providers} label="Loading providers">
         {(list) => (

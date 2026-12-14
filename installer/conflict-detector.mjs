@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
-// Inspects target files before any change: existence, ownership (Bootstrap block or user content),
+// Inspects target files before any change: existence, ownership (KELVYRON block or user content),
 // parse validity and conflicts with the planned strategy.
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { BLOCK_BEGIN } from './manifest.mjs';
@@ -23,7 +23,7 @@ export function inspectTarget(path, strategy, ourContent) {
   }
   if (strategy === 'create' || strategy === 'chain-hook') {
     if (text === ourContent) return { exists: true, owner: 'bootstrap', conflict: null, action: 'none' };
-    return { exists: true, owner: 'user', conflict: strategy === 'chain-hook' ? 'an existing hook is present; Bootstrap will not replace it (see manual chaining instructions)' : 'a different file already exists; Bootstrap will not overwrite it', action: 'skip' };
+    return { exists: true, owner: 'user', conflict: strategy === 'chain-hook' ? 'an existing hook is present; KELVYRON will not replace it (see manual chaining instructions)' : 'a different file already exists; KELVYRON will not overwrite it', action: 'skip' };
   }
   return { exists: true, owner: 'user', conflict: `unknown strategy ${strategy}`, action: 'skip' };
 }

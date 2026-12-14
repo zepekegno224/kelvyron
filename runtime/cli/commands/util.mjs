@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 import { userInfo } from 'node:os';
 import { createRuntime } from '../../core/runtime.mjs';
-import { BootstrapError } from '../../core/util/errors.mjs';
+import { KelvyronError } from '../../core/util/errors.mjs';
 import { terminalText } from '../../core/util/terminal.mjs';
 import { isApproverConfigured, verifyApproverPassphrase, readSecretFromTty } from '../../security/approver-secret.mjs';
 
@@ -14,13 +14,13 @@ export function runtime(ctx) {
 }
 
 export function requireArg(v, name, usage) {
-  if (v === undefined || v === null || v === '' || v === true) throw new BootstrapError('USAGE', `Missing ${name}. Usage: ${usage}`);
+  if (v === undefined || v === null || v === '' || v === true) throw new KelvyronError('USAGE', `Missing ${name}. Usage: ${usage}`);
   return String(v);
 }
 export function intFlag(v, name, { min = 1, max = 100000 } = {}) {
   if (v === undefined) return undefined;
   const n = Number(v);
-  if (!Number.isInteger(n) || n < min || n > max) throw new BootstrapError('USAGE', `--${name} must be an integer between ${min} and ${max}`);
+  if (!Number.isInteger(n) || n < min || n > max) throw new KelvyronError('USAGE', `--${name} must be an integer between ${min} and ${max}`);
   return n;
 }
 
@@ -43,8 +43,8 @@ export const agentContext = (env) => AGENT_ENV.find((k) => env[k]) ?? null;
 // human knows, read from the controlling terminal without echo (runtime/security/approver-secret.mjs).
 export async function humanApprover(ctx, _confirmToken, prompt, { remote } = {}) {
   const inAgent = AGENT_ENV.find((k) => ctx.env[k]);
-  if (inAgent) throw new BootstrapError('UNAUTHORIZED', `Protected decisions cannot be made from inside an agent session (${inAgent} is set). Run this command yourself in a separate terminal.`);
-  if (!process.stdin.isTTY || !process.stdout.isTTY) throw new BootstrapError('UNAUTHORIZED', 'Protected decisions require an interactive terminal (trusted channel). Piped or scripted input is refused.');
+  if (inAgent) throw new KelvyronError('UNAUTHORIZED', `Protected decisions cannot be made from inside an agent session (${inAgent} is set). Run this command yourself in a separate terminal.`);
+  if (!process.stdin.isTTY || !process.stdout.isTTY) throw new KelvyronError('UNAUTHORIZED', 'Protected decisions require an interactive terminal (trusted channel). Piped or scripted input is refused.');
   // Separate approver identity (security.approver.mode = "daemon"): the passphrase is verified by
   // the approval daemon, never against a local hash; it is kept on the approver object (not
   // enumerable, never stored) so that a grant or revocation can be sent to the daemon.
@@ -57,7 +57,7 @@ export async function humanApprover(ctx, _confirmToken, prompt, { remote } = {})
     Object.defineProperty(approver, 'passphrase', { value: passphrase, enumerable: false });
     return approver;
   }
-  if (!isApproverConfigured(ctx.env)) throw new BootstrapError('UNAUTHORIZED', 'No approver passphrase is configured. Run "bootstrap approval passphrase" yourself in a terminal first.');
+  if (!isApproverConfigured(ctx.env)) throw new KelvyronError('UNAUTHORIZED', 'No approver passphrase is configured. Run "kelvyron approval passphrase" yourself in a terminal first.');
   const text = typeof prompt === 'function' ? prompt() : prompt;
   // The prompt shows requester- or agent-written text (task titles, config content, approval
   // fields): it goes through the terminal filter like every other CLI output (audit A411-01).

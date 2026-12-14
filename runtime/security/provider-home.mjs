@@ -27,7 +27,7 @@ import { readRegularFile } from '../core/util/fs.mjs';
 import { existsSync, readFileSync, writeFileSync, mkdirSync, rmSync, chmodSync, lstatSync, readdirSync , realpathSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { makePrivateDir, RELAY_PORT } from './agent-sandbox.mjs';
-import { BootstrapError } from '../core/util/errors.mjs';
+import { KelvyronError } from '../core/util/errors.mjs';
 
 export const BASE_ENV = ['PATH', 'LANG', 'LANGUAGE', 'LC_ALL', 'LC_CTYPE', 'LC_MESSAGES', 'TERM', 'COLORTERM', 'TZ', 'NO_COLOR', 'FORCE_COLOR', 'USER', 'LOGNAME'];
 // Never passed, whatever a profile or the configuration says.
@@ -75,16 +75,16 @@ export function buildIsolatedEnv({ hostEnv, profile = {}, missionHome, config, m
     if (!c.file || !existsSync(c.file)) { if (c.optional) continue; notes.push(`credential file not found: ${c.label ?? c.kind}`); continue; }
     if (c.kind === 'json-field-env') {
       if (c.skipIfEnv && c.skipIfEnv.some((n) => env[n])) continue;
-      let j; try { j = JSON.parse(readFileSync(c.file, 'utf8')); } catch { throw new BootstrapError('UNAUTHORIZED', `credential file for ${c.label ?? c.env} is not readable JSON; mission refused`); }
+      let j; try { j = JSON.parse(readFileSync(c.file, 'utf8')); } catch { throw new KelvyronError('UNAUTHORIZED', `credential file for ${c.label ?? c.env} is not readable JSON; mission refused`); }
       const value = pick(j, c.field);
       if (typeof value !== 'string' || !value) { notes.push(`no ${c.label ?? c.env} in the credential file`); continue; }
       const exp = c.expiresField ? Number(pick(j, c.expiresField)) : null;
-      if (exp && exp - Date.now() < minValidityMs) throw new BootstrapError('UNAUTHORIZED', `${c.label ?? c.env} expires in less than ${Math.round(minValidityMs / 60000)} minutes. Bootstrap never passes the refresh token to an agent: refresh the login on the host (run the provider CLI once), then retry.`);
+      if (exp && exp - Date.now() < minValidityMs) throw new KelvyronError('UNAUTHORIZED', `${c.label ?? c.env} expires in less than ${Math.round(minValidityMs / 60000)} minutes. KELVYRON never passes the refresh token to an agent: refresh the login on the host (run the provider CLI once), then retry.`);
       env[c.env] = value;
     } else if (c.kind === 'json-minimal-copy') {
       // Audit N-07: copy a JSON credential without its long-lived fields (refresh tokens). The
       // short-lived token kept must be valid for the mission (JWT "exp" claim when decodable).
-      let j; try { j = JSON.parse(readFileSync(c.file, 'utf8')); } catch { throw new BootstrapError('UNAUTHORIZED', `credential file for ${c.label ?? 'the provider'} is not readable JSON; mission refused`); }
+      let j; try { j = JSON.parse(readFileSync(c.file, 'utf8')); } catch { throw new KelvyronError('UNAUTHORIZED', `credential file for ${c.label ?? 'the provider'} is not readable JSON; mission refused`); }
       // drop: the field is removed. blank: the field is kept with an empty string value, for CLIs whose
       // credential schema requires the field (Codex 0.177 refuses an auth.json without
       // tokens.refresh_token: "failed to deserialize CLI auth", reported as "Not logged in").
@@ -93,15 +93,15 @@ export function buildIsolatedEnv({ hostEnv, profile = {}, missionHome, config, m
       for (const path of c.blank ?? []) { const parent = pick(j, path.slice(0, -1)); if (parent && typeof parent === 'object' && path.at(-1) in parent) { removed.push(parent[path.at(-1)]); parent[path.at(-1)] = ''; } }
       const token = c.requireField ? pick(j, c.requireField) : null;
       const apiKey = c.alternativeField ? pick(j, c.alternativeField) : null;
-      if (c.requireField && (typeof token !== 'string' || !token) && !(typeof apiKey === 'string' && apiKey)) { if (c.optional) continue; throw new BootstrapError('UNAUTHORIZED', `no usable ${c.label ?? 'credential'}; mission refused`); }
+      if (c.requireField && (typeof token !== 'string' || !token) && !(typeof apiKey === 'string' && apiKey)) { if (c.optional) continue; throw new KelvyronError('UNAUTHORIZED', `no usable ${c.label ?? 'credential'}; mission refused`); }
       if (typeof token === 'string' && token) {
         const exp = jwtExpiry(token);
-        if (exp !== null && exp - Date.now() < minValidityMs) throw new BootstrapError('UNAUTHORIZED', `${c.label ?? 'access token'} expires in less than ${Math.round(minValidityMs / 60000)} minutes. Bootstrap never passes the refresh token to an agent: refresh the login on the host, then retry.`);
+        if (exp !== null && exp - Date.now() < minValidityMs) throw new KelvyronError('UNAUTHORIZED', `${c.label ?? 'access token'} expires in less than ${Math.round(minValidityMs / 60000)} minutes. KELVYRON never passes the refresh token to an agent: refresh the login on the host, then retry.`);
       }
       for (const [k, v] of Object.entries(c.set ?? {})) j[k] = v === '$now' ? new Date().toISOString() : v;
       const out = JSON.stringify(j);
       // Fail closed if a removed long-lived value still appears anywhere in the copy.
-      if (removed.some((v) => typeof v === 'string' && v.length >= 8 && out.includes(v))) throw new BootstrapError('UNAUTHORIZED', `${c.label ?? 'credential'} copy would still contain a removed long-lived field; mission refused`);
+      if (removed.some((v) => typeof v === 'string' && v.length >= 8 && out.includes(v))) throw new KelvyronError('UNAUTHORIZED', `${c.label ?? 'credential'} copy would still contain a removed long-lived field; mission refused`);
       const to = join(missionHome, c.to);
       mkdirSync(dirname(to), { recursive: true, mode: 0o700 });
       writeFileSync(to, out, { mode: 0o600 });
@@ -134,7 +134,7 @@ export function removeMissionHome(dir) { if (dir) rmSync(dir, { recursive: true,
 // are saved, into a protected per-task store under BOOTSTRAP_HOME (unreachable from the sandbox),
 // and restored only into a later mission of the SAME task that resumes a session. The content is
 // agent-written: it is never placed in the user's real provider directories and never read by
-// Bootstrap itself. Copy rules: lstat traversal, regular files and directories only (symlinks,
+// KELVYRON itself. Copy rules: lstat traversal, regular files and directories only (symlinks,
 // hard links and special files are skipped), explicit modes 0700/0600, size and count caps.
 const STATE_MAX_BYTES = 64 * 1024 * 1024;
 const STATE_MAX_FILES = 5000;

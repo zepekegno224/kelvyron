@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
-// Shared execution boundary for everything Bootstrap runs that it does not control.
+// Shared execution boundary for everything KELVYRON runs that it does not control.
 //
 // Execution classes:
 //   WORKSPACE_DERIVED_EXECUTION   code or commands whose behavior can come from the workspace
 //                                 (agent CLIs, quality gates, detected test/build/lint commands,
 //                                 package scripts, custom validation commands). NEVER runs on the
 //                                 host: always inside the sandbox (runtime/security/agent-sandbox.mjs).
-//   TRUSTED_BOOTSTRAP_EXECUTION   Bootstrap's own code and fixed, argument-only invocations of
+//   TRUSTED_BOOTSTRAP_EXECUTION   KELVYRON's own code and fixed, argument-only invocations of
 //                                 installed tools that read no workspace-controlled executable
 //                                 configuration (git with read-only .git, version probes).
 // Anything that cannot be classified is WORKSPACE_DERIVED_EXECUTION.

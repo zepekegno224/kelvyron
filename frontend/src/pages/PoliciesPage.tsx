@@ -64,7 +64,7 @@ export function PoliciesPage() {
     <>
       <PageIntro>
         The rules the Execution Guard applies before anything runs: each operation has a risk class, and the class decides whether a person must approve it. Read only.
-        The same table is printed by <code className="font-mono text-xs">bootstrap policy list</code>.
+        The same table is printed by <code className="font-mono text-xs">kelvyron policy list</code>.
       </PageIntro>
       <Resource state={policies} label="Loading the rules">{(p) => <Rules p={p} />}</Resource>
     </>

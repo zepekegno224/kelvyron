@@ -1,6 +1,6 @@
 # Architecture
 
-Bootstrap has five layers. Each depends only on the layers below it through explicit interfaces.
+KELVYRON has five layers. Each depends only on the layers below it through explicit interfaces.
 
 ```
 Layer 1  Company Operating System   company/ (workflows, knowledge, deliverables), agent contracts by domain. Optional.
@@ -29,11 +29,11 @@ Cross-cutting: runtime/security (classification, approvals, guard, audit, redact
 
 ## State
 
-Canonical state is `.bootstrap/state/<collection>.json`: one document per collection with schema version, revision, checksum and items. Writes go through `StateManager.transact` under a cross-process lock and are atomic (temp file, fsync, rename). `ACTIVE.md` and reports are generated views. Collections: project, profile, capabilities, tasks, workflowRuns, agents, messages, missions, delegations, deliverables, knowledge, sources, usage, contexts, operations, providers, recoveryReports. Two storage backends implement the same interface, chosen with `storage.backend` (`auto`, `file` or `sqlite`). With `auto`, a project that already has JSON state stays on file storage and a new project gets SQLite; `bootstrap init` pins the choice in the project config.
+Canonical state is `.bootstrap/state/<collection>.json`: one document per collection with schema version, revision, checksum and items. Writes go through `StateManager.transact` under a cross-process lock and are atomic (temp file, fsync, rename). `ACTIVE.md` and reports are generated views. Collections: project, profile, capabilities, tasks, workflowRuns, agents, messages, missions, delegations, deliverables, knowledge, sources, usage, contexts, operations, providers, recoveryReports. Two storage backends implement the same interface, chosen with `storage.backend` (`auto`, `file` or `sqlite`). With `auto`, a project that already has JSON state stays on file storage and a new project gets SQLite; `kelvyron init` pins the choice in the project config.
 - `file`: the JSON documents above. Each write rewrites its whole collection, so writes slow down as a collection grows.
 - `sqlite`: `.bootstrap/state.db` through the built-in `node:sqlite` module (Node 22.5 or later, no dependency). Only changed records are written, each row carries a sha256 of its JSON checked on read, every write is one SQLite transaction, and writers are serialized by the same lock file. Checkpoints are `VACUUM INTO` copies.
 
-`bootstrap storage migrate --to sqlite` copies all state after an integrity check and a checkpoint, verifies the copy, switches the project config and keeps the old copy. Going back works the same way (`--to file`); leftover data of the target backend from an earlier migration is moved into `.bootstrap/backups/storage-<date>/`, never overwritten or deleted. PostgreSQL is not implemented.
+`kelvyron storage migrate --to sqlite` copies all state after an integrity check and a checkpoint, verifies the copy, switches the project config and keeps the old copy. Going back works the same way (`--to file`); leftover data of the target backend from an earlier migration is moved into `.bootstrap/backups/storage-<date>/`, never overwritten or deleted. PostgreSQL is not implemented.
 
 ## Determinism boundary
 

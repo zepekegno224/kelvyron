@@ -37,7 +37,7 @@ test('new runs get the autopilot on by default with the configured budget; --no-
     const on = cli(['plan', 'Organize a workshop'], { cwd: t.dir, env });
     assert.equal(on.code, 0, on.err); assert.match(on.out, /Autopilot on \(budget \$5\): the run advances by itself/);
     const manual = cli(['plan', 'Organize a dinner', '--no-autopilot'], { cwd: t.dir, env });
-    assert.equal(manual.code, 0, manual.err); assert.match(manual.out, /Next: bootstrap run --workflow run-/);
+    assert.equal(manual.code, 0, manual.err); assert.match(manual.out, /Next: kelvyron run --workflow run-/);
   } finally { t.cleanup(); }
 });
 

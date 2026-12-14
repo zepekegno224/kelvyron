@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Task Engine: creation, validated state transitions, dependency resolution, cycle detection,
 // idempotent creation, execution claims (no duplicate execution) and bounded retries.
-import { BootstrapError } from '../util/errors.mjs';
+import { KelvyronError } from '../util/errors.mjs';
 import { newId, now, idempotencyKey } from '../util/ids.mjs';
 import { scorePriority, applyPriorityChange } from './prioritization.mjs';
 import { ANNOTATION_LIMITS, COMMENT_KINDS, CRITERION_STATUSES, parseDueDate, cleanText, storedComments } from './task-annotations.mjs';
@@ -66,7 +66,7 @@ export class TaskEngine {
 
   get(id) {
     const t = this.state.get('tasks', id);
-    if (!t) throw new BootstrapError('NOT_FOUND', `Task ${id} not found`);
+    if (!t) throw new KelvyronError('NOT_FOUND', `Task ${id} not found`);
     return t;
   }
   list(filter = {}) {
@@ -75,7 +75,7 @@ export class TaskEngine {
   }
 
   build(spec, existing) {
-    if (!spec?.title || !spec?.objective) throw new BootstrapError('VALIDATION', 'A task requires a title and an objective');
+    if (!spec?.title || !spec?.objective) throw new KelvyronError('VALIDATION', 'A task requires a title and an objective');
     const ts = now();
     const dependents = 0;
     const task = {
@@ -99,7 +99,7 @@ export class TaskEngine {
     if (this.config?.qualityGates?.requireAcceptanceCriteria && task.acceptanceCriteria.length === 0) {
       task.acceptanceCriteria = [`Objective satisfied: ${task.objective}`];
     }
-    for (const dep of task.dependencies) if (!existing[dep]) throw new BootstrapError('VALIDATION', `Unknown dependency ${dep}`);
+    for (const dep of task.dependencies) if (!existing[dep]) throw new KelvyronError('VALIDATION', `Unknown dependency ${dep}`);
     return task;
   }
 
@@ -115,7 +115,7 @@ export class TaskEngine {
         s.tasks[t.id] = t; byKey.set(t.idempotencyKey, t); out.push(t);
       }
       const cycle = detectCycle(Object.values(s.tasks));
-      if (cycle) throw new BootstrapError('VALIDATION', `Circular dependency: ${cycle.join(' -> ')}`);
+      if (cycle) throw new KelvyronError('VALIDATION', `Circular dependency: ${cycle.join(' -> ')}`);
       for (const t of out) if (!t.duplicate) this.recomputeReadiness(s.tasks, t.id);
       return out;
     });
@@ -126,10 +126,10 @@ export class TaskEngine {
 
   addDependency(id, depId) {
     return this.state.transact(['tasks'], (s) => {
-      if (!s.tasks[id] || !s.tasks[depId]) throw new BootstrapError('NOT_FOUND', 'Task not found');
+      if (!s.tasks[id] || !s.tasks[depId]) throw new KelvyronError('NOT_FOUND', 'Task not found');
       // Only the new edge can create a cycle: it does if id is reachable from depId.
       const path = findPath(s.tasks, depId, id);
-      if (path) throw new BootstrapError('VALIDATION', `Circular dependency: ${[id, ...path].join(' -> ')}`);
+      if (path) throw new KelvyronError('VALIDATION', `Circular dependency: ${[id, ...path].join(' -> ')}`);
       s.tasks[id].dependencies = [...new Set([...s.tasks[id].dependencies, depId])];
       this.recomputeReadiness(s.tasks, id);
       return s.tasks[id];
@@ -149,8 +149,8 @@ export class TaskEngine {
   }
 
   applyTransition(t, to, by, reason) {
-    if (!TASK_STATUS.includes(to)) throw new BootstrapError('VALIDATION', `Unknown status ${to}`);
-    if (!TRANSITIONS[t.status].includes(to)) throw new BootstrapError('CONFLICT', `Invalid transition ${t.status} -> ${to} for ${t.id}`);
+    if (!TASK_STATUS.includes(to)) throw new KelvyronError('VALIDATION', `Unknown status ${to}`);
+    if (!TRANSITIONS[t.status].includes(to)) throw new KelvyronError('CONFLICT', `Invalid transition ${t.status} -> ${to} for ${t.id}`);
     const ts = now();
     t.history.push({ at: ts, from: t.status, to, by, reason });
     t.status = to; t.updatedAt = ts;
@@ -160,13 +160,13 @@ export class TaskEngine {
   transition(id, to, { by = 'system', reason, patch } = {}) {
     const t = this.state.transact(['tasks'], (s) => {
       const task = s.tasks[id];
-      if (!task) throw new BootstrapError('NOT_FOUND', `Task ${id} not found`);
-      if (to === 'RUNNING' && !this.depsSatisfied(s.tasks, task)) throw new BootstrapError('CONFLICT', `Task ${id} has unfinished dependencies`);
+      if (!task) throw new KelvyronError('NOT_FOUND', `Task ${id} not found`);
+      if (to === 'RUNNING' && !this.depsSatisfied(s.tasks, task)) throw new KelvyronError('CONFLICT', `Task ${id} has unfinished dependencies`);
       if (to === 'COMPLETED' && task.validation?.status !== 'PASS' && !task.validation?.humanException) {
-        throw new BootstrapError('VALIDATION', `Task ${id} cannot be COMPLETED: validation status is ${task.validation?.status ?? 'UNKNOWN'}`);
+        throw new KelvyronError('VALIDATION', `Task ${id} cannot be COMPLETED: validation status is ${task.validation?.status ?? 'UNKNOWN'}`);
       }
       if (to === 'READY' && task.status === 'FAILED') {
-        if (task.attempts > task.retryPolicy.maxRetries) throw new BootstrapError('CONFLICT', `Task ${id} exhausted its retry budget (${task.retryPolicy.maxRetries})`);
+        if (task.attempts > task.retryPolicy.maxRetries) throw new KelvyronError('CONFLICT', `Task ${id} exhausted its retry budget (${task.retryPolicy.maxRetries})`);
       }
       this.applyTransition(task, to, by, reason);
       if (to !== 'BLOCKED') { delete task.blockedReason; delete task.intervention; }
@@ -184,11 +184,11 @@ export class TaskEngine {
   claim(id, { by, executionId }) {
     const t = this.state.transact(['tasks'], (s) => {
       const task = s.tasks[id];
-      if (!task) throw new BootstrapError('NOT_FOUND', `Task ${id} not found`);
-      if (task.status === 'RUNNING') throw new BootstrapError('CONFLICT', `Task ${id} is already running (execution ${task.lease?.executionId})`);
-      if (task.status !== 'READY') throw new BootstrapError('CONFLICT', `Task ${id} is ${task.status}, not READY`);
-      if (!this.depsSatisfied(s.tasks, task)) throw new BootstrapError('CONFLICT', `Task ${id} has unfinished dependencies`);
-      if (task.attempts > task.retryPolicy.maxRetries) throw new BootstrapError('CONFLICT', `Task ${id} exhausted its retry budget`);
+      if (!task) throw new KelvyronError('NOT_FOUND', `Task ${id} not found`);
+      if (task.status === 'RUNNING') throw new KelvyronError('CONFLICT', `Task ${id} is already running (execution ${task.lease?.executionId})`);
+      if (task.status !== 'READY') throw new KelvyronError('CONFLICT', `Task ${id} is ${task.status}, not READY`);
+      if (!this.depsSatisfied(s.tasks, task)) throw new KelvyronError('CONFLICT', `Task ${id} has unfinished dependencies`);
+      if (task.attempts > task.retryPolicy.maxRetries) throw new KelvyronError('CONFLICT', `Task ${id} exhausted its retry budget`);
       this.applyTransition(task, 'RUNNING', by, 'claimed');
       task.attempts += 1;
       task.lease = { executionId, pid: process.pid, at: now() };
@@ -232,7 +232,7 @@ export class TaskEngine {
   reprioritize(id, change) {
     return this.state.update('tasks', id, (t) => {
       const r = applyPriorityChange(t, change);
-      if (!r.changed) throw new BootstrapError('UNAUTHORIZED', r.reason);
+      if (!r.changed) throw new KelvyronError('UNAUTHORIZED', r.reason);
       t.priority = r.priority; t.updatedAt = now();
       return t;
     });
@@ -244,7 +244,7 @@ export class TaskEngine {
   annotate(id, fn, event, data, by) {
     const t = this.state.transact(['tasks'], (s) => {
       const task = s.tasks[id];
-      if (!task) throw new BootstrapError('NOT_FOUND', `Task ${id} not found`);
+      if (!task) throw new KelvyronError('NOT_FOUND', `Task ${id} not found`);
       fn(task); task.updatedAt = now();
       return task;
     });
@@ -260,12 +260,12 @@ export class TaskEngine {
 
   /** Appends a comment or a decision. Text is cleaned, capped and redacted; the count is bounded. */
   addComment(id, { kind = 'comment', text, by = 'system' } = {}) {
-    if (!COMMENT_KINDS.includes(kind)) throw new BootstrapError('VALIDATION', `Comment kind must be one of ${COMMENT_KINDS.join(', ')}`);
+    if (!COMMENT_KINDS.includes(kind)) throw new KelvyronError('VALIDATION', `Comment kind must be one of ${COMMENT_KINDS.join(', ')}`);
     const body = cleanText(text, ANNOTATION_LIMITS.commentChars, 'Comment text');
     const entry = { id: newId('cmt'), kind, text: body, by: String(by).slice(0, ANNOTATION_LIMITS.authorChars), at: now() };
     this.annotate(id, (t) => {
       const existing = storedComments(t);
-      if (existing.length >= ANNOTATION_LIMITS.maxComments) throw new BootstrapError('CONFLICT', `Task ${id} already has the maximum of ${ANNOTATION_LIMITS.maxComments} comments`);
+      if (existing.length >= ANNOTATION_LIMITS.maxComments) throw new KelvyronError('CONFLICT', `Task ${id} already has the maximum of ${ANNOTATION_LIMITS.maxComments} comments`);
       t.comments = [...existing, entry];
     }, kind === 'decision' ? 'task.decision' : 'task.comment', { commentId: entry.id, kind }, by);
     return entry;
@@ -274,12 +274,12 @@ export class TaskEngine {
   /** Records the status of one acceptance criterion (by 0-based index). */
   setCriterionStatus(id, index, status, { note, by = 'system' } = {}) {
     const st = String(status ?? '').toUpperCase().replace('-', '_');
-    if (!CRITERION_STATUSES.includes(st)) throw new BootstrapError('VALIDATION', `Criterion status must be one of ${CRITERION_STATUSES.join(', ')}`);
-    if (!Number.isInteger(index) || index < 0) throw new BootstrapError('VALIDATION', 'Criterion index must be a non-negative integer');
+    if (!CRITERION_STATUSES.includes(st)) throw new KelvyronError('VALIDATION', `Criterion status must be one of ${CRITERION_STATUSES.join(', ')}`);
+    if (!Number.isInteger(index) || index < 0) throw new KelvyronError('VALIDATION', 'Criterion index must be a non-negative integer');
     const cleanNote = note === undefined || note === null || note === '' ? null : cleanText(String(note), ANNOTATION_LIMITS.criterionNoteChars, 'Criterion note');
     return this.annotate(id, (t) => {
       const criteria = Array.isArray(t.acceptanceCriteria) ? t.acceptanceCriteria : [];
-      if (index >= criteria.length) throw new BootstrapError('VALIDATION', `Task ${id} has ${criteria.length} acceptance criteria; index ${index} is out of range`);
+      if (index >= criteria.length) throw new KelvyronError('VALIDATION', `Task ${id} has ${criteria.length} acceptance criteria; index ${index} is out of range`);
       const others = (Array.isArray(t.criteriaStatus) ? t.criteriaStatus : []).filter((x) => x && x.index !== index && x.index < criteria.length);
       t.criteriaStatus = [...others, { index, criterion: criteria[index], status: st, by: String(by).slice(0, ANNOTATION_LIMITS.authorChars), at: now(), ...(cleanNote ? { note: cleanNote } : {}) }]
         .sort((a, b) => a.index - b.index);

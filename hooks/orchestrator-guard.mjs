@@ -14,7 +14,7 @@ const [hook, arg] = process.argv.slice(2);
 const rt = createRuntime(process.cwd());
 const branch = rt.git.status().branch;
 
-function block(reasons) { process.stderr.write(`Bootstrap Git Guard blocked ${hook}:\n${reasons.map((r) => `  - ${r}`).join('\n')}\n`); process.exit(1); }
+function block(reasons) { process.stderr.write(`KELVYRON Git Guard blocked ${hook}:\n${reasons.map((r) => `  - ${r}`).join('\n')}\n`); process.exit(1); }
 
 if (hook === 'commit-msg') {
   const r = checkCommitMessage(readFileSync(arg, 'utf8'));

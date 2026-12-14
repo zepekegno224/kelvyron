@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Workspace-resident writer lock (Cycle 2.15). One writing mission per writable workspace path,
-// seen by EVERY Bootstrap process that can reach the workspace, whatever its BOOTSTRAP_HOME,
+// seen by EVERY KELVYRON process that can reach the workspace, whatever its BOOTSTRAP_HOME,
 // BOOTSTRAP_LOCK_DIR, TMPDIR or mount namespace: the lock lives with the workspace itself.
 //
 // Location (decided only from the workspace, so every process picks the same file):
@@ -35,7 +35,7 @@ import { lstatSync, mkdirSync, readFileSync, readlinkSync, realpathSync, utimesS
 import { join, isAbsolute, resolve } from 'node:path';
 import { hostname } from 'node:os';
 import { createHash, randomBytes } from 'node:crypto';
-import { BootstrapError } from '../core/util/errors.mjs';
+import { KelvyronError } from '../core/util/errors.mjs';
 import { createLockFile, removeGuardIf, removeLockIf, readRegularFile, processStartTime } from '../core/util/fs.mjs';
 import { tryLockWorkspace } from './workspace-lock.mjs';
 
@@ -85,10 +85,10 @@ function gitlinkDir(ws, dotgit) {
 
 // Where the writer lock of `workspace` lives. Pure function of the workspace content.
 export function lockLocation(workspace) {
-  let ws; try { ws = realpathSync(workspace); } catch (e) { throw new BootstrapError('CONFLICT', `workspace ${workspace} cannot be resolved (${e.code ?? e.message}); writing mission refused`); }
+  let ws; try { ws = realpathSync(workspace); } catch (e) { throw new KelvyronError('CONFLICT', `workspace ${workspace} cannot be resolved (${e.code ?? e.message}); writing mission refused`); }
   const dotgit = join(ws, '.git');
   const st = lstatOrNull(dotgit);
-  if (st?.isSymbolicLink()) throw new BootstrapError('INTEGRITY', `${dotgit} is a symbolic link; the workspace writer lock is refused`);
+  if (st?.isSymbolicLink()) throw new KelvyronError('INTEGRITY', `${dotgit} is a symbolic link; the workspace writer lock is refused`);
   if (st?.isDirectory()) {
     const head = lstatOrNull(join(dotgit, 'HEAD'));
     if (head && !head.isDirectory()) return { workspace: ws, kind: 'git', dir: dotgit, file: join(dotgit, GIT_LOCK_NAME) };
@@ -101,20 +101,20 @@ export function lockLocation(workspace) {
 function prepareDir(loc) {
   if (loc.kind !== 'workspace') {
     const st = lstatOrNull(loc.dir);
-    if (!st || st.isSymbolicLink() || !st.isDirectory()) throw new BootstrapError('INTEGRITY', `${loc.dir} is not a real directory; the workspace writer lock is refused`);
+    if (!st || st.isSymbolicLink() || !st.isDirectory()) throw new KelvyronError('INTEGRITY', `${loc.dir} is not a real directory; the workspace writer lock is refused`);
     return;
   }
   let cur = loc.workspace;
   for (const part of NON_GIT_LOCK_DIR) {
     cur = join(cur, part);
     let st = lstatOrNull(cur);
-    if (!st) { try { mkdirSync(cur, { mode: 0o700 }); } catch (e) { if (e.code !== 'EEXIST') throw new BootstrapError('PERMISSION_DENIED', `cannot create ${cur} for the workspace writer lock (${e.code ?? e.message}); writing mission refused`); } st = lstatSync(cur); }
-    if (st.isSymbolicLink() || !st.isDirectory() || st.uid !== process.getuid()) throw new BootstrapError('INTEGRITY', `${cur} is not a real directory owned by this user (possible symbolic link planted in the workspace); the workspace writer lock is refused`);
+    if (!st) { try { mkdirSync(cur, { mode: 0o700 }); } catch (e) { if (e.code !== 'EEXIST') throw new KelvyronError('PERMISSION_DENIED', `cannot create ${cur} for the workspace writer lock (${e.code ?? e.message}); writing mission refused`); } st = lstatSync(cur); }
+    if (st.isSymbolicLink() || !st.isDirectory() || st.uid !== process.getuid()) throw new KelvyronError('INTEGRITY', `${cur} is not a real directory owned by this user (possible symbolic link planted in the workspace); the workspace writer lock is refused`);
   }
 }
 function assertLockPath(file) {
   const st = lstatOrNull(file);
-  if (st && (st.isSymbolicLink() || !st.isFile())) throw new BootstrapError('INTEGRITY', `${file} is ${st.isSymbolicLink() ? 'a symbolic link' : 'not a regular file'}; the workspace writer lock is refused`);
+  if (st && (st.isSymbolicLink() || !st.isFile())) throw new KelvyronError('INTEGRITY', `${file} is ${st.isSymbolicLink() ? 'a symbolic link' : 'not a regular file'}; the workspace writer lock is refused`);
   return st;
 }
 // undefined: absent; null: unreadable or unparseable; otherwise the parsed record.
@@ -201,7 +201,7 @@ export function tryWorkspaceWriterLock(workspace, { missionId = null, home = nul
     try {
       createLockFile(loc.file, me);
     } catch (e) {
-      if (e.code !== 'EEXIST') throw new BootstrapError('PERMISSION_DENIED', `cannot create the workspace writer lock ${loc.file} (${e.code ?? e.message}); writing mission refused`);
+      if (e.code !== 'EEXIST') throw new KelvyronError('PERMISSION_DENIED', `cannot create the workspace writer lock ${loc.file} (${e.code ?? e.message}); writing mission refused`);
       const st = assertLockPath(loc.file);
       const cur = readRecord(loc.file);
       if (cur === undefined || !st) continue;
@@ -245,8 +245,8 @@ export function inspectWorkspaceWriterLock(workspace, { maxAgeMs = DEFAULT_MAX_A
 // Exclusive lease of a writable workspace for one mission (H5, N-04, Cycle 2.15). Two locks, both
 // taken without blocking and in a fixed order, released together:
 //   1. the per-user host lock (security/workspace-lock.mjs, /tmp/bootstrap-locks-<uid>): in process
-//      and across the user's Bootstrap processes that share a lock directory;
-//   2. the workspace writer lock above: across every Bootstrap process that reaches the workspace,
+//      and across the user's KELVYRON processes that share a lock directory;
+//   2. the workspace writer lock above: across every KELVYRON process that reaches the workspace,
 //      whatever its BOOTSTRAP_HOME, lock directory or mount namespace.
 // When the second is held, the first is released before waiting, so no process ever waits while
 // holding a lock (no deadlock between processes that see the locks in different states). The wait
@@ -276,10 +276,10 @@ export async function acquireWorkspaceLease({ workspace, missionId = null, home 
       held = w.held; lock = 'workspace-writer-lock'; reason = w.reason;
     } else { held = user.held; lock = 'user-lock'; }
     if (!waited) { waited = true; audit('mission.workspace.wait', { workspace, lock, heldBy: held ?? { unknown: true }, reason, timeoutMs }); }
-    if (signal?.aborted) throw new BootstrapError('CONFLICT', 'cancelled while waiting for the workspace');
+    if (signal?.aborted) throw new KelvyronError('CONFLICT', 'cancelled while waiting for the workspace');
     if (Date.now() > deadline) {
       audit('mission.workspace.conflict', { workspace, lock, heldBy: held ?? { unknown: true }, reason, waitedMs: Date.now() - started });
-      throw new BootstrapError('CONFLICT', `workspace ${workspace} is in use by ${held?.missionId ? `mission ${held.missionId}` : 'another Bootstrap process'}; not shared between writing missions`, { lock, holder: held ?? null });
+      throw new KelvyronError('CONFLICT', `workspace ${workspace} is in use by ${held?.missionId ? `mission ${held.missionId}` : 'another KELVYRON process'}; not shared between writing missions`, { lock, holder: held ?? null });
     }
     await new Promise((res) => setTimeout(res, pollMs + Math.floor(Math.random() * 50)));
   }

@@ -38,9 +38,9 @@ export const APPROVER_INSTALL_STEPS = Object.freeze([
   'sudo scripts/install-approver-identity.sh --client-user "$USER"',
   'sudo -u bootstrap-approver /opt/bootstrap-approver/bin/node /opt/bootstrap-approver/runtime/cli/approverd.mjs set-passphrase --home /var/lib/bootstrap-approver',
   'log out and back in (group bootstrap-approval), then add to ~/.bootstrap/config.json: "security": { "approver": { "mode": "daemon" } }',
-  'restart "bootstrap serve" and enroll a passkey again (the daemon holds the passkeys)',
+  'restart "kelvyron serve" and enroll a passkey again (the daemon holds the passkeys)',
 ]);
-const DAEMON_REQUIRED = 'Web approval decisions and provider key changes need the separate approver identity (security.approver.mode = "daemon"): in the default in-process mode any program running as your account could add its own passkey. Install the approver identity (docs/security.md, "Separate approver identity"), or decide in your terminal with "bootstrap approval grant ID". To accept the in-process risk instead, set security.web.allowInProcessDecisions to true in the global config.';
+const DAEMON_REQUIRED = 'Web approval decisions and provider key changes need the separate approver identity (security.approver.mode = "daemon"): in the default in-process mode any program running as your account could add its own passkey. Install the approver identity (docs/security.md, "Separate approver identity"), or decide in your terminal with "kelvyron approval grant ID". To accept the in-process risk instead, set security.web.allowInProcessDecisions to true in the global config.';
 
 export const WEB = Object.freeze({
   maxBodyBytes: 16 * 1024, maxMessageChars: 4000, minReasonChars: 3, maxReasonChars: 500,
@@ -205,7 +205,7 @@ export function createWebLayer({ root, served = root, env = process.env, overrid
   function browserWrite(req, intents) {
     if (req.method !== 'POST') throw http(405, 'METHOD_NOT_ALLOWED', 'Only POST is allowed.', { Allow: 'POST' });
     const origin = req.headers.origin;
-    if (typeof origin !== 'string' || !allowedOrigins().includes(origin)) throw http(403, 'ORIGIN_REFUSED', 'Write requests must come from the Bootstrap web UI origin.');
+    if (typeof origin !== 'string' || !allowedOrigins().includes(origin)) throw http(403, 'ORIGIN_REFUSED', 'Write requests must come from the KELVYRON web UI origin.');
     const site = req.headers['sec-fetch-site'];
     if (site !== undefined && site !== 'same-origin') throw http(403, 'ORIGIN_REFUSED', 'Cross-site write requests are refused.');
     if (!intents.includes(req.headers['x-bootstrap-intent'])) throw http(403, 'INTENT_REQUIRED', 'The X-Bootstrap-Intent header is missing or wrong.');
@@ -300,7 +300,7 @@ export function createWebLayer({ root, served = root, env = process.env, overrid
   async function loginOptions() {
     return guardCeremony(async () => {
       const creds = credentials();
-      if (!creds.length) throw http(409, 'NOT_ENROLLED', 'No passkey is enrolled. Run "bootstrap web enroll" in your terminal, then enroll on the sign-in page.');
+      if (!creds.length) throw http(409, 'NOT_ENROLLED', 'No passkey is enrolled. Run "kelvyron web enroll" in your terminal, then enroll on the sign-in page.');
       const ch = authority.challenge('login');
       return { loginId: ch.nonce, publicKey: { challenge: ch.nonce, rpId: authority.rpId, allowCredentials: creds.map((c) => ({ type: 'public-key', id: c.id })), userVerification: 'required', timeout: 120_000 } };
     });
@@ -327,7 +327,7 @@ export function createWebLayer({ root, served = root, env = process.env, overrid
   }
   async function totpLogin(req, res, body) {
     return guardCeremony(async () => {
-      if (!authority.totpEnabled()) throw http(409, 'TOTP_DISABLED', 'TOTP sign-in is not enabled (bootstrap web totp enable).');
+      if (!authority.totpEnabled()) throw http(409, 'TOTP_DISABLED', 'TOTP sign-in is not enabled (kelvyron web totp enable).');
       if (typeof body.passphrase !== 'string' || !body.passphrase || body.passphrase.length > 1024) throw http(422, 'VALIDATION', 'The approver passphrase is required.');
       // The passphrase first: in in-process mode it also opens the seal that covers the TOTP secret.
       try { authority.verifyPassphrase(body.passphrase); } catch (e) { audit('web.login.failed', { method: 'totp', reason: 'passphrase refused' }); throw e; }
@@ -634,7 +634,7 @@ export function createWebLayer({ root, served = root, env = process.env, overrid
   // Workflow runs that advance by themselves (runtime/core/orchestrator/autopilot.mjs). The setting
   // is persisted on the run; this process hosts the supervisor. "Run the workflow" turns it on and
   // looks at the run at once; Stop pauses it (persisted) and aborts its chain here. The periodic
-  // pass (options.autopilot, on in "bootstrap serve") also picks up approvals granted with the CLI
+  // pass (options.autopilot, on in "kelvyron serve") also picks up approvals granted with the CLI
   // and resumes runs after a restart.
   // One autopilot per project. With the periodic pass on, every project of the registry has its own
   // from the start (a project registered later: within a minute), so runs left on autopilot resume
@@ -654,7 +654,7 @@ export function createWebLayer({ root, served = root, env = process.env, overrid
   let projectScan = null;
   let rescanProjects = () => {};
   if (options.autopilot) {
-    // A project forgotten meanwhile ("bootstrap projects forget") has its autopilot retired here: no
+    // A project forgotten meanwhile ("kelvyron projects forget") has its autopilot retired here: no
     // new chain starts, one already running finishes.
     const everyProject = () => {
       let known;
@@ -664,7 +664,7 @@ export function createWebLayer({ root, served = root, env = process.env, overrid
       for (const [r, p] of pilots) {
         if (r === root || roots.has(r) || p.stopped) continue;
         p.retire();
-        scope.run({ root: r }, () => audit('web.autopilot.retired', { reason: 'the project was forgotten (bootstrap projects forget)' }, 'system'));
+        scope.run({ root: r }, () => audit('web.autopilot.retired', { reason: 'the project was forgotten (kelvyron projects forget)' }, 'system'));
       }
     };
     everyProject();
@@ -1033,7 +1033,7 @@ export function createWebLayer({ root, served = root, env = process.env, overrid
     st.heartbeat = setInterval(() => { try { res.write(': ping\n\n'); } catch { closeStream(st); } }, WEB.heartbeatMs);
     st.lifetime = setTimeout(() => closeStream(st), WEB.streamLifetimeMs);
     st.heartbeat.unref?.(); st.lifetime.unref?.();
-    res.write(`retry: 5000\n: bootstrap events, bounded to ${WEB.streamLifetimeMs / 60000} minutes; reconnect after\n\n`);
+    res.write(`retry: 5000\n: kelvyron events, bounded to ${WEB.streamLifetimeMs / 60000} minutes; reconnect after\n\n`);
     req.on('close', () => closeStream(st));
     res.on('error', () => closeStream(st));
     if (!timer) { timer = setInterval(() => { try { tick(); } catch (e) { log(`events tick failed: ${e?.code ?? 'ERROR'}`); } }, WEB.tickMs); timer.unref?.(); }

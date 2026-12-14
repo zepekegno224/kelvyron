@@ -12,6 +12,6 @@ export const HIGH_RISK_CLASSES = Object.freeze(['SENSITIVE', 'DESTRUCTIVE', 'EXT
 export function grantRefusal(rt, record, env) {
   if (!record || !HIGH_RISK_CLASSES.includes(record.class)) return null;
   if (rt.config.interaction === 'AGENT_FIRST') return `${record.class} approvals are disabled in AGENT_FIRST mode (the agent is not confined). Use CLI_FIRST with managed missions.`;
-  if (!isProjectConfigTrusted(rt.root, env)) return `${record.class} approvals are disabled while the project config is untrusted (run "bootstrap config trust" after reviewing it). Use CLI_FIRST with managed missions.`;
+  if (!isProjectConfigTrusted(rt.root, env)) return `${record.class} approvals are disabled while the project config is untrusted (run "kelvyron config trust" after reviewing it). Use CLI_FIRST with managed missions.`;
   return null;
 }

@@ -518,7 +518,7 @@ export function mapAttention(raw: unknown): AttentionSummary {
 
 const ATTENTION_RUN_RE = /^run-[A-Za-z0-9-]{1,80}$/;
 // Terminal commands shown to copy: printable ASCII only, bounded.
-const commandOrNull = (v: unknown): string | null => (typeof v === 'string' && /^bootstrap [\x20-\x7e]{1,200}$/.test(v) ? v : null);
+const commandOrNull = (v: unknown): string | null => (typeof v === 'string' && /^(kelvyron|bootstrap) [\x20-\x7e]{1,200}$/.test(v) ? v : null);
 
 /** One attention work item, or null when its kind is unknown (never shown as something else). */
 export function mapWorkItem(raw: Json): AttentionWorkItem | null {

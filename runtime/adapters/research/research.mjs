@@ -1,18 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
-// Research adapters. Bootstrap never fabricates research. Two adapters exist:
+// Research adapters. KELVYRON never fabricates research. Two adapters exist:
 //  - "manual-sources": sources recorded by a human (title, URL or reference, retrieval date, excerpt).
 //  - "none": no research capability; research tasks produce a research plan instead of findings.
 //  - "web": web-research.mjs, search and fetch with approval per host (EXTERNAL).
 import { newId, now } from '../../core/util/ids.mjs';
-import { BootstrapError } from '../../core/util/errors.mjs';
+import { KelvyronError } from '../../core/util/errors.mjs';
 import { redact } from '../../security/secret-redaction.mjs';
 
 export class SourceStore {
   constructor({ state, audit }) { this.state = state; this.audit = audit; }
   add({ title, url, reference, retrievedAt, excerpt, addedBy = 'human', limitations = '' }) {
-    if (!title || !(url || reference) || !excerpt) throw new BootstrapError('VALIDATION', 'A source needs a title, a URL or reference, and a relevant excerpt');
-    if (url && !/^https?:\/\//.test(url)) throw new BootstrapError('VALIDATION', 'URL must start with http:// or https://');
+    if (!title || !(url || reference) || !excerpt) throw new KelvyronError('VALIDATION', 'A source needs a title, a URL or reference, and a relevant excerpt');
+    if (url && !/^https?:\/\//.test(url)) throw new KelvyronError('VALIDATION', 'URL must start with http:// or https://');
     const s = { id: newId('src'), title, url: url ?? null, reference: reference ?? url, retrievedAt: retrievedAt ?? now().slice(0, 10), excerpt: redact(excerpt), addedBy, limitations, createdAt: now() };
     this.state.put('sources', s);
     this.audit?.record('research.source.added', { id: s.id, title }, addedBy);

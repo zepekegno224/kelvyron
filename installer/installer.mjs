@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Universal non-destructive installer. Modes: INSPECT and PREVIEW (read-only), INSTALL, UPDATE
-// (see migration/), REPAIR and UNINSTALL. Existing user files are never overwritten: Bootstrap
+// (see migration/), REPAIR and UNINSTALL. Existing user files are never overwritten: KELVYRON
 // appends marked blocks, merges JSON additively, or refuses and reports the conflict. Every applied
 // change is backed up and recorded in the install manifest for rollback.
 import { existsSync, readFileSync, readdirSync, mkdirSync, chmodSync, rmdirSync } from 'node:fs';
@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { atomicWrite, readWorkspaceText, readWorkspaceJson, confinedPath, confinedWrite, confinedUnlink } from '../runtime/core/util/fs.mjs';
 import { readRegularFile } from '../runtime/core/config/config.mjs';
 import { sha256, now } from '../runtime/core/util/ids.mjs';
-import { BootstrapError } from '../runtime/core/util/errors.mjs';
+import { KelvyronError } from '../runtime/core/util/errors.mjs';
 import { inspectTarget } from './conflict-detector.mjs';
 import { backupFile } from './backup.mjs';
 import { rollback } from './rollback.mjs';
@@ -34,7 +34,7 @@ function removeBlock(text, kind) {
   return `${text.slice(0, b).replace(/\n+$/, '\n')}${text.slice(e + BLOCK_END(kind).length).replace(/^\n+/, '')}`;
 }
 
-const CLAUDE_BLOCK = `## Bootstrap Orchestrator\n\nThis workspace is governed by Bootstrap Orchestrator. Use the \`kelvyron\` skill and the \`bootstrap\` CLI (also available as \`kelvyron\`) for planning, task tracking, approvals and reports. Do not create a separate orchestration system. Protected operations require a human approval (see \`bootstrap approval list\`).`;
+const CLAUDE_BLOCK = `## KELVYRON\n\nThis workspace is governed by KELVYRON. Use the \`kelvyron\` skill and the \`kelvyron\` CLI (\`bootstrap\` is the same command under its former name) for planning, task tracking, approvals and reports. Do not create a separate orchestration system. Protected operations require a human approval (see \`kelvyron approval list\`).`;
 
 export class Installer {
   constructor(rt) { this.rt = rt; this.root = rt.root; }
@@ -78,10 +78,10 @@ export class Installer {
       // it is unchanged since; otherwise it is left in place and reported.
       const legacy = this.legacySkill();
       if (legacy) items.push(legacy);
-      add('.claude/settings.json', 'merge-json', null, 'adds the Bootstrap PreToolUse guard hook; existing settings preserved');
-      add('CLAUDE.md', 'append-block', block('md', CLAUDE_BLOCK), 'appends a marked Bootstrap section; existing content preserved');
+      add('.claude/settings.json', 'merge-json', null, 'adds the KELVYRON PreToolUse guard hook; existing settings preserved');
+      add('CLAUDE.md', 'append-block', block('md', CLAUDE_BLOCK), 'appends a marked KELVYRON section; existing content preserved');
     }
-    if (codex) add('AGENTS.md', 'append-block', block('md', tpl('integrations/codex/AGENTS.md')), 'appends a marked Bootstrap section; existing content preserved');
+    if (codex) add('AGENTS.md', 'append-block', block('md', tpl('integrations/codex/AGENTS.md')), 'appends a marked KELVYRON section; existing content preserved');
     if (gitHooks) {
       if (!this.rt.git.isRepo()) items.push({ path: '.git/hooks', strategy: 'chain-hook', action: 'skip', conflict: 'not a git repository', note: 'git hooks' });
       else for (const h of ['pre-commit', 'commit-msg', 'pre-push']) add(relative(this.root, join(this.rt.git.topLevel(), '.git', 'hooks', h)), 'chain-hook', tpl(`hooks/${h}`), `git ${h} hook`);
@@ -147,7 +147,7 @@ export class Installer {
       let text; try { text = readWorkspaceText(abs); } catch (e) { problems.push(e.message); continue; }
       if (text === undefined) { problems.push(`${f.path} missing`); continue; }
       if (f.strategy === 'merge-json') { try { if (!JSON.stringify(JSON.parse(text)).includes('pretooluse-guard.mjs')) problems.push(`${f.path} lacks the guard hook`); } catch { problems.push(`${f.path} invalid JSON`); } }
-      if (f.strategy === 'append-block' && !text.includes(BLOCK_BEGIN('md'))) problems.push(`${f.path} lacks the Bootstrap block`);
+      if (f.strategy === 'append-block' && !text.includes(BLOCK_BEGIN('md'))) problems.push(`${f.path} lacks the KELVYRON block`);
     }
     return { status: problems.length ? 'FAIL' : 'PASS', problems };
   }
@@ -155,7 +155,7 @@ export class Installer {
   uninstall({ actor = 'installer' } = {}) {
     this.rt.guard.authorize({ action: 'install.uninstall', target: `workspace:${this.root}` }, actor);
     const { manifest } = loadManifest(this.rt.paths);
-    if (!manifest) throw new BootstrapError('NOT_FOUND', existsSync(this.rt.paths.workspaceInstallManifest) ? 'Only a workspace install manifest exists (written by an older version, or planted); it is not trusted for uninstall. Run install again to record a protected manifest, then uninstall.' : 'No Bootstrap installation manifest found');
+    if (!manifest) throw new KelvyronError('NOT_FOUND', existsSync(this.rt.paths.workspaceInstallManifest) ? 'Only a workspace install manifest exists (written by an older version, or planted); it is not trusted for uninstall. Run install again to record a protected manifest, then uninstall.' : 'No KELVYRON installation manifest found');
     const restored = []; const skipped = [];
     const backupDir = join(this.rt.paths.backups, `uninstall-${now().replace(/[:.]/g, '-')}`);
     for (const f of manifest.files) {
@@ -186,7 +186,7 @@ export class Installer {
   rollback({ actor = 'installer' } = {}) {
     this.rt.guard.authorize({ action: 'install.rollback', target: `workspace:${this.root}` }, actor);
     const { manifest: m } = loadManifest(this.rt.paths);
-    if (!m) throw new BootstrapError('NOT_FOUND', 'No protected install manifest');
+    if (!m) throw new KelvyronError('NOT_FOUND', 'No protected install manifest');
     return rollback(this.root, m, { backupsRoot: this.rt.paths.backups });
   }
 }

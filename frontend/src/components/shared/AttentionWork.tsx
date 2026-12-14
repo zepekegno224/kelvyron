@@ -12,7 +12,7 @@ const LINK = 'font-medium text-primary underline underline-offset-2 hover:no-und
 const usd = (v: number) => `$${v < 10 ? v.toFixed(2) : v.toFixed(0)}`;
 
 /**
- * Work waiting for a person besides approvals (GET /attention "work"), or the retries Bootstrap
+ * Work waiting for a person besides approvals (GET /attention "work"), or the retries KELVYRON
  * scheduled: what it is, why, since when, where to handle it and the equivalent terminal command.
  */
 export function WorkItemList({ items, label }: { items: AttentionWorkItem[]; label: string }) {

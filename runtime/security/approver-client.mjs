@@ -7,7 +7,7 @@
 // (no socket, wrong owner, timeout, bad signature, refused) is a denial: the runtime fails closed.
 //
 // Pinning. The public key file and the socket directory must be owned by another account than the
-// one running Bootstrap (root or the daemon user) and not writable by group or others; otherwise a
+// one running KELVYRON (root or the daemon user) and not writable by group or others; otherwise a
 // process running as the user could swap the key (and mint its own grants) or put up an impostor
 // socket (and collect the passphrase). `insecureAllowSameUid` lifts the owner check for tests only.
 import { createConnection } from 'node:net';
@@ -16,7 +16,7 @@ import { lstatSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomBytes } from 'node:crypto';
-import { BootstrapError } from '../core/util/errors.mjs';
+import { KelvyronError } from '../core/util/errors.mjs';
 import { readRegularFile } from '../core/util/fs.mjs';
 import { PROTOCOL, MAX_LINE, GRANT_KIND, USE_KIND, verifyToken, loadPublicKey, keyId, sameBinding } from './approver-protocol.mjs';
 
@@ -48,10 +48,10 @@ export function approverRequestSync(socket, msg, { timeoutMs = 8000 } = {}) {
 }
 
 function assertForeignOwned(path, what, allowSameUid) {
-  let st; try { st = lstatSync(path); } catch (e) { throw new BootstrapError('UNAUTHORIZED', `${what} ${path} is missing (${e.code}); approvals fail closed`); }
-  if (st.isSymbolicLink()) throw new BootstrapError('UNAUTHORIZED', `${what} ${path} is a symbolic link; refused`);
-  if (st.mode & 0o002) throw new BootstrapError('UNAUTHORIZED', `${what} ${path} is writable by others; refused`);
-  if (!allowSameUid && uid !== null && st.uid === uid) throw new BootstrapError('UNAUTHORIZED', `${what} ${path} is owned by this user; it must belong to root or the approver account`);
+  let st; try { st = lstatSync(path); } catch (e) { throw new KelvyronError('UNAUTHORIZED', `${what} ${path} is missing (${e.code}); approvals fail closed`); }
+  if (st.isSymbolicLink()) throw new KelvyronError('UNAUTHORIZED', `${what} ${path} is a symbolic link; refused`);
+  if (st.mode & 0o002) throw new KelvyronError('UNAUTHORIZED', `${what} ${path} is writable by others; refused`);
+  if (!allowSameUid && uid !== null && st.uid === uid) throw new KelvyronError('UNAUTHORIZED', `${what} ${path} is owned by this user; it must belong to root or the approver account`);
 }
 
 export class RemoteApprover {
@@ -62,13 +62,13 @@ export class RemoteApprover {
       assertForeignOwned(dirname(publicKeyFile), 'the approver public key directory', this.allowSameUid);
       assertForeignOwned(publicKeyFile, 'the approver public key', this.allowSameUid);
       const r = readRegularFile(publicKeyFile, { maxBytes: 4096, noFollow: true });
-      if (!r.buf) throw new BootstrapError('UNAUTHORIZED', `the approver public key ${publicKeyFile} is not a readable regular file`);
+      if (!r.buf) throw new KelvyronError('UNAUTHORIZED', `the approver public key ${publicKeyFile} is not a readable regular file`);
       this.publicKey = loadPublicKey(r.buf.toString('utf8'));
       this.keyId = keyId(this.publicKey);
     } catch (e) { this.publicKey = null; this.error = e.message; }
   }
 
-  #fail(msg) { throw new BootstrapError('UNAUTHORIZED', `separate approver identity: ${msg}; nothing was approved`); }
+  #fail(msg) { throw new KelvyronError('UNAUTHORIZED', `separate approver identity: ${msg}; nothing was approved`); }
   #call(msg) {
     if (!this.publicKey) this.#fail(this.error);
     assertForeignOwned(dirname(this.socket), 'the approval daemon socket directory', this.allowSameUid);

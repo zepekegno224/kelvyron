@@ -83,7 +83,7 @@ test('after the automatic retries, or for an error that is not passing, the task
     const item = attentionItems(rt()).find((i) => i.taskId === clarify.id);
     assert.equal(item.kind, 'failed'); assert.equal(item.needsYou, true);
     assert.match(item.reason, /Not retried automatically: 1 automatic retry already made\./);
-    assert.equal(item.command, `bootstrap task retry ${clarify.id}`);
+    assert.equal(item.command, `kelvyron task retry ${clarify.id}`);
     // An output the model could not get right is not retried.
     const t2 = rt().tasks.create({ title: 'Decompose the objective', objective: 'x', type: 'planning', createdBy: 'test' });
     await rt().orchestrator.runTask(t2.id, { actor: 'test' });
@@ -147,9 +147,9 @@ test('attention: stalled execution, paused run, human review and old approval, t
     assert.deepEqual(items.map((i) => i.kind), ['stalled', 'paused', 'stale-approval', 'review']);
     assert.match(byKind.stalled.reason, /Running for \d+ min, beyond its 10 min limit/);
     assert.equal(byKind.paused.runId, run.id); assert.match(byKind.paused.reason, /Autopilot paused: Budget reached/);
-    assert.equal(byKind.paused.command, `bootstrap autopilot on ${run.id}`);
+    assert.equal(byKind.paused.command, `kelvyron autopilot on ${run.id}`);
     assert.equal(byKind['stale-approval'].runId, run.id); assert.match(byKind['stale-approval'].reason, new RegExp(`${apr.id} has waited 2[45] h`));
-    assert.equal(byKind.review.command, `bootstrap task review ${review.id} --accept|--reject`);
+    assert.equal(byKind.review.command, `kelvyron task review ${review.id} --accept|--reject`);
     assert.ok(items.every((i) => i.needsYou));
     assert.deepEqual(attentionItems(rt()).map((i) => i.kind), ['paused', 'review'], 'not stalled or old yet');
     // GET /attention carries the work items with the run spend; the CLI lists them.
@@ -170,6 +170,6 @@ test('attention: stalled execution, paused run, human review and old approval, t
     assert.match(out.out, /Approvals waiting for you \(1\):/);
     assert.match(out.out, /Other work waiting for you \(2\):/);
     assert.match(out.out, /PAUSED RUN .*\n.*Autopilot paused: Budget reached/);
-    assert.match(out.out, new RegExp(`bootstrap task review ${review.id}`));
+    assert.match(out.out, new RegExp(`kelvyron task review ${review.id}`));
   } finally { t.cleanup(); }
 });

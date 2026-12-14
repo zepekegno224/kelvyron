@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Execution Guard: the single enforcement point for every classified operation. The Orchestrator,
 // adapters, CLI and agent hooks all call check()/authorize() before acting.
-import { BootstrapError } from '../core/util/errors.mjs';
+import { KelvyronError } from '../core/util/errors.mjs';
 import { classify, REQUIRES_APPROVAL, CLASSES } from './classification.mjs';
 
 const NEVER_PREAUTHORIZABLE = new Set([CLASSES.DESTRUCTIVE]);
@@ -32,7 +32,7 @@ export class ExecutionGuard {
     const decision = this.check(op);
     this.audit?.record(decision.allowed ? 'guard.allowed' : 'guard.denied', { ...op, class: decision.class, reason: decision.reason }, actor);
     if (!decision.allowed) {
-      throw new BootstrapError('UNAUTHORIZED', `Operation ${op.action} denied: ${decision.reason}`, { action: op.action, target: op.target, class: decision.class, hint: `bootstrap approval request ${op.action} ${op.target ?? '<target>'}` });
+      throw new KelvyronError('UNAUTHORIZED', `Operation ${op.action} denied: ${decision.reason}`, { action: op.action, target: op.target, class: decision.class, hint: `kelvyron approval request ${op.action} ${op.target ?? '<target>'}` });
     }
     if (decision.approvalId) this.approvals.consume(decision.approvalId, actor);
     return decision;

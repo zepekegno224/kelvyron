@@ -7,7 +7,7 @@ import { ProviderError } from './base.mjs';
 import { selectModels } from './model-selection.mjs';
 import { redactString } from '../../security/secret-redaction.mjs';
 import { validate as schemaValidate } from '../../core/util/schema.mjs';
-import { BootstrapError } from '../../core/util/errors.mjs';
+import { KelvyronError } from '../../core/util/errors.mjs';
 
 // Waits between retries; a cancellation ends the wait at once (the loop then stops).
 const sleep = (ms, signal) => new Promise((r) => {
@@ -94,6 +94,6 @@ export class AIService {
         break;
       }
     }
-    throw new BootstrapError('PROVIDER', `All model attempts failed for ${purpose ?? 'request'}`, { attempts });
+    throw new KelvyronError('PROVIDER', `All model attempts failed for ${purpose ?? 'request'}`, { attempts });
   }
 }

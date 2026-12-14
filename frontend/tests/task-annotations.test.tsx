@@ -76,7 +76,7 @@ describe('due dates and interventions (pure)', () => {
     expect(interventionFor({ ...t, status: 'READY' }, approvals)).toBeNull();
     const d = buildTaskDetail([t], 'task-a', { approvals, missions: [], deliverables: [] });
     const r = explainTask(d).reasons.find((x) => x.kind === 'approval');
-    expect(r).toMatchObject({ needsPerson: false, command: 'bootstrap task unblock task-a' });
+    expect(r).toMatchObject({ needsPerson: false, command: 'kelvyron task unblock task-a' });
     expect(d.notTracked).toEqual([]);
   });
 });

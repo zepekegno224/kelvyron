@@ -65,12 +65,12 @@ export function ObjectivesPage() {
     <>
       <PageIntro>
         Each objective you gave KELVYRON, where it stands and what it needs from you. Give a new one here (or in a terminal with{' '}
-        <code className="font-mono text-xs">bootstrap plan "your objective"</code>): KELVYRON plans it and breaks it into tasks; you approve them, or let the agents decide between themselves and step in only when they do not agree.
+        <code className="font-mono text-xs">kelvyron plan "your objective"</code>): KELVYRON plans it and breaks it into tasks; you approve them, or let the agents decide between themselves and step in only when they do not agree.
       </PageIntro>
       <div className="mb-4"><NewObjective /></div>
       <Resource state={runs} label="Loading objectives">
         {(list) => {
-          if (!list.length) return <Card><EmptyState title="No objective yet">Give one with <strong>New objective</strong> above, or <code className="font-mono">bootstrap plan "your objective"</code>.</EmptyState></Card>;
+          if (!list.length) return <Card><EmptyState title="No objective yet">Give one with <strong>New objective</strong> above, or <code className="font-mono">kelvyron plan "your objective"</code>.</EmptyState></Card>;
           const t = tasks.data ?? [];
           const a = approvals.data ?? [];
           const ordered = objectiveOrder(list, (r) => needsYou(r, t, a));

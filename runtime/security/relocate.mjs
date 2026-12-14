@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
-// Moves a project's protected Bootstrap data (state, approvals, audit log, missions, checkpoints)
+// Moves a project's protected KELVYRON data (state, approvals, audit log, missions, checkpoints)
 // from the legacy workspace layout (<root>/.bootstrap) to the protected directory under
 // BOOTSTRAP_HOME, out of reach of sandboxed agents. Human-only (see the CLI command).
 //
@@ -11,7 +11,7 @@ import { existsSync, readdirSync, lstatSync, readFileSync, renameSync, mkdirSync
 import { join, relative } from 'node:path';
 import { createHash } from 'node:crypto';
 import { projectPaths, protectedLayout, globalHome, projectId } from '../core/paths.mjs';
-import { BootstrapError } from '../core/util/errors.mjs';
+import { KelvyronError } from '../core/util/errors.mjs';
 
 const ITEMS = ['state', 'state.db', 'state.db-wal', 'state.db-shm', 'governance', 'audit', 'missions', 'checkpoints'];
 
@@ -21,10 +21,10 @@ const ITEMS = ['state', 'state.db', 'state.db-wal', 'state.db-shm', 'governance'
 function inventory(p, out = { files: [], dirs: [] }) {
   if (!existsSync(p) && !isLink(p)) return out;
   const st = lstatSync(p);
-  if (st.isSymbolicLink()) throw new BootstrapError('VALIDATION', `refusing to relocate a symbolic link: ${p}`);
+  if (st.isSymbolicLink()) throw new KelvyronError('VALIDATION', `refusing to relocate a symbolic link: ${p}`);
   if (st.isDirectory()) { out.dirs.push(p); for (const n of readdirSync(p)) inventory(join(p, n), out); return out; }
-  if (!st.isFile()) throw new BootstrapError('VALIDATION', `refusing to relocate a special file: ${p}`);
-  if (st.nlink > 1) throw new BootstrapError('VALIDATION', `refusing to relocate a hard-linked file: ${p}`);
+  if (!st.isFile()) throw new KelvyronError('VALIDATION', `refusing to relocate a special file: ${p}`);
+  if (st.nlink > 1) throw new KelvyronError('VALIDATION', `refusing to relocate a hard-linked file: ${p}`);
   out.files.push(p);
   return out;
 }
@@ -41,7 +41,7 @@ export function planRelocation(root, env = process.env) {
 export function relocate(root, env = process.env, { now = new Date() } = {}) {
   const plan = planRelocation(root, env);
   if (!plan.needed) return { ...plan, relocated: false };
-  if (existsSync(plan.target) && readdirSync(plan.target).length) throw new BootstrapError('CONFLICT', `Protected directory ${plan.target} already contains data; refusing to merge. Inspect it first.`);
+  if (existsSync(plan.target) && readdirSync(plan.target).length) throw new KelvyronError('CONFLICT', `Protected directory ${plan.target} already contains data; refusing to merge. Inspect it first.`);
   mkdirSync(plan.target, { recursive: true, mode: 0o700 });
   try { chmodSync(plan.target, 0o700); chmodSync(join(plan.target, '..'), 0o700); } catch { /* best effort */ }
   try {
@@ -53,13 +53,13 @@ export function relocate(root, env = process.env, { now = new Date() } = {}) {
     for (const f of inv.files) {
       // A trust record found in the workspace was writable by anyone who could write the
       // repository (audit A42-01): it is never carried into the protected store. The config stays
-      // untrusted until "bootstrap config trust". The original is still moved to the backup.
+      // untrusted until "kelvyron config trust". The original is still moved to the backup.
       if (relative(plan.source, f) === join('governance', 'config-integrity.json')) continue;
       const copy = join(plan.target, relative(plan.source, f));
       const data = readFileSync(f);
       writeFileSync(copy, data, { mode: 0o600, flag: 'wx' });
       chmodSync(copy, 0o600);
-      if (digest(copy) !== createHash('sha256').update(data).digest('hex') || lstatSync(copy).isSymbolicLink()) throw new BootstrapError('ERROR', `verification failed for ${relative(plan.source, f)}`);
+      if (digest(copy) !== createHash('sha256').update(data).digest('hex') || lstatSync(copy).isSymbolicLink()) throw new KelvyronError('ERROR', `verification failed for ${relative(plan.source, f)}`);
     }
   } catch (e) {
     // The workspace copy is untouched; remove only the partial copy this call created.
@@ -71,6 +71,6 @@ export function relocate(root, env = process.env, { now = new Date() } = {}) {
   mkdirSync(backup, { recursive: true, mode: 0o700 });
   for (const n of plan.items) renameSync(join(plan.source, n), join(backup, n));
   const after = projectPaths(root, env);
-  if (after.layout !== 'protected' || after.protectedBase !== plan.target) throw new BootstrapError('ERROR', 'relocation finished but the protected layout is not active');
+  if (after.layout !== 'protected' || after.protectedBase !== plan.target) throw new KelvyronError('ERROR', 'relocation finished but the protected layout is not active');
   return { ...plan, relocated: true, backup, layoutAfter: after.layout, protectedPaths: protectedLayout(plan.target) };
 }

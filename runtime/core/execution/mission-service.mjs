@@ -19,7 +19,7 @@ import { join } from 'node:path';
 import { existsSync, readFileSync, chmodSync } from 'node:fs';
 import { ensureDir, atomicWriteJson } from '../util/fs.mjs';
 import { newId, now } from '../util/ids.mjs';
-import { BootstrapError } from '../util/errors.mjs';
+import { KelvyronError } from '../util/errors.mjs';
 import { parseResultBlock, signalMission } from '../../adapters/agent-providers/base.mjs';
 import { CLAUDE_BYPASS_MODES } from '../../adapters/agent-providers/claude-code.mjs';
 import { CODEX_BYPASS_SANDBOXES } from '../../adapters/agent-providers/codex.mjs';
@@ -29,10 +29,10 @@ import { acquireWorkspaceLease, DEFAULT_MAX_AGE_MS as DEFAULT_LOCK_MAX_AGE_MS, N
 // out of the integrity manifest: never the directory, and never in a git workspace, where it is not
 // bound read-only and an agent must not be able to hide a file there.
 const WRITER_LOCK_FILE = [...NON_GIT_LOCK_DIR, NON_GIT_LOCK_NAME].join('/');
-// Also left out: the short-lived files another Bootstrap process creates next to that lock while it
+// Also left out: the short-lived files another KELVYRON process creates next to that lock while it
 // waits for it (security/workspace-writer-lock.mjs and util/fs.mjs: <lock>.<pid>.<12 hex>.new for the
 // atomic create, <lock>.reap for the reaper guard, <lock>.reap.<pid>.<12 hex>.new and .claim). Only
-// these exact Bootstrap-generated names are excluded; the directory is bound read-only in the sandbox,
+// these exact KELVYRON-generated names are excluded; the directory is bound read-only in the sandbox,
 // and any other file appearing there is still reported.
 export const WRITER_LOCK_TRANSIENT = new RegExp(`^${WRITER_LOCK_FILE.replace(/\./g, '\\.')}(?:\\.reap)?(?:\\.[1-9][0-9]*\\.[0-9a-f]{12}\\.(?:new|claim))?$`);
 import { openAgentBoundary } from '../../security/execution-boundary.mjs';
@@ -130,14 +130,14 @@ export class MissionService {
           return { provider: q, selection: { source, requested: id, provider: alt, fellBackFrom: id, fallbackReason: tried[0], requiredCapabilities: required } };
         }
       }
-      throw new BootstrapError('PROVIDER', `Agent provider ${id} (selected by ${source}) cannot run this mission: ${tried.join('; ')}${fallbacks.length ? '' : '. No fallback is configured (providers.agents.fallback), so no other provider is used.'}`, { kind: 'NOT_CONFIGURED', requested: id, reasons: tried });
+      throw new KelvyronError('PROVIDER', `Agent provider ${id} (selected by ${source}) cannot run this mission: ${tried.join('; ')}${fallbacks.length ? '' : '. No fallback is configured (providers.agents.fallback), so no other provider is used.'}`, { kind: 'NOT_CONFIGURED', requested: id, reasons: tried });
     }
     const order = [...new Set([...(cfg.order ?? []), ...this.providers.keys()])];
     for (const id of order) {
       const p = usable(id);
       if (p) return { provider: p, selection: { source: 'capability', provider: id, requiredCapabilities: required } };
     }
-    throw new BootstrapError('PROVIDER', `No Agent Execution Provider is available: ${tried.join('; ') || 'none registered'}. Install and log in to Claude Code or Codex, or configure providers.agents.custom.`, { kind: 'NOT_CONFIGURED', reasons: tried });
+    throw new KelvyronError('PROVIDER', `No Agent Execution Provider is available: ${tried.join('; ') || 'none registered'}. Install and log in to Claude Code or Codex, or configure providers.agents.custom.`, { kind: 'NOT_CONFIGURED', reasons: tried });
   }
 
   // Kept for compatibility: returns the provider the policy would use, or null.
@@ -148,12 +148,12 @@ export class MissionService {
   checkPermissionPolicy(provider) {
     if (this.config.security?.allowAgentPermissionBypass === true) return;
     const c = provider.config ?? {};
-    if (provider.id === 'claude-code' && CLAUDE_BYPASS_MODES.has(c.permissionMode)) throw new BootstrapError('UNAUTHORIZED', `Claude Code permissionMode "${c.permissionMode}" disables its permission checks; refused (global security.allowAgentPermissionBypass is false)`);
-    if (provider.id === 'codex' && CODEX_BYPASS_SANDBOXES.has(c.sandbox)) throw new BootstrapError('UNAUTHORIZED', `Codex sandbox "${c.sandbox}" disables sandboxing; refused (global security.allowAgentPermissionBypass is false)`);
+    if (provider.id === 'claude-code' && CLAUDE_BYPASS_MODES.has(c.permissionMode)) throw new KelvyronError('UNAUTHORIZED', `Claude Code permissionMode "${c.permissionMode}" disables its permission checks; refused (global security.allowAgentPermissionBypass is false)`);
+    if (provider.id === 'codex' && CODEX_BYPASS_SANDBOXES.has(c.sandbox)) throw new KelvyronError('UNAUTHORIZED', `Codex sandbox "${c.sandbox}" disables sandboxing; refused (global security.allowAgentPermissionBypass is false)`);
   }
 
   create(task, { provider, context, cwd, isolation, kind = 'implementation', readOnly = false, parentMissionId = null, resumeSessionId = null, message = null } = {}) {
-    if (!task.acceptanceCriteria?.length) throw new BootstrapError('VALIDATION', 'A mission requires acceptance criteria');
+    if (!task.acceptanceCriteria?.length) throw new KelvyronError('VALIDATION', 'A mission requires acceptance criteria');
     const m = { id: newId('msn'), ownerPid: process.pid, taskId: task.id, kind, readOnly, title: task.title, objective: message ?? task.objective, description: task.description ?? '', acceptanceCriteria: task.acceptanceCriteria,
       files: task.files ?? [], agentRole: task.assignedAgent, provider: provider ?? null, status: 'CREATED', cwd: cwd ?? this.paths.root, isolation: isolation ?? 'none',
       parentMissionId, resumeSessionId, contextId: context?.id ?? null, createdAt: now(), updatedAt: now(), history: [{ at: now(), status: 'CREATED' }] };
@@ -174,9 +174,9 @@ export class MissionService {
   // a time; isolated worktrees have their own path and never wait for each other. Two locks
   // (security/workspace-writer-lock.mjs, acquireWorkspaceLease):
   //   - the per-user lock of audit N-04 (security/workspace-lock.mjs): in process and across the
-  //     user's Bootstrap processes sharing a lock directory;
+  //     user's KELVYRON processes sharing a lock directory;
   //   - the workspace writer lock of Cycle 2.15, stored with the workspace (.git, the worktree git
-  //     dir, or .bootstrap/workspace-lock): across every Bootstrap process whatever its
+  //     dir, or .bootstrap/workspace-lock): across every KELVYRON process whatever its
   //     BOOTSTRAP_HOME or lock directory. Read-only inside mission sandboxes.
   // Bounded wait (resources.workspaceWaitMs), then CONFLICT. Wait, acquire, reap, refusal and
   // conflict are audited (mission.workspace.*).
@@ -190,10 +190,10 @@ export class MissionService {
     // One active mission per task at a time: a retry or a second runner cannot start duplicate work.
     // Atomic across processes (audit N-04): a per-task lock, then the state check.
     const taskLock = tryLockName(`${this.paths.state}\u0000${mission.taskId}`, { missionId: mission.id });
-    if (!taskLock.release) { this.setStatus(mission.id, 'FAILED', { reason: `another mission is active for this task (${taskLock.held?.missionId ?? 'other process'})` }); throw new BootstrapError('CONFLICT', `Another mission (${taskLock.held?.missionId ?? 'other process'}) is active for task ${mission.taskId}`); }
+    if (!taskLock.release) { this.setStatus(mission.id, 'FAILED', { reason: `another mission is active for this task (${taskLock.held?.missionId ?? 'other process'})` }); throw new KelvyronError('CONFLICT', `Another mission (${taskLock.held?.missionId ?? 'other process'}) is active for task ${mission.taskId}`); }
     try {
     const dup = this.state.list('missions', (x) => x.taskId === mission.taskId && x.id !== mission.id && ACTIVE.includes(x.status) && x.status !== 'CREATED');
-    if (dup.length) { this.setStatus(mission.id, 'FAILED', { reason: `another mission is active for this task (${dup[0].id})` }); throw new BootstrapError('CONFLICT', `Mission ${dup[0].id} is already ${dup[0].status} for task ${mission.taskId}`); }
+    if (dup.length) { this.setStatus(mission.id, 'FAILED', { reason: `another mission is active for this task (${dup[0].id})` }); throw new KelvyronError('CONFLICT', `Mission ${dup[0].id} is already ${dup[0].status} for task ${mission.taskId}`); }
     let provider; let selection;
     try {
       ({ provider, selection } = this.resolveProvider({ task: task ?? this.state.get('tasks', mission.taskId) ?? {}, preferred: preferredProvider ?? mission.provider }));
@@ -204,7 +204,7 @@ export class MissionService {
     }
     if (mission.resumeSessionId && !provider.supports('sessionContinuation')) {
       this.setStatus(mission.id, 'FAILED', { reason: `${provider.id} does not support session continuation` });
-      throw new BootstrapError('PROVIDER', `${provider.id} does not support session continuation`);
+      throw new KelvyronError('PROVIDER', `${provider.id} does not support session continuation`);
     }
     this.setStatus(mission.id, 'VALIDATED', { provider: provider.id, selection, providerVersion: this.health(provider.id).version ?? null });
     try {
@@ -235,7 +235,7 @@ export class MissionService {
     try { chmodSync(dir, 0o700); } catch { /* best effort */ }
     atomicWriteJson(join(dir, 'mission.json'), { ...mission, context: mission.context ? `[${mission.context.length} chars]` : null }, 0o600);
     // Integrity manifest (content hashes, ignored and hidden files included) before the run.
-    // The writer lock file of a non-git workspace is Bootstrap's own and read-only in the sandbox; it
+    // The writer lock file of a non-git workspace is KELVYRON's own and read-only in the sandbox; it
     // is released before the second manifest, so its removal is not a change made by the agent.
     const manifestExclude = [...(realOf(mission.cwd) === realOf(this.paths.root) ? ['.bootstrap/worktrees'] : []), ...(lease?.kind === 'workspace' ? [WRITER_LOCK_FILE, WRITER_LOCK_TRANSIENT] : [])];
     const manifestBefore = takeManifest(mission.cwd, { exclude: manifestExclude });
@@ -302,7 +302,7 @@ export class MissionService {
     };
     atomicWriteJson(join(dir, 'result.json'), { raw: { exitCode: raw.exitCode, error: raw.error, errorInfo, sessionId: raw.sessionId, usage: raw.usage, events: raw.events }, result, verification, selection }, 0o600);
     // Cycle 2.14 (S-3): the provider's per-mission cap (claude --max-budget-usd) is a SOFT cap, checked
-    // by the CLI after a model turn, so the reported cost can exceed it by about one turn. Bootstrap
+    // by the CLI after a model turn, so the reported cost can exceed it by about one turn. KELVYRON
     // marks such a mission BUDGET_EXCEEDED (never COLLECTED, whatever the agent reported) and refuses
     // continuations and further workflow steps after it.
     const budget = budgetCheck(provider, raw);
@@ -321,23 +321,23 @@ export class MissionService {
   // working directory). Requires its own agent.execute authorization like any mission.
   async continue(missionId, message, { actor = 'human', timeoutMs, signal, onEvent } = {}) {
     const prev = this.state.get('missions', missionId);
-    if (!prev) throw new BootstrapError('NOT_FOUND', `Mission ${missionId} not found`);
-    if (ACTIVE.includes(prev.status)) throw new BootstrapError('CONFLICT', `Mission ${missionId} is still ${prev.status}`);
-    if (!prev.sessionId) throw new BootstrapError('VALIDATION', `Mission ${missionId} has no recorded session to continue`);
-    if (!message?.trim()) throw new BootstrapError('USAGE', 'A follow-up message is required');
+    if (!prev) throw new KelvyronError('NOT_FOUND', `Mission ${missionId} not found`);
+    if (ACTIVE.includes(prev.status)) throw new KelvyronError('CONFLICT', `Mission ${missionId} is still ${prev.status}`);
+    if (!prev.sessionId) throw new KelvyronError('VALIDATION', `Mission ${missionId} has no recorded session to continue`);
+    if (!message?.trim()) throw new KelvyronError('USAGE', 'A follow-up message is required');
     const task = this.state.get('tasks', prev.taskId);
     // M3: only a task that is still open can be continued; its earlier validation no longer holds.
-    if (!task) throw new BootstrapError('NOT_FOUND', `Task ${prev.taskId} of mission ${missionId} no longer exists; continuation refused`);
-    if (['COMPLETED', 'CANCELLED', 'ARCHIVED'].includes(task.status)) throw new BootstrapError('CONFLICT', `Task ${task.id} is ${task.status}; a closed task cannot be continued. Create a new task instead.`);
+    if (!task) throw new KelvyronError('NOT_FOUND', `Task ${prev.taskId} of mission ${missionId} no longer exists; continuation refused`);
+    if (['COMPLETED', 'CANCELLED', 'ARCHIVED'].includes(task.status)) throw new KelvyronError('CONFLICT', `Task ${task.id} is ${task.status}; a closed task cannot be continued. Create a new task instead.`);
     // Cycle 2.14 (S-3): no continuation after a budget overrun anywhere in the session chain, nor
     // once the chain's cumulative reported cost has reached the per-mission cap.
     const chain = this.sessionChain(prev);
     const over = chain.find((m) => m.status === 'BUDGET_EXCEEDED');
-    if (over) throw new BootstrapError('CONFLICT', `Mission ${over.id} exceeded its budget (BUDGET_EXCEEDED); continuation refused. Create a new task, or raise the budget and start a new mission.`);
+    if (over) throw new KelvyronError('CONFLICT', `Mission ${over.id} exceeded its budget (BUDGET_EXCEEDED); continuation refused. Create a new task, or raise the budget and start a new mission.`);
     const cap = budgetCap(this.providers.get(prev.provider));
     const spent = chain.reduce((a, m) => a + (Number(m.usage?.costUsdReportedByProvider) || 0), 0);
-    if (cap && spent >= cap) throw new BootstrapError('CONFLICT', `Session chain of mission ${missionId} already reported ${spent.toFixed(4)} USD, at or over the ${cap} USD per-mission cap; continuation refused`);
-    if (!existsSync(prev.cwd)) throw new BootstrapError('CONFLICT', `The working directory of mission ${missionId} no longer exists; continuation refused`);
+    if (cap && spent >= cap) throw new KelvyronError('CONFLICT', `Session chain of mission ${missionId} already reported ${spent.toFixed(4)} USD, at or over the ${cap} USD per-mission cap; continuation refused`);
+    if (!existsSync(prev.cwd)) throw new KelvyronError('CONFLICT', `The working directory of mission ${missionId} no longer exists; continuation refused`);
     if (task.validation) this.state.update('tasks', task.id, (t) => { t.validation = { ...t.validation, stale: true, staleReason: `continued by mission after ${missionId}` }; return t; });
     const m = this.create(task, { provider: prev.provider, cwd: prev.cwd, isolation: prev.isolation, kind: prev.kind, readOnly: prev.readOnly, parentMissionId: prev.id, resumeSessionId: prev.sessionId, message });
     return this.execute(m, { actor, preferredProvider: prev.provider, timeoutMs, signal, task: { ...task, executionPolicy: { ...(task.executionPolicy ?? {}), provider: prev.provider } }, onEvent });
@@ -360,14 +360,14 @@ export class MissionService {
     this.setStatus(mission.id, 'VALIDATED', { provider: provider.id, interactive: true });
     const boundary = await openAgentBoundary({ config: this.config, paths: this.paths, audit: this.audit, guard: this.guard, mission, provider, hostEnv, readOnly: Boolean(mission.readOnly) })
       .catch((e) => { this.setStatus(mission.id, 'FAILED', { reason: e.message.slice(0, 300), errorClass: 'PERMISSION_DENIED' }); throw e; });
-    if (!boundary.sandboxed) { await boundary.close(); this.setStatus(mission.id, 'FAILED', { reason: 'interactive sessions require the agent sandbox', errorClass: 'PERMISSION_DENIED' }); throw new BootstrapError('UNAUTHORIZED', 'Interactive sessions run only inside the agent sandbox'); }
+    if (!boundary.sandboxed) { await boundary.close(); this.setStatus(mission.id, 'FAILED', { reason: 'interactive sessions require the agent sandbox', errorClass: 'PERMISSION_DENIED' }); throw new KelvyronError('UNAUTHORIZED', 'Interactive sessions run only inside the agent sandbox'); }
     let lease = null; let child = null; let supervisor = null; let failure = null;
     const manifestExclude = realOf(mission.cwd) === realOf(this.paths.root) ? ['.bootstrap/worktrees'] : [];
     try {
       lease = mission.readOnly ? null : await this.acquireWorkspace(mission, { signal, timeoutMs: this.config.resources?.workspaceWaitMs ?? 900000 });
       if (lease?.kind === 'workspace') manifestExclude.push(WRITER_LOCK_FILE, WRITER_LOCK_TRANSIENT);
       this.setStatus(mission.id, 'AUTHORIZED', { sandboxed: true, egress: boundary.info?.egress ?? [] });
-      if (signal?.aborted) throw new BootstrapError('CONFLICT', 'cancelled before the session started');
+      if (signal?.aborted) throw new KelvyronError('CONFLICT', 'cancelled before the session started');
       const before = takeManifest(mission.cwd, { exclude: manifestExclude });
       const w = boundary.sandbox.wrap({ command: command.command, args: command.args ?? [], cwd: mission.cwd });
       const { spawn } = await import('node:child_process');
@@ -418,8 +418,8 @@ export class MissionService {
 
   cancel(id, by = 'human') {
     const m = this.state.get('missions', id);
-    if (!m) throw new BootstrapError('NOT_FOUND', `Mission ${id} not found`);
-    if (!ACTIVE.includes(m.status)) throw new BootstrapError('CONFLICT', `Mission ${id} is ${m.status}`);
+    if (!m) throw new KelvyronError('NOT_FOUND', `Mission ${id} not found`);
+    if (!ACTIVE.includes(m.status)) throw new KelvyronError('CONFLICT', `Mission ${id} is ${m.status}`);
     const child = this.children.get(id);
     let signalled = false;
     if (child) { (child.killTree ?? ((s) => child.kill(s)))('SIGTERM'); signalled = true; } else {

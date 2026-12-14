@@ -3,7 +3,7 @@
 // Minimal JSON Schema validator (draft-07 subset) with no external dependencies.
 // Supported: type, required, properties, additionalProperties(false|schema), enum, const,
 // items, minItems, minLength, maxLength, pattern, minimum, maximum, format(date-time), oneOf, $ref (local #/definitions).
-import { BootstrapError } from './errors.mjs';
+import { KelvyronError } from './errors.mjs';
 
 const typeOf = (v) => (v === null ? 'null' : Array.isArray(v) ? 'array' : Number.isInteger(v) ? 'integer' : typeof v);
 
@@ -55,6 +55,6 @@ export function validate(schema, value, path = '$', root = schema, errors = []) 
 
 export function assertValid(schema, value, label = 'value') {
   const errors = validate(schema, value);
-  if (errors.length) throw new BootstrapError('VALIDATION', `Invalid ${label}`, { errors });
+  if (errors.length) throw new KelvyronError('VALIDATION', `Invalid ${label}`, { errors });
   return value;
 }

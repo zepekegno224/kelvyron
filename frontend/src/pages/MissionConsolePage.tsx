@@ -180,7 +180,7 @@ export function MissionConsolePage() {
         )}
         {error && <p role="alert" className="mt-3 text-[13px] text-danger">{error}</p>}
         {result && <div className="mt-3"><ActionOutcome result={result} /></div>}
-        <p className="mt-3 text-xs text-faint">A running agent is not interrupted: when it needs a decision from you, it stops and asks, and its question is answered on its task's page. Also in a terminal: <Mono>bootstrap mission continue {missionId} "message"</Mono>, <Mono>bootstrap mission cancel {missionId}</Mono>.</p>
+        <p className="mt-3 text-xs text-faint">A running agent is not interrupted: when it needs a decision from you, it stops and asks, and its question is answered on its task's page. Also in a terminal: <Mono>kelvyron mission continue {missionId} "message"</Mono>, <Mono>kelvyron mission cancel {missionId}</Mono>.</p>
       </Card>
     </div>
   );

@@ -84,7 +84,7 @@ const AGENT_STATUS = { CREATED: 'INACTIVE', REGISTERED: 'INACTIVE', DISABLED: 'I
 function status(rt, capabilities = CAPABILITIES) {
   const project = rt.state.getSingleton('project');
   const warnings = [...(rt.configWarnings ?? []).map(String)];
-  if (!project) warnings.push('Workspace not initialized: run "bootstrap init".');
+  if (!project) warnings.push('Workspace not initialized: run "kelvyron init".');
   warnings.push(capabilities.approvalDecisions
     ? 'The bearer token is read-only. Approval decisions and mission actions need a signed-in human web session, and every decision a passkey confirmation.'
     : capabilities.approverDaemonRequired
@@ -232,14 +232,14 @@ function runView(rt, all, run, autonomy = () => []) {
   const done = list.filter((t) => t.status === 'COMPLETED' || t.status === 'CANCELLED').length;
   return {
     id: run.id, workflowId: run.workflowId, name: def?.name ?? run.workflowId, projectId: rt.paths.projectId,
-    // What the person asked for ("bootstrap plan OBJECTIVE"); the definition's description when none was given.
+    // What the person asked for ("kelvyron plan OBJECTIVE"); the definition's description when none was given.
     objective: typeof run.objective === 'string' && run.objective.trim() ? homeless(run.objective.slice(0, 2000)) : null,
     status: runStatus(run, list), progress: list.length ? done / list.length : 0,
     currentStage: stages.find((s) => s.status !== 'COMPLETED' && s.status !== 'CANCELLED')?.key ?? null, stages,
     validation: list.filter((t) => t.validation?.status && t.validation.status !== 'UNKNOWN').map((t) => ({ rule: `task ${t.id}`, status: ['PASS', 'FAIL', 'SKIP'].includes(t.validation.status) ? t.validation.status : 'UNKNOWN' })),
     blockers: list.filter((t) => t.status === 'BLOCKED' && !/depend/i.test(String(t.blockedReason ?? ''))).map((t) => `${t.id}: ${t.blockedReason ?? 'blocked'}`),
     startedAt: iso(run.startedAt), updatedAt: run.updatedAt ?? run.startedAt ?? '',
-    // A chain the autopilot runs in this server right now; null otherwise (a CLI "bootstrap run
+    // A chain the autopilot runs in this server right now; null otherwise (a CLI "kelvyron run
     // --workflow" is not seen here).
     chain: (() => { try { return rt.workflowChain?.(run.id) ?? null; } catch { return null; } })(),
     // The persisted autopilot of the run (null: never set) with what the run has spent so far.
@@ -289,7 +289,7 @@ function agentView(contracts, all, a) {
 }
 
 // Provider status comes only from what is already known: configuration presence (environment
-// variable set or not, never its value) and the result persisted by the last "bootstrap provider
+// variable set or not, never its value) and the result persisted by the last "kelvyron provider
 // check". The API never runs a health check, a network probe or a provider binary.
 function providers(rt) {
   const persisted = Object.fromEntries(rt.state.list('providers').map((p) => [p.id, p]));
@@ -308,9 +308,9 @@ function providers(rt) {
   } catch { /* ledger unreadable: no history shown */ }
   const history = (id) => ({ checkedAt: null, lastSuccessAt: runs[id]?.lastSuccessAt ?? null, lastFailureAt: runs[id]?.lastFailureAt ?? null });
   const lastCheck = (h, id) => {
-    if (h?.at) return `Status from the last "bootstrap provider check" at ${h.at}.`;
+    if (h?.at) return `Status from the last "kelvyron provider check" at ${h.at}.`;
     const ok = runs[id]?.lastSuccessAt;
-    return ok ? `Not checked yet: run "bootstrap provider check" in a terminal. Its last recorded call succeeded at ${ok}.` : 'Not checked yet: run "bootstrap provider check" in a terminal.';
+    return ok ? `Not checked yet: run "kelvyron provider check" in a terminal. Its last recorded call succeeded at ${ok}.` : 'Not checked yet: run "kelvyron provider check" in a terminal.';
   };
   const out = [];
   for (const [id, p] of rt.aiProviders) {
@@ -368,23 +368,23 @@ function securityReport(rt, web = null) {
   const configured = remote ? daemon.ok : isApproverConfigured(rt.env);
   add('approval-identity', 'Approver passphrase', 'approvals', configured ? 'PASS' : 'FAIL',
     remote ? (daemon.ok ? 'held by the separate approval daemon (reachable, key matches the pinned public key)' : `approval daemon unavailable: ${String(daemon.error).slice(0, 200)}; approvals fail closed`)
-      : configured ? 'configured (secret not exposed)' : 'not configured: run "bootstrap approval passphrase" in a terminal');
+      : configured ? 'configured (secret not exposed)' : 'not configured: run "kelvyron approval passphrase" in a terminal');
   const integ = rt.state.verifyIntegrity();
   const bad = integ.filter((r) => r.status !== 'PASS');
   add('state-integrity', 'State integrity', 'state', bad.length ? 'FAIL' : 'PASS', bad.length ? `invalid collections: ${bad.map((r) => r.collection).join(', ')}` : `${integ.length} collection(s) valid`);
   for (const [id, name, area] of [['sandbox', 'Agent sandbox', 'isolation'], ['egress-proxy', 'Egress proxy', 'network'], ['filesystem-isolation', 'Filesystem isolation', 'isolation'], ['env-allowlist', 'Environment allowlist', 'isolation'], ['workspace-manifest', 'Workspace manifest', 'workspace'], ['approval-broker', 'Sandbox approval broker', 'approvals']]) {
-    add(id, name, area, 'UNKNOWN', 'Not verified by the read-only API. Run "bootstrap doctor" in a terminal.');
+    add(id, name, area, 'UNKNOWN', 'Not verified by the read-only API. Run "kelvyron doctor" in a terminal.');
   }
   const webInfo = web?.report() ?? null;
   if (webInfo?.approverDaemonRequired) add('web-approval-channel', 'Web approval channel', 'approvals', 'SKIP', 'Read-only: web decisions and provider key changes need the separate approver identity (security.approver.mode = "daemon"); in-process web decisions are off by default (security.web.allowInProcessDecisions). Decide on the CLI meanwhile.');
   else if (!webInfo || !webInfo.decisions) add('web-approval-channel', 'Web approval channel', 'approvals', 'SKIP', 'Disabled: approval decisions are only accepted on the trusted CLI channel.');
-  else if (!webInfo.credentials) add('web-approval-channel', 'Web approval channel', 'approvals', 'SKIP', 'Enabled, but no passkey is enrolled, so no web decision can be confirmed ("bootstrap web enroll").');
+  else if (!webInfo.credentials) add('web-approval-channel', 'Web approval channel', 'approvals', 'SKIP', 'Enabled, but no passkey is enrolled, so no web decision can be confirmed ("kelvyron web enroll").');
   else add('web-approval-channel', 'Web approval channel', 'approvals', 'PASS', `Enabled: a human session plus a passkey assertion with user verification per decision, bound to the approval (${webInfo.credentials} passkey(s), verified ${webInfo.mode === 'daemon' ? 'by the approval daemon' : 'in this process'}).`);
   return {
     capabilities: caps, knownVulnerabilities: [],
     residualRisks: [
       'The API token file is readable by any process running as the same OS user.',
-      'Provider status reflects the last "bootstrap provider check", not a live probe.',
+      'Provider status reflects the last "kelvyron provider check", not a live probe.',
       'Isolation capabilities are reported UNKNOWN until verified on the CLI.',
       'Web sessions live in server memory; the session cookie is not marked Secure on plain http://localhost.',
       ...(webInfo?.mode === 'in-process' ? ['In-process mode: the passkey store is a file of this OS user; a same-user process could add a key. The approver daemon mode keeps passkeys under a separate identity.'] : []),
@@ -546,7 +546,7 @@ function knowledgeView(e, runOf) {
     history: (Array.isArray(e.history) ? e.history : []).slice(-20).map((h) => ({ at: h.at, event: String(h.event ?? ''), by: String(h.by ?? '').slice(0, 200), version: h.version ?? null })) };
 }
 
-// The audit chain check of "bootstrap audit verify", with what it covers.
+// The audit chain check of "kelvyron audit verify", with what it covers.
 function auditIntegrity(rt) {
   const v = rt.audit.verify();
   const last = rt.audit.read({ limit: 1 })[0] ?? null;
@@ -684,7 +684,7 @@ function attention(rt) {
   pending.sort((x, y) => cmp([str0(x.requestedAt), str0(x.id)], [str0(y.requestedAt), str0(y.id)]));
   const failed = securityReport(rt).capabilities.filter((c) => c.status === 'FAIL');
   // Work waiting for a person besides approvals (failed tasks, reviews, paused autopilots, stalled
-  // executions, old approvals) and the automatic retries Bootstrap scheduled, with each run's spend.
+  // executions, old approvals) and the automatic retries KELVYRON scheduled, with each run's spend.
   const tasks = rt.tasks.list();
   const work = attentionItems(rt, { tasks });
   const idsOf = new Map();
@@ -1193,7 +1193,7 @@ export function createApiServer({ root: served = null, env = process.env, token,
   const allowed = new Set(['localhost', '127.0.0.1', '[::1]', ...allowedHosts.map((h) => String(h).toLowerCase())]);
   let inFlight = 0;
   const codec = createCursorCodec();
-  // Without a project of its own ("bootstrap serve --no-project"), the server still needs a place
+  // Without a project of its own ("kelvyron serve --no-project"), the server still needs a place
   // for what belongs to it and not to a project: the global configuration (read through a runtime)
   // and the audit of sign-ins. That is <BOOTSTRAP_HOME>/server, which holds no task and is never
   // listed as a project (it has no registry entry). Every other request names its project.
@@ -1288,7 +1288,7 @@ export function createApiServer({ root: served = null, env = process.env, token,
         return fail(res, 500, e?.code && /^[A-Z_]+$/.test(e.code) ? e.code : 'ERROR', safeMessage(e, env), close);
       });
     }
-    if (!web && /^\/approvals\/[^/]+\/decision$/.test(path) && tokenOk) return fail(res, 403, 'DECISIONS_DISABLED', 'Web approval decisions are disabled on this server; decide in your own terminal: bootstrap approval grant ID.', { Connection: 'close' });
+    if (!web && /^\/approvals\/[^/]+\/decision$/.test(path) && tokenOk) return fail(res, 403, 'DECISIONS_DISABLED', 'Web approval decisions are disabled on this server; decide in your own terminal: kelvyron approval grant ID.', { Connection: 'close' });
     // Reads: the bearer token or a signed-in human session cookie.
     const session = tokenOk ? null : web?.readSession(req) ?? null;
     if (!tokenOk && !session) return fail(res, 401, 'UNAUTHORIZED', 'A valid bearer token or a signed-in session is required.', { 'WWW-Authenticate': 'Bearer realm="bootstrap"' });

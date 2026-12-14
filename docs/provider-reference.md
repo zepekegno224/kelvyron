@@ -54,7 +54,7 @@ Governance does not change: the mission needs its `agent.execute` approval on `t
 
 ## Agent execution providers (`runtime/adapters/agent-providers`)
 
-Claude Code and Codex are agent CLIs, distinct from the Anthropic and OpenAI API providers above. They use the login the CLI already has (claude.ai or Console login, ChatGPT login, or an API key known to the CLI); Bootstrap never needs an API key to drive them.
+Claude Code and Codex are agent CLIs, distinct from the Anthropic and OpenAI API providers above. They use the login the CLI already has (claude.ai or Console login, ChatGPT login, or an API key known to the CLI); KELVYRON never needs an API key to drive them.
 
 ### Shared contract (`base.mjs`)
 
@@ -62,16 +62,16 @@ Every provider implements `detect()`, `authStatus()`, `capabilities()`, `execute
 
 `nonInteractiveExecution`, `interactiveExecution`, `structuredEvents`, `structuredResult`, `sessionTracking`, `sessionContinuation`, `cancellation`, `usageReporting`, `costReporting`, `nativePermissions`, `bootstrapGuardHook`, `readOnlyMode`, `worktreeIsolation`, `authDetection`, `sdk`.
 
-`bootstrap provider show <id>` prints the table for one provider.
+`kelvyron provider show <id>` prints the table for one provider.
 
 | Capability | claude-code | codex |
 |---|---|---|
 | Non-interactive run | `claude -p --output-format stream-json --verbose` (prompt on stdin) | `codex exec --json -o <file> -` (prompt on stdin) |
-| Interactive run | `bootstrap mission interactive TASK --provider claude-code` | same with `--provider codex` |
+| Interactive run | `kelvyron mission interactive TASK --provider claude-code` | same with `--provider codex` |
 | Events, parsed live | stream-json: init, assistant text and tool_use, tool_result, rate limit, result | JSONL: thread.started, item.* (command_execution, file_change, agent_message, mcp_tool_call), turn.completed, turn.failed, error |
 | Session continuation | `--resume <session_id>` | `codex exec resume <thread_id>` with `-c sandbox_mode=...` |
 | Native permissions | `--permission-mode` (default acceptEdits; plan for read-only) | `--sandbox` (default workspace-write; read-only for reviews) |
-| Bootstrap guard hook | PreToolUse hook injected with `--settings` (verified live) | not injected; Codex sandbox plus post-run verification |
+| KELVYRON guard hook | PreToolUse hook injected with `--settings` (verified live) | not injected; Codex sandbox plus post-run verification |
 | Usage | tokens, turns, CLI-reported cost (an estimate on a subscription) | tokens; no cost |
 | Authentication check | `claude auth status --json` (only method and plan are kept) | `codex login status` |
 | SDK | not used (not installed); the CLI protocol is used | not used (not installed) |
@@ -117,4 +117,4 @@ Claude Code implements, Codex reviews in read-only mode, and the tech lead's con
 
 `providers.agents.custom.<id> = { command, commandArgs, args, versionArgs, capabilities }`: result block on stdout; only declared capabilities are reported as supported.
 
-Missions require the agent to print a `BOOTSTRAP_RESULT_BEGIN ... BOOTSTRAP_RESULT_END` JSON block. Bootstrap compares git status before and after the run, flags unclaimed, out-of-scope and read-only violations, and runs the task's validation.
+Missions require the agent to print a `BOOTSTRAP_RESULT_BEGIN ... BOOTSTRAP_RESULT_END` JSON block. KELVYRON compares git status before and after the run, flags unclaimed, out-of-scope and read-only violations, and runs the task's validation.

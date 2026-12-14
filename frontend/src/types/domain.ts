@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
-// Domain types for the Bootstrap Runtime, aligned with schemas/*.schema.json in the repository.
+// Domain types for the KELVYRON Runtime, aligned with schemas/*.schema.json in the repository.
 // These are read models for display. The frontend never computes orchestration decisions.
 
 export type OperatingMode = 'GENERIC_MODE' | 'PROJECT_MODE' | 'STARTUP_MODE' | 'CUSTOM_MODE';
@@ -369,12 +369,12 @@ export interface WorkflowRun {
   blockers: string[];
   startedAt: string | null;
   updatedAt: string;
-  /** What the person asked for (bootstrap plan "objective"); null from an older runtime. */
+  /** What the person asked for (kelvyron plan "objective"); null from an older runtime. */
   objective?: string | null;
   /**
    * A chain started from the web ("Run the workflow", or resumed after a web approval) still running
    * in the server: each finished task starts the ready ones after it. Null when none (a chain run
-   * with "bootstrap run --workflow" in a terminal is not reported).
+   * with "kelvyron run --workflow" in a terminal is not reported).
    */
   chain?: WorkflowChain | null;
   /** The run's autopilot, persisted (null: never set, the run is started by hand). */
@@ -477,7 +477,7 @@ export interface Provider {
   selectionPolicy: string | null;
   activeMissions: number | null;
   limitations: string[];
-  /** When "bootstrap provider check" last ran for it; null when never checked. */
+  /** When "kelvyron provider check" last ran for it; null when never checked. */
   checkedAt: string | null;
   /** Last recorded call (AI call or agent mission) that succeeded or failed. History, not a live probe. */
   lastSuccessAt: string | null;
@@ -569,7 +569,7 @@ export interface Page<T> {
 
 export const ATTENTION_KINDS = ['stalled', 'question', 'failed', 'paused', 'stale-approval', 'review', 'retry-scheduled'] as const;
 export type AttentionKind = (typeof ATTENTION_KINDS)[number];
-/** Work waiting for a person besides approvals, or a retry Bootstrap scheduled (needsYou false). */
+/** Work waiting for a person besides approvals, or a retry KELVYRON scheduled (needsYou false). */
 export interface AttentionWorkItem {
   kind: AttentionKind;
   needsYou: boolean;
@@ -706,7 +706,7 @@ export interface UsageTotals {
   inputTokens: number | null; outputTokens: number | null; cacheReadTokens: number | null; cacheWriteTokens: number | null;
   /** Cost the provider itself reported (USD). */
   reportedCostUsd: number | null; reportedCostCalls: number;
-  /** Bootstrap's estimate from reported tokens and configured pricing (USD). */
+  /** KELVYRON's estimate from reported tokens and configured pricing (USD). */
   estimatedCostUsd: number | null; estimatedCostCalls: number;
 }
 export interface UsageGroup extends UsageTotals { key: string | null; label: string }
@@ -777,7 +777,7 @@ export interface AuditEntry {
   signed: boolean;
 }
 
-/** GET /audit/integrity: the chain check of "bootstrap audit verify". */
+/** GET /audit/integrity: the chain check of "kelvyron audit verify". */
 export interface AuditIntegrity {
   valid: boolean;
   entries: number;

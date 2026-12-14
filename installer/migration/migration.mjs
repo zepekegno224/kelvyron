@@ -13,7 +13,7 @@ import { existsSync, readFileSync, readdirSync, copyFileSync, mkdirSync, lstatSy
 import { join, dirname } from 'node:path';
 import { atomicWrite, atomicWriteJson, readJson, readWorkspaceText, readWorkspaceJson, confinedPath, confinedWrite, confinedUnlink, safeName } from '../../runtime/core/util/fs.mjs';
 import { now, idempotencyKey } from '../../runtime/core/util/ids.mjs';
-import { BootstrapError } from '../../runtime/core/util/errors.mjs';
+import { KelvyronError } from '../../runtime/core/util/errors.mjs';
 import { CONFIG_VERSION, isCurrentConfigVersion, loadConfig, readRegularFile } from '../../runtime/core/config/config.mjs';
 import { lstatSync as lstatPath } from 'node:fs';
 const isLinkPath = (p) => { try { return lstatPath(p).isSymbolicLink(); } catch { return false; } };
@@ -39,7 +39,7 @@ export function detectVersion(root) {
   { let t; try { t = readWorkspaceText(join(root, 'CLAUDE.md')); } catch { t = undefined; }
     if (t !== undefined && /orchestrat/i.test(t)) ev.push('CLAUDE.md mentions the orchestrator'); }
   if (ev.length) return { version: '2.0', layout: 'B', evidence: ev };
-  return { version: 'none', evidence: ['no previous Bootstrap installation found'] };
+  return { version: 'none', evidence: ['no previous KELVYRON installation found'] };
 }
 
 export function planMigration(root) {
@@ -64,7 +64,7 @@ export function planMigration(root) {
     plan.steps.push({ kind: 'init', description: 'initialize the state (.bootstrap/) next to the existing Markdown orchestrator files; v2 files are preserved untouched' });
     const agentsDir = join(root, '.claude', 'agents');
     if (existsSync(agentsDir)) plan.steps.push({ kind: 'note', description: `${readdirSync(agentsDir).length} existing Claude subagent file(s) are left as is; map them to custom agent contracts in .bootstrap/agents/ if needed` });
-    plan.warnings.push('Markdown plans are not parsed into tasks automatically; re-plan with "bootstrap plan" or create tasks explicitly');
+    plan.warnings.push('Markdown plans are not parsed into tasks automatically; re-plan with "kelvyron plan" or create tasks explicitly');
   }
   return plan;
 }
@@ -85,7 +85,7 @@ function mapConfig(cfg) {
 }
 
 export function applyMigration(rt, plan, { actor = 'human' } = {}) {
-  if (!plan.compatible) throw new BootstrapError('CONFLICT', 'Migration plan is not compatible; nothing applied');
+  if (!plan.compatible) throw new KelvyronError('CONFLICT', 'Migration plan is not compatible; nothing applied');
   if (!plan.steps.length) return { status: 'NOTHING_TO_DO' };
   rt.guard.authorize({ action: 'migration.apply', target: `workspace:${rt.root}` }, actor);
   const backupId = `migration-${now().replace(/[:.]/g, '-')}`;
@@ -111,7 +111,7 @@ export function applyMigration(rt, plan, { actor = 'human' } = {}) {
       }
       results.push({ step: step.kind, result: 'APPLIED', imported: created.filter((t) => !t.duplicate).length });
     }
-    if (step.kind === 'init') results.push({ step: step.kind, result: rt.orchestrator.project() ? 'ALREADY_DONE' : 'REQUIRES_INIT', note: 'run "bootstrap init" to create the state' });
+    if (step.kind === 'init') results.push({ step: step.kind, result: rt.orchestrator.project() ? 'ALREADY_DONE' : 'REQUIRES_INIT', note: 'run "kelvyron init" to create the state' });
     if (step.kind === 'note') results.push({ step: step.kind, result: 'SKIP' });
   }
   const validation = [];
@@ -119,7 +119,7 @@ export function applyMigration(rt, plan, { actor = 'human' } = {}) {
   for (const r of rt.state.verifyIntegrity()) validation.push({ check: `state ${r.collection}`, result: r.status });
   const status = validation.some((v) => v.result === 'FAIL') ? 'FAILED_VALIDATION' : 'COMPLETED';
   const reportFile = join(rt.paths.reports, `${backupId}.md`);
-  atomicWrite(reportFile, [`# Migration report ${backupId}`, '', `Detected: ${plan.detectedVersion} (layout ${plan.layout})`, `Status: ${status}`, '', '## Steps', ...results.map((r) => `- ${r.step}: ${r.result}${r.imported != null ? ` (${r.imported} imported)` : ''}${r.note ? ` - ${r.note}` : ''}`), '', '## Validation', ...validation.map((v) => `- ${v.result} ${v.check}${v.detail ? `: ${v.detail}` : ''}`), '', '## Warnings', ...(plan.warnings.length ? plan.warnings.map((w) => `- ${w}`) : ['- none']), '', `Rollback: bootstrap update --rollback ${backupId}`, ''].join('\n'));
+  atomicWrite(reportFile, [`# Migration report ${backupId}`, '', `Detected: ${plan.detectedVersion} (layout ${plan.layout})`, `Status: ${status}`, '', '## Steps', ...results.map((r) => `- ${r.step}: ${r.result}${r.imported != null ? ` (${r.imported} imported)` : ''}${r.note ? ` - ${r.note}` : ''}`), '', '## Validation', ...validation.map((v) => `- ${v.result} ${v.check}${v.detail ? `: ${v.detail}` : ''}`), '', '## Warnings', ...(plan.warnings.length ? plan.warnings.map((w) => `- ${w}`) : ['- none']), '', `Rollback: kelvyron update --rollback ${backupId}`, ''].join('\n'));
   rt.audit.record('migration.applied', { backupId, status }, actor);
   return { status, backupId, results, validation, reportFile };
 }
@@ -136,12 +136,12 @@ export function rollbackMigration(rt, backupId, { actor = 'human', writeFile = c
   const meta = readJson(join(bdir, 'backup.json'));
   const files = Array.isArray(meta?.files) ? meta.files : [];
   const bad = files.filter((f) => !MIGRATION_FILES.includes(f));
-  if (bad.length) throw new BootstrapError('VALIDATION', `backup ${backupId} names files outside the migration set: ${bad.map((f) => JSON.stringify(f)).join(', ')}; nothing restored`);
+  if (bad.length) throw new KelvyronError('VALIDATION', `backup ${backupId} names files outside the migration set: ${bad.map((f) => JSON.stringify(f)).join(', ')}; nothing restored`);
   safeName(meta?.stateCheckpoint);
-  if (!rt.state.listCheckpoints().some((c) => c.id === meta.stateCheckpoint)) throw new BootstrapError('NOT_FOUND', `state checkpoint ${meta.stateCheckpoint} of backup ${backupId} does not exist; nothing restored`);
+  if (!rt.state.listCheckpoints().some((c) => c.id === meta.stateCheckpoint)) throw new KelvyronError('NOT_FOUND', `state checkpoint ${meta.stateCheckpoint} of backup ${backupId} does not exist; nothing restored`);
   const contents = files.map((f) => {
     const text = readWorkspaceText(confinedPath(bdir, f));
-    if (text === undefined) throw new BootstrapError('NOT_FOUND', `backup file ${f} is missing in ${backupId}; nothing restored`);
+    if (text === undefined) throw new KelvyronError('NOT_FOUND', `backup file ${f} is missing in ${backupId}; nothing restored`);
     return [f, text];
   });
   // Every destination must be a regular file or absent, checked before anything changes (audit
@@ -149,7 +149,7 @@ export function rollbackMigration(rt, backupId, { actor = 'human', writeFile = c
   const previous = contents.map(([f]) => {
     const target = confinedPath(rt.root, f);
     let st; try { st = lstatSync(target); } catch { return [f, undefined]; }
-    if (!st.isFile()) throw new BootstrapError('VALIDATION', `${f} exists and is not a regular file; nothing restored`);
+    if (!st.isFile()) throw new KelvyronError('VALIDATION', `${f} exists and is not a regular file; nothing restored`);
     return [f, readWorkspaceText(target)];
   });
   rt.guard.authorize({ action: 'migration.apply', target: `workspace:${rt.root}:rollback:${backupId}` }, actor);
@@ -173,7 +173,7 @@ export function rollbackMigration(rt, backupId, { actor = 'human', writeFile = c
     const outcome = revertFailed.length || !stateReverted
       ? `was NOT fully reverted (files not restored: ${revertFailed.join(', ') || 'none'}; state restored: ${stateReverted ? 'yes' : 'no'})`
       : 'was reverted';
-    throw new BootstrapError(e.code ?? 'ERROR', `rollback of ${backupId} failed and ${outcome}: ${e.message}`);
+    throw new KelvyronError(e.code ?? 'ERROR', `rollback of ${backupId} failed and ${outcome}: ${e.message}`);
   }
   rt.audit.record('migration.rolledback', { backupId, files }, actor);
   return { backup: backupId, restoredFiles: files, stateCheckpoint: meta.stateCheckpoint };

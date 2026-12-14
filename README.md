@@ -1,8 +1,8 @@
-# KELVYRON (Bootstrap Orchestrator)
+# KELVYRON
 
 A provider-neutral orchestration and governance runtime for AI models, coding agents, software projects, business operations and startup creation.
 
-Bootstrap is the orchestrator. AI providers (Anthropic, OpenAI, Gemini, xAI, Ollama) supply intelligence, agent execution providers (Claude Code, Codex, any configured CLI agent) carry out missions, and every protected action goes through one deterministic Execution Guard backed by human approvals.
+KELVYRON is the orchestrator. AI providers (Anthropic, OpenAI, Gemini, xAI, Ollama) supply intelligence, agent execution providers (Claude Code, Codex, any configured CLI agent) carry out missions, and every protected action goes through one deterministic Execution Guard backed by human approvals.
 
 Status of every capability, with its verification result, is in [docs/implementation-status.md](docs/implementation-status.md).
 
@@ -17,7 +17,7 @@ Status of every capability, with its verification result, is in [docs/implementa
 ## Install
 
 ```bash
-node scripts/install.mjs     # checks, builds the web UI, installs the "bootstrap" command (also available as "kelvyron") and the web UI service
+node scripts/install.mjs     # checks, builds the web UI, installs the "kelvyron" command (the former name "bootstrap" still works) and the web UI service
 node scripts/install.mjs --check   # diagnose only
 ```
 
@@ -26,32 +26,32 @@ Details in [docs/installation.md](docs/installation.md).
 ## Quick start (CLI_FIRST)
 
 ```bash
-npm link                      # exposes the "bootstrap" and "kelvyron" commands (or use: node runtime/cli/index.mjs)
+npm link                      # exposes the "kelvyron" command and its former name "bootstrap" (or use: node runtime/cli/index.mjs)
 cd my-workspace
-bootstrap init                # read-only detection, then creates .bootstrap/ only
-bootstrap discover            # classify the workspace, detect the stack, verify capabilities
-bootstrap provider check      # which AI and agent providers actually work here
-bootstrap plan "Launch a SaaS for agricultural producers"
-bootstrap run --workflow      # executes ready tasks; protected steps wait for approval
-bootstrap approval list       # pending human decisions
-bootstrap approval grant APPROVAL_ID   # in your own interactive terminal
-bootstrap status
-bootstrap report startup
-bootstrap serve               # read-only local HTTP API for the web frontend (127.0.0.1, bearer token)
+kelvyron init                # read-only detection, then creates .bootstrap/ only
+kelvyron discover            # classify the workspace, detect the stack, verify capabilities
+kelvyron provider check      # which AI and agent providers actually work here
+kelvyron plan "Launch a SaaS for agricultural producers"
+kelvyron run --workflow      # executes ready tasks; protected steps wait for approval
+kelvyron approval list       # pending human decisions
+kelvyron approval grant APPROVAL_ID   # in your own interactive terminal
+kelvyron status
+kelvyron report startup
+kelvyron serve               # read-only local HTTP API for the web frontend (127.0.0.1, bearer token)
 ```
 
-`bootstrap init --mode startup` works in an empty directory: STARTUP_MODE does not need a repository.
+`kelvyron init --mode startup` works in an empty directory: STARTUP_MODE does not need a repository.
 
 ## Working from Claude Code or Codex (AGENT_FIRST)
 
 ```bash
-bootstrap install --mode preview --claude-code --codex --git-hooks   # read-only plan
-bootstrap approval request install.apply workspace:$PWD --reason "integrations"
-bootstrap approval grant APPROVAL_ID                                 # human, interactive
-bootstrap install --mode install --claude-code --codex
+kelvyron install --mode preview --claude-code --codex --git-hooks   # read-only plan
+kelvyron approval request install.apply workspace:$PWD --reason "integrations"
+kelvyron approval grant APPROVAL_ID                                 # human, interactive
+kelvyron install --mode install --claude-code --codex
 ```
 
-This adds a skill, a PreToolUse guard hook (merged into `.claude/settings.json`), and marked blocks in `CLAUDE.md` and `AGENTS.md`. Existing content is preserved, backed up and recorded in a manifest for uninstall. Inside the agent, the skill directs it to `bootstrap status`, `bootstrap task start`, `bootstrap task submit` and `bootstrap approval request`. Both interaction modes use the same runtime and state.
+This adds a skill, a PreToolUse guard hook (merged into `.claude/settings.json`), and marked blocks in `CLAUDE.md` and `AGENTS.md`. Existing content is preserved, backed up and recorded in a manifest for uninstall. Inside the agent, the skill directs it to `kelvyron status`, `kelvyron task start`, `kelvyron task submit` and `kelvyron approval request`. Both interaction modes use the same runtime and state.
 
 ## Layout
 

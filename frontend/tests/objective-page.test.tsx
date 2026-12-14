@@ -40,20 +40,20 @@ describe('journey and next step (pure)', () => {
     expect(phases.find((p) => p.key === 'plan')!.state).toBe('you');
     expect(phases.find((p) => p.key === 'work')!).toMatchObject({ state: 'waiting', total: 0 });
     const next = nextStep(early, phases, earlyTasks, [pendingPlan]);
-    expect(next).toMatchObject({ kind: 'decide', title: 'Approve the plan', command: 'bootstrap approval grant apr-od-early' });
+    expect(next).toMatchObject({ kind: 'decide', title: 'Approve the plan', command: 'kelvyron approval grant apr-od-early' });
     expect(next.approval?.id).toBe('apr-od-early');
   });
 
   it('then a review, a failure, a paused autopilot, and the end', () => {
     const review = withStatus(odTasks, 'task-od-w-segments', 'REVIEW');
-    expect(nextStep(od, journey(od, review, demoApprovals), review, demoApprovals)).toMatchObject({ kind: 'review', command: 'bootstrap task review task-od-w-segments --accept|--reject' });
+    expect(nextStep(od, journey(od, review, demoApprovals), review, demoApprovals)).toMatchObject({ kind: 'review', command: 'kelvyron task review task-od-w-segments --accept|--reject' });
     const failed = withStatus(odTasks, 'task-od-w-competitors', 'FAILED');
     const f = nextStep(od, journey(od, failed, demoApprovals), failed, demoApprovals);
-    expect(f).toMatchObject({ kind: 'failed', title: '"Compare five competitors" failed', command: 'bootstrap task retry task-od-w-competitors' });
+    expect(f).toMatchObject({ kind: 'failed', title: '"Compare five competitors" failed', command: 'kelvyron task retry task-od-w-competitors' });
     expect(journey(od, failed, demoApprovals).find((p) => p.key === 'work')!.state).toBe('failed');
     const idle = odTasks.map((t) => (t.status === 'RUNNING' ? { ...t, status: 'READY' as const } : t));
     const paused = { ...od, autopilot: { ...od.autopilot!, enabled: false, pausedReason: 'Budget reached: $3.' } };
-    expect(nextStep(paused, journey(paused, idle, demoApprovals), idle, demoApprovals)).toMatchObject({ kind: 'paused', detail: 'Budget reached: $3.', command: 'bootstrap autopilot on run-od-0003' });
+    expect(nextStep(paused, journey(paused, idle, demoApprovals), idle, demoApprovals)).toMatchObject({ kind: 'paused', detail: 'Budget reached: $3.', command: 'kelvyron autopilot on run-od-0003' });
     const off = { ...od, autopilot: { ...od.autopilot!, enabled: false, pausedReason: null } };
     expect(nextStep(off, journey(off, idle, demoApprovals), idle, demoApprovals).kind).toBe('start');
     const done = odTasks.map((t) => ({ ...t, status: 'COMPLETED' as const }));
@@ -76,7 +76,7 @@ describe('journey and next step (pure)', () => {
     const phases = journey(v2, tasks, [pending]);
     expect(phases.map((p) => [p.key, p.title, p.state])).toEqual([['understand', 'Understand', 'done'], ['plan', 'Plan and tasks', 'you'], ['work', 'Work', 'waiting'], ['accept', 'Acceptance', 'waiting']]);
     expect(phases[1].tasks.map((t) => t.type)).toEqual(['planning', 'breakdown', 'gate']);
-    expect(nextStep(v2, phases, tasks, [pending])).toMatchObject({ kind: 'decide', title: 'Approve the plan and its tasks', command: 'bootstrap approval grant apr-od-v2' });
+    expect(nextStep(v2, phases, tasks, [pending])).toMatchObject({ kind: 'decide', title: 'Approve the plan and its tasks', command: 'kelvyron approval grant apr-od-v2' });
   });
 
   it('another workflow reads as its own stages', () => {
@@ -153,7 +153,7 @@ describe('Objective pages (demo data)', () => {
     // The plan is laid out: its Markdown title is a heading.
     await waitFor(() => expect(within(within(now).getByTestId('objective-deliverable')).getByRole('heading', { name: 'Plan' })).toBeInTheDocument());
     expect(within(now).getByTestId('approval-decision')).toBeInTheDocument();
-    expect(now.textContent).toContain('bootstrap approval grant apr-od-early');
+    expect(now.textContent).toContain('kelvyron approval grant apr-od-early');
     expect(screen.getAllByTestId('phase').map((p) => p.dataset.state)).toEqual(['done', 'you', 'waiting', 'waiting', 'waiting']);
     expect(screen.getByText(/The tasks are created when you approve the task list/)).toBeInTheDocument();
   });

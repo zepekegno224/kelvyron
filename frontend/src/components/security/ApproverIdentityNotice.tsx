@@ -26,7 +26,7 @@ export function ApproverIdentityNotice({ auth, what }: { auth: WebAuthState | nu
           </ol>
         </>
       )}
-      <p className="text-xs text-faint">Meanwhile decide in your terminal: <Mono>bootstrap approval grant ID</Mono> or <Mono>bootstrap approval reject ID --reason TEXT</Mono>. Details: docs/security.md, "Separate approver identity".</p>
+      <p className="text-xs text-faint">Meanwhile decide in your terminal: <Mono>kelvyron approval grant ID</Mono> or <Mono>kelvyron approval reject ID --reason TEXT</Mono>. Details: docs/security.md, "Separate approver identity".</p>
     </section>
   );
 }

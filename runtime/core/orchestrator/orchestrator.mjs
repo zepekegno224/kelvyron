@@ -5,7 +5,7 @@
 // recommend; the Orchestrator decides what is allowed.
 import { join } from 'node:path';
 import { existsSync, writeFileSync, mkdirSync, chmodSync, realpathSync, lstatSync } from 'node:fs';
-import { BootstrapError } from '../util/errors.mjs';
+import { KelvyronError } from '../util/errors.mjs';
 import { now, newId } from '../util/ids.mjs';
 import { atomicWriteJson, readJson } from '../util/fs.mjs';
 import { discover } from '../../discovery/discovery-engine.mjs';
@@ -44,17 +44,17 @@ const PROVIDER_RE = /^provider unavailable/i;
 // real directory owned by this user (never a symbolic link an agent could have planted), the
 // task id is a plain name, and the target does not exist yet. Returns the canonical path.
 function safeWorktreePath(root, taskId) {
-  if (!/^[A-Za-z0-9_.-]+$/.test(taskId) || taskId.startsWith('.')) throw new BootstrapError('INVALID_INPUT', `invalid task id for a worktree: ${taskId}`);
+  if (!/^[A-Za-z0-9_.-]+$/.test(taskId) || taskId.startsWith('.')) throw new KelvyronError('INVALID_INPUT', `invalid task id for a worktree: ${taskId}`);
   const base = realpathSync(root);
   let cur = base;
   for (const part of ['.bootstrap', 'worktrees']) {
     cur = join(cur, part);
     if (!existsSync(cur)) mkdirSync(cur, { mode: 0o700 });
     const st = lstatSync(cur);
-    if (!st.isDirectory() || st.isSymbolicLink() || st.uid !== process.getuid()) throw new BootstrapError('UNAUTHORIZED', `${cur} is not a real directory owned by this user (possible symbolic link planted in the workspace); worktree refused`);
+    if (!st.isDirectory() || st.isSymbolicLink() || st.uid !== process.getuid()) throw new KelvyronError('UNAUTHORIZED', `${cur} is not a real directory owned by this user (possible symbolic link planted in the workspace); worktree refused`);
   }
   const target = join(cur, taskId);
-  if (existsSync(target) || (() => { try { lstatSync(target); return true; } catch { return false; } })()) throw new BootstrapError('CONFLICT', `${target} already exists; worktree refused`);
+  if (existsSync(target) || (() => { try { lstatSync(target); return true; } catch { return false; } })()) throw new KelvyronError('CONFLICT', `${target} already exists; worktree refused`);
   return target;
 }
 
@@ -65,7 +65,7 @@ export class Orchestrator {
   project() { return this.rt.state.getSingleton('project'); }
   requireProject() {
     const p = this.project();
-    if (!p) throw new BootstrapError('NOT_FOUND', 'Bootstrap is not initialized in this directory. Run "bootstrap init".');
+    if (!p) throw new KelvyronError('NOT_FOUND', 'KELVYRON is not initialized in this directory. Run "kelvyron init".');
     return p;
   }
   profile() { return this.rt.state.getSingleton('profile'); }
@@ -76,7 +76,7 @@ export class Orchestrator {
     if (existing) return { project: existing, created: false };
     const quick = await discover(rt.root, { git: rt.git, probeTools: false, maxFiles: 2000 });
     const chosen = mode ?? (quick.classification.types.includes('EMPTY_WORKSPACE') ? 'GENERIC_MODE' : quick.recommendedMode);
-    if (!['GENERIC_MODE', 'PROJECT_MODE', 'STARTUP_MODE', 'CUSTOM_MODE'].includes(chosen)) throw new BootstrapError('VALIDATION', `Unknown mode ${chosen}`);
+    if (!['GENERIC_MODE', 'PROJECT_MODE', 'STARTUP_MODE', 'CUSTOM_MODE'].includes(chosen)) throw new KelvyronError('VALIDATION', `Unknown mode ${chosen}`);
     mkdirSync(rt.paths.base, { recursive: true });
     if (rt.paths.layout === 'protected') markProtectedBase(rt.paths);
     // Created now, so it is mounted read-only in every main-workspace mission (audit N-10).
@@ -84,15 +84,15 @@ export class Orchestrator {
     // anything else (a link, a file) is refused.
     { const wt = join(rt.paths.base, 'worktrees');
       try { mkdirSync(wt, { mode: 0o700 }); } catch (e) { if (e.code !== 'EEXIST') throw e; }
-      if (!lstatSync(wt).isDirectory()) throw new BootstrapError('INTEGRITY', `${wt} is not a directory`); }
+      if (!lstatSync(wt).isDirectory()) throw new KelvyronError('INTEGRITY', `${wt} is not a directory`); }
     if (!existsSync(join(rt.paths.base, '.gitignore'))) writeFileSync(join(rt.paths.base, '.gitignore'), 'locks/\nlogs/\nmissions/\nbackups/\ncheckpoints/\nworktrees/\n');
     // The storage backend chosen now is pinned in the project config so it never changes silently.
     const storage = { backend: rt.config.storage?.resolved ?? 'file' };
     // Trust is never inferred from the files present (audit C41-02). Only a config file that this
-    // init creates is trusted automatically (its content is Bootstrap's own). A file that already
+    // init creates is trusted automatically (its content is KELVYRON's own). A file that already
     // existed (for example shipped by a cloned repository) keeps its current trust state: trusted
     // only if a human trusted exactly these bytes before; otherwise it stays untrusted until
-    // "bootstrap config trust" (passphrase). "init --yes" does not change this.
+    // "kelvyron config trust" (passphrase). "init --yes" does not change this.
     let initWarning = null;
     const once = readProjectConfigOnce(rt.root, rt.env);
     if (once.missing) {
@@ -103,7 +103,7 @@ export class Orchestrator {
       if (wasTrusted && c && (!c.mode || !c.storage?.backend)) {
         writeTrustedProjectConfig(rt.root, rt.env, { ...c, mode: c.mode ?? chosen, storage: { ...c.storage, backend: c.storage?.backend ?? storage.backend } });
       }
-      if (!wasTrusted) initWarning = `The existing ${rt.paths.config} is not trusted: commands and executable settings in it are ignored. Review it, then run "bootstrap config trust" yourself.`;
+      if (!wasTrusted) initWarning = `The existing ${rt.paths.config} is not trusted: commands and executable settings in it are ignored. Review it, then run "kelvyron config trust" yourself.`;
     }
     if (initWarning) rt.audit.record('config.untrusted_at_init', { file: rt.paths.config, digest: fileDigest(rt.paths.config) }, 'system');
     rt.config.mode = chosen;
@@ -115,9 +115,9 @@ export class Orchestrator {
 
   setMode(mode, actor = 'human') {
     this.requireProject();
-    if (!['GENERIC_MODE', 'PROJECT_MODE', 'STARTUP_MODE', 'CUSTOM_MODE'].includes(mode)) throw new BootstrapError('VALIDATION', `Unknown mode ${mode}`);
+    if (!['GENERIC_MODE', 'PROJECT_MODE', 'STARTUP_MODE', 'CUSTOM_MODE'].includes(mode)) throw new KelvyronError('VALIDATION', `Unknown mode ${mode}`);
     const once = readProjectConfigOnce(this.rt.root, this.rt.env);
-    if (once.unreadable || (!once.missing && !once.cfg)) throw new BootstrapError('INTEGRITY', `${this.rt.paths.config} is unreadable or not valid JSON; fix it by hand`);
+    if (once.unreadable || (!once.missing && !once.cfg)) throw new KelvyronError('INTEGRITY', `${this.rt.paths.config} is unreadable or not valid JSON; fix it by hand`);
     const cfg = once.cfg ?? { configVersion: CONFIG_VERSION };
     if (once.trusted) writeTrustedProjectConfig(this.rt.root, this.rt.env, { ...cfg, mode });
     else atomicWriteJson(this.rt.paths.config, { ...cfg, mode });
@@ -156,7 +156,7 @@ export class Orchestrator {
   }
 
   async plan(objective, { workflowId, actor = 'human', inputs = {}, autopilot } = {}) {
-    if (!objective || !String(objective).trim()) throw new BootstrapError('VALIDATION', 'An objective is required');
+    if (!objective || !String(objective).trim()) throw new KelvyronError('VALIDATION', 'An objective is required');
     this.requireProject();
     const profile = this.profile() ?? await this.discover({ probeTools: false, checkProviders: false });
     const wf = workflowId ?? this.chooseWorkflow(profile);
@@ -234,7 +234,7 @@ export class Orchestrator {
       return out(false, 'RUNNING', `Already running${since}${msn ? ` (mission ${msn.id})` : exe ? ` (execution ${exe.id})` : ''}. Follow it below; it cannot be started twice.`, { executionId: exe?.id ?? t.lease?.executionId ?? null, missionId: msn?.id ?? exe?.missionId ?? null });
     }
     if (t.status === 'COMPLETED' || t.status === 'CANCELLED') return out(false, 'FINISHED', `The task is ${t.status.toLowerCase()}; there is nothing to start.`);
-    if (t.status === 'REVIEW') return out(false, 'REVIEW', 'The result waits for a human review; it is not started again.', { command: `bootstrap task review ${t.id} --accept|--reject` });
+    if (t.status === 'REVIEW') return out(false, 'REVIEW', 'The result waits for a human review; it is not started again.', { command: `kelvyron task review ${t.id} --accept|--reject` });
     if (t.status === 'DRAFT') return out(false, 'DRAFT', 'The task is a draft: it must be made ready first.');
     const unmet = (t.dependencies ?? []).filter((d) => byId.get(d)?.status !== 'COMPLETED');
     if (unmet.length) {
@@ -246,23 +246,23 @@ export class Orchestrator {
       const max = t.retryPolicy?.maxRetries ?? 0;
       if (t.attempts > max) return out(false, 'RETRIES_EXHAUSTED', `The task failed and its retry budget is used up (${t.attempts} attempts, ${max} retries allowed).`);
       const last = t.history?.at(-1)?.reason;
-      return out(true, 'RETRY', `The last attempt failed${last ? ` (${String(last).slice(0, 200)})` : ''}. Starting again returns it to READY (attempt ${t.attempts + 1} of ${max + 1}).`, { action: 'retry', command: `bootstrap task retry ${t.id}` });
+      return out(true, 'RETRY', `The last attempt failed${last ? ` (${String(last).slice(0, 200)})` : ''}. Starting again returns it to READY (attempt ${t.attempts + 1} of ${max + 1}).`, { action: 'retry', command: `kelvyron task retry ${t.id}` });
     }
     if (t.status === 'BLOCKED') {
       const m = APPROVAL_RE.exec(blockedReason);
       if (m) {
         const a = (approvals ?? rt.approvals.list()).find((x) => x.id === m[1]);
-        if (!a || a.status === 'PENDING') return out(false, 'APPROVAL_PENDING', a ? `Waiting for a human decision on approval ${a.id} (${a.action} on ${a.target}).` : `Waiting for approval ${m[1]}, which is not found in the runtime.`, { approvalId: m[1], command: `bootstrap approval grant ${m[1]}` });
+        if (!a || a.status === 'PENDING') return out(false, 'APPROVAL_PENDING', a ? `Waiting for a human decision on approval ${a.id} (${a.action} on ${a.target}).` : `Waiting for approval ${m[1]}, which is not found in the runtime.`, { approvalId: m[1], command: `kelvyron approval grant ${m[1]}` });
         return out(true, 'APPROVAL_DECIDED', a.status === 'APPROVED' ? `Approval ${a.id} was granted; starting uses it.` : `Approval ${a.id} was ${String(a.status).toLowerCase()}; starting asks for a new approval.`, { approvalId: a.id });
       }
-      if (t.intervention?.kind === 'question' && t.question && !t.question.answeredAt) return out(false, 'QUESTION', `The agent asked a question and waits for your answer: ${String(t.question.text).slice(0, 400)}`, { missionId: t.question.missionId ?? null, command: `bootstrap task answer ${t.id} --text ANSWER` });
-      if (PROVIDER_RE.test(blockedReason)) return out(true, 'PROVIDER_UNAVAILABLE', `The last attempt found no usable provider: ${blockedReason.replace(PROVIDER_RE, '').replace(/^:\s*/, '').slice(0, 400)}. Starting checks the providers again.`, { command: 'bootstrap provider check' });
-      if (blockedReason && blockedReason !== 'dependencies') return out(false, 'BLOCKED', `Blocked: ${blockedReason.slice(0, 400)}.`, { command: `bootstrap task unblock ${t.id}` });
+      if (t.intervention?.kind === 'question' && t.question && !t.question.answeredAt) return out(false, 'QUESTION', `The agent asked a question and waits for your answer: ${String(t.question.text).slice(0, 400)}`, { missionId: t.question.missionId ?? null, command: `kelvyron task answer ${t.id} --text ANSWER` });
+      if (PROVIDER_RE.test(blockedReason)) return out(true, 'PROVIDER_UNAVAILABLE', `The last attempt found no usable provider: ${blockedReason.replace(PROVIDER_RE, '').replace(/^:\s*/, '').slice(0, 400)}. Starting checks the providers again.`, { command: 'kelvyron provider check' });
+      if (blockedReason && blockedReason !== 'dependencies') return out(false, 'BLOCKED', `Blocked: ${blockedReason.slice(0, 400)}.`, { command: `kelvyron task unblock ${t.id}` });
     }
-    if (executor === 'agent' && rt.config.interaction === 'AGENT_FIRST') return out(false, 'AGENT_FIRST', 'AGENT_FIRST mode: the agent session claims this task, it is not started from here.', { command: `bootstrap task start ${t.id}` });
+    if (executor === 'agent' && rt.config.interaction === 'AGENT_FIRST') return out(false, 'AGENT_FIRST', 'AGENT_FIRST mode: the agent session claims this task, it is not started from here.', { command: `kelvyron task start ${t.id}` });
     if (t.assignedAgent && !rt.agents.inScope(t.assignedAgent, t.type)) return out(false, 'AGENT_SCOPE', `Agent ${t.assignedAgent} is not scoped for task type ${t.type}.`);
-    if (via === 'web' && !WEB_EXECUTORS.has(executor)) return out(false, 'CLI_ONLY', `${executor} tasks are started from the CLI.`, { command: `bootstrap run ${t.id}` });
-    if (t.status === 'BLOCKED') return out(false, 'BLOCKED', 'Blocked without a recorded reason, although every dependency is complete.', { command: `bootstrap task unblock ${t.id}` });
+    if (via === 'web' && !WEB_EXECUTORS.has(executor)) return out(false, 'CLI_ONLY', `${executor} tasks are started from the CLI.`, { command: `kelvyron run ${t.id}` });
+    if (t.status === 'BLOCKED') return out(false, 'BLOCKED', 'Blocked without a recorded reason, although every dependency is complete.', { command: `kelvyron task unblock ${t.id}` });
     return out(true, 'READY', null);
   }
 
@@ -273,12 +273,12 @@ export class Orchestrator {
     // Cycle 2.17: a task blocked because no provider was usable is re-checked when it is started
     // again (a provider may have been configured or logged in since); it blocks again if not.
     if (task.status === 'BLOCKED' && PROVIDER_RE.test(task.blockedReason ?? '')) { rt.tasks.unblock(taskId, actor); task = rt.tasks.get(taskId); }
-    if (task.status !== 'READY') throw new BootstrapError('CONFLICT', `Task ${taskId} is ${task.status}${task.blockedReason ? ` (${task.blockedReason})` : ''}; only READY tasks can run`, { startability: this.startability(task) });
+    if (task.status !== 'READY') throw new KelvyronError('CONFLICT', `Task ${taskId} is ${task.status}${task.blockedReason ? ` (${task.blockedReason})` : ''}; only READY tasks can run`, { startability: this.startability(task) });
     const executor = this.executorFor(task);
     if (executor === 'agent' && rt.config.interaction === 'AGENT_FIRST') {
-      return { taskId, status: 'READY', note: 'AGENT_FIRST: claim this task in the agent session with "bootstrap task start"' };
+      return { taskId, status: 'READY', note: 'AGENT_FIRST: claim this task in the agent session with "kelvyron task start"' };
     }
-    if (task.assignedAgent && !rt.agents.inScope(task.assignedAgent, task.type)) throw new BootstrapError('UNAUTHORIZED', `Agent ${task.assignedAgent} is not scoped for task type ${task.type}`);
+    if (task.assignedAgent && !rt.agents.inScope(task.assignedAgent, task.type)) throw new KelvyronError('UNAUTHORIZED', `Agent ${task.assignedAgent} is not scoped for task type ${task.type}`);
     const executionId = newId('exe');
     task = rt.tasks.claim(taskId, { by: actor, executionId });
     if (task.assignedAgent) rt.agents.assign(task.assignedAgent, taskId, task.type);
@@ -354,12 +354,12 @@ export class Orchestrator {
     const rt = this.rt;
     // Plain text: terminal control sequences removed, values that look like secrets redacted.
     const text = typeof answer === 'string' ? redactString(terminalText(answer)).trim() : '';
-    if (!text) throw new BootstrapError('USAGE', 'An answer is required');
-    if (text.length > 4000) throw new BootstrapError('VALIDATION', 'The answer is longer than 4000 characters');
+    if (!text) throw new KelvyronError('USAGE', 'An answer is required');
+    if (text.length > 4000) throw new KelvyronError('VALIDATION', 'The answer is longer than 4000 characters');
     let task = rt.tasks.get(taskId);
     const q = task.question;
     if (task.status !== 'BLOCKED' || task.intervention?.kind !== 'question' || !q || q.answeredAt || task.intervention.missionId !== q.missionId) {
-      throw new BootstrapError('CONFLICT', `Task ${taskId} is not waiting for an answer`);
+      throw new KelvyronError('CONFLICT', `Task ${taskId} is not waiting for an answer`);
     }
     // Checked, not consumed: the continuing mission uses the approval. Without one, the request is
     // created and nothing else changes (the task keeps waiting for its answer).
@@ -447,7 +447,7 @@ export class Orchestrator {
     const sensitive = out.verification?.sensitiveConfigChanges ?? null;
     if (sensitive?.length && result.status !== 'FAIL') {
       rt.audit.record('task.sensitive_changes', { id: task.id, files: sensitive.slice(0, 50) }, actor);
-      return { taskId: task.id, status: 'REVIEW', validation: result.status, sensitiveConfigChanges: sensitive, note: `executable configuration changed (${sensitive.slice(0, 5).join(', ')}${sensitive.length > 5 ? ', ...' : ''}): requires human review: bootstrap task review <id> --accept|--reject` };
+      return { taskId: task.id, status: 'REVIEW', validation: result.status, sensitiveConfigChanges: sensitive, note: `executable configuration changed (${sensitive.slice(0, 5).join(', ')}${sensitive.length > 5 ? ', ...' : ''}): requires human review: kelvyron task review <id> --accept|--reject` };
     }
     if (result.status === 'PASS' && !fresh.executionPolicy?.humanReview) {
       rt.tasks.transition(task.id, 'COMPLETED', { by: actor, reason: 'validation PASS' });
@@ -465,7 +465,7 @@ export class Orchestrator {
       rt.tasks.transition(task.id, verdict.accept ? 'COMPLETED' : 'FAILED', { by: actor, reason: `agents review ${verdict.accept ? 'accepted' : 'rejected'}: ${verdict.note}` });
       return { taskId: task.id, status: verdict.accept ? 'COMPLETED' : 'FAILED', validation: verdict.accept ? 'PASS' : 'FAIL', reviewedBy: 'agents' };
     }
-    return { taskId: task.id, status: 'REVIEW', validation: result.status, note: 'requires human review: bootstrap task review <id> --accept|--reject' };
+    return { taskId: task.id, status: 'REVIEW', validation: result.status, note: 'requires human review: kelvyron task review <id> --accept|--reject' };
   }
 
   // Phase 8 entry points (autonomy.mjs).
@@ -972,7 +972,7 @@ export class Orchestrator {
       const wt = safeWorktreePath(rt.root, task.id);
       rt.git.addWorktree(wt, `bootstrap/${task.id}`, actor);
       // The created worktree must be exactly where it was planned (no link followed on the way).
-      if (realpathSync(wt) !== wt) throw new BootstrapError('UNAUTHORIZED', `worktree ${wt} resolved elsewhere; refused`);
+      if (realpathSync(wt) !== wt) throw new KelvyronError('UNAUTHORIZED', `worktree ${wt} resolved elsewhere; refused`);
       cwd = wt; isolation = 'worktree';
     }
     const ctx = this.buildContext(task);
@@ -1022,8 +1022,8 @@ export class Orchestrator {
   async submitResult(taskId, result, { by = 'agent-session' } = {}) {
     const rt = this.rt;
     const task = rt.tasks.get(taskId);
-    if (task.status !== 'RUNNING') throw new BootstrapError('CONFLICT', `Task ${taskId} is ${task.status}; start it with "bootstrap task start" first`);
-    if (!result || typeof result !== 'object') throw new BootstrapError('VALIDATION', 'Result must be a JSON object with summary and criteria');
+    if (task.status !== 'RUNNING') throw new KelvyronError('CONFLICT', `Task ${taskId} is ${task.status}; start it with "kelvyron task start" first`);
+    if (!result || typeof result !== 'object') throw new KelvyronError('VALIDATION', 'Result must be a JSON object with summary and criteria');
     const baseline = new Set(task.lease?.baseline ?? []);
     const observed = task.lease?.baseline ? rt.git.changedFiles().filter((f) => !baseline.has(f) && !f.startsWith('.bootstrap/')) : null;
     const outOfScope = outOfScopeOf(observed, task.files, { root: rt.root });
@@ -1040,7 +1040,7 @@ export class Orchestrator {
     const rt = this.rt;
     rt.approvals.assertTrusted(approver);
     const task = rt.tasks.get(taskId);
-    if (task.status !== 'REVIEW' && !(exception && task.status === 'FAILED')) throw new BootstrapError('CONFLICT', `Task ${taskId} is ${task.status}, not REVIEW`);
+    if (task.status !== 'REVIEW' && !(exception && task.status === 'FAILED')) throw new KelvyronError('CONFLICT', `Task ${taskId} is ${task.status}, not REVIEW`);
     if (exception) {
       if (task.status === 'FAILED') rt.tasks.transition(taskId, 'READY', { by: approver.name, reason: 'human exception' });
       rt.tasks.setValidation(taskId, { humanException: { by: approver.name, reason: note, at: now() } });
@@ -1050,7 +1050,7 @@ export class Orchestrator {
     } else if (accept) {
       const results = [...(task.validation.results ?? []), { target: `task:${taskId}`, method: 'human', executionStatus: 'EXECUTED', result: 'PASS', evidence: { reviewer: approver.name, note }, timestamp: now(), validator: approver.name, limitations: [] }];
       const blocking = results.filter((r) => r.mandatory !== false && r.result === 'FAIL');
-      if (blocking.length) throw new BootstrapError('VALIDATION', `Mandatory checks failed (${blocking.map((r) => r.method).join(', ')}); use --exception with a reason to accept a documented exception`);
+      if (blocking.length) throw new KelvyronError('VALIDATION', `Mandatory checks failed (${blocking.map((r) => r.method).join(', ')}); use --exception with a reason to accept a documented exception`);
       rt.tasks.setValidation(taskId, { status: 'PASS', results, reviewedBy: approver.name });
       rt.tasks.transition(taskId, 'COMPLETED', { by: approver.name, reason: `human review accepted${note ? `: ${note}` : ''}` });
     } else {

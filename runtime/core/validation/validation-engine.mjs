@@ -25,7 +25,7 @@ const METHODS = {
 
   // Output must report each acceptance criterion with met=true and non-empty evidence. Self-reported
   // success without evidence is not accepted.
-  // Cycle 2.14 (R-1): with independentGate set (the task's declared test command, run by Bootstrap
+  // Cycle 2.14 (R-1): with independentGate set (the task's declared test command, run by KELVYRON
   // in the validation sandbox before this check), a criterion the agent reported unmet while that
   // command PASSED is not a hard FAIL: the agent may simply have been unable to run it. The result
   // is UNKNOWN (human review), never PASS. A FAILED test command fails the task on its own.
@@ -43,7 +43,7 @@ const METHODS = {
     const independent = gate ? { gateId: independentGate, result: gate.result } : null;
     const result = unmet.length ? (gate?.result === 'PASS' ? 'UNKNOWN' : 'FAIL') : missing.length || noEvidence.length ? 'UNKNOWN' : 'PASS';
     return record(target, 'acceptance', true, result, { missing, unmet, noEvidence, evaluated: criteria.length, verification: 'AGENT_REPORTED', ...(independent ? { independentTest: independent } : {}) },
-      ['criteria evaluation is reported by the executor (AGENT_REPORTED) and checked for completeness and evidence; criteria Bootstrap can check itself are verified by separate checks (method files)']);
+      ['criteria evaluation is reported by the executor (AGENT_REPORTED) and checked for completeness and evidence; criteria KELVYRON can check itself are verified by separate checks (method files)']);
   },
 
   // Quality gates, detected test commands and any custom command are WORKSPACE_DERIVED_EXECUTION:
@@ -66,7 +66,7 @@ const METHODS = {
     return record(target, 'files', true, missing.length ? 'FAIL' : 'PASS', missing.length ? { missing } : { present: paths });
   },
 
-  // A criterion "<path> contains "<text>"": Bootstrap reads the file itself. Only a regular file
+  // A criterion "<path> contains "<text>"": KELVYRON reads the file itself. Only a regular file
   // inside the workspace is read (no link followed, no "..", at most 2 MB); the result says whether
   // the text was found, never what the file holds.
   contains(target, { path: p, text, root = '.' }) {

@@ -67,7 +67,7 @@ export function DecisionsPage() {
     <>
       <PageIntro>
         What was decided and what the runtime has learned, with who stated it and whether a person verified it. Approving a plan records a decision here.
-        Add an entry with <code className="font-mono text-xs">bootstrap knowledge add KIND "statement"</code> and verify one with <code className="font-mono text-xs">bootstrap knowledge verify ID</code>.
+        Add an entry with <code className="font-mono text-xs">kelvyron knowledge add KIND "statement"</code> and verify one with <code className="font-mono text-xs">kelvyron knowledge verify ID</code>.
       </PageIntro>
       <Card bodyClassName="">
         <Toolbar>

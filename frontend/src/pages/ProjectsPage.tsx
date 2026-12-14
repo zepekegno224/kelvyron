@@ -45,7 +45,7 @@ export function ProjectsPage() {
 
   return (
     <>
-      <PageIntro>Workspaces registered with the runtime, with their discovery classification and operating mode. The other pages show one project at a time, each at its own address: switch from the header, or open a project here (in a new tab to see two at once). Register new projects with <Mono>bootstrap init</Mono>.</PageIntro>
+      <PageIntro>Workspaces registered with the runtime, with their discovery classification and operating mode. The other pages show one project at a time, each at its own address: switch from the header, or open a project here (in a new tab to see two at once). Register new projects with <Mono>kelvyron init</Mono>.</PageIntro>
       <div>
         <Card bodyClassName="">
           <Toolbar>

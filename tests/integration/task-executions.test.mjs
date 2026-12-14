@@ -250,7 +250,7 @@ test('startability: dependencies, approvals, review, retries, AGENT_FIRST and CL
     const g = await rt.orchestrator.runTask(gate.id);
     assert.equal(g.status, 'BLOCKED');
     const ap = rt.orchestrator.startability(gate.id);
-    assert.equal(ap.code, 'APPROVAL_PENDING'); assert.match(ap.approvalId, /^apr-/); assert.match(ap.reason, /decision\.approve/); assert.equal(ap.command, `bootstrap approval grant ${ap.approvalId}`);
+    assert.equal(ap.code, 'APPROVAL_PENDING'); assert.match(ap.approvalId, /^apr-/); assert.match(ap.reason, /decision\.approve/); assert.equal(ap.command, `kelvyron approval grant ${ap.approvalId}`);
     // Failed within the retry budget: RETRY; exhausted: RETRIES_EXHAUSTED.
     const f = rt.tasks.create({ title: 'Will fail', objective: 'x', type: 'analysis', acceptanceCriteria: ['x'], retryPolicy: { maxRetries: 0 } });
     rt.tasks.claim(f.id, { by: 't', executionId: 'exe-t-1' });

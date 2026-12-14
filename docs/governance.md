@@ -4,7 +4,7 @@
 
 1. Human owner
 2. Explicit project policies
-3. Bootstrap governance rules
+3. KELVYRON governance rules
 4. Workflow rules
 5. Agent contracts
 6. AI recommendations
@@ -31,8 +31,8 @@ Workflow `gate` steps (for example business idea validation, MVP scope, budget, 
 
 ## Quality gates
 
-Configure in `qualityGates.gates`, for example `[{"id":"tests","method":"command","command":"npm test","mandatory":true}]`. Mandatory gates must PASS before COMPLETED. A human can accept a documented exception with `bootstrap task review ID --exception --note "reason"`; it is recorded in the task and the audit log.
+Configure in `qualityGates.gates`, for example `[{"id":"tests","method":"command","command":"npm test","mandatory":true}]`. Mandatory gates must PASS before COMPLETED. A human can accept a documented exception with `kelvyron task review ID --exception --note "reason"`; it is recorded in the task and the audit log.
 
 ## Audit
 
-`.bootstrap/audit/audit.jsonl` is append-only and hash-chained. `bootstrap audit verify` detects modification of earlier entries. It is tamper-evident, not tamper-proof: someone who can rewrite the whole file can rebuild a valid chain.
+`.bootstrap/audit/audit.jsonl` is append-only and hash-chained. `kelvyron audit verify` detects modification of earlier entries. It is tamper-evident, not tamper-proof: someone who can rewrite the whole file can rebuild a valid chain.

@@ -19,6 +19,6 @@ export const INTERACTION_MODEL: Record<InteractionModel, { label: string; detail
   },
   AGENT_FIRST: {
     label: 'An agent session drives',
-    detail: 'An agent session (Claude Code or Codex) claims tasks through the bootstrap CLI and its guard hook. Because that agent is not confined, starting agent tasks, changing provider keys and granting sensitive, destructive or external approvals are turned off.',
+    detail: 'An agent session (Claude Code or Codex) claims tasks through the kelvyron CLI and its guard hook. Because that agent is not confined, starting agent tasks, changing provider keys and granting sensitive, destructive or external approvals are turned off.',
   },
 };

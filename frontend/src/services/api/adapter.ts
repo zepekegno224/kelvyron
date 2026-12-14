@@ -111,7 +111,7 @@ export interface EventSubscription {
 export type ConnectionState = 'connecting' | 'open' | 'reconnecting' | 'closed' | 'unsupported';
 
 /**
- * Stable boundary between UI components and the Bootstrap Runtime.
+ * Stable boundary between UI components and the KELVYRON Runtime.
  * Components never build requests themselves: they call this interface through hooks.
  * Implementations must not invent backend functionality: missing endpoints throw
  * ApiUnavailableError or OperationUnavailableError, never a fake success.

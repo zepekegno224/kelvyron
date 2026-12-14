@@ -100,7 +100,7 @@ test('A412-02: the real Claude Code guard hook blocks every bypass form in a fre
     for (const c of BYPASS_FORMS) {
       const r = runHook(c);
       assert.equal(r.status, 2, `${JSON.stringify(c)} must be blocked: ${r.stderr}`);
-      assert.match(r.stderr, /Bootstrap guard: .*(SENSITIVE|DESTRUCTIVE|EXTERNAL)/, c);
+      assert.match(r.stderr, /KELVYRON guard: .*(SENSITIVE|DESTRUCTIVE|EXTERNAL)/, c);
     }
     for (const c of BENIGN) { const r = runHook(c); assert.equal(r.status, 0, `${c} must stay allowed: ${r.stderr}`); }
     assert.match(runHook('git -C . push origin main').stderr, /git\.push\) on branch:main/, 'the push target comes from the canonical form');

@@ -10,7 +10,7 @@ import { existsSync, readFileSync, openSync, fstatSync, closeSync, constants as 
 import { createHash } from 'node:crypto';
 import { readJson, atomicWrite, atomicWriteJson, ensureDir } from '../util/fs.mjs';
 import { assertValid } from '../util/schema.mjs';
-import { BootstrapError } from '../util/errors.mjs';
+import { KelvyronError } from '../util/errors.mjs';
 import { globalHome, projectPaths } from '../paths.mjs';
 import { loadSchema } from '../util/schemas.mjs';
 
@@ -49,8 +49,8 @@ export const DEFAULTS = Object.freeze({
   storage: { backend: 'auto' },
   companyOs: { enabled: false, domains: [] },
   qualityGates: { requireAcceptanceCriteria: true },
-  // Autopilot (docs/autopilot.md): new workflow runs advance by themselves while "bootstrap serve"
-  // (or "bootstrap autopilot watch") runs; each run stops at gates, reviews and failures, and is
+  // Autopilot (docs/autopilot.md): new workflow runs advance by themselves while "kelvyron serve"
+  // (or "kelvyron autopilot watch") runs; each run stops at gates, reviews and failures, and is
   // paused when its spend reaches budgetUsd (reported or estimated cost of its calls). Not settable
   // from an untrusted project file (not in UNTRUSTED_ALLOW).
   // retry: passing provider errors (rate limit, timeout, unavailable) of tasks that change nothing
@@ -68,7 +68,7 @@ function deepMerge(base, over) {
 }
 
 // Project config integrity. The workspace config.json is writable by agents, yet some of its keys
-// name commands that Bootstrap later runs OUTSIDE the agent sandbox (quality gates, agent CLI
+// name commands that KELVYRON later runs OUTSIDE the agent sandbox (quality gates, agent CLI
 // commands). The human-trusted digest of the file is stored in the protected project directory;
 // when the file no longer matches it, those executable keys are not applied.
 // An unreadable file has a digest that never matches a trust record (audit A42-04: no crash).
@@ -112,7 +112,7 @@ export function trustProjectConfig(root, env = process.env, expectedDigest = und
   const pp = projectPaths(root, env);
   if (pp.layout !== 'protected') return null;
   const digest = fileDigest(pp.config);
-  if (expectedDigest !== undefined && digest !== expectedDigest) throw new BootstrapError('CONFLICT', 'The project config changed after it was shown for review; nothing was trusted. Run the command again.');
+  if (expectedDigest !== undefined && digest !== expectedDigest) throw new KelvyronError('CONFLICT', 'The project config changed after it was shown for review; nothing was trusted. Run the command again.');
   ensureDir(dirname(pp.configIntegrity));
   atomicWriteJson(pp.configIntegrity, { digest, trustedAt: new Date().toISOString() }, 0o600);
   return digest;
@@ -139,10 +139,10 @@ function stripDestinations(cfg) {
   return removed;
 }
 // Trust levels (audit C41-01):
-//   internal  DEFAULTS above, shipped with Bootstrap.
+//   internal  DEFAULTS above, shipped with KELVYRON.
 //   user      the global config in BOOTSTRAP_HOME, written by the human owner.
 //   trusted   a project file in the protected layout whose digest a human trusted ("config trust",
-//             passphrase) or that "bootstrap init" itself created. Network destinations and
+//             passphrase) or that "kelvyron init" itself created. Network destinations and
 //             security settings are still taken from internal + user only.
 //   untrusted every other project file: protected layout with a changed digest (ignored entirely,
 //             except protectedBranches), and every workspace-layout (legacy) file, which has no trust
@@ -208,11 +208,11 @@ export function loadConfig(root, { env = process.env, overrides = {}, ignoreProj
   if (pp.layout === 'protected' && !once.missing) {
     if (!once.trusted) {
       // Fail closed (audit N-01): an untrusted project file has no effect at all until the human
-      // reviews it and runs "bootstrap config trust" (refused inside agent sessions).
-      if (Object.keys(projectCfg).length) warnings.push('project config changed since a human last trusted it: the whole file is ignored. Review .bootstrap/config.json, then run "bootstrap config trust".');
+      // reviews it and runs "kelvyron config trust" (refused inside agent sessions).
+      if (Object.keys(projectCfg).length) warnings.push('project config changed since a human last trusted it: the whole file is ignored. Review .bootstrap/config.json, then run "kelvyron config trust".');
       // Only settings that can solely add protection survive: protected branches.
       const pb = projectCfg.security?.protectedBranches;
-      if (projectCfg.configVersion && !isCurrentConfigVersion(projectCfg.configVersion)) warnings.push(`project config version ${projectCfg.configVersion} differs from ${CONFIG_VERSION}; it is not applied until migrated ("bootstrap update")`);
+      if (projectCfg.configVersion && !isCurrentConfigVersion(projectCfg.configVersion)) warnings.push(`project config version ${projectCfg.configVersion} differs from ${CONFIG_VERSION}; it is not applied until migrated ("kelvyron update")`);
       projectCfg = Array.isArray(pb) ? { security: { protectedBranches: pb.filter((b) => typeof b === 'string') } } : {};
     }
   }
@@ -220,13 +220,13 @@ export function loadConfig(root, { env = process.env, overrides = {}, ignoreProj
   // Workspace (legacy) layout: no trust record can exist, so only the allowlist applies (C2-01, C41-01).
   if (pp.layout !== 'protected') {
     const { config: kept, dropped } = sanitizeUntrusted(projectCfg);
-    if (dropped.length) warnings.push(`untrusted project config (workspace layout): ${dropped.join(', ')} ignored. Only descriptive settings are read from it; set commands in the global config, or run "bootstrap security relocate" and "bootstrap config trust"`);
+    if (dropped.length) warnings.push(`untrusted project config (workspace layout): ${dropped.join(', ')} ignored. Only descriptive settings are read from it; set commands in the global config, or run "kelvyron security relocate" and "kelvyron config trust"`);
     projectCfg = kept;
   }
   const destinations = stripDestinations(projectCfg);
   if (destinations.length) warnings.push(`project config cannot choose network destinations or credential variables: ${destinations.join(', ')} ignored (set them in the global config)`);
   for (const [label, cfg] of [['global', globalCfg], ['project', projectCfg]]) {
-    if (cfg.configVersion && !isCurrentConfigVersion(cfg.configVersion)) warnings.push(`${label} config version ${cfg.configVersion} differs from ${CONFIG_VERSION}; it is not applied until migrated ("bootstrap update")`);
+    if (cfg.configVersion && !isCurrentConfigVersion(cfg.configVersion)) warnings.push(`${label} config version ${cfg.configVersion} differs from ${CONFIG_VERSION}; it is not applied until migrated ("kelvyron update")`);
   }
   // A project file from another version is not applied (its keys may have other meanings) until migrated.
   if (projectCfg.configVersion && !isCurrentConfigVersion(projectCfg.configVersion)) projectCfg = {};
@@ -258,17 +258,17 @@ export function getPath(obj, path) { return path.split('.').reduce((o, k) => o?.
 // Writes a single key into the project config file, after validating the resulting merged config.
 export function setProjectConfig(root, path, value, { env } = {}) {
   if (path.startsWith('security.') && path !== 'security.protectedBranches') {
-    throw new BootstrapError('UNAUTHORIZED', 'Security settings can only be changed in the global config by the human owner');
+    throw new KelvyronError('UNAUTHORIZED', 'Security settings can only be changed in the global config by the human owner');
   }
   const parts = path.split('.');
   if ((parts[0] === 'providers' && parts[1] === 'ai' && DESTINATION_KEYS.ai.includes(parts[3])) || (parts[0] === 'research' && DESTINATION_KEYS.research.includes(parts[1]))) {
-    throw new BootstrapError('UNAUTHORIZED', `${path} chooses a network destination or a credential variable: set it in the global config (${join(globalHome(env), 'config.json')}), not in the project`);
+    throw new KelvyronError('UNAUTHORIZED', `${path} chooses a network destination or a credential variable: set it in the global config (${join(globalHome(env), 'config.json')}), not in the project`);
   }
   const file = projectPaths(root, env).config;
   // The digest is renewed only if the file was trusted before this change, so a "config set"
   // never launders edits made to the file by someone else.
   const once = readProjectConfigOnce(root, env);
-  if (once.unreadable || (!once.missing && !once.cfg)) throw new BootstrapError('INTEGRITY', `${file} is unreadable or not valid JSON; fix it by hand`);
+  if (once.unreadable || (!once.missing && !once.cfg)) throw new KelvyronError('INTEGRITY', `${file} is unreadable or not valid JSON; fix it by hand`);
   const wasTrusted = once.trusted;
   const cfg = once.cfg ?? { configVersion: CONFIG_VERSION };
   const keys = path.split('.');
@@ -284,7 +284,7 @@ export function setProjectConfig(root, path, value, { env } = {}) {
 
 // Cycle 2.13 (audit A412-05, residual A45-06): "config trust" shows the raw file, but JSON.parse
 // keeps the LAST value of a duplicated key, so a reviewer could read one qualityGates block while
-// another one is what runs. effectiveExecutableSettings parses the bytes the way Bootstrap does and
+// another one is what runs. effectiveExecutableSettings parses the bytes the way KELVYRON does and
 // lists every executable setting that would apply (quality gate commands, and every command, args,
 // env, shell or script value anywhere in the file), and the paths of duplicated keys.
 const EXEC_KEYS = new Set(['command', 'commands', 'cmd', 'args', 'prefixArgs', 'versionArgs', 'env', 'shell', 'script', 'bin', 'executable', 'run']);

@@ -3,7 +3,7 @@
 // Approval Engine: requests, grants, rejections, revocations, expiration, scope matching and history.
 // Grants are only accepted through a trusted channel (an interactive terminal by default). An AI
 // actor can request an approval but can never grant one.
-import { BootstrapError } from '../core/util/errors.mjs';
+import { KelvyronError } from '../core/util/errors.mjs';
 import { createHash } from 'node:crypto';
 import { newId, now, canonical } from '../core/util/ids.mjs';
 import { classify } from './classification.mjs';
@@ -30,7 +30,7 @@ const VAGUE_TARGETS = new Set(['*', 'all', 'any', 'everything', 'go ahead', 'yes
 
 function required(obj, fields) {
   for (const f of fields) {
-    if (typeof obj[f] !== 'string' || !obj[f].trim()) throw new BootstrapError('VALIDATION', `Approval field "${f}" is required and must be specific`);
+    if (typeof obj[f] !== 'string' || !obj[f].trim()) throw new KelvyronError('VALIDATION', `Approval field "${f}" is required and must be specific`);
   }
 }
 
@@ -47,7 +47,7 @@ export class ApprovalEngine {
   request({ action, target, environment = 'local', scope, reason = '', requestedBy = 'system', constraints = {}, context = null }) {
     required({ action, target, environment, scope: scope ?? target }, ['action', 'target', 'environment', 'scope']);
     checkFields({ action, target, environment, scope, reason, requestedBy });
-    if (VAGUE_TARGETS.has(target.trim().toLowerCase())) throw new BootstrapError('VALIDATION', `Target "${target}" is too vague; an approval must name a specific target`);
+    if (VAGUE_TARGETS.has(target.trim().toLowerCase())) throw new KelvyronError('VALIDATION', `Target "${target}" is too vague; an approval must name a specific target`);
     const rec = this.store.mutate((records) => {
       const existing = records.find((r) => r.status === 'PENDING' && r.action === action && r.target === target && r.environment === environment && sameContext(r.context, context));
       if (existing) return existing;
@@ -64,35 +64,35 @@ export class ApprovalEngine {
   }
 
   assertTrusted(approver) {
-    if (!approver || typeof approver.name !== 'string' || !approver.name) throw new BootstrapError('VALIDATION', 'Approver identity is required');
-    if (approver.kind && approver.kind !== 'human') throw new BootstrapError('UNAUTHORIZED', 'Only a human can decide a protected approval');
+    if (!approver || typeof approver.name !== 'string' || !approver.name) throw new KelvyronError('VALIDATION', 'Approver identity is required');
+    if (approver.kind && approver.kind !== 'human') throw new KelvyronError('UNAUTHORIZED', 'Only a human can decide a protected approval');
     if (!this.trustedChannels.includes(approver.channel)) {
-      throw new BootstrapError('UNAUTHORIZED', `Channel "${approver.channel}" is not a trusted approval channel (${this.trustedChannels.join(', ')})`);
+      throw new KelvyronError('UNAUTHORIZED', `Channel "${approver.channel}" is not a trusted approval channel (${this.trustedChannels.join(', ')})`);
     }
   }
 
   grant(id, { approver, expiresInMinutes = 60, maxUses = 1, constraints } = {}) {
     this.assertTrusted(approver);
-    if (!(expiresInMinutes > 0 && expiresInMinutes <= MAX_EXPIRY_MIN)) throw new BootstrapError('VALIDATION', `Expiration must be between 1 and ${MAX_EXPIRY_MIN} minutes`);
-    if (!(Number.isInteger(maxUses) && maxUses >= 1 && maxUses <= 100)) throw new BootstrapError('VALIDATION', 'maxUses must be an integer between 1 and 100');
+    if (!(expiresInMinutes > 0 && expiresInMinutes <= MAX_EXPIRY_MIN)) throw new KelvyronError('VALIDATION', `Expiration must be between 1 and ${MAX_EXPIRY_MIN} minutes`);
+    if (!(Number.isInteger(maxUses) && maxUses >= 1 && maxUses <= 100)) throw new KelvyronError('VALIDATION', 'maxUses must be an integer between 1 and 100');
     let remoteGrant = null;
     if (this.remote) {
       const pending = this.store.get(id);
-      if (pending.status !== 'PENDING') throw new BootstrapError('CONFLICT', `Approval ${id} is ${pending.status}, not PENDING`);
-      if (pending.integrity !== 'VALID') throw new BootstrapError('INTEGRITY', `Approval ${id} failed signature verification`);
+      if (pending.status !== 'PENDING') throw new KelvyronError('CONFLICT', `Approval ${id} is ${pending.status}, not PENDING`);
+      if (pending.integrity !== 'VALID') throw new KelvyronError('INTEGRITY', `Approval ${id} failed signature verification`);
       remoteGrant = this.remote.grant(pending, { expiresInMinutes, maxUses, approverName: approver.name, passphrase: approver.passphrase, webauthn: approver.webauthn });
     }
     const rec = this.store.mutate((records) => {
       const r = records.find((x) => x.id === id);
-      if (!r) throw new BootstrapError('NOT_FOUND', `Approval ${id} not found`);
-      if (r.status !== 'PENDING') throw new BootstrapError('CONFLICT', `Approval ${id} is ${r.status}, not PENDING`);
+      if (!r) throw new KelvyronError('NOT_FOUND', `Approval ${id} not found`);
+      if (r.status !== 'PENDING') throw new KelvyronError('CONFLICT', `Approval ${id} is ${r.status}, not PENDING`);
       Object.assign(r, {
         status: 'APPROVED', approver: { name: approver.name, channel: approver.channel, kind: 'human' },
         decidedAt: now(), expiresAt: new Date(this.clock() + expiresInMinutes * 60000).toISOString(), maxUses, uses: 0,
         constraints: constraints ?? r.constraints,
       });
       if (remoteGrant) {
-        if (!this.remote.verifyGrant({ ...r, daemonGrant: remoteGrant.token })) throw new BootstrapError('CONFLICT', `Approval ${id} changed while the daemon signed it`);
+        if (!this.remote.verifyGrant({ ...r, daemonGrant: remoteGrant.token })) throw new KelvyronError('CONFLICT', `Approval ${id} changed while the daemon signed it`);
         Object.assign(r, { daemonGrant: remoteGrant.token, expiresAt: remoteGrant.payload.expiresAt, maxUses: remoteGrant.payload.maxUses, approver: { ...r.approver, daemonKeyId: remoteGrant.payload.keyId } });
       }
       r.history.push({ at: now(), event: 'APPROVED', by: approver.name, channel: approver.channel });
@@ -118,36 +118,36 @@ export class ApprovalEngine {
   // parent in the daemon makes every child unusable there. The child keeps who approved, through
   // which channel, and the parent; audited approval.derived.
   grantDerived(id, { parentId, runId, by = 'orchestrator', deliberation = null }) {
-    if (typeof runId !== 'string' || !/^run-[A-Za-z0-9-]+$/.test(runId)) throw new BootstrapError('UNAUTHORIZED', 'A derived grant needs the run it belongs to');
+    if (typeof runId !== 'string' || !/^run-[A-Za-z0-9-]+$/.test(runId)) throw new KelvyronError('UNAUTHORIZED', 'A derived grant needs the run it belongs to');
     const parent = this.store.get(parentId);
-    if (parent.integrity !== 'VALID') throw new BootstrapError('INTEGRITY', `Approval ${parentId} failed signature verification`);
+    if (parent.integrity !== 'VALID') throw new KelvyronError('INTEGRITY', `Approval ${parentId} failed signature verification`);
     // The parent must belong to this very run: a decision on one run never covers another.
     const kind = parent.action === 'decision.approve' && parent.target === `gate:${runId}:plan-and-tasks-approval` ? 'gate'
       : parent.action === 'run.autonomy' && parent.target === `run:${runId}` ? 'mandate' : null;
-    if (!kind) throw new BootstrapError('UNAUTHORIZED', 'Only the approval of the plan and its tasks, or the autonomy mandate, of this run can cover its operations');
+    if (!kind) throw new KelvyronError('UNAUTHORIZED', 'Only the approval of the plan and its tasks, or the autonomy mandate, of this run can cover its operations');
     const live = kind === 'gate' ? ['APPROVED', 'CONSUMED'].includes(parent.status) : parent.status === 'APPROVED' && Date.parse(parent.expiresAt) > this.clock();
     if (!live || parent.approver?.kind !== 'human' || parent.approver?.derivedFrom || !this.trustedChannels.includes(parent.approver.channel)) {
-      throw new BootstrapError('UNAUTHORIZED', `Approval ${parentId} was not granted by a human through a trusted channel, or is no longer valid`);
+      throw new KelvyronError('UNAUTHORIZED', `Approval ${parentId} was not granted by a human through a trusted channel, or is no longer valid`);
     }
-    if (this.remote && !this.remote.verifyGrant(parent)) throw new BootstrapError('UNAUTHORIZED', `Approval ${parentId} carries no valid grant of the approval daemon`);
+    if (this.remote && !this.remote.verifyGrant(parent)) throw new KelvyronError('UNAUTHORIZED', `Approval ${parentId} carries no valid grant of the approval daemon`);
     const checkChild = (r) => {
-      if (r.status !== 'PENDING') throw new BootstrapError('CONFLICT', `Approval ${id} is ${r.status}, not PENDING`);
+      if (r.status !== 'PENDING') throw new KelvyronError('CONFLICT', `Approval ${id} is ${r.status}, not PENDING`);
       const rl = DERIVABLE.find((d) => d.action === r.action);
-      if (!rl || r.class !== rl.class || !rl.target(r.target, runId) || (rl.taskBound && !r.context?.taskId)) throw new BootstrapError('UNAUTHORIZED', 'A derived grant only covers agent.execute on one task, ai.invoke.remote for one task, or a decision gate of the run');
-      if (rl.mandateOnly && kind !== 'mandate') throw new BootstrapError('UNAUTHORIZED', 'Only the autonomy mandate lets the agents decide a gate');
-      if (rl.mandateOnly && !(deliberation && typeof deliberation === 'object')) throw new BootstrapError('UNAUTHORIZED', 'A gate decided by the agents needs the record of their deliberation');
+      if (!rl || r.class !== rl.class || !rl.target(r.target, runId) || (rl.taskBound && !r.context?.taskId)) throw new KelvyronError('UNAUTHORIZED', 'A derived grant only covers agent.execute on one task, ai.invoke.remote for one task, or a decision gate of the run');
+      if (rl.mandateOnly && kind !== 'mandate') throw new KelvyronError('UNAUTHORIZED', 'Only the autonomy mandate lets the agents decide a gate');
+      if (rl.mandateOnly && !(deliberation && typeof deliberation === 'object')) throw new KelvyronError('UNAUTHORIZED', 'A gate decided by the agents needs the record of their deliberation');
       return rl;
     };
     let remoteGrant = null;
     if (this.remote) {
       const pending = this.store.get(id);
-      if (pending.integrity !== 'VALID') throw new BootstrapError('INTEGRITY', `Approval ${id} failed signature verification`);
+      if (pending.integrity !== 'VALID') throw new KelvyronError('INTEGRITY', `Approval ${id} failed signature verification`);
       checkChild(pending);
       remoteGrant = this.remote.derive(pending, parent, { runId, deliberationSha256: deliberation ? deliberationDigest(deliberation) : null });
     }
     const rec = this.store.mutate((records) => {
       const r = records.find((x) => x.id === id);
-      if (!r) throw new BootstrapError('NOT_FOUND', `Approval ${id} not found`);
+      if (!r) throw new KelvyronError('NOT_FOUND', `Approval ${id} not found`);
       const rule = checkChild(r);
       Object.assign(r, {
         status: 'APPROVED', approver: { name: parent.approver.name, channel: parent.approver.channel, kind: 'human', derivedFrom: parent.id, ...(rule.mandateOnly ? { decidedBy: 'agents' } : {}) },
@@ -155,7 +155,7 @@ export class ApprovalEngine {
         ...(deliberation ? { deliberation } : {}),
       });
       if (remoteGrant) {
-        if (!this.remote.verifyGrant({ ...r, daemonGrant: remoteGrant.token })) throw new BootstrapError('CONFLICT', `Approval ${id} changed while the daemon signed it`);
+        if (!this.remote.verifyGrant({ ...r, daemonGrant: remoteGrant.token })) throw new KelvyronError('CONFLICT', `Approval ${id} changed while the daemon signed it`);
         Object.assign(r, { daemonGrant: remoteGrant.token, expiresAt: remoteGrant.payload.expiresAt, maxUses: remoteGrant.payload.maxUses, approver: { ...r.approver, daemonKeyId: remoteGrant.payload.keyId } });
       }
       r.history.push({ at: now(), event: 'APPROVED', by: parent.approver.name, channel: parent.approver.channel, derivedFrom: parent.id, ...(rule.mandateOnly ? { decidedBy: 'agents' } : {}) });
@@ -171,8 +171,8 @@ export class ApprovalEngine {
   withdraw(id, { by = 'orchestrator', reason = '' } = {}) {
     const rec = this.store.mutate((records) => {
       const r = records.find((x) => x.id === id);
-      if (!r) throw new BootstrapError('NOT_FOUND', `Approval ${id} not found`);
-      if (r.status !== 'PENDING') throw new BootstrapError('CONFLICT', `Approval ${id} is ${r.status}, not PENDING`);
+      if (!r) throw new KelvyronError('NOT_FOUND', `Approval ${id} not found`);
+      if (r.status !== 'PENDING') throw new KelvyronError('CONFLICT', `Approval ${id} is ${r.status}, not PENDING`);
       r.status = 'REVOKED'; r.decidedAt = now(); r.withdrawn = true;
       r.history.push({ at: now(), event: 'WITHDRAWN', by, reason: String(reason).slice(0, 500) });
       return r;
@@ -188,9 +188,9 @@ export class ApprovalEngine {
     if (this.remote && status === 'REVOKED' && this.store.get(id).daemonGrant) this.remote.revoke(id, approver.passphrase, approver.webauthn);
     const rec = this.store.mutate((records) => {
       const r = records.find((x) => x.id === id);
-      if (!r) throw new BootstrapError('NOT_FOUND', `Approval ${id} not found`);
-      if (status === 'REJECTED' && r.status !== 'PENDING') throw new BootstrapError('CONFLICT', `Cannot reject a ${r.status} approval`);
-      if (status === 'REVOKED' && !['APPROVED', 'PENDING'].includes(r.status)) throw new BootstrapError('CONFLICT', `Cannot revoke a ${r.status} approval`);
+      if (!r) throw new KelvyronError('NOT_FOUND', `Approval ${id} not found`);
+      if (status === 'REJECTED' && r.status !== 'PENDING') throw new KelvyronError('CONFLICT', `Cannot reject a ${r.status} approval`);
+      if (status === 'REVOKED' && !['APPROVED', 'PENDING'].includes(r.status)) throw new KelvyronError('CONFLICT', `Cannot revoke a ${r.status} approval`);
       r.status = status; r.decidedAt = now();
       r.history.push({ at: now(), event: status, by: approver.name, reason });
       // Revoking a parent revokes what was derived from it (an autonomy mandate taken back).
@@ -229,13 +229,13 @@ export class ApprovalEngine {
     let receipt = null;
     if (this.remote) {
       const cur = this.store.get(id);
-      if (cur.status !== 'APPROVED' || cur.integrity !== 'VALID') throw new BootstrapError('UNAUTHORIZED', `Approval ${id} is not usable`);
+      if (cur.status !== 'APPROVED' || cur.integrity !== 'VALID') throw new KelvyronError('UNAUTHORIZED', `Approval ${id} is not usable`);
       receipt = this.remote.consume(cur);
     }
     return this.store.mutate((records) => {
       const r = records.find((x) => x.id === id);
-      if (!r || r.status !== 'APPROVED') throw new BootstrapError('UNAUTHORIZED', `Approval ${id} is not usable`);
-      if (Date.parse(r.expiresAt) <= this.clock()) throw new BootstrapError('UNAUTHORIZED', `Approval ${id} has expired`);
+      if (!r || r.status !== 'APPROVED') throw new KelvyronError('UNAUTHORIZED', `Approval ${id} is not usable`);
+      if (Date.parse(r.expiresAt) <= this.clock()) throw new KelvyronError('UNAUTHORIZED', `Approval ${id} has expired`);
       if (receipt) { r.uses = Math.max(r.uses, receipt.use - 1); }
       r.uses += 1;
       r.history.push({ at: now(), event: 'USED', by: usedBy });
@@ -263,12 +263,12 @@ const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u20
 // characters, Unicode tags...) is refused as well, so no requester text can hide words from the human.
 const UNSAFE_ONE = new RegExp(TERMINAL_UNSAFE.source, 'v');
 export function checkFields({ action, target, environment, scope, reason, requestedBy }) {
-  if (!/^[a-z][a-z0-9_.-]{0,99}$/.test(String(action))) throw new BootstrapError('VALIDATION', 'Invalid action name');
+  if (!/^[a-z][a-z0-9_.-]{0,99}$/.test(String(action))) throw new KelvyronError('VALIDATION', 'Invalid action name');
   for (const [k, v, max] of [['target', target, 300], ['environment', environment, 50], ['scope', scope, 300], ['reason', reason, 1000], ['requestedBy', requestedBy, 120]]) {
     if (v == null) continue;
     const str = String(v);
-    if (str.length > max) throw new BootstrapError('VALIDATION', `${k} is too long (max ${max} characters)`);
-    if (CONTROL.test(str) || UNSAFE_ONE.test(str)) throw new BootstrapError('VALIDATION', `${k} contains control or formatting characters; refused`);
+    if (str.length > max) throw new KelvyronError('VALIDATION', `${k} is too long (max ${max} characters)`);
+    if (CONTROL.test(str) || UNSAFE_ONE.test(str)) throw new KelvyronError('VALIDATION', `${k} contains control or formatting characters; refused`);
   }
 }
 

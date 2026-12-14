@@ -4,7 +4,7 @@
 //
 // Integrity layers:
 // - Every entry carries the hash of the previous entry and, when a key is available, an HMAC of its
-//   own hash with the audit key (kept in the protected Bootstrap home, never visible to sandboxed
+//   own hash with the audit key (kept in the protected KELVYRON home, never visible to sandboxed
 //   agents).
 // - A signed state record (log identity, monotonic sequence number, entry count, last hash, byte
 //   size, legacy-entry count, integrity incidents) binds the file. Its MAC also covers the project
@@ -18,7 +18,7 @@
 //   as "pending". After a crash the next writer completes the append (the entry is on disk and its
 //   MAC is valid), drops it (nothing was written) or trims a torn partial line; anything else is a
 //   violation. Each recovery is itself recorded.
-// - A violation stays latched until a human runs "bootstrap audit acknowledge" (passphrase). The
+// - A violation stays latched until a human runs "kelvyron audit acknowledge" (passphrase). The
 //   acknowledgement keeps the incident in the signed state and in the log; it never claims that the
 //   lost history was restored.
 //
@@ -33,7 +33,7 @@ import { createHmac, timingSafeEqual, randomBytes } from 'node:crypto';
 import { ensureDir, withLock, atomicWriteJson } from '../core/util/fs.mjs';
 import { sha256, canonical, now, newId } from '../core/util/ids.mjs';
 import { redact } from './secret-redaction.mjs';
-import { BootstrapError } from '../core/util/errors.mjs';
+import { KelvyronError } from '../core/util/errors.mjs';
 
 const GENESIS = '0'.repeat(64);
 const STATE_FIELDS = ['logId', 'seq', 'count', 'hash', 'size', 'legacy'];
@@ -194,7 +194,7 @@ export class AuditLog {
   // state and is written to the log; the lost history is not claimed to be restored. When the
   // file itself no longer chains, it is moved aside (never deleted) and a new segment starts.
   acknowledge({ reason, actor }) {
-    if (!this.key) throw new BootstrapError('INTEGRITY', 'No audit key: nothing to acknowledge');
+    if (!this.key) throw new KelvyronError('INTEGRITY', 'No audit key: nothing to acknowledge');
     return withLock(this.lock, () => {
       const f = this.scan();
       const { state, problem: stateProblem } = this.assess(f);

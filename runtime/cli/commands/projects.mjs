@@ -6,7 +6,7 @@
 // removes that file. Refused inside agent sessions: an agent must not hide a project from its owner.
 import { join } from 'node:path';
 import { lstatSync, unlinkSync } from 'node:fs';
-import { BootstrapError } from '../../core/util/errors.mjs';
+import { KelvyronError } from '../../core/util/errors.mjs';
 import { terminalText } from '../../core/util/terminal.mjs';
 import { atomicWrite } from '../../core/util/fs.mjs';
 import { createRuntime } from '../../core/runtime.mjs';
@@ -16,7 +16,7 @@ import { table, agentContext } from './util.mjs';
 
 function humanOnly(ctx, what) {
   const inAgent = agentContext(ctx.env);
-  if (inAgent) throw new BootstrapError('UNAUTHORIZED', `${what} cannot be done from inside an agent session (${inAgent} is set). Run it yourself in a separate terminal.`);
+  if (inAgent) throw new KelvyronError('UNAUTHORIZED', `${what} cannot be done from inside an agent session (${inAgent} is set). Run it yourself in a separate terminal.`);
 }
 
 /** The registered project an argument names: its id, or this folder's project when none is given. */
@@ -24,9 +24,9 @@ function pick(ctx, usage) {
   const all = registeredProjects(ctx.env);
   const arg = ctx.args[0];
   const id = arg === undefined || arg === true ? projectId(ctx.cwd) : String(arg);
-  if (!PROJECT_ID_RE.test(id)) throw new BootstrapError('USAGE', `Give a project id (bootstrap projects list). Usage: ${usage}`);
+  if (!PROJECT_ID_RE.test(id)) throw new KelvyronError('USAGE', `Give a project id (kelvyron projects list). Usage: ${usage}`);
   const p = all.find((x) => x.id === id);
-  if (!p) throw new BootstrapError('NOT_FOUND', arg === undefined ? 'This folder is not a registered project (bootstrap init registers it).' : 'No registered project has that id (bootstrap projects list).');
+  if (!p) throw new KelvyronError('NOT_FOUND', arg === undefined ? 'This folder is not a registered project (kelvyron init registers it).' : 'No registered project has that id (kelvyron projects list).');
   return p;
 }
 
@@ -36,7 +36,7 @@ function audit(ctx, p, type) {
 
 export const projectsCommands = {
   'projects list': {
-    group: 'Project', class: 'READ_ONLY', summary: 'List the projects registered on this machine, as the web UI shows them', usage: 'bootstrap projects list',
+    group: 'Project', class: 'READ_ONLY', summary: 'List the projects registered on this machine, as the web UI shows them', usage: 'kelvyron projects list',
     async run(ctx) {
       const here = projectId(ctx.cwd);
       const rows = registeredProjects(ctx.env).map((p) => ({ ...p, shown: p.forgotten ? 'forgotten' : 'shown', here: p.id === here ? 'here' : '' }));
@@ -45,26 +45,26 @@ export const projectsCommands = {
   },
   'projects forget': {
     group: 'Project', class: 'LOCAL_WRITE', summary: 'Stop showing a project in the web UI and running its autopilot in the server (nothing is deleted)',
-    usage: 'bootstrap projects forget [PROJECT_ID]',
-    details: 'Without an id, the project of the current folder. The server no longer lists or opens it, and retires its autopilot within a minute (a chain already running finishes). Its folder, state, approvals and audit are kept, and the CLI still works in it. A server started in that folder still serves it. Undo: bootstrap projects remember PROJECT_ID.',
+    usage: 'kelvyron projects forget [PROJECT_ID]',
+    details: 'Without an id, the project of the current folder. The server no longer lists or opens it, and retires its autopilot within a minute (a chain already running finishes). Its folder, state, approvals and audit are kept, and the CLI still works in it. A server started in that folder still serves it. Undo: kelvyron projects remember PROJECT_ID.',
     async run(ctx) {
       humanOnly(ctx, 'Forgetting a project');
       const p = pick(ctx, this.usage);
-      if (p.forgotten) return { data: { ...p, changed: false }, text: `${terminalText(p.root)} is already forgotten (bootstrap projects remember ${p.id} brings it back).` };
+      if (p.forgotten) return { data: { ...p, changed: false }, text: `${terminalText(p.root)} is already forgotten (kelvyron projects remember ${p.id} brings it back).` };
       atomicWrite(join(globalHome(ctx.env), 'projects', p.id, FORGOTTEN_FILE), `${JSON.stringify({ forgottenAt: new Date().toISOString() })}\n`, 0o600);
       audit(ctx, p, 'project.forgotten');
-      return { data: { ...p, forgotten: true, changed: true }, text: `${terminalText(p.root)} is no longer shown in the web UI; its autopilot stops in the server within a minute.\nNothing was deleted: the folder and its data are kept, and the CLI still works there.\nUndo: bootstrap projects remember ${p.id}` };
+      return { data: { ...p, forgotten: true, changed: true }, text: `${terminalText(p.root)} is no longer shown in the web UI; its autopilot stops in the server within a minute.\nNothing was deleted: the folder and its data are kept, and the CLI still works there.\nUndo: kelvyron projects remember ${p.id}` };
     },
   },
   'projects remember': {
-    group: 'Project', class: 'LOCAL_WRITE', summary: 'Show a forgotten project in the web UI again', usage: 'bootstrap projects remember [PROJECT_ID]',
+    group: 'Project', class: 'LOCAL_WRITE', summary: 'Show a forgotten project in the web UI again', usage: 'kelvyron projects remember [PROJECT_ID]',
     async run(ctx) {
       humanOnly(ctx, 'Remembering a project');
       const p = pick(ctx, this.usage);
       if (!p.forgotten) return { data: { ...p, changed: false }, text: `${terminalText(p.root)} is already shown.` };
       const file = join(globalHome(ctx.env), 'projects', p.id, FORGOTTEN_FILE);
       const st = lstatSync(file);
-      if (!st.isFile()) throw new BootstrapError('INTEGRITY', `${file} is not a plain file written by "bootstrap projects forget"; look at it, then remove it yourself.`);
+      if (!st.isFile()) throw new KelvyronError('INTEGRITY', `${file} is not a plain file written by "kelvyron projects forget"; look at it, then remove it yourself.`);
       unlinkSync(file);
       audit(ctx, p, 'project.remembered');
       return { data: { ...p, forgotten: false, changed: true }, text: `${terminalText(p.root)} is shown in the web UI again; its autopilot starts in the server within a minute.` };

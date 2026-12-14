@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // The projects one server can show (multi-project web UI). A project is known by its protected data
 // directory, <BOOTSTRAP_HOME>/projects/<projectId>/, whose "project-root" file names its folder
-// (written by "bootstrap init" and "bootstrap security relocate"). The home is out of reach of
+// (written by "kelvyron init" and "kelvyron security relocate"). The home is out of reach of
 // sandboxed agents, but its content is still checked before a folder is opened:
 //   - the directory name is a project id (20 hex characters);
 //   - "project-root" is a small regular file (no link) naming an absolute folder;
@@ -10,11 +10,11 @@
 //     project id (the hash of its real path) is the directory name: a file naming another folder
 //     than the one it belongs to is ignored.
 // The server's own project (the folder it was started in) is always first, whatever its layout.
-// A server started without a project ("bootstrap serve --no-project") has none: primaryRoot is null.
+// A server started without a project ("kelvyron serve --no-project") has none: primaryRoot is null.
 // A client names a project only by its id; a folder path is never taken from a request.
-// A project its owner forgot ("bootstrap projects forget": a "forgotten" file next to project-root)
+// A project its owner forgot ("kelvyron projects forget": a "forgotten" file next to project-root)
 // is neither listed nor opened by the server; its folder and data are kept, and the CLI still works
-// in it. "bootstrap projects remember" brings it back.
+// in it. "kelvyron projects remember" brings it back.
 import { join, isAbsolute } from 'node:path';
 import { lstatSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { globalHome, projectId } from './paths.mjs';
@@ -73,7 +73,7 @@ export function knownProjects(primaryRoot, env = process.env) {
   return out;
 }
 
-/** Every registered project that checks out, forgotten ones included (for "bootstrap projects list"). */
+/** Every registered project that checks out, forgotten ones included (for "kelvyron projects list"). */
 export function registeredProjects(env = process.env) {
   const home = globalHome(env);
   let names = [];

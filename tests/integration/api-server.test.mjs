@@ -243,7 +243,7 @@ test('providers: never checked says so, and the last recorded run comes from the
   const cc0 = before.find((p) => p.id === 'claude-code');
   assert.equal(cc0.availability, 'UNKNOWN'); assert.equal(cc0.checkedAt, null);
   assert.equal(cc0.lastSuccessAt, null); assert.equal(cc0.lastFailureAt, null);
-  assert.match(cc0.limitations[0], /^Not checked yet: run "bootstrap provider check"/);
+  assert.match(cc0.limitations[0], /^Not checked yet: run "kelvyron provider check"/);
   rt.resources.record({ kind: 'agent', provider: 'claude-code', model: 'provider-default', taskId: 'task-x', missionId: 'msn-1', purpose: 'test', usage: null, durationMs: 5, outcome: 'success' });
   rt.resources.record({ kind: 'agent', provider: 'claude-code', model: 'provider-default', taskId: 'task-x', missionId: 'msn-2', purpose: 'test', usage: null, durationMs: 5, outcome: 'failed' });
   rt.resources.record({ kind: 'ai', provider: 'anthropic', model: 'm', purpose: 'test', usage: null, durationMs: 5, outcome: 'success' });

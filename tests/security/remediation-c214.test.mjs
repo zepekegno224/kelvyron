@@ -126,7 +126,7 @@ test('A413-01/02/04/05/06: the real Claude Code guard hook in a fresh governed w
     for (const c of blocked) {
       const r = runHook(c);
       assert.equal(r.status, 2, `${JSON.stringify(c)} must be blocked: ${r.stderr}`);
-      assert.match(r.stderr, /Bootstrap guard: .*(SENSITIVE|DESTRUCTIVE|EXTERNAL)/, c);
+      assert.match(r.stderr, /KELVYRON guard: .*(SENSITIVE|DESTRUCTIVE|EXTERNAL)/, c);
     }
     for (const c of [...NOW_ALLOWED, 'git status', 'GIT_TRACE=1 git status', "env -S 'ls -la'"]) { const r = runHook(c); assert.equal(r.status, 0, `${JSON.stringify(c)} must stay allowed: ${r.stderr}`); }
     assert.match(runHook('/usr/lib/git-core/git-push origin main').stderr, /git\.push\) on branch:main/, 'the push target comes from the canonical form');
@@ -160,7 +160,7 @@ test('Cycle 2.14: file-writing tools are confined to the workspace (outside, .gi
     for (const [tool, input, cwd] of refused) {
       const r = runHook(tool, input, cwd);
       assert.equal(r.status, 2, `${tool} ${JSON.stringify(input)} must be refused: ${r.stderr}`);
-      assert.match(r.stderr, /Bootstrap guard: /);
+      assert.match(r.stderr, /KELVYRON guard: /);
     }
     for (const [tool, input] of [['Write', { file_path: 'src/new.ts' }], ['Write', { file_path: join(ws, 'README.md') }], ['Edit', { file_path: 'src/../README.md' }], ['Write', { file_path: 'deep/new/dir/file.md' }],
       ['MultiEdit', { file_path: 'src/a.ts' }], ['NotebookEdit', { notebook_path: 'nb.ipynb' }], ['Write', { file_path: '.gitignore' }], ['Write', { file_path: 'docs/.github/x.yml' }]]) {

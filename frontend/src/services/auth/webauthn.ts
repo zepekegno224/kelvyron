@@ -59,7 +59,7 @@ export function toCreationOptions(o: Json): PublicKeyCredentialCreationOptions {
   return {
     challenge: b64urlDecode(String(o.challenge)),
     rp: { id: String(rp.id), name: String(rp.name ?? 'KELVYRON') },
-    user: { id: b64urlDecode(String(user.id)), name: String(user.name ?? 'bootstrap-owner'), displayName: String(user.displayName ?? 'Bootstrap owner') },
+    user: { id: b64urlDecode(String(user.id)), name: String(user.name ?? 'bootstrap-owner'), displayName: String(user.displayName ?? 'KELVYRON owner') },
     pubKeyCredParams: (Array.isArray(o.pubKeyCredParams) ? o.pubKeyCredParams : []).filter(isObj).map((p) => ({ type: 'public-key' as const, alg: Number(p.alg) })),
     authenticatorSelection: { userVerification: 'required', residentKey: 'preferred' },
     attestation: 'none',

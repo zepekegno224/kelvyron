@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { readJson } from '../util/fs.mjs';
 import { validate } from '../util/schema.mjs';
 import { loadSchema } from '../util/schemas.mjs';
-import { BootstrapError } from '../util/errors.mjs';
+import { KelvyronError } from '../util/errors.mjs';
 import { newId, now } from '../util/ids.mjs';
 
 const CORE_DIR = join(dirname(fileURLToPath(import.meta.url)), 'definitions');
@@ -41,7 +41,7 @@ export class WorkflowEngine {
       for (const f of readdirSync(dir).filter((x) => x.endsWith('.json')).sort()) {
         const def = readJson(join(dir, f));
         const errors = validate(this.schema, def);
-        if (errors.length) throw new BootstrapError('VALIDATION', `Invalid workflow ${f}`, { errors });
+        if (errors.length) throw new KelvyronError('VALIDATION', `Invalid workflow ${f}`, { errors });
         defs.set(def.id, { ...def, source: join(dir, f), company: dir === COMPANY_DIR });
       }
     }
@@ -50,16 +50,16 @@ export class WorkflowEngine {
   list() { return [...this.definitions().values()].map(({ id, name, version, mode, description, tasks, company }) => ({ id, name, version, mode, description, steps: tasks.length, layer: company ? 'company-os' : 'core' })); }
   get(id) {
     const d = this.definitions().get(id);
-    if (!d) throw new BootstrapError('NOT_FOUND', `Workflow ${id} not found`);
+    if (!d) throw new KelvyronError('NOT_FOUND', `Workflow ${id} not found`);
     return d;
   }
 
   // Expands sub-workflows and conditions into a flat list of step specs with resolved keys.
   expand(def, ctx, prefix = '', seen = new Set()) {
-    if (seen.has(def.id)) throw new BootstrapError('VALIDATION', `Recursive sub-workflow ${def.id}`);
+    if (seen.has(def.id)) throw new KelvyronError('VALIDATION', `Recursive sub-workflow ${def.id}`);
     seen = new Set([...seen, def.id]);
     const keys = new Set(def.tasks.map((t) => t.key));
-    for (const t of def.tasks) for (const d of t.dependsOn ?? []) if (!keys.has(d)) throw new BootstrapError('VALIDATION', `Workflow ${def.id}: step ${t.key} depends on unknown step ${d}`);
+    for (const t of def.tasks) for (const d of t.dependsOn ?? []) if (!keys.has(d)) throw new KelvyronError('VALIDATION', `Workflow ${def.id}: step ${t.key} depends on unknown step ${d}`);
     const out = [];
     const leaves = new Map(); // step key -> resolved keys that dependents must wait for
     for (const step of def.tasks) {
@@ -85,10 +85,10 @@ export class WorkflowEngine {
     const def = this.get(workflowId);
     // The Company Operating System is optional: its workflows run in STARTUP_MODE or when enabled.
     if (def.company && mode !== 'STARTUP_MODE') {
-      if (!this.companyOs.enabled) throw new BootstrapError('VALIDATION', `Workflow ${workflowId} belongs to the Company OS, which is disabled. Enable it with: bootstrap config set companyOs.enabled true`);
-      if (this.companyOs.domains?.length && !this.companyOs.domains.includes(workflowId)) throw new BootstrapError('VALIDATION', `Company OS workflow ${workflowId} is not in companyOs.domains`);
+      if (!this.companyOs.enabled) throw new KelvyronError('VALIDATION', `Workflow ${workflowId} belongs to the Company OS, which is disabled. Enable it with: kelvyron config set companyOs.enabled true`);
+      if (this.companyOs.domains?.length && !this.companyOs.domains.includes(workflowId)) throw new KelvyronError('VALIDATION', `Company OS workflow ${workflowId} is not in companyOs.domains`);
     }
-    if (def.mode !== 'ANY' && mode && def.mode !== mode) throw new BootstrapError('VALIDATION', `Workflow ${workflowId} is for ${def.mode}, current mode is ${mode}`);
+    if (def.mode !== 'ANY' && mode && def.mode !== mode) throw new KelvyronError('VALIDATION', `Workflow ${workflowId} is for ${def.mode}, current mode is ${mode}`);
     const runId = newId('run');
     const ctx = { inputs, profile: profile?.classification ?? {}, mode };
     const steps = this.expand(def, ctx).filter((s) => !s.skipped);
@@ -98,7 +98,7 @@ export class WorkflowEngine {
     this.state.put('workflowRuns', run);
     for (const s of steps) {
       const missing = s.deps.filter((k) => !keyToId[k]);
-      if (missing.length) throw new BootstrapError('VALIDATION', `Workflow ${workflowId}: step ${s.key} must be declared after its dependencies (${missing.join(', ')})`);
+      if (missing.length) throw new KelvyronError('VALIDATION', `Workflow ${workflowId}: step ${s.key} must be declared after its dependencies (${missing.join(', ')})`);
       const [t] = this.tasks.createMany([{
         title: s.step.title, objective: `${s.step.title}${run.objective ? ` (for: ${run.objective})` : ''}`, description: s.step.description ?? '',
         type: s.step.type, mode: run.mode, assignedAgent: s.step.agent ?? null, owner: s.step.agent ?? null,
@@ -131,7 +131,7 @@ export class WorkflowEngine {
 
   getRun(id) {
     const r = this.state.get('workflowRuns', id);
-    if (!r) throw new BootstrapError('NOT_FOUND', `Workflow run ${id} not found`);
+    if (!r) throw new KelvyronError('NOT_FOUND', `Workflow run ${id} not found`);
     return r;
   }
   runs() { return this.state.list('workflowRuns').sort((a, b) => a.startedAt.localeCompare(b.startedAt)); }

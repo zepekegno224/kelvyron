@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Inter-process workspace lock (audit N-04). One writing mission per workspace across every
-// Bootstrap process of this user, whatever its BOOTSTRAP_HOME. The lock is a file created with
+// KELVYRON process of this user, whatever its BOOTSTRAP_HOME. The lock is a file created with
 // O_EXCL (atomic) in a per-user directory under /tmp, keyed by the workspace's real path.
 //
 // - Owner identity: pid, process start time (from /proc, so a reused pid is not mistaken for the
@@ -15,7 +15,7 @@
 import { readFileSync, unlinkSync, mkdirSync, lstatSync, chmodSync, realpathSync, statSync } from 'node:fs';
 import { createHash, randomBytes } from 'node:crypto';
 import { join } from 'node:path';
-import { BootstrapError } from '../core/util/errors.mjs';
+import { KelvyronError } from '../core/util/errors.mjs';
 import { createLockFile, removeGuardIf, removeLockIf } from '../core/util/fs.mjs';
 
 const GRACE_MS = 10_000;
@@ -24,7 +24,7 @@ export function lockDir(env = process.env) {
   const dir = env.BOOTSTRAP_LOCK_DIR || join('/tmp', `bootstrap-locks-${process.getuid()}`);
   try { mkdirSync(dir, { mode: 0o700 }); } catch (e) { if (e.code !== 'EEXIST') throw e; }
   const st = lstatSync(dir);
-  if (!st.isDirectory() || st.uid !== process.getuid()) throw new BootstrapError('PERMISSION_DENIED', `workspace lock directory ${dir} is not a directory owned by this user; refusing to run writing missions`);
+  if (!st.isDirectory() || st.uid !== process.getuid()) throw new KelvyronError('PERMISSION_DENIED', `workspace lock directory ${dir} is not a directory owned by this user; refusing to run writing missions`);
   if ((st.mode & 0o077) !== 0) chmodSync(dir, 0o700);
   return dir;
 }

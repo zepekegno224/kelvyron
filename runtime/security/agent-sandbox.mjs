@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
-// Execution boundary for code Bootstrap does not trust: agent CLIs (missions) and every command
+// Execution boundary for code KELVYRON does not trust: agent CLIs (missions) and every command
 // whose behavior can come from the workspace (quality gates, detected tests). Shared by every Agent
 // Execution Provider and by the validation engine; no provider-specific security logic lives in
 // the adapters.
@@ -15,7 +15,7 @@
 //     mounts (host control sockets such as docker.sock and the system bus live under /run; SSH keys,
 //     cloud and VCS credentials, browser profiles and provider state live in the home directory);
 //   - read-only bind-backs of what is needed to run: the Node.js installation, the provider
-//     executable, the Bootstrap runtime, PATH directories under the home directory (never
+//     executable, the KELVYRON runtime, PATH directories under the home directory (never
 //     credential or configuration directories);
 //   - a private per-mission home directory (HOME, provider config dirs) created by
 //     runtime/security/provider-home.mjs; the user's real provider directories are never mounted;
@@ -34,7 +34,7 @@ import { createServer } from 'node:net';
 import { join, resolve, dirname, delimiter, isAbsolute, sep } from 'node:path';
 import { tmpdir, homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { BootstrapError } from '../core/util/errors.mjs';
+import { KelvyronError } from '../core/util/errors.mjs';
 import { startEgressProxy } from './egress-proxy.mjs';
 
 const BWRAP = process.env.BOOTSTRAP_BWRAP || '/usr/bin/bwrap';
@@ -101,7 +101,7 @@ export function socketsUnder(roots) {
   const walk = (d) => {
     let ents; try { ents = readdirSync(d, { withFileTypes: true }); } catch { return; }
     for (const e of ents) {
-      if (++seen > SCAN_BUDGET) throw new BootstrapError('UNAUTHORIZED', `socket scan of ${roots.join(', ')} exceeded ${SCAN_BUDGET} entries; sandbox refused (fail closed)`);
+      if (++seen > SCAN_BUDGET) throw new KelvyronError('UNAUTHORIZED', `socket scan of ${roots.join(', ')} exceeded ${SCAN_BUDGET} entries; sandbox refused (fail closed)`);
       const p = join(d, e.name);
       if (e.isSocket()) found.add(p);
       else if (e.isDirectory()) walk(p);
@@ -160,7 +160,7 @@ export function buildSandbox({ command, args = [], cwd, projectRoot, home, readO
   for (const r of new Set([root, ws])) {
     const g = join(r, '.git');
     if (!existsSync(g) && !readOnly && r === ws) { try { mkdirSync(g); created.push(g); } catch { /* not possible: refuse below */ } }
-    if (!existsSync(g) && !readOnly && r === ws) throw new BootstrapError('UNAUTHORIZED', `cannot protect ${g}; execution refused`);
+    if (!existsSync(g) && !readOnly && r === ws) throw new KelvyronError('UNAUTHORIZED', `cannot protect ${g}; execution refused`);
     bind('--ro-bind', g);
   }
   if (missionHome) bind('--bind', real(missionHome));
@@ -305,11 +305,11 @@ export function resolveBwrap(config, { nested = false, validate = validateBwrapP
   const configured = config?.security?.sandbox?.bwrapPath ?? null;
   if (configured === null || configured === undefined || configured === '') return { path: BWRAP, dedicated: false };
   const v = validate(configured);
-  if (!v.ok) throw new BootstrapError('UNAUTHORIZED', `Sandbox unavailable, execution refused (fail closed): ${v.detail}. See ${NESTED_SANDBOX_DOC}.`);
+  if (!v.ok) throw new KelvyronError('UNAUTHORIZED', `Sandbox unavailable, execution refused (fail closed): ${v.detail}. See ${NESTED_SANDBOX_DOC}.`);
   return nested ? { path: configured, dedicated: true } : { path: BWRAP, dedicated: false, dedicatedPath: configured };
 }
 
-// Startup probe: does a bubblewrap sandbox start INSIDE the real Bootstrap sandbox built with the
+// Startup probe: does a bubblewrap sandbox start INSIDE the real KELVYRON sandbox built with the
 // given outer bubblewrap? The inner invocation creates its own user, PID and network namespaces,
 // like Codex's Linux sandbox. PASS only when the inner command printed the marker and exited 0.
 export const NESTED_MARKER = 'BOOTSTRAP_NESTED_SANDBOX_OK';
@@ -317,7 +317,7 @@ export function nestedProbeArgs(innerBwrap) {
   return { command: innerBwrap, args: ['--unshare-user', '--unshare-pid', '--unshare-net', '--die-with-parent', '--ro-bind', '/', '/', '--dev', '/dev', '--proc', '/proc', '--', '/bin/sh', '-c', `echo ${NESTED_MARKER}`] };
 }
 export function interpretNestedProbe({ code, stdout = '', stderr = '' }) {
-  if (code === 0 && String(stdout).split('\n').some((l) => l.trim() === NESTED_MARKER)) return { ok: true, detail: 'a bubblewrap sandbox starts inside the Bootstrap sandbox' };
+  if (code === 0 && String(stdout).split('\n').some((l) => l.trim() === NESTED_MARKER)) return { ok: true, detail: 'a bubblewrap sandbox starts inside the KELVYRON sandbox' };
   const why = String(stderr).trim().split('\n').at(-1)?.slice(0, 300) || `exit ${code}`;
   return { ok: false, detail: `nested sandbox probe failed: ${why}` };
 }
@@ -365,15 +365,15 @@ export async function prepareSandbox({ config, paths, audit, missionId, env = pr
     return { sandboxed: false, mode };
   }
   if (paths.layout === 'legacy-workspace') {
-    throw new BootstrapError('UNAUTHORIZED', 'Protected Bootstrap data (state, approvals, audit) is still inside the workspace, where an agent could modify it. Run "bootstrap security relocate" (human, outside agent sessions) before running agent missions.');
+    throw new KelvyronError('UNAUTHORIZED', 'Protected KELVYRON data (state, approvals, audit) is still inside the workspace, where an agent could modify it. Run "kelvyron security relocate" (human, outside agent sessions) before running agent missions.');
   }
   const bw = resolveBwrap(config, { nested });
   const t = await selfTest({ home: paths.home, projectRoot: paths.root, keyFile: join(paths.home, 'keys', 'approval.key'), protectedFile: paths.approvals, env, bwrap: bw.path });
-  if (!t.ok) throw new BootstrapError('UNAUTHORIZED', `Sandbox unavailable, execution refused (fail closed): ${t.detail}`);
+  if (!t.ok) throw new KelvyronError('UNAUTHORIZED', `Sandbox unavailable, execution refused (fail closed): ${t.detail}`);
   let nestedInfo = null;
   if (nested && bw.dedicated) {
     const n = await probe({ bwrap: bw.path, home: paths.home, env });
-    if (!n.ok) throw new BootstrapError('UNAUTHORIZED', `Nested sandbox unavailable through ${bw.path}, execution refused (fail closed): ${n.detail}. Check the AppArmor profile install and run the self-test; see ${NESTED_SANDBOX_DOC}.`);
+    if (!n.ok) throw new KelvyronError('UNAUTHORIZED', `Nested sandbox unavailable through ${bw.path}, execution refused (fail closed): ${n.detail}. Check the AppArmor profile install and run the self-test; see ${NESTED_SANDBOX_DOC}.`);
     nestedInfo = n.detail;
     audit?.record('mission.sandbox.nested', { missionId, bwrap: bw.path, check: n.detail }, 'orchestrator');
   }

@@ -13,7 +13,7 @@ import https from 'node:https';
 import { Readable } from 'node:stream';
 import { forbiddenAddress } from '../../security/egress-proxy.mjs';
 import { createHash } from 'node:crypto';
-import { BootstrapError } from '../../core/util/errors.mjs';
+import { KelvyronError } from '../../core/util/errors.mjs';
 import { redact } from '../../security/secret-redaction.mjs';
 
 const MAX_BYTES = 2 * 1024 * 1024;
@@ -114,12 +114,12 @@ export class WebResearch {
   }
 
   async assertHostAllowed(url) {
-    if (!['http:', 'https:'].includes(url.protocol)) throw new BootstrapError('VALIDATION', 'Only http and https URLs can be fetched');
-    if (url.username || url.password) throw new BootstrapError('VALIDATION', 'URLs with credentials are refused');
+    if (!['http:', 'https:'].includes(url.protocol)) throw new KelvyronError('VALIDATION', 'Only http and https URLs can be fetched');
+    if (url.username || url.password) throw new KelvyronError('VALIDATION', 'URLs with credentials are refused');
     if (this.allowPrivate) return;
     const host = url.hostname.replace(/^\[|\]$/g, '');
-    const addrs = isIP(host) ? [{ address: host }] : await lookup(host, { all: true }).catch(() => { throw new BootstrapError('PROVIDER', `Cannot resolve ${host}`); });
-    if (addrs.some((a) => isPrivateAddress(a.address))) throw new BootstrapError('UNAUTHORIZED', `Host ${host} resolves to a private or local address; refused (global setting security.allowPrivateResearchHosts)`);
+    const addrs = isIP(host) ? [{ address: host }] : await lookup(host, { all: true }).catch(() => { throw new KelvyronError('PROVIDER', `Cannot resolve ${host}`); });
+    if (addrs.some((a) => isPrivateAddress(a.address))) throw new KelvyronError('UNAUTHORIZED', `Host ${host} resolves to a private or local address; refused (global setting security.allowPrivateResearchHosts)`);
   }
 
   authorize(host, actor) { return this.guard.authorize({ action: 'research.web', target: `host:${host}` }, actor); }
@@ -137,25 +137,25 @@ export class WebResearch {
         res = await this.fetch(url, { redirect: 'manual', signal: ctrl.signal, headers: { 'user-agent': 'bootstrap-research/2.1', accept: accept ?? 'text/html,text/plain;q=0.9,*/*;q=0.1', ...headers } });
       } catch (e) {
         clearTimeout(timer);
-        throw new BootstrapError('PROVIDER', e.name === 'AbortError' ? `Request to ${host} timed out` : `Request to ${host} failed: ${e.message}`);
+        throw new KelvyronError('PROVIDER', e.name === 'AbortError' ? `Request to ${host} timed out` : `Request to ${host} failed: ${e.message}`);
       }
       if (res.status >= 300 && res.status < 400 && res.headers.get('location')) {
         clearTimeout(timer);
         const next = new URL(res.headers.get('location'), url);
-        if (next.hostname !== host) throw new BootstrapError('UNAUTHORIZED', `Redirect to another host (${next.hostname}) refused; fetch it explicitly to request its own approval`);
-        if (hop >= MAX_REDIRECTS) throw new BootstrapError('PROVIDER', 'Too many redirects');
+        if (next.hostname !== host) throw new KelvyronError('UNAUTHORIZED', `Redirect to another host (${next.hostname}) refused; fetch it explicitly to request its own approval`);
+        if (hop >= MAX_REDIRECTS) throw new KelvyronError('PROVIDER', 'Too many redirects');
         url = next; continue;
       }
       try {
-        if (!res.ok) throw new BootstrapError('PROVIDER', `${host} answered HTTP ${res.status}`);
+        if (!res.ok) throw new KelvyronError('PROVIDER', `${host} answered HTTP ${res.status}`);
         const type = res.headers.get('content-type') ?? '';
-        if (!TEXT_TYPES.test(type)) throw new BootstrapError('VALIDATION', `Unsupported content type ${type || 'unknown'}; only text, HTML and JSON are read`);
+        if (!TEXT_TYPES.test(type)) throw new KelvyronError('VALIDATION', `Unsupported content type ${type || 'unknown'}; only text, HTML and JSON are read`);
         const reader = res.body.getReader(); const chunks = []; let size = 0;
         for (;;) {
           const { done, value } = await reader.read();
           if (done) break;
           size += value.length;
-          if (size > MAX_BYTES) { await reader.cancel(); throw new BootstrapError('VALIDATION', `Response larger than ${MAX_BYTES} bytes`); }
+          if (size > MAX_BYTES) { await reader.cancel(); throw new KelvyronError('VALIDATION', `Response larger than ${MAX_BYTES} bytes`); }
           chunks.push(value);
         }
         return { url: url.href, status: res.status, type, body: Buffer.concat(chunks).toString('utf8') };
@@ -164,9 +164,9 @@ export class WebResearch {
   }
 
   async search(query, { limit = 8, actor = 'human' } = {}) {
-    if (!query?.trim()) throw new BootstrapError('USAGE', 'A search query is required');
+    if (!query?.trim()) throw new KelvyronError('USAGE', 'A search query is required');
     const p = this.searchProvider();
-    if (!p.available) throw new BootstrapError('PROVIDER', p.detail);
+    if (!p.available) throw new KelvyronError('PROVIDER', p.detail);
     let results;
     if (p.id === 'searxng') {
       const u = new URL('/search', this.cfg.searxngUrl); u.searchParams.set('q', query); u.searchParams.set('format', 'json');
@@ -186,7 +186,7 @@ export class WebResearch {
   async fetchSource(rawUrl, { query, actor = 'human' } = {}) {
     const r = await this.request(rawUrl, { actor });
     const parsed = /html|xhtml/i.test(r.type) ? htmlToText(r.body) : { title: '', text: r.body.trim() };
-    if (!parsed.text) throw new BootstrapError('VALIDATION', `No readable text at ${r.url}`);
+    if (!parsed.text) throw new KelvyronError('VALIDATION', `No readable text at ${r.url}`);
     const excerpt = selectExcerpt(parsed.text, query);
     const source = this.sources.add({
       title: parsed.title || new URL(r.url).hostname + new URL(r.url).pathname,

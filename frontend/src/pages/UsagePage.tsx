@@ -11,7 +11,7 @@ import { PageIntro } from '../components/shared/PageHeader';
 
 // Usage (cycle 2.15): tokens and money from the runtime's usage ledger (GET /usage). Nothing is
 // computed here beyond formatting: a value the runtime sends as null is shown as "not reported", and
-// the provider-reported cost and Bootstrap's estimate are kept apart and labelled.
+// the provider-reported cost and KELVYRON's estimate are kept apart and labelled.
 
 const GROUPS: { id: UsageGroupBy; label: string }[] = [
   { id: 'day', label: 'Day' }, { id: 'provider', label: 'Provider' }, { id: 'task', label: 'Task' },
@@ -189,7 +189,7 @@ export function UsagePage({ everyProject = false }: { everyProject?: boolean } =
   return (
     <>
       <PageIntro>
-        Tokens and money per day, provider, task, mission, model or project, from the runtime's usage ledger. <strong>Reported cost</strong> is what a provider itself reported; an <strong>estimate</strong> is computed by KELVYRON from reported tokens and the pricing you configured. Anything a provider did not report is shown as "not reported", never as zero. Summary on the CLI: <Mono>bootstrap usage</Mono>.
+        Tokens and money per day, provider, task, mission, model or project, from the runtime's usage ledger. <strong>Reported cost</strong> is what a provider itself reported; an <strong>estimate</strong> is computed by KELVYRON from reported tokens and the pricing you configured. Anything a provider did not report is shown as "not reported", never as zero. Summary on the CLI: <Mono>kelvyron usage</Mono>.
       </PageIntro>
       <div className="mb-4 flex flex-wrap items-end gap-3" role="group" aria-label="Usage filters">
         {workspaces && !everyProject && (

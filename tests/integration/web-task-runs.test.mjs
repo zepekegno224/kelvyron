@@ -58,7 +58,7 @@ test('a task that cannot start: 409 NOT_STARTABLE with the precise reason and th
   // CLI-only executors are refused with their command.
   const v = rt().tasks.create({ title: 'Quality gates', objective: 'x', type: 'validation', acceptanceCriteria: ['x'] });
   const vr = await c.post(`/api/v1/tasks/${v.id}/run`, {}, 'mission');
-  assert.equal(vr.status, 409); assert.equal(vr.json.startability.code, 'CLI_ONLY'); assert.equal(vr.json.startability.command, `bootstrap run ${v.id}`);
+  assert.equal(vr.status, 409); assert.equal(vr.json.startability.code, 'CLI_ONLY'); assert.equal(vr.json.startability.command, `kelvyron run ${v.id}`);
 });
 
 test('an AI-provider task starts from the web and completes; the run is recorded and the next task becomes startable', async () => {

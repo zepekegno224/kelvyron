@@ -53,7 +53,7 @@ skip() { say "= $* (already in place)"; }
 valid_name() { [[ "$1" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]]; }
 valid_name "$APPROVER_USER" || { echo "invalid --user" >&2; exit 2; }
 valid_name "$APPROVER_GROUP" || { echo "invalid --group" >&2; exit 2; }
-[ -n "$CLIENT_USER" ] || { echo "--client-user USER is required (the human account that runs bootstrap)" >&2; exit 2; }
+[ -n "$CLIENT_USER" ] || { echo "--client-user USER is required (the human account that runs kelvyron)" >&2; exit 2; }
 valid_name "$CLIENT_USER" || { echo "invalid --client-user" >&2; exit 2; }
 [ "$CLIENT_USER" != "$APPROVER_USER" ] || { echo "--client-user must differ from the approver user" >&2; exit 2; }
 [ -n "$NODE_BIN" ] && [ -x "$NODE_BIN" ] || { echo "node not found; pass --node PATH" >&2; exit 2; }
@@ -144,4 +144,4 @@ say "  1. Set the approver passphrase (owned by the daemon, unreadable by $CLIEN
 say "     sudo -u $APPROVER_USER $DAEMON_NODE $INSTALL_DIR/runtime/cli/approverd.mjs set-passphrase --home $APPROVER_HOME"
 say "  2. Log out and back in as $CLIENT_USER (new group membership), then add to ~/.bootstrap/config.json:"
 say "     \"security\": { \"approver\": { \"mode\": \"daemon\", \"socket\": \"$SOCKET_PATH\", \"publicKeyFile\": \"/etc/bootstrap-approver/approver.pub\" } }"
-say "  3. Check: bootstrap approver status"
+say "  3. Check: kelvyron approver status"

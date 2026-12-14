@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 # Installs the dedicated bubblewrap copy and the bootstrap_bwrap AppArmor profile that let Codex
-# start its own bubblewrap sandbox inside Bootstrap's sandbox. See docs/security.md,
+# start its own bubblewrap sandbox inside KELVYRON's sandbox. See docs/security.md,
 # "Codex nested sandbox (dedicated AppArmor profile)".
 #
 # Usage:
@@ -17,7 +17,7 @@
 # it. The group must already exist (create it with groupadd and add your user with usermod -aG;
 # log in again). Without --group the copy is root:root 0755.
 #
-# The script never edits your Bootstrap configuration; it prints the setting to add.
+# The script never edits your KELVYRON configuration; it prints the setting to add.
 set -euo pipefail
 
 SRC_BWRAP=/usr/bin/bwrap
@@ -77,7 +77,7 @@ if [ "$DRY_RUN" = 0 ] && [ "$(id -u)" != 0 ]; then
   exit 1
 fi
 
-say "== Bootstrap Codex nested sandbox: install$([ "$DRY_RUN" = 1 ] && echo ' (dry run, no change)')"
+say "== KELVYRON Codex nested sandbox: install$([ "$DRY_RUN" = 1 ] && echo ' (dry run, no change)')"
 [ -f "$PROFILE_SRC" ] || { say "profile source not found: $PROFILE_SRC" >&2; exit 1; }
 [ -x "$SRC_BWRAP" ] && [ ! -L "$SRC_BWRAP" ] || { say "$SRC_BWRAP not found (install bubblewrap first)" >&2; exit 1; }
 [ -x "$PARSER" ] || { say "apparmor_parser not found" >&2; exit 1; }
@@ -116,9 +116,9 @@ say "== done$([ "$DRY_RUN" = 1 ] && echo ' (dry run: nothing was changed)')"
 cat <<MSG
 Next steps (as your normal user):
   1. Self-test:  $SCRIPT_DIR/install-codex-nested-sandbox.sh --self-test     (must print PASS)
-  2. Add to the GLOBAL Bootstrap config (\${BOOTSTRAP_HOME:-~/.bootstrap}/config.json), inside "security":
+  2. Add to the GLOBAL KELVYRON config (\${BOOTSTRAP_HOME:-~/.bootstrap}/config.json), inside "security":
        "sandbox": { "bwrapPath": "$DEST_BWRAP" }
-     Project config cannot set it. Bootstrap refuses to start sandboxes if the file is not
+     Project config cannot set it. KELVYRON refuses to start sandboxes if the file is not
      root-owned, writable by group/other, or a symbolic link.
 Rollback: sudo $SCRIPT_DIR/uninstall-codex-nested-sandbox.sh, then remove the "sandbox" entry.
 MSG

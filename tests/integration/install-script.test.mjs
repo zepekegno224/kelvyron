@@ -36,13 +36,13 @@ test('installer: install merges the config with a backup, writes launcher and un
     assert.equal(cfg.security.web.allowInProcessDecisions, true);
     assert.equal(statSync(join(t.home, '.bootstrap', 'config.json')).mode & 0o777, 0o600);
     assert.equal(backups(t.home).length, 1);
-    const launcher = readFileSync(join(t.home, '.local', 'bin', 'bootstrap'), 'utf8');
+    const launcher = readFileSync(join(t.home, '.local', 'bin', 'kelvyron'), 'utf8');
     assert.match(launcher, /Installed by Bootstrap Orchestrator/); assert.ok(launcher.includes(join(REPO, 'runtime', 'cli', 'index.mjs')));
-    const v = spawnSync(join(t.home, '.local', 'bin', 'bootstrap'), ['version'], { env: t.env, encoding: 'utf8' });
-    assert.equal(v.stdout.trim(), 'bootstrap 0.1.0');
-    // The same CLI under the product name.
-    const alias = spawnSync(join(t.home, '.local', 'bin', 'kelvyron'), ['version'], { env: t.env, encoding: 'utf8' });
-    assert.equal(alias.stdout.trim(), 'bootstrap 0.1.0');
+    const v = spawnSync(join(t.home, '.local', 'bin', 'kelvyron'), ['version'], { env: t.env, encoding: 'utf8' });
+    assert.equal(v.stdout.trim(), 'kelvyron 0.1.0');
+    // The same CLI under its former name.
+    const alias = spawnSync(join(t.home, '.local', 'bin', 'bootstrap'), ['version'], { env: t.env, encoding: 'utf8' });
+    assert.equal(alias.stdout.trim(), 'kelvyron 0.1.0');
     const unit = readFileSync(join(t.home, '.config', 'systemd', 'user', 'bootstrap-web.service'), 'utf8');
     assert.match(unit, new RegExp(`^WorkingDirectory=${join(t.home, 'proj')}$`, 'm')); assert.match(unit, new RegExp(`serve --port ${PORT}$`, 'm')); assert.match(unit, /^Restart=on-failure$/m);
     assert.ok(existsSync(join(t.home, 'proj', '.bootstrap')), 'project initialized');
@@ -76,9 +76,10 @@ test('installer: on macOS it says first what will not work (agent missions, the 
     assert.ok(r.stdout.indexOf('0. System') < r.stdout.indexOf('1. Prerequisites'), 'the system comes first');
     assert.match(r.stdout, /macOS: partly supported/);
     assert.match(r.stdout, /agent missions \(they need the bubblewrap sandbox, Linux only; they are refused/);
-    assert.match(r.stdout, /no service on macOS: start it by hand: bootstrap serve --no-project/);
+    assert.match(r.stdout, /no service on macOS: start it by hand: kelvyron serve --no-project/);
     assert.doesNotMatch(r.stdout, /Install the "bubblewrap" package|Codex nested sandbox/);
-    assert.ok(existsSync(join(t.home, '.local', 'bin', 'bootstrap')), 'the command is installed');
+    assert.ok(existsSync(join(t.home, '.local', 'bin', 'kelvyron')), 'the command is installed');
+    assert.ok(existsSync(join(t.home, '.local', 'bin', 'bootstrap')), 'and its former name');
     assert.ok(!existsSync(join(t.home, '.config', 'systemd', 'user', 'bootstrap-web.service')), 'no systemd unit');
   } finally { t.cleanup(); }
 });
@@ -95,6 +96,7 @@ test('installer: on Windows outside WSL2 it stops before changing anything and p
     assert.equal(readFileSync(join(t.home, '.bootstrap', 'config.json'), 'utf8'), before);
     assert.equal(backups(t.home).length, 0);
     assert.ok(!existsSync(join(t.home, '.local', 'bin', 'bootstrap')));
+    assert.ok(!existsSync(join(t.home, '.local', 'bin', 'kelvyron')));
   } finally { t.cleanup(); }
 });
 
@@ -103,6 +105,7 @@ test('installer: --check changes nothing; invalid config and foreign files are n
   try {
     mkdirSync(join(t.home, '.local', 'bin'), { recursive: true });
     writeFileSync(join(t.home, '.local', 'bin', 'bootstrap'), '#!/bin/sh\necho mine\n');
+    writeFileSync(join(t.home, '.local', 'bin', 'kelvyron'), '#!/bin/sh\necho theirs\n');
     const c = t.run('--check', '--project', join(t.home, 'proj'));
     assert.equal(c.status, 1, 'the check reports the problems'); assert.match(c.stdout, /not valid JSON/);
     assert.ok(!existsSync(join(t.home, '.config')), '--check wrote nothing');
@@ -111,6 +114,7 @@ test('installer: --check changes nothing; invalid config and foreign files are n
     assert.match(r.stdout, /not valid JSON/); assert.match(r.stdout, /not written by this installer/);
     assert.equal(readFileSync(join(t.home, '.bootstrap', 'config.json'), 'utf8'), '{ not json');
     assert.equal(readFileSync(join(t.home, '.local', 'bin', 'bootstrap'), 'utf8'), '#!/bin/sh\necho mine\n');
+    assert.equal(readFileSync(join(t.home, '.local', 'bin', 'kelvyron'), 'utf8'), '#!/bin/sh\necho theirs\n');
     assert.equal(backups(t.home).length, 0);
   } finally { t.cleanup(); }
 });
@@ -127,6 +131,7 @@ test('installer: daemon mode is only configured when the daemon is installed; un
     const u = t.run('--uninstall');
     assert.equal(u.status, 0, u.stdout + u.stderr);
     assert.ok(!existsSync(join(t.home, '.local', 'bin', 'bootstrap')));
+    assert.ok(!existsSync(join(t.home, '.local', 'bin', 'kelvyron')));
     assert.ok(!existsSync(join(t.home, '.config', 'systemd', 'user', 'bootstrap-web.service')));
     assert.ok(existsSync(join(t.home, '.bootstrap', 'config.json')), 'global config kept');
     assert.ok(existsSync(join(t.home, 'proj', '.bootstrap')), 'project kept');

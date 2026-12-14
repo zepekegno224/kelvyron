@@ -24,14 +24,14 @@ function useWriteGate(agentsDecide: boolean): string | null {
   if (status.status !== 'success') return 'The runtime API is unavailable.';
   if (session.status !== 'success' || session.data.kind !== 'human') return 'Sign in with a passkey to start an objective. The read-only access can never start one.';
   if (agentsDecide) {
-    if (status.data.capabilities.approverDaemonRequired || !status.data.capabilities.approvalDecisions) return 'Letting the agents decide needs web decisions, which this runtime does not offer. Uncheck it, or use "bootstrap plan --agents-decide" in a terminal.';
+    if (status.data.capabilities.approverDaemonRequired || !status.data.capabilities.approvalDecisions) return 'Letting the agents decide needs web decisions, which this runtime does not offer. Uncheck it, or use "kelvyron plan --agents-decide" in a terminal.';
     if (!session.data.canDecide) return 'Letting the agents decide is confirmed with a passkey, and none is enrolled.';
   }
   return null;
 }
 
 /**
- * Phase 8: give Bootstrap a new objective from the web UI. "Let the agents decide between themselves"
+ * Phase 8: give KELVYRON a new objective from the web UI. "Let the agents decide between themselves"
  * (checked by default) grants the agents a mandate for this objective, confirmed with the passkey or
  * by the passkey used less than a few minutes ago: a critic reviews the plan and the tasks, the author
  * revises them, and the person is asked only when they do not agree.

@@ -6,10 +6,10 @@ export const EXIT_CODES = Object.freeze({
   CONFLICT: 6, PROVIDER: 7, LOCKED: 8, INTEGRITY: 9,
 });
 
-export class BootstrapError extends Error {
+export class KelvyronError extends Error {
   constructor(code, message, details = {}) {
     super(message);
-    this.name = 'BootstrapError';
+    this.name = 'KelvyronError';
     this.code = code;
     this.details = details;
   }
@@ -21,4 +21,4 @@ export class BootstrapError extends Error {
   }
 }
 
-export const fail = (code, message, details) => { throw new BootstrapError(code, message, details); };
+export const fail = (code, message, details) => { throw new KelvyronError(code, message, details); };

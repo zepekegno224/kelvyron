@@ -16,7 +16,7 @@ import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { globalHome } from '../core/paths.mjs';
 import { atomicWriteJson } from '../core/util/fs.mjs';
-import { BootstrapError } from '../core/util/errors.mjs';
+import { KelvyronError } from '../core/util/errors.mjs';
 
 const PARAMS = { N: 2 ** 15, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
 export const MIN_LENGTH = 12;
@@ -35,27 +35,27 @@ const hash = (pass, salt) => scryptSync(pass.normalize('NFKC'), Buffer.from(salt
 export function isApproverConfigured(env = process.env) { const r = read(env); return Boolean(r?.hash && r?.salt); }
 
 export function setApproverPassphrase(env, passphrase) {
-  if (typeof passphrase !== 'string' || passphrase.length < MIN_LENGTH) throw new BootstrapError('INVALID_INPUT', `The approver passphrase needs at least ${MIN_LENGTH} characters`);
+  if (typeof passphrase !== 'string' || passphrase.length < MIN_LENGTH) throw new KelvyronError('INVALID_INPUT', `The approver passphrase needs at least ${MIN_LENGTH} characters`);
   const salt = randomBytes(16).toString('hex');
   write(env, { version: 1, salt, hash: hash(passphrase, salt).toString('hex'), createdAt: new Date().toISOString(), failures: [] });
 }
 
 export function verifyApproverPassphrase(env, passphrase) {
   const rec = read(env);
-  if (!rec?.hash) throw new BootstrapError('UNAUTHORIZED', 'No approver passphrase is configured. Run "bootstrap approval passphrase" yourself in a terminal first.');
+  if (!rec?.hash) throw new KelvyronError('UNAUTHORIZED', 'No approver passphrase is configured. Run "kelvyron approval passphrase" yourself in a terminal first.');
   const now = Date.now();
   const recent = (rec.failures ?? []).filter((t) => now - t < WINDOW_MS);
-  if (recent.length >= MAX_FAILURES) throw new BootstrapError('UNAUTHORIZED', 'Too many wrong approver passphrases; protected decisions are locked for 15 minutes');
+  if (recent.length >= MAX_FAILURES) throw new KelvyronError('UNAUTHORIZED', 'Too many wrong approver passphrases; protected decisions are locked for 15 minutes');
   const ok = typeof passphrase === 'string' && timingSafeEqual(hash(passphrase, rec.salt), Buffer.from(rec.hash, 'hex'));
   write(env, { ...rec, failures: ok ? [] : [...recent, now] });
-  if (!ok) throw new BootstrapError('UNAUTHORIZED', 'Wrong approver passphrase; nothing was changed');
+  if (!ok) throw new KelvyronError('UNAUTHORIZED', 'Wrong approver passphrase; nothing was changed');
   return true;
 }
 
 // Reads a line from the controlling terminal with echo disabled (raw mode). Never reads stdin.
 export function readSecretFromTty(prompt) {
   let fd;
-  try { fd = openSync('/dev/tty', 'r+'); } catch { throw new BootstrapError('UNAUTHORIZED', 'Protected decisions require a controlling terminal'); }
+  try { fd = openSync('/dev/tty', 'r+'); } catch { throw new KelvyronError('UNAUTHORIZED', 'Protected decisions require a controlling terminal'); }
   try {
     writeSync(fd, prompt);
     const sttyOff = spawnSync('stty', ['-echo'], { stdio: [fd, 'ignore', 'ignore'] });

@@ -86,7 +86,7 @@ export function AgentsPage() {
 
   return (
     <>
-      <PageIntro>Agent contracts known to the runtime. An agent is ACTIVE only while one of its tasks is running. Activate or deactivate agents with <Mono>bootstrap agent activate</Mono>. Open an agent to follow its executions.</PageIntro>
+      <PageIntro>Agent contracts known to the runtime. An agent is ACTIVE only while one of its tasks is running. Activate or deactivate agents with <Mono>kelvyron agent activate</Mono>. Open an agent to follow its executions.</PageIntro>
       <div>
         <Card bodyClassName="">
           <Toolbar>

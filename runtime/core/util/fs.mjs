@@ -4,7 +4,7 @@ import { promises as fsp, statSync, linkSync, openSync, closeSync, writeSync, re
 import { isMainThread } from 'node:worker_threads';
 import { dirname, join, isAbsolute, basename } from 'node:path';
 import { randomBytes } from 'node:crypto';
-import { BootstrapError } from './errors.mjs';
+import { KelvyronError } from './errors.mjs';
 
 export const MAX_CONFIG_BYTES = 4 * 1024 * 1024;
 // Reads a file that an untrusted workspace may control (audits A44-01, A45-01, A45-02): opened
@@ -36,13 +36,13 @@ export function readRegularFile(file, { maxBytes = MAX_CONFIG_BYTES, noFollow = 
 export function readWorkspaceText(file, opts) {
   const r = readRegularFile(file, opts);
   if (r.missing) return undefined;
-  if (!r.buf) throw new BootstrapError('VALIDATION', `${file} is ${r.notRegular ? 'not a regular file' : r.tooLarge ? 'too large' : 'unreadable'}; it is not read`);
+  if (!r.buf) throw new KelvyronError('VALIDATION', `${file} is ${r.notRegular ? 'not a regular file' : r.tooLarge ? 'too large' : 'unreadable'}; it is not read`);
   return r.buf.toString('utf8');
 }
 export function readWorkspaceJson(file, opts) {
   const t = readWorkspaceText(file, opts);
   if (t === undefined) return undefined;
-  try { return JSON.parse(t); } catch (e) { throw new BootstrapError('VALIDATION', `Invalid JSON in ${file}: ${e.message}`); }
+  try { return JSON.parse(t); } catch (e) { throw new KelvyronError('VALIDATION', `Invalid JSON in ${file}: ${e.message}`); }
 }
 
 export function ensureDir(dir) { mkdirSync(dir, { recursive: true }); }
@@ -61,9 +61,9 @@ export const atomicWriteJson = (file, data, mode) => atomicWrite(file, `${JSON.s
 // record) and refuses it unless it stays inside `root`: relative, no "..", no NUL, and no existing
 // component that is a symbolic link (audits A46-01, A46-02).
 export function confinedPath(root, rel) {
-  if (typeof rel !== 'string' || !rel || rel.includes('\0') || isAbsolute(rel)) throw new BootstrapError('VALIDATION', `refused path ${JSON.stringify(rel)}: must be relative to ${root}`);
+  if (typeof rel !== 'string' || !rel || rel.includes('\0') || isAbsolute(rel)) throw new KelvyronError('VALIDATION', `refused path ${JSON.stringify(rel)}: must be relative to ${root}`);
   const parts = rel.split(/[\\/]+/).filter((p) => p && p !== '.');
-  if (!parts.length || parts.some((p) => p === '..')) throw new BootstrapError('VALIDATION', `refused path ${JSON.stringify(rel)}: it leaves ${root}`);
+  if (!parts.length || parts.some((p) => p === '..')) throw new KelvyronError('VALIDATION', `refused path ${JSON.stringify(rel)}: it leaves ${root}`);
   // Callers anchor the check at a trusted root (the project root, or a directory of BOOTSTRAP_HOME);
   // every component below it, including intermediate directories such as .bootstrap/backups, is
   // checked (audit A47-06). The root is resolved, so a project reached through a link still works.
@@ -72,7 +72,7 @@ export function confinedPath(root, rel) {
   for (const p of parts) {
     cur = join(cur, p);
     let st; try { st = lstatSync(cur); } catch { break; }
-    if (st.isSymbolicLink()) throw new BootstrapError('VALIDATION', `refused path ${JSON.stringify(rel)}: ${cur} is a symbolic link`);
+    if (st.isSymbolicLink()) throw new KelvyronError('VALIDATION', `refused path ${JSON.stringify(rel)}: ${cur} is a symbolic link`);
   }
   return join(root, ...parts);
 }
@@ -91,14 +91,14 @@ export function readUntrustedText(file, maxBytes = 4 * 1024 * 1024) {
 // realpathSync.native('.') asks the kernel (getcwd), not Node's cached cwd string.
 function insideRoot(r, d) { return d === r || d.startsWith(`${r}/`); }
 function inPinnedParent(root, target, fn, afterPin) {
-  if (!isMainThread) throw new BootstrapError('INTEGRITY', `confined file operations need the main thread; ${target} not changed`);
+  if (!isMainThread) throw new KelvyronError('INTEGRITY', `confined file operations need the main thread; ${target} not changed`);
   const r = realpathSync(root);
   const prev = process.cwd();
-  try { process.chdir(dirname(target)); } catch (e) { throw new BootstrapError('INTEGRITY', `${dirname(target)} cannot be entered (${e.code ?? e.message}); operation refused`); }
+  try { process.chdir(dirname(target)); } catch (e) { throw new KelvyronError('INTEGRITY', `${dirname(target)} cannot be entered (${e.code ?? e.message}); operation refused`); }
   try {
     const verify = () => {
-      let d; try { d = realpathSync.native('.'); } catch (e) { throw new BootstrapError('INTEGRITY', `the directory of ${target} cannot be resolved (${e.code ?? e.message}); operation refused`); }
-      if (!insideRoot(r, d)) throw new BootstrapError('INTEGRITY', `${target} resolves outside ${root}; operation refused`);
+      let d; try { d = realpathSync.native('.'); } catch (e) { throw new KelvyronError('INTEGRITY', `the directory of ${target} cannot be resolved (${e.code ?? e.message}); operation refused`); }
+      if (!insideRoot(r, d)) throw new KelvyronError('INTEGRITY', `${target} resolves outside ${root}; operation refused`);
     };
     afterPin?.(); // test hook: the pinned directory changes before the first check
     verify();
@@ -127,7 +127,7 @@ export function confinedWrite(root, rel, content, mode, { afterPin, afterCheck, 
       afterRename?.(target);
       verify();
     } catch (e) {
-      if (e?.code === 'ENOENT' && !renamed) e = new BootstrapError('INTEGRITY', `the directory of ${target} was removed or replaced during the write; operation refused`);
+      if (e?.code === 'ENOENT' && !renamed) e = new KelvyronError('INTEGRITY', `the directory of ${target} was removed or replaced during the write; operation refused`);
       // Only ever removes the file this call created, by bare name in the pinned directory,
       // and only if it is still that inode: nothing else at the path is touched.
       if (ino !== undefined) { const n = renamed ? name : tmp; try { if (lstatSync(n).ino === ino) unlinkSync(n); } catch { /* gone */ } }
@@ -144,7 +144,7 @@ export function confinedUnlink(root, rel, { afterPin, afterCheck } = {}) {
 // a FIFO, socket, device or link is refused instead of blocking an open for read or append.
 export function assertRegularIfPresent(file) {
   let st; try { st = lstatSync(file); } catch { return false; }
-  if (!st.isFile()) throw new BootstrapError('INTEGRITY', `${file} is not a regular file; it is not opened`);
+  if (!st.isFile()) throw new KelvyronError('INTEGRITY', `${file} is not a regular file; it is not opened`);
   return true;
 }
 
@@ -157,11 +157,11 @@ export function readHead(file, n) {
 // Unix socket paths are limited to 107 bytes on Linux; a long TMPDIR used to fail with a bare
 // "listen EINVAL" (audit A47-10). Say what is wrong and how to fix it.
 export function assertSocketPath(p) {
-  if (typeof p === 'string' && Buffer.byteLength(p) > 107) throw new BootstrapError('VALIDATION', `socket path is ${Buffer.byteLength(p)} bytes, over the 107-byte Unix limit: ${p}. Use a shorter TMPDIR (for example /tmp).`);
+  if (typeof p === 'string' && Buffer.byteLength(p) > 107) throw new KelvyronError('VALIDATION', `socket path is ${Buffer.byteLength(p)} bytes, over the 107-byte Unix limit: ${p}. Use a shorter TMPDIR (for example /tmp).`);
 }
 
 export function safeName(id) {
-  if (typeof id !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(id) || id.includes('..')) throw new BootstrapError('VALIDATION', `invalid identifier ${JSON.stringify(id)}`);
+  if (typeof id !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(id) || id.includes('..')) throw new KelvyronError('VALIDATION', `invalid identifier ${JSON.stringify(id)}`);
   return id;
 }
 
@@ -172,11 +172,11 @@ export function readJson(file, fallback) {
   const r = readRegularFile(file, { maxBytes: MAX_JSON_BYTES });
   if (r.missing) {
     if (fallback !== undefined) return fallback;
-    throw new BootstrapError('NOT_FOUND', `File not found: ${file}`);
+    throw new KelvyronError('NOT_FOUND', `File not found: ${file}`);
   }
-  if (!r.buf) throw new BootstrapError('INTEGRITY', `${file} is ${r.notRegular ? 'not a regular file' : r.tooLarge ? 'too large' : 'unreadable'}; it is not read`);
+  if (!r.buf) throw new KelvyronError('INTEGRITY', `${file} is ${r.notRegular ? 'not a regular file' : r.tooLarge ? 'too large' : 'unreadable'}; it is not read`);
   try { return JSON.parse(r.buf.toString('utf8')); } catch (e) {
-    throw new BootstrapError('INTEGRITY', `Invalid JSON in ${file}: ${e.message}`);
+    throw new KelvyronError('INTEGRITY', `Invalid JSON in ${file}: ${e.message}`);
   }
 }
 
@@ -290,7 +290,7 @@ export function acquireLock(lockFile, { timeoutMs = 10000, staleMs = 60000 } = {
       if (info === undefined) continue;
       const legacyOld = info && info.startTime == null && Date.now() - (info.at ?? 0) > staleMs;
       if (info === null || !ownerAlive(info) || legacyOld) { if (reapStaleLock(lockFile, info)) continue; }
-      if (Date.now() > deadline) throw new BootstrapError('LOCKED', `Could not acquire lock ${lockFile}`, { holder: info?.pid });
+      if (Date.now() > deadline) throw new KelvyronError('LOCKED', `Could not acquire lock ${lockFile}`, { holder: info?.pid });
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 15);
     }
   }

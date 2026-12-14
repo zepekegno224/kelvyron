@@ -26,7 +26,7 @@ function Section({ title, icon, children }: { title: string; icon: ReactNode; ch
 
 /**
  * Web sign-in (cycle 2.15). A passkey with user verification is the primary method. The first
- * passkey is enrolled with a one-time code printed by "bootstrap web enroll" plus the approver
+ * passkey is enrolled with a one-time code printed by "kelvyron web enroll" plus the approver
  * passphrase. TOTP plus passphrase is an opt-in fallback; decisions always need a passkey.
  */
 export function LoginPage() {
@@ -93,10 +93,10 @@ export function LoginPage() {
                 </label>
               )}
               {a?.storeIntegrity === 'TAMPERED' && (
-                <p role="alert" className="text-[13px] text-danger">The passkey store fails its integrity check: passkeys are refused. In your terminal, review <Mono>bootstrap web credentials list</Mono>, revoke what you do not recognise, then run <Mono>bootstrap web credentials seal</Mono>.</p>
+                <p role="alert" className="text-[13px] text-danger">The passkey store fails its integrity check: passkeys are refused. In your terminal, review <Mono>kelvyron web credentials list</Mono>, revoke what you do not recognise, then run <Mono>kelvyron web credentials seal</Mono>.</p>
               )}
               {a?.storeIntegrity === 'UNSEALED' && (
-                <p role="alert" className="text-[13px] text-warning" data-testid="store-unsealed">The passkey store is not sealed yet (it was created before passkey sealing was added), so passkeys are refused until it is. Nothing indicates tampering. In your terminal, check that you recognise every passkey in <Mono>bootstrap web credentials list</Mono>, then run <Mono>bootstrap web credentials seal</Mono> (it asks your approver passphrase).</p>
+                <p role="alert" className="text-[13px] text-warning" data-testid="store-unsealed">The passkey store is not sealed yet (it was created before passkey sealing was added), so passkeys are refused until it is. Nothing indicates tampering. In your terminal, check that you recognise every passkey in <Mono>kelvyron web credentials list</Mono>, then run <Mono>kelvyron web credentials seal</Mono> (it asks your approver passphrase).</p>
               )}
               <button type="submit" className={PRIMARY} disabled={!!busy || !a || (locked && !unlock)}>
                 <Fingerprint aria-hidden className="size-4" />{busy === 'passkey' ? 'Waiting for the passkey...' : 'Sign in with a passkey'}
@@ -107,7 +107,7 @@ export function LoginPage() {
         <Section title="Enroll a passkey" icon={<KeyRound aria-hidden className="size-4" />}>
           <form onSubmit={submitEnroll} className="space-y-3" aria-label="Enroll a passkey">
             <p className="text-[13px] text-muted">
-              In your own terminal run <Mono>bootstrap web enroll</Mono>. Type the one-time code it prints and your approver passphrase.
+              In your own terminal run <Mono>kelvyron web enroll</Mono>. Type the one-time code it prints and your approver passphrase.
               {a && !a.enrollmentOpen && <span className="block text-faint">No enrollment code is active right now.</span>}
             </p>
             <label className="block text-xs text-muted">Enrollment code
@@ -120,7 +120,7 @@ export function LoginPage() {
               <input className={INPUT} value={enroll.label} onChange={(e) => setEnroll({ ...enroll, label: e.target.value })} maxLength={64} disabled={!!busy} />
             </label>
             <button type="submit" className={PRIMARY} disabled={!!busy || !enroll.code.trim() || !enroll.passphrase}>{busy === 'enroll' ? 'Waiting for the authenticator...' : 'Create passkey'}</button>
-            <p className="text-xs text-faint">More passkeys and revocation: <Mono>bootstrap web credentials list</Mono>, <Mono>bootstrap web credentials revoke ID</Mono>.</p>
+            <p className="text-xs text-faint">More passkeys and revocation: <Mono>kelvyron web credentials list</Mono>, <Mono>kelvyron web credentials revoke ID</Mono>.</p>
           </form>
         </Section>
         {a?.totp && (

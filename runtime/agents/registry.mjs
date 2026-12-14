@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { readJson } from '../core/util/fs.mjs';
 import { validate } from '../core/util/schema.mjs';
 import { loadSchema } from '../core/util/schemas.mjs';
-import { BootstrapError } from '../core/util/errors.mjs';
+import { KelvyronError } from '../core/util/errors.mjs';
 import { now } from '../core/util/ids.mjs';
 
 const BUILTIN = dirname(fileURLToPath(import.meta.url));
@@ -32,7 +32,7 @@ export class AgentRegistry {
         if (!ent.endsWith('.json')) continue;
         const c = readJson(p);
         const errors = validate(this.schema, c);
-        if (errors.length) throw new BootstrapError('VALIDATION', `Invalid agent contract ${p}`, { errors });
+        if (errors.length) throw new KelvyronError('VALIDATION', `Invalid agent contract ${p}`, { errors });
         out.set(c.id, { ...c, custom: custom || Boolean(c.custom), source: p });
       }
     };
@@ -42,7 +42,7 @@ export class AgentRegistry {
   }
   contract(id) {
     const c = this.contracts().get(id);
-    if (!c) throw new BootstrapError('NOT_FOUND', `Agent ${id} not found`);
+    if (!c) throw new KelvyronError('NOT_FOUND', `Agent ${id} not found`);
     return c;
   }
   agentState(id) { return this.state.get('agents', id); }
@@ -55,7 +55,7 @@ export class AgentRegistry {
     const c = this.contract(id);
     return this.state.transact(['agents'], (s) => {
       const a = s.agents[id] ?? { id, version: c.version, status: 'CREATED', activeTasks: [], history: [] };
-      if (!AGENT_LIFECYCLE[a.status]?.includes(to)) throw new BootstrapError('CONFLICT', `Invalid agent transition ${a.status} -> ${to} for ${id}`);
+      if (!AGENT_LIFECYCLE[a.status]?.includes(to)) throw new KelvyronError('CONFLICT', `Invalid agent transition ${a.status} -> ${to} for ${id}`);
       a.history.push({ at: now(), from: a.status, to, reason });
       a.status = to; s.agents[id] = a;
       return a;
@@ -91,7 +91,7 @@ export class AgentRegistry {
   }
 
   assign(id, taskId, taskType, { authorizedOverride = false } = {}) {
-    if (!this.inScope(id, taskType) && !authorizedOverride) throw new BootstrapError('UNAUTHORIZED', `Agent ${id} is not scoped for task type "${taskType}"`);
+    if (!this.inScope(id, taskType) && !authorizedOverride) throw new KelvyronError('UNAUTHORIZED', `Agent ${id} is not scoped for task type "${taskType}"`);
     this.activate(id);
     return this.state.transact(['agents'], (s) => {
       const a = s.agents[id];

@@ -289,32 +289,32 @@ export function explainTask(d: Pick<TaskDetail, 'task' | 'dependsOn' | 'upstream
     const iv = d.intervention?.approvalId === id ? d.intervention : null;
     if (!a && iv?.found && iv.status && iv.status !== 'PENDING') {
       // The request was decided but the task was not re-evaluated yet.
-      reasons.push({ kind: 'approval', needsPerson: false, approvalId: id, command: `bootstrap task unblock ${t.id}`,
+      reasons.push({ kind: 'approval', needsPerson: false, approvalId: id, command: `kelvyron task unblock ${t.id}`,
         text: `The approval request was ${iv.status.toLowerCase()}${iv.action ? ` (${iv.action})` : ''}; the task is re-evaluated on the next run or with the command below.` });
       continue;
     }
-    reasons.push({ kind: 'approval', needsPerson: true, approvalId: id, command: `bootstrap approval grant ${id}`,
+    reasons.push({ kind: 'approval', needsPerson: true, approvalId: id, command: `kelvyron approval grant ${id}`,
       text: a ? `Waiting for a human decision on ${a.action} (${a.target}).` : 'Waiting for a human decision on an approval request.' });
   }
-  if (t.status === 'REVIEW') reasons.push({ kind: 'human-review', needsPerson: true, command: `bootstrap task review ${t.id} --accept`,
+  if (t.status === 'REVIEW') reasons.push({ kind: 'human-review', needsPerson: true, command: `kelvyron task review ${t.id} --accept`,
     text: t.type === 'gate' || t.gate ? 'Waiting for a human decision at this gate.' : 'Waiting for a human review of the result.' });
   if (t.validation.status === 'FAIL') reasons.push({ kind: 'validation', needsPerson: false, text: 'The last validation or quality gate failed.' });
   const lastMission = d.missions[0];
   if (lastMission && /FAILED|CANCELLED|INTERRUPTED|TIMED_OUT|ABORTED/.test(lastMission.status) && !done(t.status)) {
-    reasons.push({ kind: 'mission', needsPerson: false, command: `bootstrap mission show ${lastMission.id}`,
+    reasons.push({ kind: 'mission', needsPerson: false, command: `kelvyron mission show ${lastMission.id}`,
       text: `The last mission ${lastMission.status.toLowerCase()}${lastMission.reason ? `: ${lastMission.reason}` : '.'}` });
   }
-  if (/^provider unavailable/i.test(raw)) reasons.push({ kind: 'provider', needsPerson: true, command: 'bootstrap provider check',
+  if (/^provider unavailable/i.test(raw)) reasons.push({ kind: 'provider', needsPerson: true, command: 'kelvyron provider check',
     text: `No usable provider: ${raw.replace(/^provider unavailable:\s*/i, '') || 'not configured'}.` });
   if (t.status === 'FAILED') {
     if (t.maxRetries !== null && t.attempts > t.maxRetries) reasons.push({ kind: 'retries-exhausted', needsPerson: true, text: `The retry budget is used up (${t.attempts} attempts, ${t.maxRetries} retries allowed).` });
-    else reasons.push({ kind: 'failed', needsPerson: true, command: `bootstrap task retry ${t.id}`, text: 'The task failed and can be retried.' });
+    else reasons.push({ kind: 'failed', needsPerson: true, command: `kelvyron task retry ${t.id}`, text: 'The task failed and can be retried.' });
   }
   if (t.status === 'BLOCKED' && raw && raw !== 'dependencies' && !fromReason && !/^provider unavailable/i.test(raw)) {
     reasons.push({ kind: 'other', needsPerson: false, text: `The runtime recorded: ${raw}.` });
   }
   if (t.status === 'BLOCKED' && !reasons.length) reasons.push({ kind: 'other', needsPerson: false, text: 'Blocked, but the runtime recorded no reason and no unmet dependency was found.' });
-  if (t.status === 'BLOCKED') for (const r of reasons) if (!r.command && (r.kind === 'other' || r.kind === 'dependencies')) r.command = `bootstrap task unblock ${t.id}`;
+  if (t.status === 'BLOCKED') for (const r of reasons) if (!r.command && (r.kind === 'other' || r.kind === 'dependencies')) r.command = `kelvyron task unblock ${t.id}`;
 
   // Root causes: unfinished upstream tasks none of whose own dependencies are unfinished.
   const upById = new Map(d.upstream.map((u) => [u.id, u]));

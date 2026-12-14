@@ -7,7 +7,7 @@ import { existsSync, readdirSync, cpSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { atomicWriteJson, readJson, withLock, ensureDir } from '../util/fs.mjs';
 import { sha256, canonical, now, newId } from '../util/ids.mjs';
-import { BootstrapError } from '../util/errors.mjs';
+import { KelvyronError } from '../util/errors.mjs';
 import { validate } from '../util/schema.mjs';
 
 export const STATE_SCHEMA_VERSION = 1;
@@ -35,7 +35,7 @@ export class FileStorage {
   }
   restore(id) {
     const src = join(this.paths.checkpoints, id, 'state');
-    if (!existsSync(src)) throw new BootstrapError('NOT_FOUND', `Checkpoint ${id} not found`);
+    if (!existsSync(src)) throw new KelvyronError('NOT_FOUND', `Checkpoint ${id} not found`);
     rmSync(this.paths.state, { recursive: true, force: true });
     cpSync(src, this.paths.state, { recursive: true });
   }
@@ -84,7 +84,7 @@ export class StateManager {
     const doc = this.storage.readCollection(name);
     if (!doc) return { schemaVersion: STATE_SCHEMA_VERSION, collection: name, revision: 0, updatedAt: null, checksum: checksum({}), items: {} };
     if (doc.verified) { delete doc.verified; return doc; }
-    if (doc.checksum !== checksum(doc.items)) throw new BootstrapError('INTEGRITY', `State collection "${name}" failed its integrity check`, { collection: name });
+    if (doc.checksum !== checksum(doc.items)) throw new KelvyronError('INTEGRITY', `State collection "${name}" failed its integrity check`, { collection: name });
     return doc;
   }
 
@@ -99,7 +99,7 @@ export class StateManager {
     const schema = this.schemas[name];
     if (!schema) return;
     const errors = validate(schema, item);
-    if (errors.length) throw new BootstrapError('VALIDATION', `Invalid ${name} record ${item?.id ?? ''}`, { errors });
+    if (errors.length) throw new KelvyronError('VALIDATION', `Invalid ${name} record ${item?.id ?? ''}`, { errors });
   }
 
   // All writes go through transact(): lock, read, mutate, validate, write. expectedRevisions enables
@@ -110,7 +110,7 @@ export class StateManager {
       const docs = Object.fromEntries(names.map((n) => [n, this.readDocShared(n)]));
       if (expectedRevisions) {
         for (const [n, rev] of Object.entries(expectedRevisions)) {
-          if (docs[n].revision !== rev) throw new BootstrapError('CONFLICT', `State "${n}" changed (revision ${docs[n].revision}, expected ${rev})`);
+          if (docs[n].revision !== rev) throw new KelvyronError('CONFLICT', `State "${n}" changed (revision ${docs[n].revision}, expected ${rev})`);
         }
       }
       const items = Object.fromEntries(names.map((n) => [n, structuredClone(docs[n].items)]));
@@ -140,7 +140,7 @@ export class StateManager {
       const docs = Object.fromEntries(names.map((n) => [n, this.readDocShared(n)]));
       if (expectedRevisions) {
         for (const [n, rev] of Object.entries(expectedRevisions)) {
-          if (docs[n].revision !== rev) throw new BootstrapError('CONFLICT', `State "${n}" changed (revision ${docs[n].revision}, expected ${rev})`);
+          if (docs[n].revision !== rev) throw new KelvyronError('CONFLICT', `State "${n}" changed (revision ${docs[n].revision}, expected ${rev})`);
         }
       }
       const views = {}; const tracks = {};
@@ -170,13 +170,13 @@ export class StateManager {
   }
 
   put(name, item) {
-    if (!item?.id) throw new BootstrapError('VALIDATION', `${name} record requires an id`);
+    if (!item?.id) throw new KelvyronError('VALIDATION', `${name} record requires an id`);
     return this.transact([name], (s) => { s[name][item.id] = item; return item; });
   }
   update(name, id, fn) {
     return this.transact([name], (s) => {
       const cur = s[name][id];
-      if (!cur) throw new BootstrapError('NOT_FOUND', `${name} ${id} not found`);
+      if (!cur) throw new KelvyronError('NOT_FOUND', `${name} ${id} not found`);
       s[name][id] = fn(structuredClone(cur)) ?? cur;
       return s[name][id];
     });

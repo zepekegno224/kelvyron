@@ -68,7 +68,7 @@ export function ApprovalsPage() {
             </ul>
           )}
         </Resource>
-        {approvals.data?.truncated && <p role="note" className="mt-2 text-xs text-warning">Showing {pending.length} of {pendingTotal} pending approvals: the runtime caps this list. Use <Mono>bootstrap approval list</Mono> for all of them.</p>}
+        {approvals.data?.truncated && <p role="note" className="mt-2 text-xs text-warning">Showing {pending.length} of {pendingTotal} pending approvals: the runtime caps this list. Use <Mono>kelvyron approval list</Mono> for all of them.</p>}
       </section>
       <Card title="History" bodyClassName="">
         <Toolbar>

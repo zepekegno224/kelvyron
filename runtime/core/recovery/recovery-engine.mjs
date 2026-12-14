@@ -38,10 +38,10 @@ export class RecoveryEngine {
     for (const m of this.state.list('missions', (x) => x.status === 'RUNNING')) {
       if (m.pid && alive(m.pid) && !(m.ownerPid && !alive(m.ownerPid))) continue;
       // The agent session id (captured live from the event stream) lets a human continue the work
-      // with "bootstrap mission continue" instead of starting over. It is never resumed automatically.
+      // with "kelvyron mission continue" instead of starting over. It is never resumed automatically.
       const sessionId = m.sessionId ?? m.progress?.sessionId ?? null;
       this.state.update('missions', m.id, (x) => { x.status = 'FAILED'; x.errorClass = 'INTERRUPTED'; x.sessionId = sessionId; x.resumable = Boolean(sessionId); x.updatedAt = now(); x.history.push({ at: now(), status: 'FAILED', reason: 'interrupted' }); return x; });
-      report.missions.push({ id: m.id, action: `FAILED (interrupted); changes left in place for review${sessionId ? `; session ${sessionId} can be continued with bootstrap mission continue ${m.id} "message"` : ''}` });
+      report.missions.push({ id: m.id, action: `FAILED (interrupted); changes left in place for review${sessionId ? `; session ${sessionId} can be continued with kelvyron mission continue ${m.id} "message"` : ''}` });
     }
     for (const o of this.state.list('operations', (x) => x.status === 'STARTED' && !alive(x.pid))) {
       const status = o.external ? 'UNCERTAIN' : 'FAILED';

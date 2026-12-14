@@ -17,12 +17,12 @@ function sourceUrl(pkg: { repository?: string | { url?: string } }): string {
   try { return new URL(url).protocol === 'https:' ? url : ''; } catch { return ''; }
 }
 
-// Live mode: point the dev proxy at a running `bootstrap serve` with BOOTSTRAP_API_TARGET.
+// Live mode: point the dev proxy at a running `kelvyron serve` with BOOTSTRAP_API_TARGET.
 // Reads accept the bearer token (BOOTSTRAP_HOME/api/token). The proxy adds it from
 // BOOTSTRAP_API_TOKEN on the server side: the token never reaches the browser bundle or storage.
 // The token is read-only: decisions and mission actions need a passkey sign-in on this page
 // (open it at http://localhost:5173, the default allowed origin; passkeys refuse IP addresses).
-// `bootstrap serve` also serves the built UI itself (npm run build), with no token in the browser.
+// `kelvyron serve` also serves the built UI itself (npm run build), with no token in the browser.
 const env = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
 const apiTarget = env.BOOTSTRAP_API_TARGET;
 const apiToken = env.BOOTSTRAP_API_TOKEN?.trim();

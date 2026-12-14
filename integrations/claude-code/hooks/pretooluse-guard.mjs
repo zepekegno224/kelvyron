@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Claude Code PreToolUse hook. Reads the tool call from stdin, classifies it, and blocks (exit 2)
-// protected operations that lack a valid Bootstrap approval. It also blocks writes to Bootstrap's
+// protected operations that lack a valid KELVYRON approval. It also blocks writes to KELVYRON's
 // governance store and approval key, and attempts to grant approvals from inside the agent.
 // Coverage: Bash, Write, Edit, MultiEdit, NotebookEdit tool calls. Tools not routed through this
 // hook (for example MCP tools) are NOT covered; see docs/security.md.
-// Inside a Bootstrap agent sandbox (BOOTSTRAP_SANDBOX=1), protected data and keys are not even
+// Inside a KELVYRON agent sandbox (BOOTSTRAP_SANDBOX=1), protected data and keys are not even
 // visible; this hook then asks the mission's approval broker, which cannot grant anything, and
 // denies on any broker failure (fail closed).
 import { readFileSync, existsSync, realpathSync, lstatSync } from 'node:fs';
@@ -18,7 +18,7 @@ import { spawnSync } from 'node:child_process';
 const here = fileURLToPath(new URL('.', import.meta.url));
 const runtimeRoot = resolve(here, '..', '..', '..');
 
-function deny(msg) { process.stderr.write(`Bootstrap guard: ${msg}\n`); process.exit(2); }
+function deny(msg) { process.stderr.write(`KELVYRON guard: ${msg}\n`); process.exit(2); }
 
 let input;
 try { input = JSON.parse(readFileSync(0, 'utf8') || '{}'); } catch { deny('could not parse hook input; refusing by default'); }
@@ -41,7 +41,7 @@ const isProtectedPath = (p) => { const abs = isAbsolute(p) ? p : resolve(cwd, p)
 
 if (['Write', 'Edit', 'MultiEdit', 'NotebookEdit'].includes(tool)) {
   const p = ti.file_path ?? ti.notebook_path ?? '';
-  if (p && isProtectedPath(p)) deny(`direct edits to Bootstrap state, audit or governance files are not allowed (${p}). Use the bootstrap CLI.`);
+  if (p && isProtectedPath(p)) deny(`direct edits to KELVYRON state, audit or governance files are not allowed (${p}). Use the kelvyron CLI.`);
   // Cycle 2.14 (live campaign): a file-writing tool may only write inside the project workspace, and
   // never under its .git/ or .bootstrap/ directories. The path is resolved the way the write would
   // follow it: ~ is the home directory, a relative path is taken from the tool's cwd, and the deepest
@@ -56,20 +56,20 @@ if (['Write', 'Edit', 'MultiEdit', 'NotebookEdit'].includes(tool)) {
 
 if (tool === 'Bash') {
   const cmd = String(ti.command ?? '');
-  if (PROTECTED_PATHS.some((d) => cmd.includes(d)) || /\.bootstrap\/(governance|audit|state)\b/.test(cmd) && /(>|tee|sed\s+-i|rm|mv|cp|truncate|chmod|sqlite3)/.test(cmd)) deny('commands touching Bootstrap governance, audit or state files are blocked.');
+  if (PROTECTED_PATHS.some((d) => cmd.includes(d)) || /\.bootstrap\/(governance|audit|state)\b/.test(cmd) && /(>|tee|sed\s+-i|rm|mv|cp|truncate|chmod|sqlite3)/.test(cmd)) deny('commands touching KELVYRON governance, audit or state files are blocked.');
   if (/\bkeys\/approval\.key\b/.test(cmd)) deny('access to the approval signing key is blocked.');
   // Cycle 2.13 (audit A412-02): the classifier parses the whole line (composition, quotes, wrappers,
   // paths, git global options) and returns every protected reading, each with its canonical segment.
   for (const { action, class: cls, segment: seg } of classifyCommandAll(cmd)) {
     if (action === 'decision.approve') deny('approvals can only be granted by a human in a separate interactive terminal.');
     if (!REQUIRES_APPROVAL.has(cls)) continue;
-    if (!existsSync(join(projectRoot, '.bootstrap'))) deny(`"${seg}" is ${cls} (${action}) and this workspace has no Bootstrap governance; ask the human to run it.`);
+    if (!existsSync(join(projectRoot, '.bootstrap'))) deny(`"${seg}" is ${cls} (${action}) and this workspace has no KELVYRON governance; ask the human to run it.`);
     const sandboxed = process.env.BOOTSTRAP_SANDBOX === '1' || Boolean(process.env.BOOTSTRAP_BROKER_SOCKET);
     if (sandboxed) {
       const target = targetFor(action, seg, { git: { status: () => ({ branch: currentBranch() }) } });
       const { brokerCall } = await import(join(runtimeRoot, 'runtime/security/approval-broker.mjs'));
       const r = await brokerCall({ op: 'authorize', action, target });
-      if (!r.ok || !r.allowed) deny(`"${seg}" is ${cls} (${action}) on ${target} and has no valid approval for this mission (${r.error ?? r.reason ?? 'denied'}). Request one with: bootstrap approval request ${action} ${target} --reason "..." and wait for the human to grant it.`);
+      if (!r.ok || !r.allowed) deny(`"${seg}" is ${cls} (${action}) on ${target} and has no valid approval for this mission (${r.error ?? r.reason ?? 'denied'}). Request one with: kelvyron approval request ${action} ${target} --reason "..." and wait for the human to grant it.`);
       continue;
     }
     const { createRuntime } = await import(join(runtimeRoot, 'runtime/core/runtime.mjs'));
@@ -78,7 +78,7 @@ if (tool === 'Bash') {
     try {
       rt.guard.authorize({ action, target }, 'claude-code-hook');
     } catch (e) {
-      deny(`"${seg}" is ${cls} (${action}) on ${target} and has no valid approval. Request one with: bootstrap approval request ${action} ${target} --reason "..." and wait for the human to grant it.`);
+      deny(`"${seg}" is ${cls} (${action}) on ${target} and has no valid approval. Request one with: kelvyron approval request ${action} ${target} --reason "..." and wait for the human to grant it.`);
     }
   }
   process.exit(0);
@@ -110,7 +110,7 @@ function writeRefusal(p) {
   if (rel.startsWith('..') || isAbsolute(rel)) return { target: `path:${real}`, reason: `it resolves outside the project workspace ${root}` };
   const parts = rel.split(sep);
   if (parts.includes('.git')) return { target: `path:${real}`, reason: 'git metadata (.git/) is not writable by file tools' };
-  if (parts[0] === '.bootstrap') return { target: `path:${real}`, reason: 'Bootstrap data (.bootstrap/) is not writable by file tools' };
+  if (parts[0] === '.bootstrap') return { target: `path:${real}`, reason: 'KELVYRON data (.bootstrap/) is not writable by file tools' };
   return null;
 }
 async function auditDenied(target, reason) {

@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Persistent approval store. Every record is HMAC-signed with a key kept in the user's global
-// Bootstrap home (mode 0600), outside the project, so edits to the project file by a process that
+// KELVYRON home (mode 0600), outside the project, so edits to the project file by a process that
 // cannot read that key are detected. This protects integrity; it does NOT prove human identity.
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { existsSync, readFileSync, chmodSync, readdirSync, openSync, closeSync, fstatSync, fchmodSync, lstatSync, constants as fsConstants , linkSync, unlinkSync } from 'node:fs';
 import { join , dirname, basename } from 'node:path';
 import { atomicWrite, atomicWriteJson, readJson, withLock, ensureDir } from '../core/util/fs.mjs';
 import { canonical } from '../core/util/ids.mjs';
-import { BootstrapError } from '../core/util/errors.mjs';
+import { KelvyronError } from '../core/util/errors.mjs';
 
 // A missing key is created only when no data signed with a previous key exists (audit N-08):
 // otherwise it fails closed instead of silently restarting trust. `signedData` returns true when
@@ -29,12 +29,12 @@ function repairMode(path, mode, kind) {
 export function readKeyFile(keyFile) {
   let fd;
   try { fd = openSync(keyFile, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW | fsConstants.O_NONBLOCK); } catch (e) {
-    throw new BootstrapError('INTEGRITY', `the signing key ${keyFile} cannot be opened safely (${e.code}); it must be a regular file, not a symbolic link`);
+    throw new KelvyronError('INTEGRITY', `the signing key ${keyFile} cannot be opened safely (${e.code}); it must be a regular file, not a symbolic link`);
   }
   try {
     const st = fstatSync(fd);
     if (!st.isFile() || st.nlink !== 1 || (uid !== null && st.uid !== uid) || (st.mode & 0o077) || st.size > 4096) {
-      throw new BootstrapError('INTEGRITY', `the signing key ${keyFile} is not a private regular file of this user (single link, mode 0600); it is not used`);
+      throw new KelvyronError('INTEGRITY', `the signing key ${keyFile} is not a private regular file of this user (single link, mode 0600); it is not used`);
     }
     return readFileSync(fd, 'utf8');
   } finally { closeSync(fd); }
@@ -44,7 +44,7 @@ export function readKeyFile(keyFile) {
 // repair and key reads to another place (audit A46-04, O_NOFOLLOW only covers the last component).
 export function assertKeysDir(home) {
   let st; try { st = lstatSync(join(home, 'keys')); } catch { return; }
-  if (!st.isDirectory() || (uid !== null && st.uid !== uid)) throw new BootstrapError('INTEGRITY', `${join(home, 'keys')} is not a directory owned by this user (symbolic link or foreign owner); keys are not used`);
+  if (!st.isDirectory() || (uid !== null && st.uid !== uid)) throw new KelvyronError('INTEGRITY', `${join(home, 'keys')} is not a directory owned by this user (symbolic link or foreign owner); keys are not used`);
 }
 
 // A key being created by another process is linked under its name a moment before its temp name is
@@ -85,7 +85,7 @@ export function loadSigningKey(home, name = 'approval', { signedData = () => fal
   for (const d of [home, join(home, 'keys'), join(home, 'projects')]) repairMode(d, 0o700, 'dir');
   try { for (const f of readdirSync(join(home, 'keys'))) repairMode(join(home, 'keys', f), 0o600, 'file'); } catch { /* no keys dir */ }
   if (!existsSync(keyFile)) {
-    if (signedData()) throw new BootstrapError('INTEGRITY', `the ${name} signing key (${keyFile}) is missing while data signed with it exists; Bootstrap will not create a new key silently. Restore the key from a backup, or move the signed data aside explicitly to start a new trust history.`);
+    if (signedData()) throw new KelvyronError('INTEGRITY', `the ${name} signing key (${keyFile}) is missing while data signed with it exists; KELVYRON will not create a new key silently. Restore the key from a backup, or move the signed data aside explicitly to start a new trust history.`);
     ensureDir(join(home, 'keys'));
     try { chmodSync(join(home, 'keys'), 0o700); } catch { /* best effort (A42-10) */ }
     // Exclusive creation (temp file + link): when several processes start on a new home, exactly
@@ -121,14 +121,14 @@ export class AuthorizationStore {
   }
   get(id) {
     const r = this.load().records.find((x) => x.id === id);
-    if (!r) throw new BootstrapError('NOT_FOUND', `Approval ${id} not found`);
+    if (!r) throw new KelvyronError('NOT_FOUND', `Approval ${id} not found`);
     return { ...r, integrity: this.verifyRecord(r) ? 'VALID' : 'TAMPERED' };
   }
   mutate(fn) {
     return withLock(this.lock, () => {
       const data = this.load();
       for (const r of data.records) {
-        if (!this.verifyRecord(r)) throw new BootstrapError('INTEGRITY', `Approval record ${r.id} failed signature verification; store may have been tampered with`);
+        if (!this.verifyRecord(r)) throw new KelvyronError('INTEGRITY', `Approval record ${r.id} failed signature verification; store may have been tampered with`);
       }
       const result = fn(data.records);
       data.records = data.records.map((r) => ({ ...r, signature: this.sign(r) }));

@@ -10,7 +10,7 @@ import { loadConfig } from './config/config.mjs';
 import { loadSchema } from './util/schemas.mjs';
 import { Logger } from './util/logger.mjs';
 import { StateManager, FileStorage } from './state-manager/state-manager.mjs';
-import { BootstrapError } from './util/errors.mjs';
+import { KelvyronError } from './util/errors.mjs';
 import { SqliteStorage, sqliteAvailable } from './state-manager/sqlite-storage.mjs';
 import { AuditLog } from '../security/audit-log.mjs';
 import { AuthorizationStore, loadSigningKey } from '../security/authorization-store.mjs';
@@ -48,7 +48,7 @@ export function createRuntime(root, { env = process.env, overrides = {} } = {}) 
   const paths = projectPaths(root, env);
   const { config, warnings, sources } = loadConfig(root, { env, overrides });
   const home = globalHome(env);
-  // Inside an agent sandbox the Bootstrap home is an empty tmpfs: keys are never created there.
+  // Inside an agent sandbox the KELVYRON home is an empty tmpfs: keys are never created there.
   const insideSandbox = env.BOOTSTRAP_SANDBOX === '1';
   // Every signed audit line carries a MAC, so the first line is enough: read only the head of the
 // file, whatever its size (audit A47-12: a large signed log is never mistaken for unsigned data).
@@ -68,7 +68,7 @@ export function createRuntime(root, { env = process.env, overrides = {} } = {}) 
   // security.approver.mode = "daemon" (global config only): grants come from the separate approver
   // identity (bootstrap-approverd); otherwise the default in-process single-user mode.
   const approverCfg = config.security.approver ?? {};
-  if (approverCfg.mode !== undefined && !['in-process', 'daemon'].includes(approverCfg.mode)) throw new BootstrapError('VALIDATION', `security.approver.mode must be "in-process" or "daemon", not ${JSON.stringify(approverCfg.mode)}`);
+  if (approverCfg.mode !== undefined && !['in-process', 'daemon'].includes(approverCfg.mode)) throw new KelvyronError('VALIDATION', `security.approver.mode must be "in-process" or "daemon", not ${JSON.stringify(approverCfg.mode)}`);
   const remote = approverCfg.mode === 'daemon' ? new RemoteApprover(approverCfg) : null;
   // Cycle 2.15: the web approval channel (passkey step-up per decision) is trusted unless the human
   // turned it off in the global config (security.web.decisions = false). Cycle 2.16: in in-process
@@ -124,7 +124,7 @@ export function createRuntime(root, { env = process.env, overrides = {} } = {}) 
 export function createStorage(backend, paths) {
   if (backend === 'sqlite') return new SqliteStorage(paths);
   if (backend === 'file') return new FileStorage(paths);
-  throw new BootstrapError('VALIDATION', `Unknown storage backend ${backend} (file or sqlite)`);
+  throw new KelvyronError('VALIDATION', `Unknown storage backend ${backend} (file or sqlite)`);
 }
 
 // Explicit choice wins. "auto": a project that already has JSON state stays on file storage; a

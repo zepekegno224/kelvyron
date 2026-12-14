@@ -36,7 +36,7 @@ export function RuntimeProvider({ adapter, project = null, children }: { adapter
   useState(() => { adapter.setProject?.(project); return null; });
 
   useEffect(() => { if (workspaces && project) rememberProject(project); }, [workspaces, project]);
-  // The server no longer knows this project (removed, or another Bootstrap home): back to the list.
+  // The server no longer knows this project (removed, or another KELVYRON home): back to the list.
   useEffect(() => {
     if (!workspaces) return undefined;
     adapter.onProjectLost = () => { rememberProject(null); pageNavigation.assign('/?lost=1'); };

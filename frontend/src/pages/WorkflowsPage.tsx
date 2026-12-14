@@ -118,7 +118,7 @@ function RunList() {
 
   return (
     <>
-      <PageIntro>Workflow runs across projects. Runs are started and cancelled through the runtime (<Mono>bootstrap workflow</Mono>). Open a run to see everything about it: process map, stages, agents, validation, events, template and tasks. Each run page links to the Control center for live supervision.</PageIntro>
+      <PageIntro>Workflow runs across projects. Runs are started and cancelled through the runtime (<Mono>kelvyron workflow</Mono>). Open a run to see everything about it: process map, stages, agents, validation, events, template and tasks. Each run page links to the Control center for live supervision.</PageIntro>
       <Card bodyClassName="">
         <Toolbar>
           <SearchInput value={query} onChange={setQuery} label="Search workflow runs" />

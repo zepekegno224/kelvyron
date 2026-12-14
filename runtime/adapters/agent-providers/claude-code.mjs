@@ -2,9 +2,9 @@
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Claude Code Agent Execution Provider (the `claude` CLI, not the Anthropic API provider).
 // Non-interactive missions run `claude -p --output-format stream-json --verbose`; events are parsed
-// live. Bootstrap's PreToolUse guard hook is injected through --settings, so protected operations
+// live. KELVYRON's PreToolUse guard hook is injected through --settings, so protected operations
 // attempted by the agent are checked by the same Execution Guard. Authentication is whatever the CLI
-// already uses (claude.ai login, API key, or a cloud provider); Bootstrap never needs a key for it.
+// already uses (claude.ai login, API key, or a cloud provider); KELVYRON never needs a key for it.
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { homedir } from 'node:os';
@@ -20,11 +20,11 @@ export const CLAUDE_BYPASS_MODES = new Set(['bypassPermissions']);
 
 // Verification commands (cycle 2.14, campaign finding R-1). In the default acceptEdits mode Claude
 // Code asks before any Bash command, and a non-interactive mission cannot answer, so an agent could
-// not run the tests that prove its own work. Inside the Bootstrap sandbox only, a small explicit set
+// not run the tests that prove its own work. Inside the KELVYRON sandbox only, a small explicit set
 // of test runners is pre-approved through --allowedTools. Trade-off: "Bash(node:*)" lets the agent
 // run arbitrary JavaScript with node. That code runs with the agent's own rights inside the sandbox
 // (private home and /tmp, read-only .git and .bootstrap, no network except the egress proxy), and
-// the Bootstrap PreToolUse guard hook still classifies every Bash command before Claude Code's
+// the KELVYRON PreToolUse guard hook still classifies every Bash command before Claude Code's
 // permission check, so the enforcement layers are unchanged; only Claude Code's own prompt is skipped
 // for these commands. Without the sandbox (or for read-only missions) nothing is pre-approved.
 // Configurable with providers.agents["claude-code"].verificationTools ([] disables it). Entries
@@ -38,7 +38,7 @@ export function verificationTools(config = {}) {
   return { allowed: [...new Set(allowed)], rejected };
 }
 
-// Normalizes one stream-json line into a Bootstrap event (or null for noise).
+// Normalizes one stream-json line into a KELVYRON event (or null for noise).
 export function normalizeClaudeEvent(e) {
   if (!e || typeof e !== 'object') return null;
   if (e.type === 'system' && e.subtype === 'init') return { type: 'session.started', sessionId: e.session_id, model: e.model, permissionMode: e.permissionMode, version: e.claude_code_version, authSource: e.apiKeySource ?? null };
@@ -99,9 +99,9 @@ export class ClaudeCodeProvider extends AgentProvider {
       nativePermissions: { supported: true, via: `--permission-mode ${this.config.permissionMode ?? 'acceptEdits'}` },
       bootstrapGuardHook: { supported: true, via: 'PreToolUse hook injected with --settings' },
       readOnlyMode: { supported: true, via: '--permission-mode plan' },
-      worktreeIsolation: { supported: true, via: 'runs in the mission working directory (Bootstrap creates the git worktree)' },
+      worktreeIsolation: { supported: true, via: 'runs in the mission working directory (KELVYRON creates the git worktree)' },
       authDetection: { supported: true, via: 'claude auth status --json' },
-      sdk: unsupported('the Claude Agent SDK package is not installed or bundled; Bootstrap uses the CLI stream-json protocol, which the SDK also wraps'),
+      sdk: unsupported('the Claude Agent SDK package is not installed or bundled; KELVYRON uses the CLI stream-json protocol, which the SDK also wraps'),
     };
   }
 
@@ -131,7 +131,7 @@ export class ClaudeCodeProvider extends AgentProvider {
 
   args(mission, { projectRoot, cwd, resumeSessionId, readOnly, sandboxed = false }) {
     const args = [...this.prefixArgs(), '-p', '--output-format', 'stream-json', '--verbose', '--permission-mode', this.permissionMode(readOnly), '--settings', this.settings(projectRoot ?? cwd)];
-    // Pre-approved verification commands: only inside the Bootstrap sandbox, never read-only.
+    // Pre-approved verification commands: only inside the KELVYRON sandbox, never read-only.
     if (sandboxed && !readOnly) { const { allowed } = verificationTools(this.config); if (allowed.length) args.push('--allowedTools', allowed.join(',')); }
     if (this.config.sessionPersistence === false) args.push('--no-session-persistence');
     if (resumeSessionId) args.push('--resume', resumeSessionId);

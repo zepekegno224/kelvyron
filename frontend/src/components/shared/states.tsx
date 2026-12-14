@@ -41,7 +41,7 @@ export function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () =>
         <p className="text-[13px] font-semibold text-text">{info.title}</p>
         <p className="text-[13px] text-muted">{info.message}</p>
         {info.kind === 'unavailable' && (
-          <p className="text-xs text-faint">No data is shown, because none was received. The CLI (<code className="font-mono">bootstrap</code>) remains fully functional.</p>
+          <p className="text-xs text-faint">No data is shown, because none was received. The CLI (<code className="font-mono">kelvyron</code>) remains fully functional.</p>
         )}
         {onRetry && (
           <button type="button" onClick={onRetry} className="mt-1.5 inline-flex h-7 items-center gap-1.5 rounded-md border border-border-strong bg-surface-2 px-2.5 text-xs font-medium text-text transition-colors hover:bg-surface-3">

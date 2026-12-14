@@ -2,10 +2,10 @@
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Resource and cost management: usage ledger, per-task and per-provider reports, budgets and
 // in-process concurrency limits. Cost is only estimated when the provider reported token usage AND
-// pricing is known (user-configured). Budgets are enforced by Bootstrap refusing new calls; this is a
-// soft limit and does not cap spending performed outside Bootstrap or already in flight.
+// pricing is known (user-configured). Budgets are enforced by KELVYRON refusing new calls; this is a
+// soft limit and does not cap spending performed outside KELVYRON or already in flight.
 import { newId, now } from '../util/ids.mjs';
-import { BootstrapError } from '../util/errors.mjs';
+import { KelvyronError } from '../util/errors.mjs';
 
 export class Semaphore {
   constructor(n) { this.n = n; this.active = 0; this.queue = []; }
@@ -63,10 +63,10 @@ export class ResourceManager {
     return { calls: rows.length, byProvider: agg('provider'), byTask: agg('taskId'), byModel: agg('model'),
       estimatedCostUsd: Math.round(known * 1e6) / 1e6, uncostedCalls: rows.filter((r) => r.estimatedCostUsd == null).length,
       // The cost a provider reported itself (Claude Code does; on a subscription it is an estimate by
-      // the provider, not a charge), kept apart from Bootstrap's own estimate (cycle 2.17).
+      // the provider, not a charge), kept apart from KELVYRON's own estimate (cycle 2.17).
       reportedCostUsd: Math.round(rows.reduce((s, r) => s + (Number.isFinite(r.reportedCostUsd) ? r.reportedCostUsd : 0), 0) * 1e6) / 1e6,
       reportedCostCalls: rows.filter((r) => Number.isFinite(r.reportedCostUsd)).length,
-      note: 'estimatedCostUsd is computed by Bootstrap only from reported tokens and configured pricing; reportedCostUsd is what providers reported themselves.' };
+      note: 'estimatedCostUsd is computed by KELVYRON only from reported tokens and configured pricing; reportedCostUsd is what providers reported themselves.' };
   }
 
   checkBudget() {
@@ -75,7 +75,7 @@ export class ResourceManager {
     const spent = this.summary().estimatedCostUsd;
     if (spent >= budget) {
       this.audit?.record('resource.budget.exceeded', { budget, spent });
-      throw new BootstrapError('UNAUTHORIZED', `Configured budget of $${budget} reached (estimated $${spent}); new provider calls are refused`, { soft: true });
+      throw new KelvyronError('UNAUTHORIZED', `Configured budget of $${budget} reached (estimated $${spent}); new provider calls are refused`, { soft: true });
     }
     return { ok: true, enforced: 'soft', budget, spent };
   }

@@ -15,7 +15,7 @@ import { readJson, atomicWriteJson, withLock, ensureDir } from '../core/util/fs.
 import { assertValid } from '../core/util/schema.mjs';
 import { loadSchema } from '../core/util/schemas.mjs';
 import { CONFIG_VERSION, LEGACY_CONFIG_VERSIONS } from '../core/config/config.mjs';
-import { BootstrapError } from '../core/util/errors.mjs';
+import { KelvyronError } from '../core/util/errors.mjs';
 import { SECRET_SLOTS, describeSecrets, checkSecretValue, last4Of, credentialVariable } from '../security/provider-secrets.mjs';
 
 const MODEL = /^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,99}$/;
@@ -55,17 +55,17 @@ function set(obj, path, value) {
 }
 
 function checkUrl(v) {
-  let u; try { u = new URL(v); } catch { throw new BootstrapError('VALIDATION', 'The Ollama host must be a URL such as http://127.0.0.1:11434.'); }
+  let u; try { u = new URL(v); } catch { throw new KelvyronError('VALIDATION', 'The Ollama host must be a URL such as http://127.0.0.1:11434.'); }
   const loopback = ['127.0.0.1', '[::1]', 'localhost'].includes(u.hostname);
   if (!(u.protocol === 'https:' || (u.protocol === 'http:' && loopback)) || u.username || u.password || u.search || u.hash || v.length > 200) {
-    throw new BootstrapError('VALIDATION', 'The Ollama host must be https, or http to a loopback address, without credentials, query or fragment.');
+    throw new KelvyronError('VALIDATION', 'The Ollama host must be https, or http to a loopback address, without credentials, query or fragment.');
   }
   return `${u.origin}${u.pathname}`.replace(/\/$/, '');
 }
 
 /** Validates one value against its spec. Returns the value to store (undefined = back to the default). */
 export function checkSetting(spec, value) {
-  const bad = (m) => { throw new BootstrapError('VALIDATION', `${spec.label}: ${m}`); };
+  const bad = (m) => { throw new KelvyronError('VALIDATION', `${spec.label}: ${m}`); };
   if (value === null) {
     if (!spec.nullable) bad('a value is required.');
     // null means "no default agent" / "no budget"; for a model or the host it restores the default.
@@ -88,14 +88,14 @@ export function checkSetting(spec, value) {
 
 /** Normalizes a SETTINGS change: { values: { path: value } } with known paths only. */
 export function normalizeSettings(rt, values) {
-  if (!values || typeof values !== 'object' || Array.isArray(values)) throw new BootstrapError('VALIDATION', 'values must be an object of setting paths.');
+  if (!values || typeof values !== 'object' || Array.isArray(values)) throw new KelvyronError('VALIDATION', 'values must be an object of setting paths.');
   const entries = Object.entries(values);
-  if (!entries.length || entries.length > SETTINGS_LIMITS.maxChangesPerRequest) throw new BootstrapError('VALIDATION', `1 to ${SETTINGS_LIMITS.maxChangesPerRequest} settings per change.`);
+  if (!entries.length || entries.length > SETTINGS_LIMITS.maxChangesPerRequest) throw new KelvyronError('VALIDATION', `1 to ${SETTINGS_LIMITS.maxChangesPerRequest} settings per change.`);
   const specs = new Map(settingSpecs(rt).map((s) => [s.path, s]));
   const out = {};
   for (const [path, value] of entries.sort(([a], [b]) => (a < b ? -1 : 1))) {
     const spec = specs.get(path);
-    if (!spec) throw new BootstrapError('VALIDATION', 'A setting is not editable from the web UI (security settings, commands and remote endpoints are changed in the global config by hand).');
+    if (!spec) throw new KelvyronError('VALIDATION', 'A setting is not editable from the web UI (security settings, commands and remote endpoints are changed in the global config by hand).');
     const v = checkSetting(spec, value);
     out[path] = v === undefined ? null : v;
   }
@@ -108,23 +108,23 @@ export function normalizeSettings(rt, values) {
  * again against the value when the change is confirmed.
  */
 export function normalizeChange(rt, change) {
-  if (!change || typeof change !== 'object' || Array.isArray(change)) throw new BootstrapError('VALIDATION', 'change must be an object.');
+  if (!change || typeof change !== 'object' || Array.isArray(change)) throw new KelvyronError('VALIDATION', 'change must be an object.');
   const type = change.type;
   if (type === 'SET_KEY' || type === 'REMOVE_KEY') {
     const provider = String(change.provider ?? '');
-    if (!Object.hasOwn(SECRET_SLOTS, provider)) throw new BootstrapError('VALIDATION', `provider must be one of ${Object.keys(SECRET_SLOTS).join(', ')}.`);
+    if (!Object.hasOwn(SECRET_SLOTS, provider)) throw new KelvyronError('VALIDATION', `provider must be one of ${Object.keys(SECRET_SLOTS).join(', ')}.`);
     const variable = credentialVariable(rt.config, provider);
     if (type === 'REMOVE_KEY') return { type, provider, variable };
     const sha = String(change.valueSha256 ?? '');
-    if (!SHA256_HEX.test(sha)) throw new BootstrapError('VALIDATION', 'valueSha256 must be the hex SHA-256 of the key.');
+    if (!SHA256_HEX.test(sha)) throw new KelvyronError('VALIDATION', 'valueSha256 must be the hex SHA-256 of the key.');
     const length = change.length;
-    if (!Number.isInteger(length) || length < 8 || length > 512) throw new BootstrapError('VALIDATION', 'length must be the key length (8 to 512).');
+    if (!Number.isInteger(length) || length < 8 || length > 512) throw new KelvyronError('VALIDATION', 'length must be the key length (8 to 512).');
     const last4 = change.last4 ?? null;
-    if (length >= 20 ? !(typeof last4 === 'string' && /^[A-Za-z0-9._~+/=:-]{4}$/.test(last4)) : last4 !== null) throw new BootstrapError('VALIDATION', 'last4 must be the last 4 characters of a key of 20 characters or more, else null.');
+    if (length >= 20 ? !(typeof last4 === 'string' && /^[A-Za-z0-9._~+/=:-]{4}$/.test(last4)) : last4 !== null) throw new KelvyronError('VALIDATION', 'last4 must be the last 4 characters of a key of 20 characters or more, else null.');
     return { type, provider, variable, valueSha256: sha, length, last4 };
   }
   if (type === 'SETTINGS') return { type, values: normalizeSettings(rt, change.values) };
-  throw new BootstrapError('VALIDATION', 'change.type must be SET_KEY, REMOVE_KEY or SETTINGS.');
+  throw new KelvyronError('VALIDATION', 'change.type must be SET_KEY, REMOVE_KEY or SETTINGS.');
 }
 
 /** Checks the key sent at confirmation against what was confirmed. Never echoes the value. */
@@ -143,7 +143,7 @@ export function applySettings(rt, values) {
   ensureDir(globalHome(env));
   return withLock(join(globalHome(env), '.config.lock'), () => {
     const raw = readJson(file, {});
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new BootstrapError('INTEGRITY', 'the global config is not a JSON object; fix it by hand');
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new KelvyronError('INTEGRITY', 'the global config is not a JSON object; fix it by hand');
     const next = JSON.parse(JSON.stringify(raw));
     // The global config is human-owned and written here only on a confirmed change: the former
     // name of the format is updated at the same time.

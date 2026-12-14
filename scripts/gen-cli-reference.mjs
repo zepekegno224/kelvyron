@@ -7,11 +7,11 @@ import { COMMANDS } from '../runtime/cli/commands/index.mjs';
 const groups = {};
 for (const [name, c] of Object.entries(COMMANDS)) (groups[c.group ?? 'General'] ??= []).push([name, c]);
 const lines = ['# CLI reference', '', 'Generated from `runtime/cli/commands` by `npm run docs:cli`. Do not edit by hand.', '',
-  'Global options: `--json` (machine-readable output), `--cwd DIR` (workspace), `--help`. `bootstrap help`, `bootstrap version`.', '',
+  'Global options: `--json` (machine-readable output), `--cwd DIR` (workspace), `--help`. `kelvyron help`, `kelvyron version`.', '',
   'Exit codes: 0 OK, 1 error, 2 usage, 3 validation, 4 unauthorized, 5 not found, 6 conflict, 7 provider, 8 locked, 9 integrity.', ''];
 for (const [g, cmds] of Object.entries(groups)) {
   lines.push(`## ${g}`, '');
-  for (const [name, c] of cmds) lines.push(`### bootstrap ${name}`, '', c.summary, '', `- Usage: \`${c.usage}\``, `- Security class: ${c.class}`, ...(c.details ? [`- ${c.details}`] : []), '');
+  for (const [name, c] of cmds) lines.push(`### kelvyron ${name}`, '', c.summary, '', `- Usage: \`${c.usage}\``, `- Security class: ${c.class}`, ...(c.details ? [`- ${c.details}`] : []), '');
 }
 writeFileSync(new URL('../docs/cli-reference.md', import.meta.url), lines.join('\n'));
 console.log(`wrote ${Object.keys(COMMANDS).length} commands`);

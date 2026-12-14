@@ -4,7 +4,7 @@ import { runtime, requireArg, table } from './util.mjs';
 
 export const providerCommands = {
   'provider list': {
-    group: 'Providers', class: 'READ_ONLY', summary: 'List AI and agent execution providers with configuration status and capabilities', agentRoot: true, usage: 'bootstrap provider list',
+    group: 'Providers', class: 'READ_ONLY', summary: 'List AI and agent execution providers with configuration status and capabilities', agentRoot: true, usage: 'kelvyron provider list',
     async run(ctx) {
       const rt = runtime(ctx);
       const ai = [...rt.aiProviders.values()].map((p) => p.describe()); const ag = [...rt.agentProviders.values()].map((p) => p.describe());
@@ -13,7 +13,7 @@ export const providerCommands = {
     },
   },
   'provider check': {
-    group: 'Providers', class: 'READ_ONLY', summary: 'Health-check providers and discover models (network calls only to configured providers)', agentRoot: true, usage: 'bootstrap provider check [--json]',
+    group: 'Providers', class: 'READ_ONLY', summary: 'Health-check providers and discover models (network calls only to configured providers)', agentRoot: true, usage: 'kelvyron provider check [--json]',
     async run(ctx) {
       const rt = runtime(ctx);
       const rows = [];
@@ -26,7 +26,7 @@ export const providerCommands = {
     },
   },
   'provider show': {
-    group: 'Providers', class: 'READ_ONLY', summary: 'Show one agent execution provider: version, authentication and every capability (supported or not)', agentRoot: true, usage: 'bootstrap provider show ID',
+    group: 'Providers', class: 'READ_ONLY', summary: 'Show one agent execution provider: version, authentication and every capability (supported or not)', agentRoot: true, usage: 'kelvyron provider show ID',
     async run(ctx) {
       const rt = runtime(ctx); const id = requireArg(ctx.args[0], 'ID', this.usage);
       const p = rt.agentProviders.get(id);
@@ -36,7 +36,7 @@ export const providerCommands = {
     },
   },
   'ai ask': {
-    group: 'Providers', class: 'EXTERNAL', summary: 'Send a prompt through the AI Service (selection, guard, redaction, usage tracking)', agentRoot: true, usage: 'bootstrap ai ask "prompt" [--provider ID] [--complexity low|medium|high] [--local]',
+    group: 'Providers', class: 'EXTERNAL', summary: 'Send a prompt through the AI Service (selection, guard, redaction, usage tracking)', agentRoot: true, usage: 'kelvyron ai ask "prompt" [--provider ID] [--complexity low|medium|high] [--local]',
     async run(ctx) {
       const prompt = requireArg(ctx.args.join(' ').trim(), 'prompt', this.usage);
       const rt = runtime(ctx);
@@ -45,7 +45,7 @@ export const providerCommands = {
     },
   },
   'usage': {
-    group: 'Providers', class: 'READ_ONLY', summary: 'Usage and estimated cost per provider, model and task', agentRoot: true, usage: 'bootstrap usage',
-    async run(ctx) { const u = runtime(ctx).resources.summary(); return { data: u, text: `${table(Object.entries(u.byProvider).map(([k, v]) => ({ k, ...v })), [['k', 'PROVIDER'], ['calls', 'CALLS'], ['failures', 'FAILED'], ['inputTokens', 'IN'], ['outputTokens', 'OUT'], ['unreportedCalls', 'NO_USAGE'], ['reportedCostUsd', 'REPORTED_USD'], ['estimatedCostUsd', 'EST_USD']])}\nReported by providers: $${u.reportedCostUsd} (${u.reportedCostCalls} call(s))\nEstimated by Bootstrap: $${u.estimatedCostUsd} (${u.uncostedCalls} call(s) without pricing)\n${u.note}` }; },
+    group: 'Providers', class: 'READ_ONLY', summary: 'Usage and estimated cost per provider, model and task', agentRoot: true, usage: 'kelvyron usage',
+    async run(ctx) { const u = runtime(ctx).resources.summary(); return { data: u, text: `${table(Object.entries(u.byProvider).map(([k, v]) => ({ k, ...v })), [['k', 'PROVIDER'], ['calls', 'CALLS'], ['failures', 'FAILED'], ['inputTokens', 'IN'], ['outputTokens', 'OUT'], ['unreportedCalls', 'NO_USAGE'], ['reportedCostUsd', 'REPORTED_USD'], ['estimatedCostUsd', 'EST_USD']])}\nReported by providers: $${u.reportedCostUsd} (${u.reportedCostCalls} call(s))\nEstimated by KELVYRON: $${u.estimatedCostUsd} (${u.uncostedCalls} call(s) without pricing)\n${u.note}` }; },
   },
 };

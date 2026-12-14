@@ -28,7 +28,7 @@ export function useDecisionGate(approval: Approval): { why: string | null; signI
   if (status.data.capabilities.approverDaemonRequired) return { why: 'Read-only: web decisions need the separate approver identity (see the notice at the top of this page). Decide in your terminal meanwhile.', signIn: false };
   if (!status.data.capabilities.approvalDecisions) return { why: 'The runtime does not offer web approval decisions (turned off, or an older runtime). Decide on the CLI.', signIn: false };
   if (session.status !== 'success' || session.data.kind !== 'human') return { why: 'Sign in with a passkey to decide. The read-only access used for viewing can never decide.', signIn: true };
-  if (!session.data.canDecide) return { why: 'No passkey is enrolled, so a decision cannot be confirmed. Enroll one first (bootstrap web enroll in a terminal).', signIn: false };
+  if (!session.data.canDecide) return { why: 'No passkey is enrolled, so a decision cannot be confirmed. Enroll one first (kelvyron web enroll in a terminal).', signIn: false };
   if (approval.integrity === 'TAMPERED') return { why: 'This record failed its signature check: nothing can be decided on it.', signIn: false };
   return { why: null, signIn: false };
 }
@@ -183,7 +183,7 @@ export function ApprovalDecision({ approval, onDecided }: { approval: Approval; 
           The workflow continues by itself: the tasks this approval unblocked are starting. <Link to={`/workflows/${encodeURIComponent(resumed)}`} className="font-medium text-primary hover:underline">Follow the run</Link>
         </p>
       )}
-      <p className="text-xs leading-relaxed text-faint">Also in a terminal: <Mono>bootstrap approval grant {visibleText(approval.id)}</Mono> or <Mono>bootstrap approval reject {visibleText(approval.id)} --reason TEXT</Mono></p>
+      <p className="text-xs leading-relaxed text-faint">Also in a terminal: <Mono>kelvyron approval grant {visibleText(approval.id)}</Mono> or <Mono>kelvyron approval reject {visibleText(approval.id)} --reason TEXT</Mono></p>
     </div>
   );
 }

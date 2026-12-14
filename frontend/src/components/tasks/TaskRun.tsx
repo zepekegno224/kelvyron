@@ -212,7 +212,7 @@ function AgentQuestion({ detail, canAnswer }: { detail: TaskDetail; canAnswer: b
             <Play aria-hidden className="size-3.5" />{busy ? 'Sending...' : 'Answer and resume'}
           </button>
         </div>
-      ) : <p className="pl-6 text-xs text-muted">{adapter.mode !== 'live' ? 'Demo mode: nothing is answered.' : <>Sign in to answer, or in a terminal: <Mono>{`bootstrap task answer ${t.id} --text ANSWER`}</Mono></>}</p>)}
+      ) : <p className="pl-6 text-xs text-muted">{adapter.mode !== 'live' ? 'Demo mode: nothing is answered.' : <>Sign in to answer, or in a terminal: <Mono>{`kelvyron task answer ${t.id} --text ANSWER`}</Mono></>}</p>)}
       {error && <p role="alert" className="pl-6 text-danger">{error}</p>}
       {result && <div className="pl-6"><ActionOutcome result={result} /></div>}
     </section>

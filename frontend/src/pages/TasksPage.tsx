@@ -124,7 +124,7 @@ function TasksBody() {
 
   return (
     <>
-      <PageIntro>Every task as a ticket, grouped by status with what needs attention first. Changes happen in the runtime (<Mono>bootstrap task start</Mono>, <Mono>task review</Mono>, <Mono>task cancel</Mono>); this view is read only.</PageIntro>
+      <PageIntro>Every task as a ticket, grouped by status with what needs attention first. Changes happen in the runtime (<Mono>kelvyron task start</Mono>, <Mono>task review</Mono>, <Mono>task cancel</Mono>); this view is read only.</PageIntro>
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <div role="group" aria-label="View" className="inline-flex rounded-md border border-border p-0.5">
           {VIEWS.map(([v, label]) => <Chip key={v} active={view === v} onClick={() => switchView(v)}>{label}</Chip>)}
@@ -158,7 +158,7 @@ function TasksBody() {
         </Toolbar>
         <SearchScope paged={tasks} noun="tasks" active={!!query || clientFiltering} />
         <Resource state={tasks} label="Loading tasks">
-          {(list) => list.length === 0 ? (status === 'ALL' ? <EmptyState title="No tasks yet">Create one with <code>bootstrap task create</code>.</EmptyState> : <EmptyState title="No task has this status" />)
+          {(list) => list.length === 0 ? (status === 'ALL' ? <EmptyState title="No tasks yet">Create one with <code>kelvyron task create</code>.</EmptyState> : <EmptyState title="No task has this status" />)
             : filtered.length === 0 ? <EmptyState title="No loaded task matches these filters" />
             : view === 'kanban' ? <KanbanBoard tasks={filtered} approvals={approvals.data ?? []} blocksCount={blocksCount} selected={selected} statuses={status === 'ALL' ? GROUP_ORDER : [status]} onOpen={(id) => { setTrail([]); select(id); }} />
             : <TicketList blocksCount={blocksCount} key={`${status}-${query || clientFiltering ? 'q' : ''}`} collapseFinished={status === 'ALL' && !query && !clientFiltering} tasks={filtered} runs={runs.data ?? []} approvals={approvals.data ?? []} selected={selected} onOpen={(id) => { setTrail([]); select(id); }} />}

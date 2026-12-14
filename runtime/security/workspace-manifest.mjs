@@ -11,7 +11,7 @@
 // The diff reports added, deleted, modified (content, type, mode, target, link count) and renamed
 // files, and classifies changes to EXECUTABLE CONFIGURATION (files that tools run or obey later,
 // often outside any sandbox: editor tasks, agent CLI settings and hooks, package scripts, build and
-// CI files, direnv, git attributes, Bootstrap workflow/agent definitions). Such changes are never
+// CI files, direnv, git attributes, KELVYRON workflow/agent definitions). Such changes are never
 // silently accepted: the task needs a human review.
 import { lstatSync, readdirSync, readlinkSync, openSync, readSync, closeSync } from 'node:fs';
 import { createHash } from 'node:crypto';

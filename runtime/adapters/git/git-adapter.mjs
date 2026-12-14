@@ -4,15 +4,15 @@
 // methods (worktree add/remove, commit, push, merge) go through the Execution Guard first.
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
-import { BootstrapError } from '../../core/util/errors.mjs';
+import { KelvyronError } from '../../core/util/errors.mjs';
 
 export class GitAdapter {
   constructor({ root, guard, audit }) { this.root = root; this.guard = guard; this.audit = audit; }
 
   run(args, { cwd = this.root, allowFail = false } = {}) {
     const r = spawnSync('git', args, { cwd: cwd ?? this.root, encoding: 'utf8', timeout: 30000, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' } });
-    if (r.error) throw new BootstrapError('PROVIDER', `git unavailable: ${r.error.code}`);
-    if (r.status !== 0 && !allowFail) throw new BootstrapError('ERROR', `git ${args[0]} failed: ${r.stderr.trim()}`);
+    if (r.error) throw new KelvyronError('PROVIDER', `git unavailable: ${r.error.code}`);
+    if (r.status !== 0 && !allowFail) throw new KelvyronError('ERROR', `git ${args[0]} failed: ${r.stderr.trim()}`);
     return { ok: r.status === 0, stdout: r.stdout.replace(/\s+$/, ''), stderr: r.stderr.trim() };
   }
   available() { try { return this.run(['--version']).ok; } catch { return false; } }

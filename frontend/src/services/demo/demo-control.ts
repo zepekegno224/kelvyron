@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
-// DEMONSTRATION DATA for the control center. Not produced by a Bootstrap Runtime.
+// DEMONSTRATION DATA for the control center. Not produced by a KELVYRON Runtime.
 // Workflow definitions, mission logs and the deliverables index are read models the runtime API
 // does not serve yet; these values only illustrate the proposed shapes (src/types/control.ts).
 import type { DeliverableContent, DeliverableRecord, ExecutionLogLine, WorkflowDefinition } from '../../types/control';

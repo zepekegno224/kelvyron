@@ -22,7 +22,7 @@ export function SecurityPage() {
   const report = useResource(selectors.security);
   return (
     <>
-      <PageIntro>Security capabilities as verified by the runtime self-test. A capability is only shown as PASS when the runtime verified it. Run <Mono>bootstrap doctor</Mono> for a local check.</PageIntro>
+      <PageIntro>Security capabilities as verified by the runtime self-test. A capability is only shown as PASS when the runtime verified it. Run <Mono>kelvyron doctor</Mono> for a local check.</PageIntro>
       <Resource state={report} label="Loading security report">
         {(r) => {
           const overall = aggregateVerification(r.capabilities.map((c) => c.status));

@@ -4,7 +4,7 @@
 // records delegation contracts, aggregates results, detects conflicts and escalates or reassigns.
 // The delegator stays responsible: a delegated result is accepted only after validation.
 import { newId, now } from '../util/ids.mjs';
-import { BootstrapError } from '../util/errors.mjs';
+import { KelvyronError } from '../util/errors.mjs';
 
 export const SUBTASKS_SCHEMA = {
   type: 'object', required: ['subtasks'],
@@ -32,16 +32,16 @@ export class DelegationEngine {
   // context, e.g. the approved plan). keyPrefix: subtasks get workflowKey <prefix><key> in the run.
   delegate(parent, subtasks, { delegator = parent.assignedAgent ?? 'project-manager', limits = {}, deadline = null, rootDependencies = [], keyPrefix = null } = {}) {
     const keys = new Set(subtasks.map((s) => s.key));
-    for (const s of subtasks) for (const d of s.dependsOn ?? []) if (!keys.has(d)) throw new BootstrapError('VALIDATION', `Subtask ${s.key} depends on unknown ${d}`);
+    for (const s of subtasks) for (const d of s.dependsOn ?? []) if (!keys.has(d)) throw new KelvyronError('VALIDATION', `Subtask ${s.key} depends on unknown ${d}`);
     const keyToId = {};
     const contracts = [];
     const pending = [...subtasks];
     while (pending.length) {
       const idx = pending.findIndex((s) => (s.dependsOn ?? []).every((d) => keyToId[d]));
-      if (idx < 0) throw new BootstrapError('VALIDATION', 'Circular subtask dependencies');
+      if (idx < 0) throw new KelvyronError('VALIDATION', 'Circular subtask dependencies');
       const s = pending.splice(idx, 1)[0];
       const candidates = this.agents.match(s.type, { preferred: s.agent });
-      if (!candidates.length) throw new BootstrapError('VALIDATION', `No agent is scoped for subtask type "${s.type}" (${s.key})`);
+      if (!candidates.length) throw new KelvyronError('VALIDATION', `No agent is scoped for subtask type "${s.type}" (${s.key})`);
       const owner = candidates[0];
       const t = this.tasks.create({
         title: s.title, objective: s.objective ?? s.expectedOutput ?? s.title, type: s.type, mode: parent.mode, assignedAgent: owner, owner,
@@ -63,7 +63,7 @@ export class DelegationEngine {
     return record;
   }
 
-  get(id) { const d = this.state.get('delegations', id); if (!d) throw new BootstrapError('NOT_FOUND', `Delegation ${id} not found`); return d; }
+  get(id) { const d = this.state.get('delegations', id); if (!d) throw new KelvyronError('NOT_FOUND', `Delegation ${id} not found`); return d; }
   forParent(taskId) { return this.state.list('delegations', (d) => d.parentTask === taskId); }
 
   // Aggregates child results. Accepted only when all children are COMPLETED (i.e. validated).
@@ -93,9 +93,9 @@ export class DelegationEngine {
   reassign(id, taskId) {
     const d = this.get(id);
     const c = d.children.find((x) => x.taskId === taskId);
-    if (!c) throw new BootstrapError('NOT_FOUND', `${taskId} is not part of delegation ${id}`);
+    if (!c) throw new KelvyronError('NOT_FOUND', `${taskId} is not part of delegation ${id}`);
     const next = c.alternatives.find((a) => a !== c.owner);
-    if (!next) throw new BootstrapError('CONFLICT', `No alternative agent for ${taskId}; escalate to the delegator`);
+    if (!next) throw new KelvyronError('CONFLICT', `No alternative agent for ${taskId}; escalate to the delegator`);
     const t = this.tasks.get(taskId);
     this.agents.release(c.owner, taskId, 'REASSIGNED');
     this.tasks.assign(taskId, next, d.delegator);

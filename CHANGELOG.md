@@ -9,4 +9,4 @@ First public release of the KELVYRON Community Edition, under the GNU AGPL, vers
 - Orchestration and governance runtime: Execution Guard with human approvals, agent missions in a bubblewrap sandbox with controlled egress, Git Guard, audit log, budgets and usage.
 - AI providers: Anthropic, OpenAI, Gemini, xAI (Grok), Ollama. Agent providers: Claude Code, Codex.
 - Web UI: passkey sign-in, approvals, tasks and missions, agent questions, several projects, usage of every project, session expiry leading to sign-in.
-- CLI `bootstrap`, also available as `kelvyron`.
+- CLI `kelvyron`; `bootstrap`, its former name, is the same command. Messages, help and documentation name `kelvyron`; the guard recognizes both names.

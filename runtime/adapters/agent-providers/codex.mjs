@@ -3,11 +3,11 @@
 // OpenAI Codex CLI Agent Execution Provider (the `codex` CLI, not the OpenAI API provider).
 // Non-interactive missions run `codex exec --json`; JSONL events are parsed live and the final
 // message is captured with --output-last-message. Continuation uses `codex exec resume <thread_id>`.
-// Codex has native hooks (hooks.json, PreToolUse and others), but Bootstrap does not inject them:
+// Codex has native hooks (hooks.json, PreToolUse and others), but KELVYRON does not inject them:
 // Codex runs a hook only once its hash is recorded as trusted in config.toml (an internal,
 // undocumented format) or with --dangerously-bypass-hook-trust, which would also run any project
-// hook an agent wrote. Protection relies on the Codex sandbox inside the Bootstrap sandbox, the
-// mission rules, git hooks, and Bootstrap's post-execution verification of observed changes.
+// hook an agent wrote. Protection relies on the Codex sandbox inside the KELVYRON sandbox, the
+// mission rules, git hooks, and KELVYRON's post-execution verification of observed changes.
 import { appendFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
@@ -71,11 +71,11 @@ export class CodexProvider extends AgentProvider {
       usageReporting: { supported: true, via: 'turn.completed usage tokens' },
       costReporting: unsupported('codex exec does not report cost'),
       nativePermissions: { supported: true, via: `--sandbox ${this.config.sandbox ?? 'workspace-write'}` },
-      bootstrapGuardHook: unsupported('Codex hooks exist but are not injected by Bootstrap (they run only once trusted in config.toml, or with a trust bypass that would also run project hooks); enforcement is the Codex sandbox plus post-execution verification'),
+      bootstrapGuardHook: unsupported('Codex hooks exist but are not injected by KELVYRON (they run only once trusted in config.toml, or with a trust bypass that would also run project hooks); enforcement is the Codex sandbox plus post-execution verification'),
       readOnlyMode: { supported: true, via: '--sandbox read-only' },
-      worktreeIsolation: { supported: true, via: 'runs with -C in the mission working directory (Bootstrap creates the git worktree)' },
+      worktreeIsolation: { supported: true, via: 'runs with -C in the mission working directory (KELVYRON creates the git worktree)' },
       authDetection: { supported: true, via: 'codex login status' },
-      sdk: unsupported('no Codex SDK is installed or bundled; Bootstrap uses the codex exec JSONL protocol'),
+      sdk: unsupported('no Codex SDK is installed or bundled; KELVYRON uses the codex exec JSONL protocol'),
     };
   }
 
@@ -104,7 +104,7 @@ export class CodexProvider extends AgentProvider {
       egress: DEFAULT_EGRESS.codex,
       env: ['OPENAI_API_KEY', 'CODEX_API_KEY'],
       sessionState: ['.codex/sessions'],
-      // Codex starts its own bubblewrap sandbox inside Bootstrap's: run it through the dedicated
+      // Codex starts its own bubblewrap sandbox inside KELVYRON's: run it through the dedicated
       // bubblewrap path (security.sandbox.bwrapPath) when configured. See docs/security.md.
       nestedSandbox: true,
       homeEnv: { CODEX_HOME: '.codex' },
@@ -151,7 +151,7 @@ export class CodexProvider extends AgentProvider {
       stderrTail: stderr.slice(-2000),
     };
     if (nestedSandboxBlocked) {
-      raw.error = 'Codex could not start its own command sandbox inside the Bootstrap agent sandbox (nested user namespaces are not permitted on this host). Its commands did not run. Bootstrap does not disable the Codex sandbox automatically. To enable nesting for Bootstrap only, install the dedicated AppArmor profile and set security.sandbox.bwrapPath; see docs/security.md, "Codex nested sandbox (dedicated AppArmor profile)".';
+      raw.error = 'Codex could not start its own command sandbox inside the KELVYRON agent sandbox (nested user namespaces are not permitted on this host). Its commands did not run. KELVYRON does not disable the Codex sandbox automatically. To enable nesting for KELVYRON only, install the dedicated AppArmor profile and set security.sandbox.bwrapPath; see docs/security.md, "Codex nested sandbox (dedicated AppArmor profile)".';
       raw.errorInfo = errorInfo('PERMISSION_DENIED', raw.error);
       return raw;
     }

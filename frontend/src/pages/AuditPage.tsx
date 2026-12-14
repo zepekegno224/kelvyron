@@ -33,7 +33,7 @@ function IntegrityPanel({ v, onCheck }: { v: AuditIntegrity; onCheck: () => void
           </p>
           <p className="mt-0.5 text-[13px] text-muted">
             {v.valid ? 'No entry was changed, removed or inserted since it was written.' : (v.reason ?? 'The runtime could not verify the log.')}
-            {' '}Same check as <code className="font-mono text-xs">bootstrap audit verify</code>.
+            {' '}Same check as <code className="font-mono text-xs">kelvyron audit verify</code>.
           </p>
         </div>
         <button type="button" onClick={onCheck} className="h-8 shrink-0 rounded-md border border-border-strong bg-surface-2 px-3 text-[13px] font-medium transition-colors hover:bg-surface-3">Check again</button>
@@ -45,7 +45,7 @@ function IntegrityPanel({ v, onCheck }: { v: AuditIntegrity; onCheck: () => void
         <Field label="Checked">{<time dateTime={v.checkedAt} title={dateTime(v.checkedAt)}>{relativeTime(v.checkedAt)}</time>}</Field>
         {v.unauthenticatedLegacyEntries > 0 && <Field label="Older unsigned entries">{v.unauthenticatedLegacyEntries}, written before signing was on</Field>}
         {v.acknowledgedIncidents > 0 && <Field label="Acknowledged incidents">{v.acknowledgedIncidents}</Field>}
-        {v.pendingRecovery && <Field label="Recovery">A recovery is pending: see <code className="font-mono text-xs">bootstrap audit verify</code></Field>}
+        {v.pendingRecovery && <Field label="Recovery">A recovery is pending: see <code className="font-mono text-xs">kelvyron audit verify</code></Field>}
       </dl>
     </div>
   );

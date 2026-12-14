@@ -9,7 +9,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { withLock, ensureDir } from '../util/fs.mjs';
-import { BootstrapError } from '../util/errors.mjs';
+import { KelvyronError } from '../util/errors.mjs';
 import { sha256, canonical } from '../util/ids.mjs';
 
 const hash = (text) => createHash('sha256').update(text).digest('hex');
@@ -23,7 +23,7 @@ let DatabaseSync;
 async function loadSqlite() {
   if (DatabaseSync) return DatabaseSync;
   try { ({ DatabaseSync } = await import('node:sqlite')); } catch {
-    throw new BootstrapError('PROVIDER', `SQLite storage needs node:sqlite (Node 22.5 or later); this is Node ${process.version}`);
+    throw new KelvyronError('PROVIDER', `SQLite storage needs node:sqlite (Node 22.5 or later); this is Node ${process.version}`);
   }
   return DatabaseSync;
 }
@@ -34,7 +34,7 @@ export const sqliteAvailable = () => Boolean(DatabaseSync);
 
 export class SqliteStorage {
   constructor(paths, { file } = {}) {
-    if (!DatabaseSync) throw new BootstrapError('PROVIDER', `SQLite storage needs node:sqlite (Node 22.5 or later); this is Node ${process.version}`);
+    if (!DatabaseSync) throw new KelvyronError('PROVIDER', `SQLite storage needs node:sqlite (Node 22.5 or later); this is Node ${process.version}`);
     this.paths = paths; this.kind = 'sqlite';
     this.file = file ?? paths.stateDb ?? join(paths.base ?? join(paths.state, '..'), 'state.db');
     this.db = null; this.depth = 0;
@@ -74,7 +74,7 @@ export class SqliteStorage {
     if (!c) return null;
     const items = {};
     for (const r of this.q.rows.all(name)) {
-      if (hash(r.data) !== r.hash) throw new BootstrapError('INTEGRITY', `State collection "${name}" failed its integrity check (record ${r.id})`, { collection: name, id: r.id });
+      if (hash(r.data) !== r.hash) throw new KelvyronError('INTEGRITY', `State collection "${name}" failed its integrity check (record ${r.id})`, { collection: name, id: r.id });
       items[r.id] = JSON.parse(r.data);
     }
     return { schemaVersion: c.schema_version, collection: name, revision: c.revision, updatedAt: c.updated_at, items, verified: true };
@@ -131,7 +131,7 @@ export class SqliteStorage {
     const src = join(this.paths.checkpoints, id, 'state.db');
     if (!existsSync(src)) {
       const fileSnap = existsSync(join(this.paths.checkpoints, id, 'state'));
-      throw new BootstrapError('NOT_FOUND', fileSnap ? `Checkpoint ${id} was taken with file storage; switch storage.backend to file to restore it` : `Checkpoint ${id} not found`);
+      throw new KelvyronError('NOT_FOUND', fileSnap ? `Checkpoint ${id} was taken with file storage; switch storage.backend to file to restore it` : `Checkpoint ${id} not found`);
     }
     this.open(true);
     this.db.prepare('ATTACH DATABASE ? AS snap').run(src);
@@ -144,7 +144,7 @@ export class SqliteStorage {
   }
 }
 
-// Copies every collection from one storage to another (used by "bootstrap state migrate-storage").
+// Copies every collection from one storage to another (used by "kelvyron storage migrate").
 export function copyStorage(from, to) {
   const copied = [];
   for (const name of from.listCollections()) {

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
-import { BootstrapError } from '../../core/util/errors.mjs';
+import { KelvyronError } from '../../core/util/errors.mjs';
 import { terminalText } from '../../core/util/terminal.mjs';
 import { intFlag } from './util.mjs';
 import { startApiServer, isLoopbackAddress, DEFAULT_PORT, API_BASE } from '../../api/server.mjs';
@@ -10,38 +10,38 @@ const AGENT_ENV = ['BOOTSTRAP_SANDBOX', 'CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 
 export const apiCommands = {
   serve: {
     group: 'Reporting', class: 'READ_ONLY', summary: 'Serve the local HTTP API and the built web UI (127.0.0.1 only by default)',
-    usage: 'bootstrap serve [--no-project] [--port N] [--host LOOPBACK_ADDR] [--origin URL[,URL]] [--no-autopilot]',
-    details: 'Reads use a bearer token (written to BOOTSTRAP_HOME/api/token, mode 0600, new at each start, never printed) or a signed-in web session. Writes (approval decisions, mission start, follow-up, cancel) need a human web session signed in with a passkey (or the opt-in TOTP fallback) plus a CSRF token, and each approval decision needs its own passkey confirmation; the bearer token never writes. Allowed browser origins default to http://localhost:PORT and http://localhost:5173 (security.web.origins or --origin to change). Only loopback addresses are accepted: there is no remote mode. The web UI shows every project registered on this machine ("bootstrap init" registers one), each at its own address (/p/PROJECT_ID/). Started in a project folder, the server also serves that project by default; with --no-project it has no project of its own (start it from any folder, for example as the user service), and every project is equal. The autopilot of every project runs while the server runs (unless --no-autopilot).',
+    usage: 'kelvyron serve [--no-project] [--port N] [--host LOOPBACK_ADDR] [--origin URL[,URL]] [--no-autopilot]',
+    details: 'Reads use a bearer token (written to BOOTSTRAP_HOME/api/token, mode 0600, new at each start, never printed) or a signed-in web session. Writes (approval decisions, mission start, follow-up, cancel) need a human web session signed in with a passkey (or the opt-in TOTP fallback) plus a CSRF token, and each approval decision needs its own passkey confirmation; the bearer token never writes. Allowed browser origins default to http://localhost:PORT and http://localhost:5173 (security.web.origins or --origin to change). Only loopback addresses are accepted: there is no remote mode. The web UI shows every project registered on this machine ("kelvyron init" registers one), each at its own address (/p/PROJECT_ID/). Started in a project folder, the server also serves that project by default; with --no-project it has no project of its own (start it from any folder, for example as the user service), and every project is equal. The autopilot of every project runs while the server runs (unless --no-autopilot).',
     async run(ctx) {
       const inAgent = AGENT_ENV.find((k) => ctx.env[k]);
-      if (inAgent) throw new BootstrapError('UNAUTHORIZED', `"bootstrap serve" is not available inside an agent session (${inAgent} is set).`);
+      if (inAgent) throw new KelvyronError('UNAUTHORIZED', `"kelvyron serve" is not available inside an agent session (${inAgent} is set).`);
       // Unknown options are refused rather than ignored (audit A49-08: "--allow-remote" used to be
       // accepted silently, which could make an operator believe a remote mode was on).
       const unknown = Object.keys(ctx.flags).filter((k) => !['port', 'host', 'origin', 'help', 'json', 'no-autopilot', 'no-project'].includes(k));
-      if (unknown.length) throw new BootstrapError('USAGE', `Unknown option${unknown.length > 1 ? 's' : ''} for serve: ${unknown.map((k) => `--${k}`).join(', ')}. Usage: ${this.usage}. There is no remote mode.`);
+      if (unknown.length) throw new KelvyronError('USAGE', `Unknown option${unknown.length > 1 ? 's' : ''} for serve: ${unknown.map((k) => `--${k}`).join(', ')}. Usage: ${this.usage}. There is no remote mode.`);
       let origins;
       if (ctx.flags.origin !== undefined) {
         origins = String(ctx.flags.origin).split(',').map((o) => o.trim()).filter(Boolean);
         for (const o of origins) {
           let u = null; try { u = new URL(o); } catch { /* invalid */ }
-          if (!u || u.origin !== o || !['http:', 'https:'].includes(u.protocol) || !isLoopbackAddress(u.hostname.replace(/^\[|\]$/g, ''))) throw new BootstrapError('USAGE', `--origin must be loopback origins such as http://localhost:5173 (got ${terminalText(o)})`);
+          if (!u || u.origin !== o || !['http:', 'https:'].includes(u.protocol) || !isLoopbackAddress(u.hostname.replace(/^\[|\]$/g, ''))) throw new KelvyronError('USAGE', `--origin must be loopback origins such as http://localhost:5173 (got ${terminalText(o)})`);
         }
       }
       const port = ctx.flags.port === undefined ? DEFAULT_PORT : intFlag(ctx.flags.port, 'port', { min: 0, max: 65535 });
       const host = typeof ctx.flags.host === 'string' ? ctx.flags.host : '127.0.0.1';
-      if (!isLoopbackAddress(host)) throw new BootstrapError('USAGE', `Refusing to bind to non-loopback address ${host}. The API is local only (plain HTTP with a bearer token).`);
+      if (!isLoopbackAddress(host)) throw new KelvyronError('USAGE', `Refusing to bind to non-loopback address ${host}. The API is local only (plain HTTP with a bearer token).`);
       let srv;
       const noProject = Boolean(ctx.flags['no-project']);
       try { srv = await startApiServer({ root: noProject ? null : ctx.cwd, env: ctx.env, host, port, web: { ...(origins ? { origins } : {}), autopilot: !ctx.flags['no-autopilot'] }, log: (m) => ctx.io.err(terminalText(m)) }); }
-      catch (e) { throw new BootstrapError(e.code === 'EADDRINUSE' ? 'CONFLICT' : 'ERROR', e.code === 'EADDRINUSE' ? `Port ${port} is already in use` : e.message); }
+      catch (e) { throw new KelvyronError(e.code === 'EADDRINUSE' ? 'CONFLICT' : 'ERROR', e.code === 'EADDRINUSE' ? `Port ${port} is already in use` : e.message); }
       const shown = host.includes(':') ? `[${host}]` : host;
       ctx.io.out([
-        `Bootstrap API listening on http://${shown}:${srv.port}${API_BASE}`,
-        noProject ? 'No project of its own (--no-project): the web UI lists every registered project ("bootstrap init" in a folder adds one).' : `Serving this folder's project, and every other registered project.`,
+        `KELVYRON API listening on http://${shown}:${srv.port}${API_BASE}`,
+        noProject ? 'No project of its own (--no-project): the web UI lists every registered project ("kelvyron init" in a folder adds one).' : `Serving this folder's project, and every other registered project.`,
         `Read-only bearer token file (0600, regenerated at each start): ${srv.tokenFile}`,
-        srv.uiDir ? `Web UI: http://localhost:${srv.port}/ (sign in with a passkey; first time: "bootstrap web enroll")` : 'Web UI not built (npm --prefix frontend run build); API only.',
+        srv.uiDir ? `Web UI: http://localhost:${srv.port}/ (sign in with a passkey; first time: "kelvyron web enroll")` : 'Web UI not built (npm --prefix frontend run build); API only.',
         'Approval decisions need a passkey-confirmed web session or the CLI. Press Ctrl+C to stop.',
-        ctx.flags['no-autopilot'] ? 'Autopilot supervisor off (--no-autopilot): runs advance only when started by hand.' : 'Autopilot supervisor on: runs whose autopilot is on advance by themselves (bootstrap autopilot status).',
+        ctx.flags['no-autopilot'] ? 'Autopilot supervisor off (--no-autopilot): runs advance only when started by hand.' : 'Autopilot supervisor on: runs whose autopilot is on advance by themselves (kelvyron autopilot status).',
         `Frontend dev server: BOOTSTRAP_API_TARGET=http://${shown}:${srv.port} BOOTSTRAP_API_TOKEN="$(cat ${srv.tokenFile})" npm run dev`,
       ].join('\n'));
       await new Promise((done) => {

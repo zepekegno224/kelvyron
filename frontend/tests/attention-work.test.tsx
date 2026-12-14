@@ -24,6 +24,10 @@ describe('attention work mapping', () => {
     const bad = mapWorkItem(item({ runId: '../x', taskId: 'task-<b>', command: 'rm -rf /', runSpentUsd: -1, since: 'yesterday' }))!;
     expect([bad.runId, bad.taskId, bad.command, bad.runSpentUsd, bad.since]).toEqual([null, null, null, null, null]);
     expect(mapWorkItem(item({ command: 'bootstrap task retry x\u0007' }))!.command).toBeNull();
+    // The CLI under its name and its former name (a server not yet updated); nothing else.
+    expect(mapWorkItem(item({ command: 'kelvyron task retry task-a-1' }))!.command).toBe('kelvyron task retry task-a-1');
+    expect(mapWorkItem(item({ command: 'bootstrap task retry task-a-1' }))!.command).toBe('bootstrap task retry task-a-1');
+    expect(mapWorkItem(item({ command: 'kelvyronx task retry task-a-1' }))!.command).toBeNull();
     expect(mapWorkItem(item({ kind: 'retry-scheduled', needsYou: true }))!.needsYou, 'a scheduled retry never needs a person').toBe(false);
     expect(mapWorkItem(item({ title: 'a‮b' }))!.title).not.toContain('‮');
   });

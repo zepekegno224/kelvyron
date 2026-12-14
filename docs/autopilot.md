@@ -1,14 +1,14 @@
 # Autopilot
 
-A workflow run on autopilot advances by itself. You give the objective, decide at the gates, and watch. Bootstrap starts each task as soon as its dependencies are done, with the agent the workflow assigns to it, and runs independent tasks in parallel.
+A workflow run on autopilot advances by itself. You give the objective, decide at the gates, and watch. KELVYRON starts each task as soon as its dependencies are done, with the agent the workflow assigns to it, and runs independent tasks in parallel.
 
 ## What it does
 
-- New runs (`bootstrap plan "objective"`) have the autopilot on by default, with a budget of $5 per run. `bootstrap plan ... --no-autopilot` leaves a run to be started by hand.
-- A supervisor runs inside `bootstrap serve` (the `bootstrap-web` service). Every 5 seconds, and at once after a web action, it looks at the runs whose autopilot is on and starts `orchestrator.runWorkflow` for those with ready tasks: the same loop as `bootstrap run --workflow RUN_ID`. Without `bootstrap serve`, `bootstrap autopilot watch` runs the same supervisor in a terminal until Ctrl+C.
+- New runs (`kelvyron plan "objective"`) have the autopilot on by default, with a budget of $5 per run. `kelvyron plan ... --no-autopilot` leaves a run to be started by hand.
+- A supervisor runs inside `kelvyron serve` (the `bootstrap-web` service). Every 5 seconds, and at once after a web action, it looks at the runs whose autopilot is on and starts `orchestrator.runWorkflow` for those with ready tasks: the same loop as `kelvyron run --workflow RUN_ID`. Without `kelvyron serve`, `kelvyron autopilot watch` runs the same supervisor in a terminal until Ctrl+C.
 - In GENERIC mode the run goes from the objective to the delivered work: plan, task list, the tasks themselves, then a final acceptance. A person approves each of the three (docs/objective-delivery.md).
 - Every task still goes through `runTask` and the Execution Guard. No approval is skipped: SENSITIVE, DESTRUCTIVE and EXTERNAL operations and decision gates still wait for a person.
-- The setting is stored on the run (`run.autopilot`), not in the server's memory. It survives restarts, and a run resumes whichever way its blocker was lifted: a web approval, `bootstrap approval grant`, a retry, an interruption recovered at start.
+- The setting is stored on the run (`run.autopilot`), not in the server's memory. It survives restarts, and a run resumes whichever way its blocker was lifted: a web approval, `kelvyron approval grant`, a retry, an interruption recovered at start.
 
 ## When it stops
 
@@ -19,33 +19,33 @@ A workflow run on autopilot advances by itself. You give the objective, decide a
 | A task fails | It is not READY, so nothing loops on it. Retry it; the run continues. |
 | Chains that complete nothing | They back off (30 s, then 60 s...). After 3 in a row the autopilot is paused with the reason. |
 | The run's spend reaches its budget | The autopilot is paused before the next step: "Budget reached: $X spent of the $Y allowed for this run". |
-| A person pauses it | Web "Pause autopilot" or `bootstrap autopilot off RUN_ID`: the running step is cancelled (web) or the chain stops before its next step (CLI), and nothing else starts. |
+| A person pauses it | Web "Pause autopilot" or `kelvyron autopilot off RUN_ID`: the running step is cancelled (web) or the chain stops before its next step (CLI), and nothing else starts. |
 | AGENT_FIRST mode | The supervisor does nothing: an unconfined agent session drives. |
 
-Spend is the cost of the run's calls from the usage ledger: the cost the provider reported (Claude Code reports one; on a subscription it is the provider's estimate, not a charge), else Bootstrap's estimate from token counts and configured prices. Calls with neither (a local model without pricing) count as $0 and are shown as "calls without a cost".
+Spend is the cost of the run's calls from the usage ledger: the cost the provider reported (Claude Code reports one; on a subscription it is the provider's estimate, not a charge), else KELVYRON's estimate from token counts and configured prices. Calls with neither (a local model without pricing) count as $0 and are shown as "calls without a cost".
 
 ## Errors, retries and what waits for you
 
 | Failure | What happens |
 | --- | --- |
 | A passing provider error (rate limit, timeout, provider unavailable) of a task that changes nothing (AI task, read-only agent mission, code review) | Retried by itself after 1 minute, then 2 minutes (doubled, at most 15), up to 2 times and within the task's own retry budget. A retried read-only mission uses another agent provider when one can run it (never instead of a provider a person chose for the task). Audited `task.retry.scheduled` and `task.retry.auto`. |
-| The same error after the automatic retries, or any other error (authentication, an output the model could not get right, a failed validation) | The task waits for you, with the reason and `bootstrap task retry`. |
+| The same error after the automatic retries, or any other error (authentication, an output the model could not get right, a failed validation) | The task waits for you, with the reason and `kelvyron task retry`. |
 | A task that may have changed files (implementation, operation) | Never retried automatically: you look at it first. |
 | An execution still running beyond its time limit plus 5 minutes | Listed as stalled. |
 | An approval pending for more than 24 hours | Listed again as waiting for long. |
 
 Within one attempt the AI layer already retries a passing error and falls back to the next configured model or provider.
 
-`bootstrap attention` lists what waits for you: approvals, failed tasks (and why they are not retried), reviews, paused runs with the reason, stalled executions, old approvals, then the retries scheduled. The web Home page ("Needs you now") and the header bell show the same list. In Settings, "Turn on desktop notifications" shows a browser notification for each new item while the interface is open (nothing leaves the computer).
+`kelvyron attention` lists what waits for you: approvals, failed tasks (and why they are not retried), reviews, paused runs with the reason, stalled executions, old approvals, then the retries scheduled. The web Home page ("Needs you now") and the header bell show the same list. In Settings, "Turn on desktop notifications" shows a browser notification for each new item while the interface is open (nothing leaves the computer).
 
 ## Commands
 
 ```
-bootstrap autopilot status [--all]              runs, autopilot, budget, spend, why paused
-bootstrap autopilot on RUN_ID [--budget USD|none]   people only (refused to an agent session)
-bootstrap autopilot off RUN_ID
-bootstrap autopilot watch                       the supervisor in this terminal
-bootstrap serve --no-autopilot                  serve without the supervisor
+kelvyron autopilot status [--all]              runs, autopilot, budget, spend, why paused
+kelvyron autopilot on RUN_ID [--budget USD|none]   people only (refused to an agent session)
+kelvyron autopilot off RUN_ID
+kelvyron autopilot watch                       the supervisor in this terminal
+kelvyron serve --no-autopilot                  serve without the supervisor
 ```
 
 In the web UI, the run page and the Control center run sheet show the autopilot (on, running, paused and why) with its budget and spend, and a "Turn autopilot on" or "Pause autopilot" button for a signed-in person. The workflows list marks runs on autopilot next to their status.

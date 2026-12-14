@@ -32,7 +32,7 @@
 // acceptance, "request changes" sends the delivered work back: the agents redo the tasks the person
 // chose with the comment, then the work is accepted again (by the agents under a mandate, or by the
 // person). A person can do so at most MAX_PERSON_REWORKS times per objective.
-import { BootstrapError } from '../util/errors.mjs';
+import { KelvyronError } from '../util/errors.mjs';
 import { now } from '../util/ids.mjs';
 
 export const MAX_REVISIONS = 2;
@@ -100,7 +100,7 @@ export function requestMandate(rt, runId, { requestedBy, budgetUsd = null, start
 export function mandateTerms({ expires, uses } = {}) {
   const minutes = MANDATE_DAYS * 24 * 60;
   if ((expires !== undefined && expires !== minutes) || (uses !== undefined && uses !== 1)) {
-    throw new BootstrapError('USAGE', `A mandate for the agents is always granted for ${MANDATE_DAYS} days, once: leave out --expires and --uses.`);
+    throw new KelvyronError('USAGE', `A mandate for the agents is always granted for ${MANDATE_DAYS} days, once: leave out --expires and --uses.`);
   }
   return { expiresInMinutes: minutes, maxUses: 1 };
 }
@@ -266,7 +266,7 @@ async function critiqueWork(orc, gateTask, run, parent, actor) {
 export async function revisePlan(orc, gateTask, run, { feedback, from }, parent, actor) {
   const rt = orc.rt;
   const m = planMaterial(rt, run);
-  if (!m.plan || !m.breakdown) throw new BootstrapError('VALIDATION', 'This run has no plan and task breakdown to revise');
+  if (!m.plan || !m.breakdown) throw new KelvyronError('VALIDATION', 'This run has no plan and task breakdown to revise');
   const res = await invoke(orc, gateTask, parent, {
     agent: 'project-manager', provider: null, schema: REVISION_SCHEMA, actor,
     system: `Revise the plan and the task list with the feedback below. Keep what is right; change what the feedback asks. "plan" is the full revised plan in Markdown; "tasks" is the full revised task list; "summary" says what changed and, when you disagree with part of the feedback, why.\n\n${BREAKDOWN_RULES_HINT}`,
@@ -355,7 +355,7 @@ export function scheduleRework(orc, gateTask, run, { keys, entry, critic, person
   const baseOfId = new Map(all.filter((t) => String(t.workflowKey ?? '').startsWith('work:')).map((t) => [t.id, workBase(t.workflowKey)]));
   const firstAt = (t) => String(first.get(workBase(t.workflowKey))?.createdAt ?? t.createdAt);
   const chosen = keys.map((k) => byBase.get(k)).filter((t) => t?.status === 'COMPLETED').sort((a, b) => firstAt(a).localeCompare(firstAt(b)));
-  if (!chosen.length) throw new BootstrapError('VALIDATION', 'none of the tasks named by the critic can be redone');
+  if (!chosen.length) throw new KelvyronError('VALIDATION', 'none of the tasks named by the critic can be redone');
   const feedback = clip([entry.summary, ...entry.issues.map((i) => `- ${i}`)].join('\n'), 2500);
   const keyOf = new Map(Object.entries(run.taskMap ?? {}).map(([k, id]) => [id, k]));
   const nextByBase = new Map(); const created = [];
@@ -406,9 +406,9 @@ export function scheduleRework(orc, gateTask, run, { keys, entry, critic, person
 export function requestChanges(orc, runId, { feedback, by, tasks }) {
   const rt = orc.rt;
   const text = String(feedback ?? '').trim();
-  if (text.length < 3 || text.length > 4000) throw new BootstrapError('VALIDATION', 'Say what to change, in 3 to 4000 characters.');
+  if (text.length < 3 || text.length > 4000) throw new KelvyronError('VALIDATION', 'Say what to change, in 3 to 4000 characters.');
   if (tasks !== undefined && tasks !== null && (!Array.isArray(tasks) || tasks.length > 12 || tasks.some((k) => typeof k !== 'string' || !/^[a-z0-9][a-z0-9-]{0,40}$/.test(k)))) {
-    throw new BootstrapError('VALIDATION', 'Name 1 to 12 delivered tasks to redo, by their keys.');
+    throw new KelvyronError('VALIDATION', 'Name 1 to 12 delivered tasks to redo, by their keys.');
   }
   const run = rt.workflows.getRun(runId);
   const waiting = (gateTask) => {
@@ -420,7 +420,7 @@ export function requestChanges(orc, runId, { feedback, by, tasks }) {
   const planGate = planId ? rt.tasks.get(planId) : null;
   const planPending = waiting(planGate);
   if (planPending.length) {
-    if (tasks?.length) throw new BootstrapError('VALIDATION', 'Tasks to redo apply to the delivered work, not to the plan.');
+    if (tasks?.length) throw new KelvyronError('VALIDATION', 'Tasks to redo apply to the delivered work, not to the plan.');
     for (const a of planPending) rt.approvals.withdraw(a.id, { by, reason: `changes requested: ${text.slice(0, 200)}` });
     save(rt, run.id, 'plan-and-tasks-approval', { pendingRevision: { feedback: text, by, at: now() }, escalated: false, revisions: 0, add: [{ at: now(), role: 'person', agent: by, summary: clip(text, 1500) }] });
     rt.tasks.unblock(planId, by);
@@ -431,8 +431,8 @@ export function requestChanges(orc, runId, { feedback, by, tasks }) {
   const accGate = acceptance.at(-1) ?? null;
   const accPending = waiting(accGate);
   if (!accPending.length) {
-    if (!planGate) throw new BootstrapError('VALIDATION', 'Only a plan and its tasks, or the delivered work, waiting for your decision can be sent back for changes.');
-    throw new BootstrapError('CONFLICT', 'The plan, its tasks and the delivered work are not waiting for your decision.');
+    if (!planGate) throw new KelvyronError('VALIDATION', 'Only a plan and its tasks, or the delivered work, waiting for your decision can be sent back for changes.');
+    throw new KelvyronError('CONFLICT', 'The plan, its tasks and the delivered work are not waiting for your decision.');
   }
   return { ...sendBackWork(orc, run, accGate, accPending, { text, by, tasks }), sentBack: 'work' };
 }
@@ -442,12 +442,12 @@ function sendBackWork(orc, run, gateTask, pending, { text, by, tasks }) {
   const rt = orc.rt;
   const gate = gateTask.gate;
   const st = state(rt, run.id, gate);
-  if ((st.personReworks ?? 0) >= MAX_PERSON_REWORKS) throw new BootstrapError('CONFLICT', `The delivered work was already sent back ${MAX_PERSON_REWORKS} times: accept it or reject it.`);
+  if ((st.personReworks ?? 0) >= MAX_PERSON_REWORKS) throw new KelvyronError('CONFLICT', `The delivered work was already sent back ${MAX_PERSON_REWORKS} times: accept it or reject it.`);
   const delivered = new Map(currentWork(rt, run.id).filter((t) => t.status === 'COMPLETED').map((t) => [workBase(t.workflowKey), t]));
   const keys = tasks?.length ? [...new Set(tasks)] : [...delivered.keys()];
   const unknown = keys.filter((k) => !delivered.has(k));
-  if (unknown.length) throw new BootstrapError('VALIDATION', `Not a delivered task of this objective: ${unknown.slice(0, 3).join(', ')}.`);
-  if (!keys.length) throw new BootstrapError('CONFLICT', 'No delivered task of this objective can be redone.');
+  if (unknown.length) throw new KelvyronError('VALIDATION', `Not a delivered task of this objective: ${unknown.slice(0, 3).join(', ')}.`);
+  if (!keys.length) throw new KelvyronError('CONFLICT', 'No delivered task of this objective can be redone.');
   save(rt, run.id, gate, { add: [{ at: now(), role: 'person', agent: by, summary: clip(text, 1500) }] });
   const r = scheduleRework(orc, gateTask, rt.workflows.getRun(run.id), { keys, entry: { summary: text, issues: [] }, person: by }, by);
   // Withdrawn only once the rework exists: a failure above leaves the acceptance waiting for the person.

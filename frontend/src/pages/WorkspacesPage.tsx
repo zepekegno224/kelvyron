@@ -34,13 +34,13 @@ export function WorkspacesPage() {
   const last = rememberedProject();
   return (
     <>
-      <PageIntro>Every project on this runtime. Open one to see its objectives, tasks, runs and approvals: each project has its own address, so two tabs can show two projects. Add a project with <Mono>bootstrap init</Mono> in its folder; hide one with <Mono>bootstrap projects forget</Mono> (nothing is deleted).</PageIntro>
+      <PageIntro>Every project on this runtime. Open one to see its objectives, tasks, runs and approvals: each project has its own address, so two tabs can show two projects. Add a project with <Mono>kelvyron init</Mono> in its folder; hide one with <Mono>kelvyron projects forget</Mono> (nothing is deleted).</PageIntro>
       {params.get('lost') === '1' && (
         <p role="status" className="mb-4 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-[13px] text-text">The project you were looking at is no longer known to this runtime. Choose another one.</p>
       )}
       <Resource state={projects} label="Loading projects">
         {(list) => list.length === 0 ? (
-          <EmptyState title="No project yet">Run <Mono>bootstrap init</Mono> in a project folder: it appears here.</EmptyState>
+          <EmptyState title="No project yet">Run <Mono>kelvyron init</Mono> in a project folder: it appears here.</EmptyState>
         ) : (
           <ul aria-label="Projects" className="grid gap-3 md:grid-cols-2">
             {[...list].sort(order).map((p) => (

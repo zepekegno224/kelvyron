@@ -5,7 +5,7 @@ import { homedir } from 'node:os';
 import { createHash } from 'node:crypto';
 import { existsSync, realpathSync } from 'node:fs';
 
-// Layout of Bootstrap data.
+// Layout of KELVYRON data.
 //
 // Protected data (task state, approvals, audit log, mission records, checkpoints, locks) lives
 // OUTSIDE the project, in <BOOTSTRAP_HOME>/projects/<projectId>/. Agent missions run in a sandbox
@@ -17,7 +17,7 @@ import { existsSync, realpathSync } from 'node:fs';
 //
 // Projects created before this layout keep their protected data in <root>/.bootstrap ("legacy
 // workspace layout"); they keep working for human-driven commands, but agent missions refuse to
-// run until "bootstrap security relocate" moves the data out.
+// run until "kelvyron security relocate" moves the data out.
 export function globalHome(env = process.env) {
   return resolve(env.BOOTSTRAP_HOME || join(homedir(), '.bootstrap'));
 }

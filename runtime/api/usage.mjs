@@ -7,7 +7,7 @@
 // that quantity. Two money figures are kept apart:
 //   reportedCostUsd   what the provider itself reported (Claude Code reports total_cost_usd; on a
 //                     subscription the CLI calls it an estimate, not a charge);
-//   estimatedCostUsd  Bootstrap's estimate from reported tokens and user-configured pricing.
+//   estimatedCostUsd  KELVYRON's estimate from reported tokens and user-configured pricing.
 // Rows recorded before cycle 2.15 have no mission id, cache tokens or reported cost.
 import { terminalText } from '../core/util/terminal.mjs';
 import { redactString } from '../security/secret-redaction.mjs';
@@ -124,7 +124,7 @@ export function usageReport(rt, q, env = process.env, sources = null) {
     const b = {
       scope: 'project', subject, capUsd: cap, actualUsd: allTime.estimatedCostUsd, basis: 'estimated',
       reportedUsd: allTime.reportedCostUsd, level: level(allTime.estimatedCostUsd ?? (cap === null ? null : 0), cap),
-      enforcement: cap === null ? 'none' : 'Bootstrap refuses new AI calls once the estimated all-time cost reaches the cap (soft limit; agent CLI costs are not estimates and are not counted)',
+      enforcement: cap === null ? 'none' : 'KELVYRON refuses new AI calls once the estimated all-time cost reaches the cap (soft limit; agent CLI costs are not estimates and are not counted)',
     };
     budgets.push(b);
     if (b.level === 'warning' || b.level === 'exceeded') alerts.push({ level: b.level, scope: 'project', subject, capUsd: cap, actualUsd: b.actualUsd, basis: 'estimated', message: b.level === 'exceeded' ? 'Project budget reached: new AI calls are refused.' : `Project budget at ${Math.round((b.actualUsd / cap) * 100)}% of the cap.` });
@@ -149,7 +149,7 @@ export function usageReport(rt, q, env = process.env, sources = null) {
     budgets, alerts: alerts.slice(0, 50),
     notes: [
       'null means not reported: no call in the group reported that quantity. Nothing is derived or guessed.',
-      'reportedCostUsd is the cost the provider reported (Claude Code reports one; on a subscription it is an estimate, not a charge). estimatedCostUsd is computed by Bootstrap only from reported tokens and configured pricing.',
+      'reportedCostUsd is the cost the provider reported (Claude Code reports one; on a subscription it is an estimate, not a charge). estimatedCostUsd is computed by KELVYRON only from reported tokens and configured pricing.',
       'Rows recorded before cycle 2.15 have no mission id, cache tokens or reported cost. Days are UTC.',
       every ? `This report covers every project this server knows (${perProject.length}); each project keeps its own budget.` : 'This report covers one project: the one shown. Ask for every project with scope=all.',
     ],

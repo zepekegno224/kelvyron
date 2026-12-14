@@ -327,7 +327,7 @@ export function HomePage() {
     agents: agents.data, providers: providers.data, lastVisit,
   });
   const partial = core.some((s) => s.status === 'error');
-  // Other work waiting for a person (GET /attention "work") and the retries Bootstrap scheduled.
+  // Other work waiting for a person (GET /attention "work") and the retries KELVYRON scheduled.
   const workItems = approvals.data?.work ?? [];
   const needsWork = workItems.filter((w) => w.needsYou);
   const retries = workItems.filter((w) => !w.needsYou);
@@ -408,7 +408,7 @@ export function HomePage() {
             <div data-testid="home-work">
               <h3 className="font-semibold">Other work waiting for you</h3>
               <WorkItemList items={needsWork} label="Other work waiting for you" />
-              {needsWorkTotal > needsWork.length && <p role="note" className="mt-2 text-[14px] text-warning">{needsWorkTotal - needsWork.length} more items wait than this page lists. Run <code className="font-mono text-[0.9em]">bootstrap attention</code> for all of them.</p>}
+              {needsWorkTotal > needsWork.length && <p role="note" className="mt-2 text-[14px] text-warning">{needsWorkTotal - needsWork.length} more items wait than this page lists. Run <code className="font-mono text-[0.9em]">kelvyron attention</code> for all of them.</p>}
             </div>
           )}
           {retries.length > 0 && (

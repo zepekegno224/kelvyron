@@ -11,7 +11,7 @@
 // aborts it (the HTTP request of the provider, or the agent process tree of the mission) and records
 // who asked. A run started by another process cannot be cancelled from here (the controller is not
 // shared across processes); the record says so.
-import { BootstrapError } from '../util/errors.mjs';
+import { KelvyronError } from '../util/errors.mjs';
 import { newId, now } from '../util/ids.mjs';
 import { terminalText } from '../util/terminal.mjs';
 import { redactString } from '../../security/secret-redaction.mjs';
@@ -136,10 +136,10 @@ export class ExecutionTracker {
 
   cancel(id, by = 'human') {
     const rec = this.state.get('executions', id);
-    if (!rec) throw new BootstrapError('NOT_FOUND', `Execution ${id} not found`);
-    if (rec.status !== 'RUNNING') throw new BootstrapError('CONFLICT', `Execution ${id} is ${rec.status}; only a running execution can be cancelled`);
+    if (!rec) throw new KelvyronError('NOT_FOUND', `Execution ${id} not found`);
+    if (rec.status !== 'RUNNING') throw new KelvyronError('CONFLICT', `Execution ${id} is ${rec.status}; only a running execution can be cancelled`);
     const c = this.controllers.get(id);
-    if (!c) throw new BootstrapError('CONFLICT', `Execution ${id} runs in another process (pid ${rec.ownerPid}); cancel it there`);
+    if (!c) throw new KelvyronError('CONFLICT', `Execution ${id} runs in another process (pid ${rec.ownerPid}); cancel it there`);
     const at = now();
     this.update(id, (r) => { r.cancelRequested = { by: String(by).slice(0, 120), at }; });
     this.record('task.execution.cancelled', rec, { by: String(by).slice(0, 120) }, by);

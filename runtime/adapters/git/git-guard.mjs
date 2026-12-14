@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Git Guard: protects branches, uncommitted user work and commit policy, and gates commit, push,
 // merge, rebase and cherry-pick behind explicit approvals. Also backs the optional git hooks.
-import { BootstrapError } from '../../core/util/errors.mjs';
+import { KelvyronError } from '../../core/util/errors.mjs';
 
 const ATTRIBUTION = [
   /\bclaude\b/i, /\banthropic\b/i, /\bgpt[-\s]?\d*/i, /\bopenai\b/i, /\bcodex\b/i, /\bgemini\b/i, /\bgrok\b/i, /\bxai\b/i, /\bchatgpt\b/i, /\bcopilot\b/i,
@@ -32,19 +32,19 @@ export class GitGuard {
   protectedBranches() { return this.config.security?.protectedBranches ?? ['main', 'master']; }
   isProtected(branch) { return this.protectedBranches().some((p) => matchBranch(p, branch)); }
 
-  // Inspection used before Bootstrap or an agent touches a repository.
+  // Inspection used before KELVYRON or an agent touches a repository.
   preflight() {
     const st = this.git.status();
     if (!st.repository) return { repository: false, warnings: [] };
     const warnings = [];
-    if (!st.clean) warnings.push(`uncommitted user changes present (${st.modified.length} modified, ${st.untracked.length} untracked, ${st.staged.length} staged); Bootstrap will not discard them`);
+    if (!st.clean) warnings.push(`uncommitted user changes present (${st.modified.length} modified, ${st.untracked.length} untracked, ${st.staged.length} staged); KELVYRON will not discard them`);
     if (st.conflicts.length) warnings.push(`unresolved conflicts: ${st.conflicts.join(', ')}`);
     if (st.operationInProgress.length) warnings.push(`operation in progress: ${st.operationInProgress.join(', ')}`);
     if (st.branch && this.isProtected(st.branch)) warnings.push(`current branch ${st.branch} is protected; agent work should use a feature branch or worktree`);
     return { ...st, warnings };
   }
 
-  // Decision for a git operation (used by hooks and by Bootstrap itself).
+  // Decision for a git operation (used by hooks and by KELVYRON itself).
   evaluate({ operation, branch, message, actor = 'system', consume = false }) {
     const action = `git.${operation}`;
     const reasons = [];
@@ -65,7 +65,7 @@ export class GitGuard {
 
   assert(op) {
     const r = this.evaluate({ ...op, consume: true });
-    if (!r.allowed) throw new BootstrapError('UNAUTHORIZED', `git ${op.operation} denied: ${r.reasons.join('; ')}`);
+    if (!r.allowed) throw new KelvyronError('UNAUTHORIZED', `git ${op.operation} denied: ${r.reasons.join('; ')}`);
     return r;
   }
 }

@@ -216,7 +216,7 @@ export function ProviderConfig() {
             {q.data.storeError && <p role="alert" className="text-[13px] text-danger">Stored keys are ignored: {q.data.storeError}</p>}
             {q.data.storeWarning && <p role="alert" className="text-[13px] text-warning" data-testid="key-store-warning">{q.data.storeWarning}</p>}
             {q.data.keyStorage && <p className="text-xs text-muted" data-testid="key-storage">{q.data.keyStorage}</p>}
-            <p className="text-xs text-muted">{q.data.note} Detection and authentication come from the last <Mono>bootstrap provider check</Mono>; this page never runs a provider.</p>
+            <p className="text-xs text-muted">{q.data.note} Detection and authentication come from the last <Mono>kelvyron provider check</Mono>; this page never runs a provider.</p>
             <Editor view={q.data} onSaved={q.reload} why={why} signIn={signIn} />
           </>
         )}

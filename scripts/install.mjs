@@ -8,7 +8,7 @@
 // What it does, each step checked first and skipped when already done:
 //   1. prerequisites: Node.js, git, bubblewrap (and that it works), Claude Code / Codex (optional);
 //   2. the web UI: builds frontend/dist when it is missing or older than the sources;
-//   3. the "bootstrap" command and its alias "kelvyron": small launchers in ~/.local/bin (never replaces a file it did not write);
+//   3. the "kelvyron" command and "bootstrap", its former name kept as an alias: small launchers in ~/.local/bin (never replaces a file it did not write);
 //   4. the global config (BOOTSTRAP_HOME/config.json): merged, never overwritten, backed up first;
 //      approval mode "simple" (approvals from the web UI with your passphrase and a passkey) or
 //      "daemon" (the separate approval identity, installed with sudo by you);
@@ -18,8 +18,8 @@
 // Systems: Linux (systemd for the service). On macOS it sets up what works there (no agent missions:
 // the sandbox is Linux only; no service). On Windows, run it inside WSL2.
 //
-// The web UI service runs without a project of its own ("bootstrap serve --no-project") and shows
-// every project registered on this machine ("bootstrap init" in a folder registers it).
+// The web UI service runs without a project of its own ("kelvyron serve --no-project") and shows
+// every project registered on this machine ("kelvyron init" in a folder registers it).
 // Options: --yes (no questions, defaults), --project DIR (serve that folder's project by default), --port N,
 // --approver simple|daemon, --no-service, --no-build, --bin-dir DIR, --dry-run, --force.
 // Never: sudo, editing shell rc files, touching ~/.claude or ~/.codex, deleting BOOTSTRAP_HOME.
@@ -55,9 +55,9 @@ const CONFIG_VERSION = '1';
 const HOME = process.env.HOME || homedir();
 const BHOME = process.env.BOOTSTRAP_HOME || join(HOME, '.bootstrap');
 const BIN_DIR = resolve(opt('--bin-dir', join(HOME, '.local', 'bin')));
-const LAUNCHER = join(BIN_DIR, 'bootstrap');
-// Same CLI under the product name. Optional: a foreign file there is reported, never blocks the install.
-const ALIAS = join(BIN_DIR, 'kelvyron');
+const LAUNCHER = join(BIN_DIR, 'kelvyron');
+// The same CLI under its former name. Optional: a foreign file there is reported, never blocks the install.
+const ALIAS = join(BIN_DIR, 'bootstrap');
 const UNIT_DIR = join(process.env.XDG_CONFIG_HOME || join(HOME, '.config'), 'systemd', 'user');
 const UNIT_FILE = join(UNIT_DIR, UNIT);
 const PORT = Number(opt('--port', '7878'));
@@ -140,7 +140,7 @@ function system() {
     return false;
   }
   report('warn', `${OS_NAME}: partly supported`, 'KELVYRON is built for Linux');
-  report('info', 'what works', 'the "bootstrap" command, approvals, reports, and the web UI started by hand (bootstrap serve --no-project)');
+  report('info', 'what works', 'the "kelvyron" command, approvals, reports, and the web UI started by hand (kelvyron serve --no-project)');
   report('info', 'what does not', 'agent missions (they need the bubblewrap sandbox, Linux only; they are refused, never run without it) and the web UI service (systemd)');
   return true;
 }
@@ -164,7 +164,7 @@ function prerequisites() {
   report(codex ? 'ok' : 'info', 'Codex', codex ?? 'not found (optional)');
   if (!claude && !codex) report('warn', 'agent providers', 'neither Claude Code nor Codex is installed: missions and analysis tasks need one of them (or an AI provider API key)');
   if (!LINUX) { /* no nested sandbox to check */ } else if (existsSync('/usr/local/lib/bootstrap/bwrap')) report('ok', 'Codex nested sandbox', '/usr/local/lib/bootstrap/bwrap (dedicated AppArmor profile)');
-  else if (codex) report('info', 'Codex nested sandbox', 'not installed; only needed when Codex runs inside Bootstrap\'s sandbox: sudo scripts/install-codex-nested-sandbox.sh');
+  else if (codex) report('info', 'Codex nested sandbox', 'not installed; only needed when Codex runs inside KELVYRON\'s sandbox: sudo scripts/install-codex-nested-sandbox.sh');
   return { claude, codex, fatal: results.some((r) => r.level === 'bad') };
 }
 
@@ -227,7 +227,7 @@ function installLauncher(file, { required }) {
   return state;
 }
 function command() {
-  section('3. The "bootstrap" command (alias "kelvyron")');
+  section('3. The "kelvyron" command (alias "bootstrap", its former name)');
   const state = installLauncher(LAUNCHER, { required: true });
   installLauncher(ALIAS, { required: false });
   const onPath = (process.env.PATH || '').split(delimiter).some((d) => d && resolve(d) === BIN_DIR);
@@ -262,7 +262,7 @@ async function configure(found) {
   if (mode && !['simple', 'daemon'].includes(mode)) { report('bad', '--approver', 'must be simple or daemon'); return null; }
   if (!mode && !CHECK) {
     if (interactive && current !== 'daemon') {
-      console.log(`  Approvals from the web UI:\n    ${C.b}simple${C.off}  your approver passphrase + a passkey, checked by Bootstrap itself (no root needed)\n    ${C.b}daemon${C.off}  a separate system user holds the approval key (stronger; you run one sudo script)`);
+      console.log(`  Approvals from the web UI:\n    ${C.b}simple${C.off}  your approver passphrase + a passkey, checked by KELVYRON itself (no root needed)\n    ${C.b}daemon${C.off}  a separate system user holds the approval key (stronger; you run one sudo script)`);
     }
     mode = await ask('Approval mode (simple/daemon)', current);
     if (!['simple', 'daemon'].includes(mode)) mode = 'simple';
@@ -287,7 +287,7 @@ async function configure(found) {
       installed = r.status === 0 && existsSync(DAEMON.publicKeyFile);
       report(installed ? 'ok' : 'bad', installed ? 'approval daemon installed' : 'approval daemon installation failed', installed ? '' : `exit ${r.status}; you can run it yourself: sudo ${script} --client-user ${user} --node ${process.execPath}`);
       if (installed) {
-        console.log('  Now choose the approval daemon passphrase (asked for every protected decision; the daemon keeps it, Bootstrap never sees its hash):');
+        console.log('  Now choose the approval daemon passphrase (asked for every protected decision; the daemon keeps it, KELVYRON never sees its hash):');
         const p = run('sudo', ['-u', 'bootstrap-approver', DAEMON.node, DAEMON.cli, 'set-passphrase', '--home', DAEMON.home], { stdio: 'inherit', timeout: 0 });
         report(p.status === 0 ? 'ok' : 'todo', p.status === 0 ? 'approval daemon passphrase set' : 'approval daemon passphrase not set', p.status === 0 ? '' : `run: ${DAEMON.setPassphrase}`);
       }
@@ -325,7 +325,7 @@ async function configure(found) {
 
 // Passkey store of the simple (in-process) mode: a store enrolled before cycle 2.16 is not sealed and
 // its passkeys are refused until it is sealed with the approver passphrase. Only labels and dates are
-// shown; the seal itself is done by "bootstrap web credentials seal" (asks the passphrase).
+// shown; the seal itself is done by "kelvyron web credentials seal" (asks the passphrase).
 async function passkeyStore(mode) {
   if (mode === 'daemon') return;
   let state; let creds = [];
@@ -336,14 +336,14 @@ async function passkeyStore(mode) {
   } catch (e) { report('warn', 'passkey store', `could not be read: ${e.message}`); return; }
   if (state === 'EMPTY') { report('info', 'no passkey enrolled yet'); return; }
   if (state === 'LOCKED') { report('ok', `passkey store sealed (${creds.length} passkey(s))`); return; }
-  if (state === 'TAMPERED') { report('bad', 'the passkey store fails its seal check', 'review: bootstrap web credentials list, revoke what you do not recognise, then: bootstrap web credentials seal'); return; }
+  if (state === 'TAMPERED') { report('bad', 'the passkey store fails its seal check', 'review: kelvyron web credentials list, revoke what you do not recognise, then: kelvyron web credentials seal'); return; }
   // UNSEALED
   console.log(`  The passkey store is not sealed yet (enrolled before sealing existed); passkeys are refused until it is.\n  Passkeys in it: ${creds.join('; ')}`);
   if (CHECK || DRY || !interactive || !(await yesNo('Do you recognise every passkey above, and seal the store now? (asks your approver passphrase)', true))) {
-    report('todo', 'passkey store not sealed', 'review: bootstrap web credentials list, then run: bootstrap web credentials seal'); return;
+    report('todo', 'passkey store not sealed', 'review: kelvyron web credentials list, then run: kelvyron web credentials seal'); return;
   }
   const r = run(process.execPath, [CLI, 'web', 'credentials', 'seal'], { stdio: 'inherit', env: cleanEnv(), timeout: 0 });
-  report(r.status === 0 ? 'ok' : 'todo', r.status === 0 ? 'passkey store sealed' : 'passkey store not sealed', r.status === 0 ? 'sign in again in the web UI' : 'run: bootstrap web credentials seal');
+  report(r.status === 0 ? 'ok' : 'todo', r.status === 0 ? 'passkey store sealed' : 'passkey store not sealed', r.status === 0 ? 'sign in again in the web UI' : 'run: kelvyron web credentials seal');
 }
 
 async function passphrase(mode) {
@@ -352,14 +352,14 @@ async function passphrase(mode) {
   let set = false;
   try { const { isApproverConfigured } = await import('../runtime/security/approver-secret.mjs'); set = isApproverConfigured({ ...process.env, BOOTSTRAP_HOME: BHOME }); } catch (e) { report('warn', 'could not read the passphrase state', e.message); }
   if (set) { report('ok', 'an approver passphrase is set'); return; }
-  if (CHECK || DRY || !interactive) { report('todo', 'no approver passphrase yet', 'run in your terminal: bootstrap approval passphrase'); return; }
+  if (CHECK || DRY || !interactive) { report('todo', 'no approver passphrase yet', 'run in your terminal: kelvyron approval passphrase'); return; }
   console.log('  Choose the approver passphrase: it is asked for every protected decision (and when enrolling a passkey).');
   const p = run(process.execPath, [CLI, 'approval', 'passphrase'], { stdio: 'inherit', env: cleanEnv() });
-  report(p.status === 0 ? 'ok' : 'todo', p.status === 0 ? 'approver passphrase set' : 'passphrase not set', p.status === 0 ? '' : 'run later: bootstrap approval passphrase');
+  report(p.status === 0 ? 'ok' : 'todo', p.status === 0 ? 'approver passphrase set' : 'passphrase not set', p.status === 0 ? '' : 'run later: kelvyron approval passphrase');
 }
 
 // ---------------------------------------------------------------------------------------------
-// A server without a project keeps its own data here (the same folder "bootstrap serve --no-project" uses).
+// A server without a project keeps its own data here (the same folder "kelvyron serve --no-project" uses).
 const SERVER_DIR = join(BHOME, 'server');
 function unitText(project) {
   const env = [`PATH=${process.env.PATH}`];
@@ -387,19 +387,19 @@ WantedBy=default.target
 }
 async function service() {
   section('6. Web UI service');
-  if (!LINUX) { report('info', `no service on ${OS_NAME}`, `start it by hand: bootstrap serve --no-project --port ${PORT}`); return null; }
-  if (has('--no-service')) { report('info', 'skipped (--no-service)', `start it by hand: bootstrap serve --no-project --port ${PORT}`); return null; }
+  if (!LINUX) { report('info', `no service on ${OS_NAME}`, `start it by hand: kelvyron serve --no-project --port ${PORT}`); return null; }
+  if (has('--no-service')) { report('info', 'skipped (--no-service)', `start it by hand: kelvyron serve --no-project --port ${PORT}`); return null; }
   const sysd = NO_SYSTEMCTL || (which('systemctl') && run('systemctl', ['--user', 'show-environment']).status === 0);
-  if (!sysd) { report('warn', 'systemd user services are not available here', `start it by hand: bootstrap serve --no-project --port ${PORT}`); return null; }
+  if (!sysd) { report('warn', 'systemd user services are not available here', `start it by hand: kelvyron serve --no-project --port ${PORT}`); return null; }
   // Without --project the service has no project of its own: every registered project is shown.
   let project = opt('--project', null);
   const serves = () => (project ? `serves ${project} and every registered project` : 'serves every registered project');
   if (project) project = resolve(project.replace(/^~(?=\/|$)/, HOME));
   if (project && !existsSync(project)) { report('bad', project, 'folder not found'); return null; }
   if (project && !existsSync(join(project, '.bootstrap'))) {
-    if (CHECK || DRY || !(await yesNo(`${project} is not a Bootstrap project yet. Run "bootstrap init" there?`, true))) { report('todo', `${project} is not initialized`, `run: cd ${project} && bootstrap init`); return null; }
+    if (CHECK || DRY || !(await yesNo(`${project} is not a KELVYRON project yet. Run "kelvyron init" there?`, true))) { report('todo', `${project} is not initialized`, `run: cd ${project} && kelvyron init`); return null; }
     const r = run(process.execPath, [CLI, 'init'], { cwd: project, env: cleanEnv(), stdio: ['ignore', 'pipe', 'pipe'] });
-    if (r.status !== 0) { report('bad', 'bootstrap init', (r.stderr || r.stdout).trim().split('\n').slice(-2).join(' | ')); return null; }
+    if (r.status !== 0) { report('bad', 'kelvyron init', (r.stderr || r.stdout).trim().split('\n').slice(-2).join(' | ')); return null; }
     report('ok', `initialized ${project}`);
   }
   const want = unitText(project);
@@ -412,10 +412,10 @@ async function service() {
     return { project: project ?? SERVER_DIR, port: PORT, started: active };
   }
   if (DRY) { report('info', `would write ${UNIT_FILE} and start it`, `${serves()} on port ${PORT}`); return null; }
-  // Another "bootstrap serve" (started by hand) holding the port is never stopped by this script.
+  // Another "kelvyron serve" (started by hand) holding the port is never stopped by this script.
   if (!active) {
     const h = await health(PORT, 1500);
-    if (h.up) { report('bad', `port ${PORT} is already used by another "bootstrap serve"`, 'stop it (Ctrl+C in its terminal), then run this installer again'); return null; }
+    if (h.up) { report('bad', `port ${PORT} is already used by another "kelvyron serve"`, 'stop it (Ctrl+C in its terminal), then run this installer again'); return null; }
   }
   mkdirSync(UNIT_DIR, { recursive: true, mode: 0o755 });
   if (!project) mkdirSync(SERVER_DIR, { recursive: true, mode: 0o700 });
@@ -429,14 +429,14 @@ async function service() {
   const r = systemctl('restart', UNIT);
   if (r.status !== 0) { report('bad', `systemctl --user restart ${UNIT}`, (r.stderr || '').trim()); return null; }
   report('ok', `service ${UNIT} enabled and (re)started`, 'starts at login, restarts on failure; logs: journalctl --user -u bootstrap-web -f');
-  if (!project) report('info', 'projects', 'add one with "bootstrap init" in its folder: it appears in the web UI');
+  if (!project) report('info', 'projects', 'add one with "kelvyron init" in its folder: it appears in the web UI');
   return { project: project ?? SERVER_DIR, port: PORT, started: true };
 }
 
 async function verify(svc, mode) {
   section('7. Check');
   const v = bootstrapCli(['version']);
-  report(v.status === 0 ? 'ok' : 'bad', 'bootstrap version', (v.stdout || v.stderr).trim());
+  report(v.status === 0 ? 'ok' : 'bad', 'kelvyron version', (v.stdout || v.stderr).trim());
   if (!svc?.started || NO_SYSTEMCTL) return;
   const h = await health(svc.port, CHECK ? 3000 : 20000);
   if (!h.up) { report('bad', `web UI not answering on http://localhost:${svc.port}/`, 'see: journalctl --user -u bootstrap-web -n 50'); return; }
@@ -446,7 +446,7 @@ async function verify(svc, mode) {
   if (!ws) { report('warn', 'web status', (st.stderr || '').trim().split('\n')[0]); return; }
   report(ws.decisions ? 'ok' : 'warn', 'approvals from the web UI', ws.decisions ? `enabled (${ws.mode})` : 'read only: re-run the installer and choose an approval mode');
   if (ws.enrolledCount > 0) { report('ok', `${ws.enrolledCount} passkey(s) enrolled`); return; }
-  if (CHECK || !interactive) { report('todo', 'no passkey enrolled yet', 'run: bootstrap web enroll, then open the web UI and choose "Enroll a passkey"'); return; }
+  if (CHECK || !interactive) { report('todo', 'no passkey enrolled yet', 'run: kelvyron web enroll, then open the web UI and choose "Enroll a passkey"'); return; }
   if (await yesNo('No passkey yet. Open an enrollment now?', true)) {
     run(process.execPath, [CLI, 'web', 'enroll'], { cwd: svc.project, stdio: 'inherit', env: cleanEnv() });
     console.log(`  Open ${C.b}http://localhost:${svc.port}/login${C.off}, choose "Enroll a passkey", type the code above and your ${mode === 'daemon' ? 'approval daemon' : 'approver'} passphrase.`);

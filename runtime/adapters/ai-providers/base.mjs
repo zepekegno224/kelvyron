@@ -3,13 +3,13 @@
 // AI Provider contract. Every adapter exposes identity, version, capabilities (detected, never
 // assumed), configuration status, health, model discovery and generate(). Errors are normalized
 // to ProviderError with a kind and a retryable flag.
-import { BootstrapError } from '../../core/util/errors.mjs';
+import { KelvyronError } from '../../core/util/errors.mjs';
 import { redactString } from '../../security/secret-redaction.mjs';
 
 export const ERROR_KINDS = Object.freeze(['AUTH', 'RATE_LIMIT', 'TIMEOUT', 'UNAVAILABLE', 'INVALID_REQUEST', 'CONTEXT_LENGTH', 'CANCELLED', 'NOT_CONFIGURED', 'INVALID_OUTPUT', 'UNKNOWN']);
 const RETRYABLE = new Set(['RATE_LIMIT', 'TIMEOUT', 'UNAVAILABLE']);
 
-export class ProviderError extends BootstrapError {
+export class ProviderError extends KelvyronError {
   constructor(kind, message, { provider, status, retryAfterMs } = {}) {
     super('PROVIDER', redactString(message), { kind, provider, status, retryable: RETRYABLE.has(kind), retryAfterMs });
     this.kind = kind; this.retryable = RETRYABLE.has(kind); this.provider = provider; this.retryAfterMs = retryAfterMs;

@@ -225,7 +225,7 @@ export function TaskInsight({ taskId, onSelect, hideRun = false, showDescription
               </li>
             ))}
           </ul>
-          <p className="mt-1.5 text-xs text-faint">Informational: marking a criterion does not change validation. In a terminal: <Mono>{`bootstrap task criterion ${visibleText(t.id)} N --status met`}</Mono></p>
+          <p className="mt-1.5 text-xs text-faint">Informational: marking a criterion does not change validation. In a terminal: <Mono>{`kelvyron task criterion ${visibleText(t.id)} N --status met`}</Mono></p>
         </Block>
       )}
 
@@ -247,7 +247,7 @@ export function TaskInsight({ taskId, onSelect, hideRun = false, showDescription
           </ol>
         )}
         {detail.commentsTotal > detail.comments.length && <p className="mt-1 text-xs text-faint">Showing the {detail.comments.length} newest of {detail.commentsTotal}.</p>}
-        <p className="mt-1.5 text-xs text-faint">A decision records what was decided; it is not an approval. In a terminal: <Mono>{`bootstrap task comment ${visibleText(t.id)} --text "..."`}</Mono></p>
+        <p className="mt-1.5 text-xs text-faint">A decision records what was decided; it is not an approval. In a terminal: <Mono>{`kelvyron task comment ${visibleText(t.id)} --text "..."`}</Mono></p>
       </Block>
 
       <Block title="Missions" id="msn-h">

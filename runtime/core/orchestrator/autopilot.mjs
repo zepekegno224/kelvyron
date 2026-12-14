@@ -4,9 +4,9 @@
 //
 // The setting is persisted on the run (run.autopilot), so it survives restarts and is honored
 // whichever channel changed the state: a web or CLI approval, a retry, a recovered interruption. A
-// supervisor (Autopilot below) runs inside "bootstrap serve" or "bootstrap autopilot watch". Every
+// supervisor (Autopilot below) runs inside "kelvyron serve" or "kelvyron autopilot watch". Every
 // intervalMs, and at once when asked, it looks at the runs whose autopilot is on and starts
-// orchestrator.runWorkflow for those with ready tasks: the same loop as "bootstrap run --workflow".
+// orchestrator.runWorkflow for those with ready tasks: the same loop as "kelvyron run --workflow".
 // Every task still goes through runTask and the Execution Guard: no approval is ever skipped.
 //
 // It stops by itself, without ever looping on a failure:
@@ -14,9 +14,9 @@
 //   - the run's spend reaching its budget pauses the autopilot (reason recorded, audited);
 //   - a chain that completes nothing backs off (idleBackoffMs doubling), and after maxIdleChains
 //     such chains in a row the autopilot is paused with the reason;
-//   - pausing (web Stop, "bootstrap autopilot off") aborts the running chain and starts nothing more;
+//   - pausing (web Stop, "kelvyron autopilot off") aborts the running chain and starts nothing more;
 //   - AGENT_FIRST mode: the supervisor does nothing (an unconfined agent session drives).
-import { BootstrapError } from '../util/errors.mjs';
+import { KelvyronError } from '../util/errors.mjs';
 import { now } from '../util/ids.mjs';
 import { applyRetries } from './retry-policy.mjs';
 
@@ -70,7 +70,7 @@ export function startAfterMandate(rt, runId, by) {
   return true;
 }
 
-/** What the run's tasks cost so far: reported cost when the provider gave one, else Bootstrap's estimate. */
+/** What the run's tasks cost so far: reported cost when the provider gave one, else KELVYRON's estimate. */
 export function runSpend(rt, runId) {
   const ids = new Set(rt.tasks.list({ workflowRunId: runId }).map((t) => t.id));
   let usd = 0; let uncosted = 0; let calls = 0;
@@ -87,14 +87,14 @@ export function runSpend(rt, runId) {
 export function budgetReason(rt, runId, budgetUsd) {
   if (budgetUsd === null) return null;
   const { spentUsd } = runSpend(rt, runId);
-  return spentUsd >= budgetUsd ? `Budget reached: $${spentUsd} spent of the $${budgetUsd} allowed for this run. Raise it with "bootstrap autopilot on ${runId} --budget USD", then turn the autopilot on again.` : null;
+  return spentUsd >= budgetUsd ? `Budget reached: $${spentUsd} spent of the $${budgetUsd} allowed for this run. Raise it with "kelvyron autopilot on ${runId} --budget USD", then turn the autopilot on again.` : null;
 }
 
 /** Turns the autopilot of a run on or off (persisted, audited). */
 export function setAutopilot(rt, runId, { enabled, by, budgetUsd, reason } = {}) {
   const run = rt.workflows.getRun(runId);
-  if (enabled && FINISHED.has(run.status)) throw new BootstrapError('CONFLICT', `Workflow run ${runId} is ${run.status}; the autopilot has nothing to do.`);
-  if (budgetUsd !== undefined && budgetUsd !== null && !(Number.isFinite(budgetUsd) && budgetUsd >= 0 && budgetUsd <= 100000)) throw new BootstrapError('VALIDATION', 'The budget must be a number of US dollars between 0 and 100000.');
+  if (enabled && FINISHED.has(run.status)) throw new KelvyronError('CONFLICT', `Workflow run ${runId} is ${run.status}; the autopilot has nothing to do.`);
+  if (budgetUsd !== undefined && budgetUsd !== null && !(Number.isFinite(budgetUsd) && budgetUsd >= 0 && budgetUsd <= 100000)) throw new KelvyronError('VALIDATION', 'The budget must be a number of US dollars between 0 and 100000.');
   const cfg = autopilotConfig(rt);
   const saved = rt.state.update('workflowRuns', runId, (r) => {
     const prev = autopilotOf(r);

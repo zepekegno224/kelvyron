@@ -8,9 +8,9 @@ KELVYRON is built for Linux. Two parts depend on it: agent missions run inside a
 | System | Works | Does not work |
 |---|---|---|
 | Linux with systemd | Everything | |
-| Linux without systemd | Everything except the service | Start the web UI by hand: `bootstrap serve --no-project` |
+| Linux without systemd | Everything except the service | Start the web UI by hand: `kelvyron serve --no-project` |
 | Windows with WSL2 | Everything, inside WSL2, as on Linux | The service, unless systemd is on in WSL2 (`[boot]` `systemd=true` in `/etc/wsl.conf`) |
-| macOS | The `bootstrap` command, approvals, reports, the web UI started by hand | Agent missions, the service |
+| macOS | The `kelvyron` command, approvals, reports, the web UI started by hand | Agent missions, the service |
 | Windows without WSL2 | Nothing: the installed command is a shell script | Everything |
 
 Without the sandbox an agent mission is refused, never run unprotected (fail closed). Only the global
@@ -37,9 +37,9 @@ remote repository: `git pull && node scripts/install.mjs`).
 | Prerequisites | Checks Node.js, git, that bubblewrap can create a sandbox, Claude Code and Codex (optional). |
 | Web UI | Builds `frontend/dist` when it is missing or older than the sources (`npm ci` once, then `npm run build`). |
 | Command | Writes a small launcher `~/.local/bin/bootstrap`. A file it did not write is never replaced (`--force` keeps a backup). |
-| Global config | Merges `BOOTSTRAP_HOME/config.json` (default `~/.bootstrap`): never overwritten, backed up first, left alone if it is not valid JSON. Asks the approval mode: `simple` (passphrase plus passkey, checked by Bootstrap, sets `security.web.allowInProcessDecisions`) or `daemon` (the separate approval identity, see [Security](security.md): the installer offers to run `sudo scripts/install-approver-identity.sh` for you, then asks for the daemon passphrase; after you log out and back in, run it again with `--approver daemon` to switch, then enroll a passkey again, since the daemon keeps its own). Until the daemon is ready it offers simple mode in the meantime, and it always prints whether approvals from the web UI are on. Sets the default agent provider when none is set. |
+| Global config | Merges `BOOTSTRAP_HOME/config.json` (default `~/.bootstrap`): never overwritten, backed up first, left alone if it is not valid JSON. Asks the approval mode: `simple` (passphrase plus passkey, checked by KELVYRON, sets `security.web.allowInProcessDecisions`) or `daemon` (the separate approval identity, see [Security](security.md): the installer offers to run `sudo scripts/install-approver-identity.sh` for you, then asks for the daemon passphrase; after you log out and back in, run it again with `--approver daemon` to switch, then enroll a passkey again, since the daemon keeps its own). Until the daemon is ready it offers simple mode in the meantime, and it always prints whether approvals from the web UI are on. Sets the default agent provider when none is set. |
 | Passphrase | Asks for the approver passphrase on your terminal if none is set. |
-| Service | Installs the web UI as the systemd user service `bootstrap-web.service`, without a project of its own (`bootstrap serve --no-project`): it shows every project registered on this machine, each at its own address, and runs the autopilot of each. Add a project with `bootstrap init` in its folder. `--project DIR` serves that folder's project by default instead. Starts at login, restarts on failure, logs with `journalctl --user -u bootstrap-web -f`. A `bootstrap serve` you started by hand on the same port is never stopped: the installer asks you to stop it. |
+| Service | Installs the web UI as the systemd user service `bootstrap-web.service`, without a project of its own (`kelvyron serve --no-project`): it shows every project registered on this machine, each at its own address, and runs the autopilot of each. Add a project with `kelvyron init` in its folder. `--project DIR` serves that folder's project by default instead. Starts at login, restarts on failure, logs with `journalctl --user -u bootstrap-web -f`. A `kelvyron serve` you started by hand on the same port is never stopped: the installer asks you to stop it. |
 | Check | Waits for `http://localhost:7878/` to answer, shows whether web approvals are enabled, and opens a passkey enrollment if none is enrolled. |
 
 Other modes: `--check` (diagnose, changes nothing), `--uninstall` (removes the launcher and the
@@ -54,25 +54,25 @@ is in `~/.bashrc`, it tells you the line to change.
 git clone https://github.com/zepekegno224/kelvyron.git
 cd kelvyron
 npm test          # optional
-npm link          # provides the "bootstrap" command
+npm link          # provides the "kelvyron" command
 ```
 
 No dependencies are installed. Node.js 20+ is required.
 
 ## Into a workspace
 
-`bootstrap init` only creates `.bootstrap/` (with its own `.gitignore` for locks, logs, missions, backups, checkpoints and worktrees). Whether to commit the rest of `.bootstrap/` is your choice.
+`kelvyron init` only creates `.bootstrap/` (with its own `.gitignore` for locks, logs, missions, backups, checkpoints and worktrees). Whether to commit the rest of `.bootstrap/` is your choice.
 
 Integrations are added with the installer:
 
 | Mode | Effect |
 |---|---|
-| `--mode inspect` | Read-only: existing instructions, Claude/Codex settings, skills, git hooks, workflows, Bootstrap version. |
+| `--mode inspect` | Read-only: existing instructions, Claude/Codex settings, skills, git hooks, workflows, KELVYRON version. |
 | `--mode preview` (default) | Read-only: every planned change with its strategy and conflicts. |
 | `--mode install` | Applies the plan. Requires an approval for `install.apply` on `workspace:<absolute path>`; git hooks also need `git.hooks.install`. |
-| `--mode repair` | Re-applies missing or damaged Bootstrap blocks. |
-| `--mode uninstall` | Removes Bootstrap blocks and files it created and that you have not modified. Requires `install.uninstall`. |
-| `bootstrap update` | Version detection and migration (see migration doc). |
+| `--mode repair` | Re-applies missing or damaged KELVYRON blocks. |
+| `--mode uninstall` | Removes KELVYRON blocks and files it created and that you have not modified. Requires `install.uninstall`. |
+| `kelvyron update` | Version detection and migration (see migration doc). |
 
 Components: `--claude-code` (skill, settings hook merge, CLAUDE.md block), `--codex` (AGENTS.md block), `--git-hooks` (pre-commit, commit-msg, pre-push), `--all`.
 

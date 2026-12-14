@@ -23,7 +23,7 @@ import { randomBytes, createHash, createHmac, scryptSync, timingSafeEqual } from
 import { globalHome } from '../core/paths.mjs';
 import { atomicWriteJson, readRegularFile, withLock } from '../core/util/fs.mjs';
 import { canonical } from '../core/util/ids.mjs';
-import { BootstrapError } from '../core/util/errors.mjs';
+import { KelvyronError } from '../core/util/errors.mjs';
 
 export const WEB_LIMITS = Object.freeze({ maxCredentials: 10, enrollTtlMin: 10, enrollMaxTtlMin: 60, enrollMaxAttempts: 5, labelChars: 64 });
 const ALPH = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0/O, 1/I
@@ -37,8 +37,8 @@ function ensureWebDir(env) {
   const dir = webDir(env);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const st = lstatSync(dir);
-  if (st.isSymbolicLink() || !st.isDirectory()) throw new BootstrapError('INTEGRITY', 'the web credential directory is not a plain directory; refused');
-  if (typeof process.getuid === 'function' && st.uid !== process.getuid()) throw new BootstrapError('INTEGRITY', 'the web credential directory is owned by another user; refused');
+  if (st.isSymbolicLink() || !st.isDirectory()) throw new KelvyronError('INTEGRITY', 'the web credential directory is not a plain directory; refused');
+  if (typeof process.getuid === 'function' && st.uid !== process.getuid()) throw new KelvyronError('INTEGRITY', 'the web credential directory is owned by another user; refused');
   if (st.mode & 0o077) chmodSync(dir, 0o700);
   return dir;
 }
@@ -46,9 +46,9 @@ function ensureWebDir(env) {
 export function readWebStore(env = process.env) {
   const r = readRegularFile(fileOf(env), { maxBytes: 256 * 1024, noFollow: true });
   if (r.missing) return empty();
-  if (!r.buf) throw new BootstrapError('INTEGRITY', 'the web credential store is not a readable regular file; refused');
-  let j; try { j = JSON.parse(r.buf.toString('utf8')); } catch { throw new BootstrapError('INTEGRITY', 'the web credential store is not valid JSON; refused'); }
-  if (!j || j.version !== 1 || !Array.isArray(j.credentials)) throw new BootstrapError('INTEGRITY', 'the web credential store has an unknown format; refused');
+  if (!r.buf) throw new KelvyronError('INTEGRITY', 'the web credential store is not a readable regular file; refused');
+  let j; try { j = JSON.parse(r.buf.toString('utf8')); } catch { throw new KelvyronError('INTEGRITY', 'the web credential store is not valid JSON; refused'); }
+  if (!j || j.version !== 1 || !Array.isArray(j.credentials)) throw new KelvyronError('INTEGRITY', 'the web credential store has an unknown format; refused');
   return { ...empty(), ...j };
 }
 
@@ -79,7 +79,7 @@ export function sealedContent(s) {
 }
 /** The seal key (32 bytes) for a passphrase and the store salt. Never stored. */
 export function deriveSealKey(passphrase, saltHex) {
-  if (typeof passphrase !== 'string' || !/^[0-9a-f]{32}$/.test(String(saltHex))) throw new BootstrapError('INTEGRITY', 'the web credential store seal is malformed; refused');
+  if (typeof passphrase !== 'string' || !/^[0-9a-f]{32}$/.test(String(saltHex))) throw new KelvyronError('INTEGRITY', 'the web credential store seal is malformed; refused');
   return scryptSync(`${SEAL_DOMAIN}\u0000${passphrase.normalize('NFKC')}`, Buffer.from(saltHex, 'hex'), 32, SEAL_SCRYPT);
 }
 const macOf = (s, key) => createHmac('sha256', key).update(sealedContent(s)).digest();
@@ -112,15 +112,15 @@ export function openSeal(s, passphrase) {
 }
 /** Error for a store that cannot be used to verify a passkey (or TOTP) right now. */
 export function sealError(state) {
-  if (state === 'LOCKED') return new BootstrapError('LOCKED', 'The passkey store is locked since the server started: sign in again with a passkey and your approver passphrase to unlock it.');
-  if (state === 'UNSEALED') return new BootstrapError('INTEGRITY', 'The passkey store is not sealed (created before cycle 2.16, or its seal was removed). Review the passkeys with "bootstrap web credentials list", then run "bootstrap web credentials seal" in your terminal.');
-  return new BootstrapError('INTEGRITY', 'The passkey store fails its seal check: a passkey or the TOTP secret was added or changed without the approver passphrase. Every passkey is refused. Review "bootstrap web credentials list", revoke what you do not recognise, then run "bootstrap web credentials seal".');
+  if (state === 'LOCKED') return new KelvyronError('LOCKED', 'The passkey store is locked since the server started: sign in again with a passkey and your approver passphrase to unlock it.');
+  if (state === 'UNSEALED') return new KelvyronError('INTEGRITY', 'The passkey store is not sealed (created before cycle 2.16, or its seal was removed). Review the passkeys with "kelvyron web credentials list", then run "kelvyron web credentials seal" in your terminal.');
+  return new KelvyronError('INTEGRITY', 'The passkey store fails its seal check: a passkey or the TOTP secret was added or changed without the approver passphrase. Every passkey is refused. Review "kelvyron web credentials list", revoke what you do not recognise, then run "kelvyron web credentials seal".');
 }
 
 /**
  * Changes the sealed part of the store from a human terminal command that verified the passphrase:
  * fn(s) edits it, then the store is sealed again. Refused when the current seal does not open with
- * this passphrase (a tampered store is re-sealed only by "bootstrap web credentials seal", after
+ * this passphrase (a tampered store is re-sealed only by "kelvyron web credentials seal", after
  * review), unless allowBroken is set (revocation: removing a passkey never needs a valid seal).
  */
 export function mutateSealed(env, passphrase, fn, { allowBroken = false } = {}) {
@@ -162,7 +162,7 @@ export const normalizeCode = (c) => String(c ?? '').toUpperCase().replace(/[\s-]
 
 /** Creates (replacing any previous one) a one-time enrollment code. Returns the code to print once. */
 export function createEnrollmentCode(env, { ttlMinutes = WEB_LIMITS.enrollTtlMin, now = Date.now() } = {}) {
-  if (!(Number.isInteger(ttlMinutes) && ttlMinutes >= 1 && ttlMinutes <= WEB_LIMITS.enrollMaxTtlMin)) throw new BootstrapError('USAGE', `--ttl must be 1 to ${WEB_LIMITS.enrollMaxTtlMin} minutes`);
+  if (!(Number.isInteger(ttlMinutes) && ttlMinutes >= 1 && ttlMinutes <= WEB_LIMITS.enrollMaxTtlMin)) throw new KelvyronError('USAGE', `--ttl must be 1 to ${WEB_LIMITS.enrollMaxTtlMin} minutes`);
   const bytes = randomBytes(20);
   const raw = [...bytes].map((b) => ALPH[b & 31]).join(''); // 20 symbols x 5 bits = 100 bits
   const code = raw.match(/.{5}/g).join('-');
@@ -178,12 +178,12 @@ export function createEnrollmentCode(env, { ttlMinutes = WEB_LIMITS.enrollTtlMin
 export function checkEnrollmentCode(env, code, { consume = false, now = Date.now() } = {}) {
   return mutateWebStore(env, (s) => {
     const e = s.enrollment;
-    if (!e) return { ok: false, reason: 'no enrollment code is active: run "bootstrap web enroll" in your terminal' };
-    if (Date.parse(e.expiresAt) <= now) { s.enrollment = null; return { ok: false, reason: 'the enrollment code expired: run "bootstrap web enroll" again' }; }
+    if (!e) return { ok: false, reason: 'no enrollment code is active: run "kelvyron web enroll" in your terminal' };
+    if (Date.parse(e.expiresAt) <= now) { s.enrollment = null; return { ok: false, reason: 'the enrollment code expired: run "kelvyron web enroll" again' }; }
     const good = typeof code === 'string' && code.length <= 64 && timingSafeEqual(hashCode(code), Buffer.from(e.codeHash, 'hex'));
     if (!good) {
       e.attempts = (e.attempts ?? 0) + 1;
-      if (e.attempts >= WEB_LIMITS.enrollMaxAttempts) { s.enrollment = null; return { ok: false, reason: 'wrong enrollment code; the code is now burned: run "bootstrap web enroll" again' }; }
+      if (e.attempts >= WEB_LIMITS.enrollMaxAttempts) { s.enrollment = null; return { ok: false, reason: 'wrong enrollment code; the code is now burned: run "kelvyron web enroll" again' }; }
       return { ok: false, reason: 'wrong enrollment code' };
     }
     if (consume) s.enrollment = null;

@@ -19,15 +19,15 @@ export function statusSummary(rt) {
   const decisions = rt.state.list('messages', (m) => m.type === 'DECISION').slice(-5);
   const validation = tasks.reduce((a, t) => ({ ...a, [t.validation?.status ?? 'UNKNOWN']: (a[t.validation?.status ?? 'UNKNOWN'] ?? 0) + 1 }), {});
   const next = [];
-  if (!project) next.push('bootstrap init');
+  if (!project) next.push('kelvyron init');
   else {
-    if (!rt.state.getSingleton('profile')) next.push('bootstrap discover');
-    if (!runId) next.push('bootstrap plan "<objective>"');
-    for (const a of pending.slice(0, 3)) next.push(`Human decision needed: bootstrap approval grant ${a.id}  (${a.action} on ${a.target})`);
+    if (!rt.state.getSingleton('profile')) next.push('kelvyron discover');
+    if (!runId) next.push('kelvyron plan "<objective>"');
+    for (const a of pending.slice(0, 3)) next.push(`Human decision needed: kelvyron approval grant ${a.id}  (${a.action} on ${a.target})`);
     const ready = runId ? rt.tasks.ready(runId) : [];
-    if (ready.length) next.push(`bootstrap run --workflow ${runId}  (${ready.length} task(s) ready)`);
-    for (const t of tasks.filter((x) => x.status === 'REVIEW').slice(0, 3)) next.push(`Review needed: bootstrap task review ${t.id} --accept|--reject`);
-    for (const t of tasks.filter((x) => x.status === 'BLOCKED' && /provider unavailable/.test(x.blockedReason ?? '')).slice(0, 2)) next.push(`Configure a provider, then: bootstrap task unblock ${t.id}`);
+    if (ready.length) next.push(`kelvyron run --workflow ${runId}  (${ready.length} task(s) ready)`);
+    for (const t of tasks.filter((x) => x.status === 'REVIEW').slice(0, 3)) next.push(`Review needed: kelvyron task review ${t.id} --accept|--reject`);
+    for (const t of tasks.filter((x) => x.status === 'BLOCKED' && /provider unavailable/.test(x.blockedReason ?? '')).slice(0, 2)) next.push(`Configure a provider, then: kelvyron task unblock ${t.id}`);
   }
   return { project, mode: rt.config.mode, interaction: rt.config.interaction, run, counts, tasks, blocked: tasks.filter((t) => t.status === 'BLOCKED'), pending, decisions, validation, activeAgents: rt.agents.active(), next };
 }
