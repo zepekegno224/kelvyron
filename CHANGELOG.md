@@ -2,7 +2,7 @@
 
 The version numbering restarts at 0.1.0 for the first public release. Earlier internal versions (2.0 and 2.1, the "v2.1" of older documents and audit records) were never published; the configuration format is now numbered 1 (`configVersion` "1"); files that still carry its former name "2.1" are read as is and never rewritten for it.
 
-## 0.1.0 (unreleased)
+## 0.1.0 (2026-12-14)
 
 First public release of the KELVYRON Community Edition, under the GNU AGPL, version 3 or later.
 
