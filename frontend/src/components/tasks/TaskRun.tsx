@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Ban, Loader2, Play, RotateCcw } from 'lucide-react';
+import { Ban, Loader2, MessageCircleQuestionMark, Play, RotateCcw } from 'lucide-react';
 import { useRuntime } from '../../app/providers';
 import { selectors, useResource } from '../../hooks/useResource';
 import { ApiResponseError, describeError } from '../../services/api/errors';
@@ -173,6 +173,50 @@ export function StartReason({ s, onSelect, id }: { s: TaskStartability; onSelect
  * already running, CLI-only...) instead of failing silently, then the last run's outcome history.
  * With a runtime older than 2.17 (no startability), the earlier agent-only button is shown.
  */
+/**
+ * The question an agent asked instead of guessing. Open: the person answers here and the agent's
+ * session goes on with the answer in a new mission (its own agent.execute approval first).
+ * Answered: what was asked and what was answered stay visible.
+ */
+function AgentQuestion({ detail, canAnswer }: { detail: TaskDetail; canAnswer: boolean }) {
+  const { adapter, refresh } = useRuntime();
+  const q = detail.question!;
+  const t = detail.task;
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<MissionActionResult | null>(null);
+  const send = async () => {
+    setBusy(true); setError(null); setResult(null);
+    try { const r = await adapter.answerTaskQuestion(t.id, text); setResult(r); if (r.status !== 'APPROVAL_REQUIRED') setText(''); refresh(); }
+    catch (e) { const info = describeError(e); setError(`${info.title}: ${info.message}`); } finally { setBusy(false); }
+  };
+  const fieldId = `answer-${t.id}`;
+  return (
+    <section aria-label="Agent question" data-testid="agent-question" className={`space-y-2 rounded-md border p-3 text-[13px] ${q.open ? 'border-primary/50 bg-primary/[0.05]' : 'border-border bg-surface-2'}`}>
+      <p className="flex items-start gap-2">
+        <MessageCircleQuestionMark aria-hidden className="mt-0.5 size-4 shrink-0 text-primary" />
+        <span><span className="font-medium">{q.open ? 'The agent asks, and waits for your answer:' : 'The agent asked:'}</span> <span className="whitespace-pre-wrap">{q.text}</span>
+          {q.askedAt && <span className="ml-1 text-xs text-muted">({dateTime(q.askedAt)}{q.missionId ? <>, <Link className={LINK} to={`/missions/${encodeURIComponent(q.missionId)}`}>mission {q.missionId}</Link></> : null})</span>}</span>
+      </p>
+      {!q.open && q.answer && <p className="pl-6"><span className="font-medium">Answer:</span> <span className="whitespace-pre-wrap">{q.answer}</span>{q.answeredBy && <span className="ml-1 text-xs text-muted">({q.answeredBy}{q.answeredAt ? `, ${dateTime(q.answeredAt)}` : ''})</span>}</p>}
+      {q.open && (canAnswer ? (
+        <div className="space-y-2 pl-6">
+          <label htmlFor={fieldId} className="block text-xs text-muted">Your answer (plain text). The agent goes on in the same session; the result is checked like any run.</label>
+          <textarea id={fieldId} value={text} onChange={(e) => setText(e.target.value)} rows={3} maxLength={4000}
+            className="block w-full rounded-md border border-border bg-surface-1 px-2 py-1.5 text-[13px] text-text" />
+          <button type="button" onClick={send} disabled={busy || !text.trim()}
+            className="flex h-8 items-center gap-1.5 rounded-md bg-primary-strong px-3 text-[13px] font-medium text-on-primary disabled:cursor-not-allowed disabled:opacity-40">
+            <Play aria-hidden className="size-3.5" />{busy ? 'Sending...' : 'Answer and resume'}
+          </button>
+        </div>
+      ) : <p className="pl-6 text-xs text-muted">{adapter.mode !== 'live' ? 'Demo mode: nothing is answered.' : <>Sign in to answer, or in a terminal: <Mono>{`bootstrap task answer ${t.id} --text ANSWER`}</Mono></>}</p>)}
+      {error && <p role="alert" className="pl-6 text-danger">{error}</p>}
+      {result && <div className="pl-6"><ActionOutcome result={result} /></div>}
+    </section>
+  );
+}
+
 export function TaskRunControl({ detail, onSelect }: { detail: TaskDetail; onSelect?: (id: string) => void }) {
   const { adapter, refresh } = useRuntime();
   const status = useResource(selectors.status);
@@ -185,8 +229,9 @@ export function TaskRunControl({ detail, onSelect }: { detail: TaskDetail; onSel
   const live = detail.executions.find((x) => x.status === 'RUNNING') ?? null;
   const last = live ? null : detail.executions[0] ?? null;
   const human = session.status === 'success' && session.data.kind === 'human';
-  if (!s) return (t.status === 'READY' || t.status === 'BLOCKED') ? <StartMission taskId={t.id} /> : null;
   const caps = status.status === 'success' ? status.data.capabilities : null;
+  const question = detail.question ? <AgentQuestion detail={detail} canAnswer={human && adapter.mode === 'live' && Boolean(caps?.agentQuestions)} /> : null;
+  if (!s) return <>{question}{!detail.question?.open && (t.status === 'READY' || t.status === 'BLOCKED') && <StartMission taskId={t.id} />}</>;
   const offered = adapter.mode === 'live' && Boolean(caps && (s.executor === 'agent' ? caps.missions : caps.taskRuns));
   const start = async () => {
     setBusy(true); setError(null); setResult(null);
@@ -208,7 +253,8 @@ export function TaskRunControl({ detail, onSelect }: { detail: TaskDetail; onSel
           <span>{s.reason}{s.missionId && <> <Link className={LINK} to={`/missions/${encodeURIComponent(s.missionId)}`}>Open mission {s.missionId}</Link></>}</span>
         </p>
       )}
-      {s.code !== 'RUNNING' && s.code !== 'FINISHED' && (
+      {question}
+      {s.code !== 'RUNNING' && s.code !== 'FINISHED' && s.code !== 'QUESTION' && (
         <div className="space-y-2" data-testid="start-task">
           <div className="flex flex-wrap items-center gap-2">
             <button type="button" onClick={start} disabled={!s.canStart || !offered || !human || busy} aria-describedby={reasonId}

@@ -368,6 +368,13 @@ export class HttpRuntimeAdapter implements RuntimeAdapter {
   startTaskMission = async (taskId: string): Promise<MissionActionResult> =>
     mapMissionAction(await this.write(`/tasks/${this.checkId(taskId)}/run`, {}, 'mission', { timeoutMs: 20000 }));
 
+  answerTaskQuestion = async (taskId: string, text: string): Promise<MissionActionResult> => {
+    const t = text.replace(/\r\n?/g, '\n').trim();
+    if (t.length < 1 || t.length > 4000) throw new OperationUnavailableError('An answer of 1 to 4000 characters is required.');
+    if (UNSAFE_INPUT.test(t)) throw new OperationUnavailableError('The answer contains control or invisible formatting characters.');
+    return mapMissionAction(await this.write(`/tasks/${this.checkId(taskId)}/answer`, { text: t }, 'mission', { timeoutMs: 20000 }));
+  };
+
   runWorkflow = async (runId: string): Promise<WorkflowChainResult> => this.chain(runId, 'run');
   stopWorkflow = async (runId: string): Promise<WorkflowChainResult> => this.chain(runId, 'stop');
   // ---------------------------------------------------------------- objectives (phase 8)

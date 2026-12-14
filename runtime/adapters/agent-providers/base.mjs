@@ -50,6 +50,7 @@ export function missionPrompt(mission) {
     review ? '- This is an independent REVIEW. Do not modify any file. Inspect the work and report findings.' : '',
     analysis ? '- This is a read-only ANALYSIS. Do not modify, create or delete any file and do not run commands that change anything. Read what you need and write the deliverable in the result block only.' : '',
     analysis && mission.evidenceRules ? mission.evidenceRules : '',
+    !review && !analysis ? '- If you cannot go on without a decision only the person can make (a choice between options, a missing fact), do not guess: stop, report the work done so far, and add "question": "<one plain-text question>" to the result block. The person\'s answer resumes this session.' : '',
     analysis ? (mission.researchAvailable ? '- SOURCES are provided in the context as sourceId entries. Only those may be cited.' : '- No research sources are available. You MUST NOT use VERIFIED_FACT or SOURCE_SUPPORTED_FINDING. Provide a researchPlan describing what must be researched and how.') : '',
     analysis && mission.taskType ? `TASK TYPE: ${mission.taskType}` : '',
     '',

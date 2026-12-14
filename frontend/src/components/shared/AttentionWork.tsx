@@ -4,7 +4,7 @@ import { WORK_KIND_LABEL, workHref } from '../../utils/attention';
 import { dateTime, relativeTime } from '../../utils/format';
 
 const EDGE: Record<AttentionWorkItem['kind'], string> = {
-  stalled: 'border-danger', failed: 'border-danger', paused: 'border-warning', 'stale-approval': 'border-warning', review: 'border-border-strong', 'retry-scheduled': 'border-border',
+  stalled: 'border-danger', question: 'border-primary', failed: 'border-danger', paused: 'border-warning', 'stale-approval': 'border-warning', review: 'border-border-strong', 'retry-scheduled': 'border-border',
 };
 const LINK = 'font-medium text-primary underline underline-offset-2 hover:no-underline';
 const usd = (v: number) => `$${v < 10 ? v.toFixed(2) : v.toFixed(0)}`;

@@ -199,7 +199,14 @@ export class TaskEngine {
   block(id, reason, by = 'system') {
     // A block that waits for an approval request keeps an explicit link to it (intervention).
     const m = typeof reason === 'string' ? /^awaiting approval (apr-[\w-]{1,80})/.exec(reason) : null;
-    return this.transition(id, 'BLOCKED', { by, reason, patch: { blockedReason: reason, ...(m ? { intervention: { kind: 'approval', approvalId: m[1] } } : {}) } });
+    // An agent that asked the person a question: the task waits for the answer (see answerQuestion).
+    const q = typeof reason === 'string' ? /^agent question \(mission (msn-[\w-]{1,80})\)/.exec(reason) : null;
+    return this.transition(id, 'BLOCKED', { by, reason, patch: { blockedReason: reason, ...(m ? { intervention: { kind: 'approval', approvalId: m[1] } } : q ? { intervention: { kind: 'question', missionId: q[1] } } : {}) } });
+  }
+
+  /** The question an agent asked the person (open until answered); kept on the task with the answer. */
+  setQuestion(id, question) {
+    return this.state.update('tasks', id, (t) => { t.question = question; t.updatedAt = now(); return t; });
   }
 
   unblock(id, by = 'system') {

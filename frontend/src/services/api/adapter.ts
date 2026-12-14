@@ -168,6 +168,8 @@ export interface RuntimeAdapter {
   // Missions from the web (human session only).
   /** Starts a task (agent mission, AI-provider run or decision gate); NOT_STARTABLE carries the reason. */
   startTaskMission(taskId: string): Promise<MissionActionResult>;
+  /** Answers the question an agent asked about a task; its session goes on with the answer (POST /tasks/{id}/answer). */
+  answerTaskQuestion(taskId: string, text: string): Promise<MissionActionResult>;
   /** Chains a workflow run: ready tasks start, and each finished task starts the next ones, until a gate, review, failure or nothing is ready. */
   runWorkflow(runId: string): Promise<WorkflowChainResult>;
   /** Stops a chain started from the web: the running step is cancelled and no further one starts. */

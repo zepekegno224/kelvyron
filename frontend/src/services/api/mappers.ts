@@ -5,7 +5,7 @@ import {
   APPROVAL_CLASSES, APPROVAL_STATUSES, PROJECT_TYPES, TASK_STATUSES, VERIFICATION_STATUSES,
   type ActivityEvent, type Agent, type Approval, type ApprovalClass, type AuthStatus, type Availability,
   type EventCategory, type OperatingMode, type Project, type Provider, type RuntimeStatus, type SecurityCapability,
-  type AttentionSummary, type AttentionWorkItem, ATTENTION_KINDS, type AuditEntry, type AuditIntegrity, type KnowledgeEntry, KNOWLEDGE_STATUSES, type PolicySet, type CriterionStatus, type TaskComment, type TaskIntervention, CRITERION_STATUSES, type Deliverable, type Mission, type Page, type TaskDetail, type TaskGraph, type TaskHistoryItem, type TaskRef, type SecurityReport, type Session, type WebAuthState, type DecisionBinding, type MissionActionResult, type MissionDetail, type Severity, type Task, type TaskStatus, type VerificationStatus, type WorkflowRun,
+  type AttentionSummary, type AttentionWorkItem, ATTENTION_KINDS, type AuditEntry, type AuditIntegrity, type KnowledgeEntry, KNOWLEDGE_STATUSES, type PolicySet, type CriterionStatus, type TaskComment, type TaskIntervention, type TaskQuestion, CRITERION_STATUSES, type Deliverable, type Mission, type Page, type TaskDetail, type TaskGraph, type TaskHistoryItem, type TaskRef, type SecurityReport, type Session, type WebAuthState, type DecisionBinding, type MissionActionResult, type MissionDetail, type Severity, type Task, type TaskStatus, type VerificationStatus, type WorkflowRun,
   type WorkflowRunStatus, type WorkflowStage, type WorkflowChain, type WorkflowChainResult, type RunAutopilot, type RunAutonomy, type GateDeliberation, type CreatedObjective,
   ATTEMPT_STATUSES, EXECUTION_STATUSES, STARTABILITY_CODES, type ExecutionAttempt, type ExecutionPlan, type TaskExecution, type TaskStartability,
   type UsageGroupBy, type UsageTotals, type UsageReport, type BudgetLevel, type ProviderSettings, type ProviderSettingKind, type ProviderConfigBinding,
@@ -244,6 +244,14 @@ export function mapCriterionStatus(raw: Json, i: number): CriterionStatus {
     index: whole(raw.index ?? i), criterion: text(raw.criterion, 500), status: oneOf(CRITERION_STATUSES, raw.status, 'PENDING'),
     by: strOrNull(raw.by), at: strOrNull(raw.at), note: raw.note == null ? null : text(raw.note, 500) || null,
   };
+}
+
+function mapQuestion(v: unknown): TaskQuestion | null {
+  const q = obj(v);
+  const text = shownOrNull(q.text);
+  if (!text) return null;
+  return { text: text.slice(0, 2000), missionId: strOrNull(q.missionId), askedAt: strOrNull(q.askedAt), open: q.open === true,
+    answer: shownOrNull(q.answer), answeredAt: strOrNull(q.answeredAt), answeredBy: strOrNull(q.answeredBy) };
 }
 
 function mapIntervention(v: unknown): TaskIntervention | null {
@@ -561,6 +569,7 @@ export function mapTaskDetail(raw: unknown): TaskDetail {
     commentsTotal: whole(r.commentsTotal),
     acceptanceCriteriaStatus: list(r.acceptanceCriteriaStatus).slice(0, 500).map(mapCriterionStatus),
     intervention: mapIntervention(r.intervention),
+    question: mapQuestion(r.question),
     startability: mapStartability(r.startability),
     executionPlan: mapExecutionPlan(r.executionPlan),
     executions: list(r.executions).slice(0, 20).flatMap((x) => { try { return [mapExecution(x)]; } catch { return []; } }),

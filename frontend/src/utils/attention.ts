@@ -45,7 +45,7 @@ export function attentionFromSummary(summary: AttentionSummary | undefined): Att
 
 /** Plain label of each kind of work item. */
 export const WORK_KIND_LABEL: Record<AttentionWorkItem['kind'], string> = {
-  stalled: 'Stalled execution', failed: 'Failed task', paused: 'Autopilot paused', 'stale-approval': 'Approval waiting for long', review: 'Review needed', 'retry-scheduled': 'Retry scheduled',
+  stalled: 'Stalled execution', question: 'Agent question', failed: 'Failed task', paused: 'Autopilot paused', 'stale-approval': 'Approval waiting for long', review: 'Review needed', 'retry-scheduled': 'Retry scheduled',
 };
 
 /** Where a work item is handled in the interface: its ticket, else its run page. */

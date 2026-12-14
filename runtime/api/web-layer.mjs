@@ -600,6 +600,34 @@ export function createWebLayer({ root, served = root, env = process.env, overrid
     return { status: 'RUNNING', taskId: id, missionId: m?.id ?? null, executionId: r.runningExecution?.id ?? exe(null), executor, reason: null };
   }
 
+  // An agent asked the person a question (the task waits, BLOCKED): the answer resumes the agent's
+  // session. The continuation is a new mission and needs its own agent.execute approval, asked for
+  // here so a missing approval changes nothing.
+  async function answerTask(s, id, body) {
+    const text = cleanText(body.text, { max: 4000, what: 'The answer' });
+    const rt = runtime();
+    let task; try { task = rt.tasks.get(id); } catch (e) { if (e?.code === 'NOT_FOUND') throw http(404, 'NOT_FOUND', 'Task not found.'); throw e; }
+    const q = task.question;
+    if (task.status !== 'BLOCKED' || task.intervention?.kind !== 'question' || !q || q.answeredAt) throw http(409, 'NOT_WAITING', 'This task is not waiting for an answer.');
+    if (runs.size >= WEB.maxRuns) throw http(429, 'TOO_MANY_RUNS', `At most ${WEB.maxRuns} tasks or missions can be started from the web UI at once.`, { 'Retry-After': '30' });
+    const actor = `web:${principal}`;
+    const target = `task:${id}`;
+    if (!rt.guard.check({ action: 'agent.execute', target }).allowed) {
+      const req = rt.approvals.request({ action: 'agent.execute', target, environment: 'local', reason: `Answer to the question of mission ${q.missionId} from the web console`, requestedBy: actor });
+      audit('web.task.answer', { taskId: id, missionId: q.missionId, chars: text.length, outcome: 'approval-required', approvalId: req.id });
+      return { status: 'APPROVAL_REQUIRED', taskId: id, approvalId: req.id, missionId: q.missionId, reason: 'The agent goes on in a new mission, which needs its own agent.execute approval. Decide it on the Approvals page, then send the answer again.' };
+    }
+    const since = new Date(clock() - 1000).toISOString();
+    const ac = new AbortController();
+    audit('web.task.answer', { taskId: id, missionId: q.missionId, chars: text.length, outcome: 'started' });
+    const p = rt.orchestrator.answerQuestion(id, text, { actor, signal: ac.signal });
+    track(rt, 'answer', id, p, ac);
+    const r = await settle(rt, p, (m) => m.parentMissionId === q.missionId && m.createdAt >= since);
+    if (r.error) throw r.error;
+    const m = r.running ?? latestMission(rt, (x) => x.parentMissionId === q.missionId && x.createdAt >= since);
+    return { status: r.outcome ? String(r.outcome.status) : 'RUNNING', taskId: id, missionId: m?.id ?? null, parentMissionId: q.missionId, reason: typeof r.outcome?.reason === 'string' ? terminalText(r.outcome.reason).slice(0, 300) : null };
+  }
+
   // ------------------------------------------------------------ autopilot
   // Workflow runs that advance by themselves (runtime/core/orchestrator/autopilot.mjs). The setting
   // is persisted on the run; this process hosts the supervisor. "Run the workflow" turns it on and
@@ -1121,8 +1149,8 @@ export function createWebLayer({ root, served = root, env = process.env, overrid
     if (path === '/approvals/batch/decide') return { kind: 'session', name: 'batchDecide', intents: ['approval-decision'] };
     let m = /^\/approvals\/([^/]+)\/decision(\/options)?$/.exec(path);
     if (m) return { kind: 'session', name: m[2] ? 'decisionOptions' : 'decide', rawId: m[1], idRe: APPROVAL_ID, intents: ['approval-decision'] };
-    m = /^\/tasks\/([^/]+)\/run$/.exec(path);
-    if (m) return { kind: 'session', name: 'runTask', rawId: m[1], idRe: TASK_ID, intents: ['mission'] };
+    m = /^\/tasks\/([^/]+)\/(run|answer)$/.exec(path);
+    if (m) return { kind: 'session', name: m[2] === 'run' ? 'runTask' : 'answerTask', rawId: m[1], idRe: TASK_ID, intents: ['mission'] };
     if (path === '/objectives/options') return { kind: 'session', name: 'objectiveOptions', intents: ['mission'] };
     if (path === '/objectives') return { kind: 'session', name: 'createObjective', intents: ['mission'] };
     m = /^\/workflow-runs\/([^/]+)\/revise$/.exec(path);
@@ -1202,6 +1230,7 @@ export function createWebLayer({ root, served = root, env = process.env, overrid
     if (r.name === 'providerConfig') return send(200, providerConfig(s, body));
     if (r.name === 'runTask') { const out = await runTask(s, id); return send(out.status === 'RUNNING' ? 202 : 200, out); }
     if (r.name === 'message') { const out = await message(s, id, body); return send(out.status === 'RUNNING' ? 202 : 200, out); }
+    if (r.name === 'answerTask') { const out = await answerTask(s, id, body); return send(out.status === 'RUNNING' ? 202 : 200, out); }
     if (r.name === 'cancelExecution') return send(200, cancelExecution(s, id));
     if (r.name === 'runWorkflow') { const out = await runWorkflowWeb(s, id); return send(out.status === 'RUNNING' ? 202 : 200, out); }
     if (r.name === 'stopWorkflow') return send(200, stopWorkflowWeb(s, id));
@@ -1230,7 +1259,7 @@ export function createWebLayer({ root, served = root, env = process.env, overrid
     route, projectFree, dispatch, openProject, readSession, pilotRoots: () => [...pilots].filter(([, p]) => !p.stopped).map(([r]) => r), rescanProjects: () => rescanProjects(), close, sessions, limiter, authority, streams, runs, providerWritable, executionHeld, chainOf,
     setPort(p) { port = p; },
     report() { let n = 0; try { n = credentials().length; } catch { /* unreadable: reported as none */ } return { decisions: decisionsEnabled, credentials: n, mode: authority.mode, approverDaemonRequired: daemonRequired, storeIntegrity: authority.integrity() }; },
-    capabilities: () => ({ events: true, approvalDecisions: decisionsEnabled, missions: true, webAuth: true, agentQuestions: false, usage: true, providerConfig: true, taskRuns: true, executionCancel: true, workflowRuns: true, approverDaemonRequired: daemonRequired }),
+    capabilities: () => ({ events: true, approvalDecisions: decisionsEnabled, missions: true, webAuth: true, agentQuestions: true, usage: true, providerConfig: true, taskRuns: true, executionCancel: true, workflowRuns: true, approverDaemonRequired: daemonRequired }),
     errorStatus(e) {
       if (e instanceof HttpError) return e;
       if (e instanceof RateLimitedError) return http(429, 'RATE_LIMITED', e.message, { 'Retry-After': String(e.retryAfter) });

@@ -438,6 +438,14 @@ Mark one acceptance criterion as met, not met or pending
 - Security class: LOCAL_WRITE
 - N is the 1-based position shown by "bootstrap task show". The status is informational: it does not change task validation, which stays with "bootstrap task submit" and review.
 
+### bootstrap task answer
+
+Answer the question an agent asked; its session goes on with the answer
+
+- Usage: `bootstrap task answer TASK_ID --text ANSWER`
+- Security class: LOCAL_WRITE
+- Only for a task BLOCKED on an agent question (shown by "bootstrap task show" and "bootstrap attention"). The agent resumes its session in a new mission with the answer; the result is validated like any run. That mission needs its own agent.execute approval: without it, the request is created and nothing else changes. Refused inside an agent session: an agent cannot answer its own question.
+
 ### bootstrap task unblock
 
 Re-evaluate a blocked task (after configuring a provider or granting an approval)

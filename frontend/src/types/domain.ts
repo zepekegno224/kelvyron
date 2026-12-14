@@ -43,7 +43,7 @@ export interface RuntimeCapabilities {
   missions: boolean;
   /** The runtime serves web sign-in (passkeys, optional TOTP). */
   webAuth: boolean;
-  /** Answering a question a running agent asks. Not supported by the runtime today. */
+  /** Answering, from the web, the question an agent asked about its task (POST /tasks/{id}/answer). */
   agentQuestions: boolean;
   /** GET /usage: token and cost consumption from the usage ledger. */
   usage: boolean;
@@ -161,7 +161,7 @@ export interface MissionActionResult {
 }
 
 /** Why a task can or cannot be started now (GET /tasks/{id} startability, POST /tasks/{id}/run 409 NOT_STARTABLE). */
-export const STARTABILITY_CODES = ['READY', 'RETRY', 'PROVIDER_UNAVAILABLE', 'APPROVAL_DECIDED', 'RUNNING', 'DEPENDENCIES', 'APPROVAL_PENDING', 'BLOCKED', 'REVIEW', 'FINISHED', 'DRAFT', 'RETRIES_EXHAUSTED', 'AGENT_FIRST', 'AGENT_SCOPE', 'CLI_ONLY', 'UNKNOWN'] as const;
+export const STARTABILITY_CODES = ['READY', 'RETRY', 'PROVIDER_UNAVAILABLE', 'APPROVAL_DECIDED', 'RUNNING', 'DEPENDENCIES', 'APPROVAL_PENDING', 'BLOCKED', 'REVIEW', 'FINISHED', 'DRAFT', 'RETRIES_EXHAUSTED', 'AGENT_FIRST', 'AGENT_SCOPE', 'CLI_ONLY', 'QUESTION', 'UNKNOWN'] as const;
 export type StartabilityCode = (typeof STARTABILITY_CODES)[number];
 export interface StartBlocker { id: string; title: string | null; status: TaskStatus | null; missing: boolean }
 export interface TaskStartability {
@@ -565,7 +565,7 @@ export interface Page<T> {
   statusCounts: Record<string, number> | null;
 }
 
-export const ATTENTION_KINDS = ['stalled', 'failed', 'paused', 'stale-approval', 'review', 'retry-scheduled'] as const;
+export const ATTENTION_KINDS = ['stalled', 'question', 'failed', 'paused', 'stale-approval', 'review', 'retry-scheduled'] as const;
 export type AttentionKind = (typeof ATTENTION_KINDS)[number];
 /** Work waiting for a person besides approvals, or a retry Bootstrap scheduled (needsYou false). */
 export interface AttentionWorkItem {
@@ -622,6 +622,17 @@ export interface Deliverable {
 }
 
 /** GET /tasks/{id}. */
+/** A question an agent asked the person (untrusted agent text); open until answered. */
+export interface TaskQuestion {
+  text: string;
+  missionId: string | null;
+  askedAt: string | null;
+  open: boolean;
+  answer: string | null;
+  answeredAt: string | null;
+  answeredBy: string | null;
+}
+
 export interface TaskDetail {
   task: Task & {
     validation: { status: VerificationStatus; requirements: string[] };
@@ -642,6 +653,8 @@ export interface TaskDetail {
   commentsTotal: number;
   acceptanceCriteriaStatus: CriterionStatus[];
   intervention: TaskIntervention | null;
+  /** The last question an agent asked about this task, with the answer once given. */
+  question?: TaskQuestion | null;
   /** Cycle 2.17: whether the task can be started now and why not. null: runtime older than 2.17 (or demo). */
   startability: TaskStartability | null;
   /** Cycle 2.17: who would execute this AI-type task (null for other executors). */

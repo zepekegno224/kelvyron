@@ -124,6 +124,8 @@ export function attentionItems(rt, { clock = () => Date.now(), tasks = rt.tasks.
         items.push({ ...base, kind: 'failed', needsYou: true, reason: `Failed: ${lastReason(t) ?? plan.failure.errorClass}. Not retried automatically: ${why}.`.slice(0, 600), since: failedAt(t), until: null,
           command: t.attempts > t.retryPolicy.maxRetries ? `bootstrap task show ${t.id}` : `bootstrap task retry ${t.id}` });
       }
+    } else if (t.status === 'BLOCKED' && t.intervention?.kind === 'question' && t.question && !t.question.answeredAt) {
+      items.push({ ...base, kind: 'question', needsYou: true, reason: `An agent asks: ${cut(t.question.text, 500)}`, since: t.question.askedAt ?? null, until: null, command: `bootstrap task answer ${t.id} --text ANSWER` });
     } else if (t.status === 'REVIEW') {
       items.push({ ...base, kind: 'review', needsYou: true, reason: 'Waiting for a human review of its result.', since: t.updatedAt ?? null, until: null, command: `bootstrap task review ${t.id} --accept|--reject` });
     } else if (t.status === 'RUNNING' && t.lease?.at) {
@@ -144,6 +146,6 @@ export function attentionItems(rt, { clock = () => Date.now(), tasks = rt.tasks.
     const age = nowMs - Date.parse(a.requestedAt);
     if (age > staleMs) items.push({ kind: 'stale-approval', needsYou: true, runId: /^gate:(run-[\w-]+):/.exec(a.target ?? '')?.[1] ?? null, taskId: null, title: cut(a.scope ?? a.action, 200), reason: `Approval ${a.id} has waited ${Math.floor(age / 3600000)} h for a decision.`, since: a.requestedAt, until: null, command: `bootstrap approval grant ${a.id}` });
   }
-  const order = { stalled: 0, failed: 1, paused: 2, 'stale-approval': 3, review: 4, 'retry-scheduled': 5 };
+  const order = { stalled: 0, question: 1, failed: 2, paused: 3, 'stale-approval': 4, review: 5, 'retry-scheduled': 6 };
   return items.sort((x, y) => order[x.kind] - order[y.kind] || String(y.since ?? '').localeCompare(String(x.since ?? '')));
 }

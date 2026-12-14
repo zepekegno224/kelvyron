@@ -412,7 +412,7 @@ test('Ed25519 passkeys are accepted too', async () => {
 test('status, security report and activity reflect the web channel', async () => {
   const b = client({ token: TOKEN });
   const s = (await b.call('/api/v1/runtime/status')).json;
-  assert.equal(s.capabilities.approvalDecisions, true); assert.equal(s.capabilities.agentQuestions, false);
+  assert.equal(s.capabilities.approvalDecisions, true); assert.equal(s.capabilities.agentQuestions, true); // answered through POST /tasks/{id}/answer
   const rep = (await b.call('/api/v1/security/report')).json;
   const ch = rep.capabilities.find((x) => x.id === 'web-approval-channel');
   assert.equal(ch.status, 'PASS'); assert.match(ch.detail, /passkey assertion/);

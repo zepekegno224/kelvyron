@@ -785,6 +785,12 @@ function taskDetail(rt, id) {
     // oldest first, at most GRAPH.maxComments (the newest ones).
     comments: comments.slice(-GRAPH.maxComments).map((c) => ({ id: String(c.id ?? ''), kind: c.kind, text: c.text.slice(0, 2000), by: String(c.by ?? 'unknown').slice(0, 120), at: iso(c.at) })),
     commentsTotal: comments.length,
+    // The question an agent asked the person (untrusted agent text, cleaned and redacted when stored).
+    question: t.question && typeof t.question.text === 'string' ? {
+      text: t.question.text.slice(0, 2000), missionId: typeof t.question.missionId === 'string' ? t.question.missionId : null, askedAt: iso(t.question.askedAt),
+      open: t.status === 'BLOCKED' && t.intervention?.kind === 'question' && !t.question.answeredAt,
+      answer: typeof t.question.answer === 'string' ? t.question.answer.slice(0, 4000) : null, answeredAt: iso(t.question.answeredAt), answeredBy: typeof t.question.answeredBy === 'string' ? t.question.answeredBy.slice(0, 120) : null,
+    } : null,
     acceptanceCriteriaStatus: criteriaStatus(t).map((c) => ({ ...c, criterion: c.criterion.slice(0, 500), note: c.note ? c.note.slice(0, 500) : null })),
     // The approval request a blocked task waits for. found:false when the id names no stored request.
     intervention: apId ? { kind: 'approval', approvalId: apId, found: Boolean(ap), status: ap ? String(ap.status ?? 'UNKNOWN') : null,

@@ -248,7 +248,7 @@ describe('mission console', () => {
     expect(await screen.findByRole('link', { name: 'Open approval apr-9' })).toHaveAttribute('href', `/p/${TEST_PROJECT}/approvals?id=apr-9`);
     const sent = posts().find((p) => p.path === '/missions/msn-1/messages')!;
     expect(sent.body).toEqual({ text: 'Also add a newline' }); expect(sent.headers['X-Bootstrap-Intent']).toBe('mission');
-    expect(screen.getByText(/not supported by the runtime/)).toBeInTheDocument();
+    expect(screen.getByText(/A running agent is not interrupted: when it needs a decision from you, it stops and asks/)).toBeInTheDocument();
   });
 
   it('the agent\'s result block is not shown as raw JSON: the output points to the formatted result of this mission', async () => {

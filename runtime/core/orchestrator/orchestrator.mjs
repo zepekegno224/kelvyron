@@ -13,6 +13,8 @@ import { planBatch, runPool } from '../parallelism/scheduler.mjs';
 import { WORK_SCHEMA, EVIDENCE_RULES, BREAKDOWN_RULES, breakdownIssues } from './work-schema.mjs';
 import { checkFindingSources, researchCapability } from '../../adapters/research/research.mjs';
 import { missionPrompt } from '../../adapters/agent-providers/base.mjs';
+import { terminalText } from '../util/terminal.mjs';
+import { redactString } from '../../security/secret-redaction.mjs';
 import { CONFIG_VERSION, readProjectConfigOnce, writeTrustedProjectConfig, fileDigest } from '../config/config.mjs';
 import { renderActive } from '../reporting/reports.mjs';
 import { outOfScope as outOfScopeOf } from '../validation/scope.mjs';
@@ -251,6 +253,7 @@ export class Orchestrator {
         if (!a || a.status === 'PENDING') return out(false, 'APPROVAL_PENDING', a ? `Waiting for a human decision on approval ${a.id} (${a.action} on ${a.target}).` : `Waiting for approval ${m[1]}, which is not found in the runtime.`, { approvalId: m[1], command: `bootstrap approval grant ${m[1]}` });
         return out(true, 'APPROVAL_DECIDED', a.status === 'APPROVED' ? `Approval ${a.id} was granted; starting uses it.` : `Approval ${a.id} was ${String(a.status).toLowerCase()}; starting asks for a new approval.`, { approvalId: a.id });
       }
+      if (t.intervention?.kind === 'question' && t.question && !t.question.answeredAt) return out(false, 'QUESTION', `The agent asked a question and waits for your answer: ${String(t.question.text).slice(0, 400)}`, { missionId: t.question.missionId ?? null, command: `bootstrap task answer ${t.id} --text ANSWER` });
       if (PROVIDER_RE.test(blockedReason)) return out(true, 'PROVIDER_UNAVAILABLE', `The last attempt found no usable provider: ${blockedReason.replace(PROVIDER_RE, '').replace(/^:\s*/, '').slice(0, 400)}. Starting checks the providers again.`, { command: 'bootstrap provider check' });
       if (blockedReason && blockedReason !== 'dependencies') return out(false, 'BLOCKED', `Blocked: ${blockedReason.slice(0, 400)}.`, { command: `bootstrap task unblock ${t.id}` });
     }
@@ -291,6 +294,8 @@ export class Orchestrator {
       const out = await this[`exec_${executor}`](task, { actor, signal: runSignal, executionId: tracked?.id ?? null });
       if (out.cancelled) {
         outcome = this.cancelled(task, out.reason ?? 'execution cancelled', actor);
+      } else if (out.question) {
+        outcome = this.waitForAnswer(task, executor, out, actor);
       } else if (out.blocked) {
         rt.tasks.block(taskId, out.blocked, actor);
         outcome = { taskId, status: 'BLOCKED', reason: out.blocked };
@@ -323,6 +328,75 @@ export class Orchestrator {
     if (task.workflowRunId) rt.workflows.refresh(task.workflowRunId);
     this.refreshActive();
     return { ...outcome, ...(tracked ? { executionId: tracked.id } : {}) };
+  }
+
+  // An agent asked the person a question instead of guessing: the task waits, BLOCKED, with the
+  // question and the work reported so far. Nothing is validated until the answer is in.
+  waitForAnswer(task, executor, out, actor) {
+    const rt = this.rt;
+    const q = { missionId: out.question.missionId, text: out.question.text, askedAt: now(), provider: out.provider?.provider ?? null, answer: null, answeredAt: null, answeredBy: null };
+    rt.tasks.setResult(task.id, { executor, output: out.output ?? null, provider: out.provider ?? null, verification: out.verification ?? null, finishedAt: now() });
+    rt.tasks.setQuestion(task.id, q);
+    const reason = `agent question (mission ${q.missionId})`;
+    rt.tasks.block(task.id, reason, actor);
+    rt.audit.record('task.question', { id: task.id, missionId: q.missionId, chars: q.text.length }, actor);
+    return { taskId: task.id, status: 'BLOCKED', reason, question: q.text, missionId: q.missionId };
+  }
+
+  /**
+   * The person answers an agent's question: the agent's session goes on (same provider, same
+   * working directory) with the answer, and its result is validated as any run of the task.
+   * The continuation is a new mission and needs its own agent.execute approval.
+   */
+  async answerQuestion(taskId, answer, { actor = 'human', signal } = {}) {
+    const rt = this.rt;
+    // Plain text: terminal control sequences removed, values that look like secrets redacted.
+    const text = typeof answer === 'string' ? redactString(terminalText(answer)).trim() : '';
+    if (!text) throw new BootstrapError('USAGE', 'An answer is required');
+    if (text.length > 4000) throw new BootstrapError('VALIDATION', 'The answer is longer than 4000 characters');
+    let task = rt.tasks.get(taskId);
+    const q = task.question;
+    if (task.status !== 'BLOCKED' || task.intervention?.kind !== 'question' || !q || q.answeredAt || task.intervention.missionId !== q.missionId) {
+      throw new BootstrapError('CONFLICT', `Task ${taskId} is not waiting for an answer`);
+    }
+    // Checked, not consumed: the continuing mission uses the approval. Without one, the request is
+    // created and nothing else changes (the task keeps waiting for its answer).
+    const target = `task:${taskId}`;
+    if (!rt.guard.check({ action: 'agent.execute', target }).allowed) {
+      const req = rt.approvals.request({ action: 'agent.execute', target, environment: 'local', reason: `Answer to the question of mission ${q.missionId}`, requestedBy: actor });
+      return { taskId, status: 'APPROVAL_REQUIRED', approval: req.id, reason: `awaiting approval ${req.id} (agent.execute on ${target})` };
+    }
+    rt.tasks.setQuestion(taskId, { ...q, answer: text, answeredAt: now(), answeredBy: actor });
+    rt.audit.record('task.question.answered', { id: taskId, missionId: q.missionId, chars: text.length }, actor);
+    rt.tasks.unblock(taskId, actor);
+    const executionId = newId('exe');
+    task = rt.tasks.claim(taskId, { by: actor, executionId });
+    if (task.assignedAgent) rt.agents.assign(task.assignedAgent, taskId, task.type);
+    const message = [
+      'Continue this task with the answer the person gave to your question.',
+      `YOUR QUESTION: ${q.text}`,
+      `ANSWER FROM THE PERSON: ${text}`,
+      `ORIGINAL OBJECTIVE: ${task.objective}`,
+    ].join('\n');
+    let outcome;
+    try {
+      const prev = rt.state.get('missions', q.missionId);
+      const res = await rt.missions.continue(q.missionId, message, { actor, signal, timeoutMs: task.timeoutMs });
+      const out = this.agentOutcome(task, res, { cwd: prev?.cwd ?? rt.root, isolation: prev?.isolation ?? 'none', review: false });
+      if (out.question) outcome = this.waitForAnswer(task, 'agent', out, actor);
+      else if (out.failed) {
+        rt.tasks.setResult(taskId, { executor: 'agent', output: out.output ?? null, error: out.failed, errorClass: out.errorClass ?? null, finishedAt: now() });
+        rt.tasks.transition(taskId, 'FAILED', { by: actor, reason: out.failed });
+        outcome = { taskId, status: 'FAILED', reason: out.failed };
+      } else outcome = await this.finalize(task, 'agent', out, actor);
+    } catch (e) {
+      outcome = this.handleError(task, e, actor);
+    } finally {
+      if (task.assignedAgent) rt.agents.release(task.assignedAgent, taskId, outcome?.status ?? 'FAILED');
+    }
+    if (task.workflowRunId) rt.workflows.refresh(task.workflowRunId);
+    this.refreshActive();
+    return outcome;
   }
 
   // A cancelled run (cycle 2.17): the attempt counts, the task goes through FAILED (reason recorded)
@@ -903,6 +977,12 @@ export class Orchestrator {
     const review = task.type === 'code-review';
     const mission = rt.missions.create(task, { context: ctx, cwd, isolation, kind: review ? 'review' : 'implementation', readOnly: review || task.executionPolicy?.readOnly === true });
     const res = await rt.missions.execute(mission, { actor, signal, timeoutMs: task.timeoutMs, task });
+    return this.agentOutcome(task, res, { cwd, isolation, review });
+  }
+
+  /** What a finished implementation or review mission gives the task (shared with answerQuestion). */
+  agentOutcome(task, res, { cwd, isolation, review }) {
+    const mission = res.mission;
     if (res.status === 'CANCELLED') return { failed: 'mission cancelled' };
     if (res.status === 'BUDGET_EXCEEDED') return { failed: `mission ${mission.id} BUDGET_EXCEEDED: ${res.mission.history.at(-1)?.reason ?? ''}`, output: res.result ?? null, budgetExceeded: true };
     if (res.status !== 'COLLECTED') return { failed: `mission ${mission.id} ${res.status}: ${res.mission.history.at(-1)?.reason ?? ''}`, output: res.result ?? null, errorClass: res.mission.errorClass ?? res.status, provider: { provider: res.mission.provider ?? null } };
@@ -916,7 +996,11 @@ export class Orchestrator {
         criteria: task.acceptanceCriteria.map((c) => { const a = assessed.find((x) => String(x.criterion).trim().toLowerCase() === c.trim().toLowerCase()); return { criterion: c, met: Boolean(a), evidence: a ? `assessed by the reviewer as ${a.met ? 'met' : 'NOT met'}: ${a.evidence ?? ''}` : 'not assessed by the reviewer' }; }) };
       return { output, verification: { ...v, missionId: mission.id }, provider: { provider: res.mission.provider, selection: res.mission.selection, sessionId: res.mission.sessionId ?? null, usage: res.mission.usage ?? null }, checks };
     }
-    return { output: { ...res.result, unclaimedChanges: v.unclaimedChanges }, verification: { ...v, missionId: mission.id, worktree: isolation === 'worktree' ? cwd : null }, provider: { provider: res.mission.provider, selection: res.mission.selection, sessionId: res.mission.sessionId ?? null, usage: res.mission.usage ?? null }, checks };
+    const out = { output: { ...res.result, unclaimedChanges: v.unclaimedChanges }, verification: { ...v, missionId: mission.id, worktree: isolation === 'worktree' ? cwd : null }, provider: { provider: res.mission.provider, selection: res.mission.selection, sessionId: res.mission.sessionId ?? null, usage: res.mission.usage ?? null }, checks };
+    // The agent stopped to ask the person something it cannot decide alone (see missionPrompt).
+    const asked = typeof res.result?.question === 'string' ? terminalText(res.result.question).trim().slice(0, 2000) : '';
+    if (asked && res.mission.sessionId) out.question = { missionId: mission.id, text: redactString(asked) };
+    return out;
   }
 
   // ---------- AGENT_FIRST: the current agent session executes the task ----------

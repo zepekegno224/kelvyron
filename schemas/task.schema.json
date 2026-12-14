@@ -36,6 +36,10 @@
     "dueAt": { "type": "string", "maxLength": 40, "description": "Optional ISO 8601 due date (YYYY-MM-DD or date-time with zone)." },
     "comments": { "type": "array", "maxItems": 200, "items": { "type": "object", "required": ["id", "kind", "text", "by", "at"], "properties": { "id": { "type": "string" }, "kind": { "enum": ["comment", "decision"] }, "text": { "type": "string", "maxLength": 2000 }, "by": { "type": "string", "maxLength": 120 }, "at": { "type": "string", "format": "date-time" } } } },
     "criteriaStatus": { "type": "array", "items": { "type": "object", "required": ["index", "criterion", "status"], "properties": { "index": { "type": "integer", "minimum": 0 }, "criterion": { "type": "string" }, "status": { "enum": ["PENDING", "MET", "NOT_MET"] }, "by": { "type": "string" }, "at": { "type": "string" }, "note": { "type": "string", "maxLength": 500 } } } },
-    "intervention": { "type": "object", "required": ["kind", "approvalId"], "properties": { "kind": { "enum": ["approval"] }, "approvalId": { "type": "string", "pattern": "^apr-" } } }
+    "intervention": { "oneOf": [
+      { "type": "object", "required": ["kind", "approvalId"], "properties": { "kind": { "enum": ["approval"] }, "approvalId": { "type": "string", "pattern": "^apr-" } } },
+      { "type": "object", "required": ["kind", "missionId"], "properties": { "kind": { "enum": ["question"] }, "missionId": { "type": "string", "pattern": "^msn-" } } }
+    ] },
+    "question": { "type": "object", "required": ["missionId", "text", "askedAt"], "properties": { "missionId": { "type": "string", "pattern": "^msn-" }, "text": { "type": "string", "minLength": 1, "maxLength": 2000 }, "askedAt": { "type": "string", "format": "date-time" }, "answer": { "type": ["string", "null"], "maxLength": 4000 }, "answeredAt": { "type": ["string", "null"] }, "answeredBy": { "type": ["string", "null"], "maxLength": 120 }, "provider": { "type": ["string", "null"] } } }
   }
 }
