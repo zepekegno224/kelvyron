@@ -82,32 +82,40 @@ function TicketRow({ task, run, stageTitle, approvals, selected, tabbable, onFoc
   task: Task; run: WorkflowRun | null; stageTitle: string | null; approvals: Approval[]; selected: boolean; tabbable: boolean; onFocus: () => void; onOpen: () => void; blocks?: number;
 }) {
   const pendingApproval = approvals.find((a) => a.status === 'PENDING');
+  const due = dueInfo(task.dueAt, task.status === 'COMPLETED' || task.status === 'CANCELLED');
+  const c = task.criteriaSummary;
+  const where = run ? `${run.name}${stageTitle ? ` / ${stageTitle}` : ''}` : null;
+  // One line of details, never wrapping: what needs attention first (blocked reason, approval,
+  // overdue, blocks), then context. What does not fit is clipped; the ticket drawer shows it all.
   return (
     <li>
       <button type="button" data-ticket-row={task.id} tabIndex={tabbable ? 0 : -1} onFocus={onFocus} onClick={onOpen} aria-current={selected ? 'true' : undefined}
         aria-label={`${ticketKey(task.id)} ${task.title}, ${STATUS_META[task.status].label}`}
-        className={`group grid w-full grid-cols-[1rem_minmax(0,1fr)] items-start gap-x-3 gap-y-1 px-4 py-2.5 text-left transition-colors hover:bg-surface-2 focus-visible:bg-surface-2 focus-visible:outline-offset-[-2px] md:grid-cols-[1rem_7.5rem_minmax(0,1fr)_auto] md:items-center ${selected ? 'bg-primary/[0.06]' : ''}`}>
-        <span className="pt-0.5 md:pt-0"><StatusIcon status={task.status} /></span>
+        className={`group grid w-full grid-cols-[1rem_minmax(0,1fr)_auto] items-center gap-x-3 px-4 py-2 text-left transition-colors hover:bg-surface-2 focus-visible:bg-surface-2 focus-visible:outline-offset-[-2px] md:grid-cols-[1rem_6.5rem_minmax(0,1fr)_auto] ${selected ? 'bg-primary/[0.06]' : ''}`}>
+        <StatusIcon status={task.status} />
         <span className="hidden truncate font-mono text-[11.5px] text-faint md:block" title={task.id}>{ticketKey(task.id)}</span>
         <span className="min-w-0">
-          <span className="block truncate text-[13.5px] font-medium text-text">{task.title}</span>
-          <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
+          <span className="block truncate text-[13.5px] font-medium leading-5 text-text" title={task.title}>{task.title}</span>
+          <span className="mt-0.5 flex h-[18px] items-center gap-x-2.5 overflow-hidden whitespace-nowrap text-xs leading-[18px] text-muted [mask-image:linear-gradient(to_right,black_calc(100%-1.25rem),transparent)]">
             <span className="font-mono text-[11px] text-faint md:hidden">{ticketKey(task.id)}</span>
-            <span className="rounded border border-border px-1.5 leading-[18px]">{task.type}</span>
-            {run && <span className="truncate">{run.name}{stageTitle ? ` / ${stageTitle}` : ''}</span>}
-            {task.dependencies.length > 0 && <span className="inline-flex items-center gap-1" title="Dependencies"><Link2 aria-hidden className="size-3" />{task.dependencies.length}<span className="sr-only"> dependencies</span></span>}
-            {task.status === 'BLOCKED' && task.blockedReason && <span className="max-w-[16rem] truncate text-warning" title={task.blockedReason}>Blocked: {task.blockedReason}</span>}
-            {blocks > 0 && <span className="rounded bg-surface-3 px-1">Blocks {blocks}</span>}
-            {pendingApproval && <span className="inline-flex items-center gap-1 text-warning"><ShieldAlert aria-hidden className="size-3" />Approval pending</span>}
-            <TaskBadges task={task} />
+            {task.status === 'BLOCKED' && task.blockedReason && <span className="max-w-[16rem] shrink-0 truncate text-warning" title={task.blockedReason}>Blocked: {task.blockedReason}</span>}
+            {pendingApproval && <span className="inline-flex shrink-0 items-center gap-1 text-warning"><ShieldAlert aria-hidden className="size-3" />Approval pending</span>}
+            {due?.overdue && <span data-testid="due" title={due.title} className="inline-flex shrink-0 items-center gap-1 font-medium text-danger"><CalendarClock aria-hidden className="size-3" />{due.label}</span>}
+            {blocks > 0 && <span className="shrink-0 rounded bg-surface-3 px-1">Blocks {blocks}</span>}
+            <span className="shrink-0 rounded border border-border px-1.5 leading-4">{task.type}</span>
+            {where && <span className="min-w-[4rem] max-w-[20rem] shrink truncate" title={where}>{where}</span>}
+            {task.dependencies.length > 0 && <span className="inline-flex shrink-0 items-center gap-1" title="Dependencies"><Link2 aria-hidden className="size-3" />{task.dependencies.length}<span className="sr-only"> dependencies</span></span>}
+            {due && !due.overdue && <span data-testid="due" title={due.title} className="inline-flex shrink-0 items-center gap-1"><CalendarClock aria-hidden className="size-3" />{due.label}</span>}
+            {(task.commentCount ?? 0) > 0 && <span className="inline-flex shrink-0 items-center gap-1" title="Comments and decisions"><MessageSquare aria-hidden className="size-3" />{task.commentCount}<span className="sr-only"> comments</span></span>}
+            {c && c.total > 0 && (c.met > 0 || c.notMet > 0) && <span className="inline-flex shrink-0 items-center gap-1" title="Acceptance criteria met"><ListChecks aria-hidden className="size-3" />{c.met}/{c.total}<span className="sr-only"> criteria met</span></span>}
           </span>
         </span>
-        <span className="col-start-2 flex items-center gap-3 text-xs text-muted md:col-start-auto md:justify-end">
-          <Priority value={task.priority} />
-          <span className="inline-flex min-w-0 items-center gap-1.5 md:w-40">
-            {task.assignedAgent ? <><Initials name={task.assignedAgent} /><span className="truncate">{task.assignedAgent}</span></> : <><UserX aria-hidden className="size-4 shrink-0 text-faint" /><span className="italic text-faint">Unassigned</span></>}
+        <span className="flex items-center gap-3 text-xs text-muted">
+          <span className="w-12"><Priority value={task.priority} /></span>
+          <span className="hidden min-w-0 items-center gap-1.5 sm:inline-flex lg:w-36" title={task.assignedAgent ?? 'Unassigned'}>
+            {task.assignedAgent ? <><Initials name={task.assignedAgent} /><span className="hidden truncate lg:inline">{task.assignedAgent}</span></> : <><UserX aria-hidden className="size-4 shrink-0 text-faint" /><span className="hidden italic text-faint lg:inline">Unassigned</span></>}
           </span>
-          <time dateTime={task.updatedAt} title={dateTime(task.updatedAt)} className="whitespace-nowrap tabular-nums text-faint md:w-20 md:text-right">{relativeTime(task.updatedAt)}</time>
+          <time dateTime={task.updatedAt} title={dateTime(task.updatedAt)} className="hidden w-16 whitespace-nowrap text-right tabular-nums text-faint md:block">{relativeTime(task.updatedAt)}</time>
         </span>
       </button>
     </li>
