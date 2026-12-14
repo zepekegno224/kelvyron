@@ -5,7 +5,7 @@
 // workspace). Applying backs up every touched file, validates the result, writes a report, and can
 // be rolled back. Nothing is deleted: legacy v2 files are left in place.
 //
-// Recognized v2 layouts (documented in docs/migration-from-v2.md):
+// Recognized v2 layouts (documented in docs/migration.md):
 //  A. .bootstrap/config.json with configVersion "2.0" (or "2"), optional .bootstrap/tasks.json array.
 //  B. Markdown orchestrator paradigm: docs/ORCHESTRATOR.md and/or a CLAUDE.md orchestrator block,
 //     optional .claude/agents/*.md subagents, optional docs/plans/ACTIVE.md style plan.

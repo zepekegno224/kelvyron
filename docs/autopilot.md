@@ -6,7 +6,7 @@ A workflow run on autopilot advances by itself. You give the objective, decide a
 
 - New runs (`kelvyron plan "objective"`) have the autopilot on by default, with a budget of $5 per run. `kelvyron plan ... --no-autopilot` leaves a run to be started by hand.
 - A supervisor runs inside `kelvyron serve` (the `kelvyron-web` service). Every 5 seconds, and at once after a web action, it looks at the runs whose autopilot is on and starts `orchestrator.runWorkflow` for those with ready tasks: the same loop as `kelvyron run --workflow RUN_ID`. Without `kelvyron serve`, `kelvyron autopilot watch` runs the same supervisor in a terminal until Ctrl+C.
-- In GENERIC mode the run goes from the objective to the delivered work: plan, task list, the tasks themselves, then a final acceptance. A person approves each of the three (docs/objective-delivery.md).
+- In GENERIC mode the run goes from the objective to the delivered work: plan, task list, the tasks themselves, then a final acceptance. A person decides twice: on the plan with its tasks, and on the result. Under a mandate the person granted, the agents can take these decisions between themselves (docs/objective-delivery.md).
 - Every task still goes through `runTask` and the Execution Guard. No approval is skipped: SENSITIVE, DESTRUCTIVE and EXTERNAL operations and decision gates still wait for a person.
 - The setting is stored on the run (`run.autopilot`), not in the server's memory. It survives restarts, and a run resumes whichever way its blocker was lifted: a web approval, `kelvyron approval grant`, a retry, an interruption recovered at start.
 

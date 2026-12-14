@@ -9,7 +9,7 @@ Status of every capability, with its verification result, is in [docs/implementa
 ## Requirements
 
 - Linux. Agent missions run in a bubblewrap sandbox (Linux only) and the web UI service is a systemd user service. On Windows, use WSL2. On macOS everything except agent missions and the service works. See [Supported systems](docs/installation.md#supported-systems).
-- Node.js 20 or newer. No npm dependencies.
+- Node.js 20 or newer; Node.js 22.5 or newer for SQLite storage (the default for new projects, file storage otherwise). Node.js 24 is the tested version. No npm dependencies for the runtime.
 - Optional: an AI provider (an API key in `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY` or `XAI_API_KEY`, or a local Ollama server with a pulled model).
 - Optional: Claude Code (`claude`) or Codex (`codex`) for agent missions.
 - Optional: git, for repository features, worktree isolation and the Git Guard.
@@ -28,7 +28,7 @@ Details in [docs/installation.md](docs/installation.md).
 ```bash
 npm link                      # exposes the "kelvyron" command and its former name "bootstrap" (or use: node runtime/cli/index.mjs)
 cd my-workspace
-kelvyron init                # read-only detection, then creates .kelvyron/ only
+kelvyron init                # read-only detection, creates .kelvyron/, registers the project and creates its protected directory under the KELVYRON home
 kelvyron discover            # classify the workspace, detect the stack, verify capabilities
 kelvyron provider check      # which AI and agent providers actually work here
 kelvyron plan "Launch a SaaS for agricultural producers"
@@ -37,7 +37,7 @@ kelvyron approval list       # pending human decisions
 kelvyron approval grant APPROVAL_ID   # in your own interactive terminal
 kelvyron status
 kelvyron report startup
-kelvyron serve               # read-only local HTTP API for the web frontend (127.0.0.1, bearer token)
+kelvyron serve               # local HTTP API and web UI (loopback only; reads by bearer token, decisions by passkey session)
 ```
 
 `kelvyron init --mode startup` works in an empty directory: STARTUP_MODE does not need a repository.
@@ -63,7 +63,7 @@ This adds a skill, a PreToolUse guard hook (merged into `.claude/settings.json`)
 | `runtime/agents` | agent registry, lifecycle, typed messaging, 17 agent contracts by domain |
 | `runtime/adapters` | AI providers and model registry/selection/AI service, agent providers, git adapter and Git Guard, research sources |
 | `company` | Company OS workflows (startup and domain sub-workflows), knowledge store, deliverable store |
-| `installer` | inspect, preview, install, repair, uninstall, backups, rollback, migration of the v2 configuration format to v2.1 |
+| `installer` | inspect, preview, install, repair, uninstall, backups, rollback, migration of pre-release configurations to the current format (`configVersion` "1") |
 | `integrations` | Claude Code skill, settings template and guard hook; Codex AGENTS.md and config template |
 | `hooks` | optional git hooks (pre-commit, commit-msg, pre-push) |
 | `schemas` | JSON Schemas for config, task, agent, workflow, approval, project, provider, manifest |
@@ -72,7 +72,7 @@ This adds a skill, a PreToolUse guard hook (merged into `.claude/settings.json`)
 ## Tests
 
 ```bash
-npm test              # 614 tests, no network; security tests need bubblewrap (SKIP otherwise)
+npm test              # 641 tests, no network; security tests need bubblewrap (SKIP otherwise)
 npm run test:live     # opt-in live runs: BOOTSTRAP_LIVE_CLAUDE=1, BOOTSTRAP_LIVE_CODEX=1, XAI_API_KEY
 ```
 
@@ -80,7 +80,7 @@ The automated suite uses a clearly labeled scripted test double for AI responses
 
 ## Documentation
 
-[Architecture](docs/architecture.md) · [Installation](docs/installation.md) · [Governance](docs/governance.md) · [Security](docs/security.md) · [Agents](docs/agent-reference.md) · [Providers](docs/provider-reference.md) · [Runtime](docs/runtime-reference.md) · [Startup mode](docs/startup-mode.md) · [CLI](docs/cli-reference.md) · [Migration](docs/migration-from-v2.md) · [Implementation status](docs/implementation-status.md) · [Publishing](docs/publishing.md)
+[Architecture](docs/architecture.md) · [Installation](docs/installation.md) · [Governance](docs/governance.md) · [Security](docs/security.md) · [Agents](docs/agent-reference.md) · [Providers](docs/provider-reference.md) · [Runtime](docs/runtime-reference.md) · [Startup mode](docs/startup-mode.md) · [CLI](docs/cli-reference.md) · [Migration](docs/migration.md) · [Implementation status](docs/implementation-status.md) · [Governance contract](GOVERNANCE.md)
 
 ## Editions
 

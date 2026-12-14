@@ -19,9 +19,14 @@ Every operation has a class (`runtime/security/classification.mjs`): READ_ONLY, 
 
 An approval names an action, a target, an environment, a scope, an approver, an expiry (1 minute to 7 days, default 60 minutes) and a use count (default 1). It matches only that exact action, target and environment. Vague targets ("go ahead", "*", "all") are refused. Expired, revoked, rejected or consumed approvals are never honored.
 
-Only a human on a trusted channel can decide. The trusted channel is an interactive terminal outside any agent session, with a typed confirmation of the approval id suffix. Agents can request approvals; the Claude Code hook blocks them from running grant commands; the CLI refuses grants when agent environment markers are present or input is not a TTY.
+Only a human on a trusted channel can decide. There are two trusted channels:
 
-What this does not prove: an approval record shows that the decision went through the terminal channel by the local OS user. It is not cryptographic proof of a person's identity.
+- an interactive terminal outside any agent session, where every decision asks for the approver passphrase (with the separate approver identity, `security.approver.mode = "daemon"`, the passphrase that the approval daemon verifies);
+- a signed-in web session (`kelvyron serve`) that confirms each decision with a passkey (docs/security.md, "Web authentication and decisions").
+
+Agents can request approvals; the Claude Code hook blocks them from running grant commands; the CLI refuses grants when agent environment markers are present or input is not a TTY. Under a mandate that a person granted for one run, the agents may decide some of that run's gates themselves (docs/objective-delivery.md, "The agents decide between themselves").
+
+What this does not prove: an approval record shows which trusted channel the decision went through (terminal passphrase, web passkey, or the approval daemon in daemon mode). It proves possession of the passphrase or of an enrolled passkey, not the identity of the person who used it.
 
 Global pre-authorization: the human owner may list actions in the global config `security.preAuthorized` (for example `ai.invoke.remote`). Project config cannot do this, and DESTRUCTIVE actions can never be pre-authorized.
 
@@ -35,4 +40,4 @@ Configure in `qualityGates.gates`, for example `[{"id":"tests","method":"command
 
 ## Audit
 
-`.kelvyron/audit/audit.jsonl` is append-only and hash-chained. `kelvyron audit verify` detects modification of earlier entries. It is tamper-evident, not tamper-proof: someone who can rewrite the whole file can rebuild a valid chain.
+The audit log, `<KELVYRON_HOME>/projects/<projectId>/audit/audit.jsonl`, is append-only and hash-chained. Each entry also carries an HMAC under the audit key, the head record is signed, and an anchor outside the audit directory (`<KELVYRON_HOME>/audit-anchors/<projectId>.json`) holds the authoritative state, so a changed entry, a truncated or deleted log, or an older copy put back is detected. `kelvyron audit verify` checks all of it. It is tamper-evident, not tamper-proof: sandboxed agents cannot see `KELVYRON_HOME`, but a process that can read the audit key (an unconfined process running as your user) can rebuild a valid log, head and anchor (docs/security.md, "Agent trust boundary").

@@ -25,7 +25,7 @@ export const installCommands = {
     },
   },
   update: {
-    group: 'Installation', class: 'SENSITIVE', summary: 'Detect version and preview or apply the migration of a v2 installation to the current format (explicit approval required to apply)',
+    group: 'Installation', class: 'SENSITIVE', summary: 'Detect version and preview or apply the migration of a pre-release installation (configVersion "2.0" or the Markdown orchestrator layout) to the current format (explicit approval required to apply)',
     usage: 'kelvyron update [--apply] [--rollback BACKUP_ID]',
     async run(ctx) {
       const rt = runtime(ctx);

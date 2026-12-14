@@ -150,7 +150,7 @@ export function usageReport(rt, q, env = process.env, sources = null) {
     notes: [
       'null means not reported: no call in the group reported that quantity. Nothing is derived or guessed.',
       'reportedCostUsd is the cost the provider reported (Claude Code reports one; on a subscription it is an estimate, not a charge). estimatedCostUsd is computed by KELVYRON only from reported tokens and configured pricing.',
-      'Rows recorded before cycle 2.15 have no mission id, cache tokens or reported cost. Days are UTC.',
+      'Older rows may have no mission id, cache tokens or reported cost. Days are UTC.',
       every ? `This report covers every project this server knows (${perProject.length}); each project keeps its own budget.` : 'This report covers one project: the one shown. Ask for every project with scope=all.',
     ],
   };

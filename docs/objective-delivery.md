@@ -22,7 +22,7 @@ Approving the plan and its tasks also lets the agents run the created tasks that
 - is valid 7 days for at most 5 uses (the run and its retries);
 - runs inside the agent sandbox and the run budget, like any mission.
 
-Since phase 8 it also covers the remote model calls of the created tasks: before a created task runs, each remote provider its call may use (primary, escalation, fallbacks) gets an `ai.invoke.remote` grant derived from the gate approval, bound to that task (`context.taskId`; valid 1 day, 10 uses). A call for another task, or with no task, still asks.
+It also covers the remote model calls of the created tasks: before a created task runs, each remote provider its call may use (primary, escalation, fallbacks) gets an `ai.invoke.remote` grant derived from the gate approval, bound to that task (`context.taskId`; valid 1 day, 10 uses). A call for another task, or with no task, still asks.
 
 It never covers anything else: destructive operations, pushes, deploys and any other external operation still ask. With the separate approver identity (`security.approver.mode = "daemon"`) the approval daemon signs each derived grant itself (operation `derive`), after checking that the decision it comes from is one it signed for a person, is still in its ledger, not revoked, and less than 7 days old; when it refuses, each agent run asks for its own approval, and the create step says so (`approval.derived.refused`).
 
@@ -32,7 +32,7 @@ While the plan and its tasks wait for the decision, the person can send them bac
 
 The delivered work can be sent back the same way while it waits for acceptance: "Request changes" on the Objective page, where the person ticks the delivered tasks to redo (all ticked at first), `POST /workflow-runs/{id}/revise` with `tasks` (their keys), or `kelvyron objective revise RUN_ID --text "..." --tasks draft,faq` (every delivered task without `--tasks`). The pending request is withdrawn, the acceptance that waited is superseded (CANCELLED, `decision: "REWORK"`, `decidedBy: "person"`), and the agents redo each chosen task as an agents' rework does: a new version `work:<key>~r<n>` after the version it redoes and after the new version of any task it depends on, with the original objective, the comment and the previous result, then a new acceptance `delivery-acceptance~r<n>` after them. That acceptance is decided by the person, or reviewed by the agents again under a mandate (even after they escalated). A person can send the work back at most 5 times per objective; these do not count against the agents' 2 reworks. Audited `objective.rework_requested` and `deliberation.rework` (`by: "person"`).
 
-### The agents decide between themselves (phase 8)
+### The agents decide between themselves
 
 When an objective is started with "Let the agents decide between themselves" (checked by default on the web form, `kelvyron plan "..." --agents-decide` in a terminal), the person grants an autonomy mandate for this run: a `run.autonomy` approval (SENSITIVE) on `run:<id>`, valid 7 days, confirmed with the passkey (or by the decision window) on the web, with the approver passphrase in an interactive terminal. Authority never comes from an agent: every step the agents then take alone is a grant derived from the mandate (`ApprovalEngine.grantDerived`), that keeps the person and the channel, names the mandate in `derivedFrom`, and is audited `approval.derived`.
 
@@ -48,13 +48,11 @@ Under a mandate:
 
 The deliberation is kept on the run (`run.deliberation[gate]`: critiques, revisions, escalation, the last 30 entries) and shown on the Objective page ("How the agents decided"). Revoking the mandate ("Take back the decisions", or `kelvyron approval revoke ID`) revokes the grants derived from it that are still usable; the next decisions ask the person. With the separate approver identity (`security.approver.mode = "daemon"`) the person signs the mandate with the approval daemon: in a terminal, `kelvyron plan --agents-decide` asks for the approver passphrase, which the daemon verifies; on the web, the objective is created with the mandate pending and the person approves it on the Objective page with their passkey, which the daemon verifies, and the run then starts (rejecting it starts the run with the person deciding). The same pending mandate can be decided in a terminal instead (`kelvyron approve ID`, or `kelvyron approval reject ID`): the run waits for that decision (`run.awaitingMandate`), and once it is taken the run's autopilot is turned on, by the terminal command or at the next pass of the autopilot (`kelvyron serve`, `kelvyron autopilot watch`), audited `autonomy.decided.start`. A run a person paused meanwhile stays paused. Whatever the channel, a mandate is granted for 7 days, once: a terminal refuses `--expires` or `--uses` for it. The daemon then signs every grant derived from the mandate (operation `derive`) after checking, in its own ledger, that the mandate is still valid, and the same limits as above (docs/security.md, "Separate approver identity"). Revoking the mandate is recorded by the daemon, which then refuses every grant derived from it, even if the local approval store is restored from a copy.
 
-Limits: the agents cannot answer each other's questions during a task (agent questions are not supported), the acceptance is not redone automatically, and a critic that cannot answer (provider error, invalid answer) hands the decision to the person.
+Limits: an agent's question during a task goes to the person, even under a mandate: the task waits, BLOCKED, until a person answers (`kelvyron task answer`, or the web UI; docs/security.md, "Agent questions"). After 2 reworks the acceptance is not redone automatically (the person decides), and a critic that cannot answer (provider error, invalid answer) hands the decision to the person.
 
-### Runs started with version 1.0.0
+### Plan only
 
-Runs started before 2.0.0 keep their three decisions (plan approval, task list approval, acceptance) and run to the end as they were planned; their views keep the steps that the current definition no longer has.
-
-`kelvyron plan "objective" --workflow generic-plan` keeps the previous behavior: plan and plan approval only, nothing is created or executed.
+`kelvyron plan "objective" --workflow generic-plan` stops at the plan: clarify, plan and plan approval, nothing is created or executed.
 
 ## The task list
 

@@ -4,13 +4,13 @@
 
 | Provider | Configured when | Structured output | Streaming | Tools | Usage reporting | Verified |
 |---|---|---|---|---|---|---|
-| anthropic | `ANTHROPIC_API_KEY` set | forced tool call | SSE | yes | yes | Not run (no key in the test environment) |
-| openai | `OPENAI_API_KEY` set | `response_format` json_schema | SSE | yes | yes | Not run |
-| gemini | `GEMINI_API_KEY` set | `responseJsonSchema` | SSE | yes | yes | Not run |
-| xai | `XAI_API_KEY` set | `response_format` json_schema | SSE | yes | yes (reasoning tokens counted as output) | Fake server tests (`tests/unit/xai-provider.test.mjs`); live test `tests/live/xai.live.mjs` |
+| anthropic | `ANTHROPIC_API_KEY` set, or a key stored from the web UI | forced tool call | SSE | yes | yes | Not run (no key in the test environment) |
+| openai | `OPENAI_API_KEY` set, or a stored key | `response_format` json_schema | SSE | yes | yes | Not run |
+| gemini | `GEMINI_API_KEY` set, or a stored key | `responseJsonSchema` | SSE | yes | yes | Not run |
+| xai | `XAI_API_KEY` set, or a stored key | `response_format` json_schema | SSE | yes | yes (reasoning tokens counted as output) | Fake server tests (`tests/unit/xai-provider.test.mjs`); live test `tests/live/xai.live.mjs` |
 | ollama | server reachable (`OLLAMA_HOST` or `providers.ai.ollama.baseUrl`) | `format` schema | NDJSON | model-dependent | yes | Live test with qwen3:8b |
 
-Key variable names can be changed with `providers.ai.<id>.apiKeyEnv`. Base URLs with `baseUrl`.
+A key provider is configured when its environment variable is set or when a key was stored from the web UI (Providers page, confirmed with a passkey; `hasCredential` in `base.mjs`). The environment variable wins when both exist; a stored key is read only at call time. Key variable names can be changed with `providers.ai.<id>.apiKeyEnv`. Base URLs with `baseUrl`.
 
 xai (Grok models, `https://api.x.ai`) uses the OpenAI compatible chat completions API: same request, tool calls and json_schema structured output, so it shares the OpenAI adapter with its own id, key variable and destination (`runtime/adapters/ai-providers/xai.mjs`). Model discovery lists `/v1/models` and leaves out models that do not generate text (image, video, embedding, audio). No xAI model is declared in the catalog: models come from discovery with tier `unknown`, and `providers.ai.preferredModel` or `providers.ai.xai.models` (with `tier` and `pricing`) choose and price them. The live test runs only when `XAI_API_KEY` is set: `XAI_API_KEY=... node --test tests/live/xai.live.mjs` (`BOOTSTRAP_LIVE_XAI_MODEL` picks the model).
 
@@ -28,7 +28,7 @@ Remote calls are EXTERNAL (`ai.invoke.remote` on `provider:<id>`): approve them,
 
 Adding a provider: implement the `AIProvider` interface (`base.mjs`) and call `registerAIProvider(id, factory)`. The orchestrator core does not change.
 
-### Visible task runs (cycle 2.17)
+### Visible task runs
 
 Every run of an AI-executor task creates an execution record (`<project>/executions`, `runtime/core/execution/execution-tracker.mjs`): the executor chosen and why, the attempt being made (provider, model, attempt number out of the upper bound `maxAttempts`, role primary, escalation or fallback, start time), and every finished attempt with its outcome (`succeeded`, `invalid-output`, `failed`, `cancelled`), duration, error class and a short redacted error. Each change is audited (`task.execution.started`, `task.execution.selected`, `task.execution.attempt`, `task.execution.cancelled`, `task.execution.finished`), which feeds the web UI's live events. `AIService.invoke` reports attempts through its `onAttempt` option and checks its abort signal before each model and each retry; backoff waits are abortable, and the HTTP providers pass the signal to `fetch`. A cancelled run returns the task to READY (within its retry budget) and is audited as `task.cancelled_run`. Read it with `GET /executions`, `GET /executions/{id}` or the task detail (docs/frontend-api-contract.md).
 
@@ -40,7 +40,7 @@ Tasks of type analysis, planning, review, document and deliverable normally go t
 |---|---|
 | `auto` (default) | An AI provider with an API key (anthropic, openai, gemini, xai) is configured: it runs the task as before. Otherwise an installed, authenticated agent provider that supports `readOnlyMode` runs it as a read-only mission. If none is usable, the AI provider layer runs it, which uses a local model (Ollama) only when one is configured and serving. |
 | `always` | Always a read-only agent mission. When no agent provider is usable the task is blocked with the reason; it is never sent to an AI provider instead. |
-| `never` | Always the AI provider layer (behaviour before cycle 2.17). |
+| `never` | Always the AI provider layer, which then needs an API key or a local model. |
 
 Research tasks are excluded (they gather sources through web research first and stay on the AI path). The agent provider is chosen with the usual rules (see "Selection and fallback" below), plus the `readOnlyMode` capability.
 
@@ -99,7 +99,7 @@ Adapters do not sandbox themselves. They declare, and the shared execution bound
 | `egress` | Hosts reachable through the egress proxy (port 443) | `api.anthropic.com` | `api.openai.com`, `chatgpt.com`, `auth.openai.com` |
 | `env` | Host variables passed when set | `ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_MODEL`, `ANTHROPIC_SMALL_FAST_MODEL` | `OPENAI_API_KEY`, `CODEX_API_KEY` |
 | `homeEnv` | Config directory inside the private home | `CLAUDE_CONFIG_DIR=.claude` | `CODEX_HOME=.codex` |
-| `credentials` | Minimal credential injection | OAuth access token from `.credentials.json` as `CLAUDE_CODE_OAUTH_TOKEN` (no refresh token, refused under 10 minutes of validity) | copy of `auth.json` |
+| `credentials` | Minimal credential injection | OAuth access token from `.credentials.json` as `CLAUDE_CODE_OAUTH_TOKEN` (no refresh token, refused under 10 minutes of validity) | minimal copy of `auth.json`: the refresh token is emptied, the access token (or an API key in the file) must be present and the access token valid for at least 10 minutes |
 | `sessionState` | Directories kept per task for continuations | `.claude/projects` | `.codex/sessions` |
 | `setEnv` | Fixed variables | auto-update, telemetry and non-essential traffic disabled | none |
 

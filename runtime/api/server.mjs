@@ -386,7 +386,7 @@ function securityReport(rt, web = null) {
       'The API token file is readable by any process running as the same OS user.',
       'Provider status reflects the last "kelvyron provider check", not a live probe.',
       'Isolation capabilities are reported UNKNOWN until verified on the CLI.',
-      'Web sessions live in server memory; the session cookie is not marked Secure on plain http://localhost.',
+      'Web sessions survive a restart in a 0600 file of the KELVYRON home (hashed ids only); the session cookie is not marked Secure on plain http://localhost.',
       ...(webInfo?.mode === 'in-process' ? ['In-process mode: the passkey store is a file of this OS user; a same-user process could add a key. The approver daemon mode keeps passkeys under a separate identity.'] : []),
     ],
     selfTestAt: null,
@@ -894,7 +894,8 @@ export function taskGraph(all, { focus, depth }) {
 // files). A deliverable is the group of versions that share a slug; its id is the id of its first
 // stored version, and any version id of the group is accepted on the read endpoints (task detail
 // links name a version id). Version content is the rendered Markdown view the store wrote under
-// <root>/.bootstrap/deliverables/<slug>/v<n>.md. The path is rebuilt from the validated slug and
+// <root>/<workspace folder>/deliverables/<slug>/v<n>.md (.kelvyron/, or .bootstrap/ for a project
+// registered before the rename; WORKSPACE_DIRS). The path is rebuilt from the validated slug and
 // version number (never taken from a request or a stored path), confined to the workspace store,
 // opened without following links, and read up to CONTROL.maxContentBytes.
 

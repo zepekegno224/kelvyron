@@ -20,7 +20,7 @@ If you contribute as part of your job, check that your employer agrees, or ask f
 
 ## Development setup
 
-- Linux (agent missions run in a bubblewrap sandbox; on Windows use WSL2). Node.js 24 is used in development; the runtime supports Node.js 20 or newer.
+- Linux (agent missions run in a bubblewrap sandbox; on Windows use WSL2). Node.js 24 is used in development; the runtime supports Node.js 20 or newer, and SQLite storage needs Node.js 22.5 or newer.
 - The runtime has no npm dependencies. The web UI is in `frontend/` (React, TypeScript, Vite): `cd frontend && npm ci`.
 - bubblewrap (`bwrap`) for the sandbox and security tests. On distributions that restrict unprivileged user namespaces with AppArmor (Ubuntu 24.04 and later), see `docs/security.md`, "Codex nested sandbox".
 

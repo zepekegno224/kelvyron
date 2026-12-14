@@ -7,10 +7,11 @@ All services are created by `createRuntime(root, { env, overrides })` in `runtim
 | `config` | `core/config/config.mjs` | Layered config: defaults < global `~/.kelvyron/config.json` < project `.kelvyron/config.json` < overrides. `security` only from defaults and global (project may only add protected branches). Validated by `schemas/config.schema.json`. A project file from another version is ignored until migrated. |
 | `state` | `core/state-manager/state-manager.mjs` | Atomic, locked, revisioned, checksummed collections; schema validation; checkpoints; integrity verification; storage backends `FileStorage` and `SqliteStorage` (`core/state-manager/sqlite-storage.mjs`). |
 | `audit` | `security/audit-log.mjs` | Hash-chained JSONL audit log with redaction. |
+| `secrets` | `security/provider-secrets.mjs` | Provider API keys stored from the web UI (anthropic, openai, gemini, xai, brave): write-only, read only when an AI provider or web research builds a request and the environment variable is not set; held by the approval daemon in daemon mode. Not created inside an agent sandbox. |
 | `approvals`, `guard` | `security/approval-engine.mjs`, `security/execution-guard.mjs` | Approval lifecycle and the single enforcement point. |
 | `tasks` | `core/task-engine/task-engine.mjs` | Task records, valid transitions, dependency readiness, cycle detection, idempotent creation, execution claims, bounded retries, prioritization. |
 | `workflows` | `core/workflow-engine/workflow-engine.mjs` | Versioned definitions (built-in, `company/workflows`, `.kelvyron/workflows`), conditions, gates, nested sub-workflows, run status. |
-| `validation` | `core/validation/validation-engine.mjs`, `quality-gates.mjs` | Methods: schema, acceptance, command, files, nonEmpty, secrets, evidence, scope, human. Statuses PASS, FAIL, SKIP, UNKNOWN. |
+| `validation` | `core/validation/validation-engine.mjs`, `quality-gates.mjs` | Methods: schema, acceptance, command, files, contains, nonEmpty, secrets, evidence, scope, human; the orchestrator also records `agents` when a critic settles an undecided result under a mandate. Statuses PASS, FAIL, SKIP, UNKNOWN. |
 | `delegation` | `core/delegation/delegation-engine.mjs` | Decomposition (AI-proposed or supplied), capability matching, contracts, aggregation, conflicts, escalation, reassignment. |
 | scheduler | `core/parallelism/scheduler.mjs` | Conflict-free batches, provider limits, bounded worker pool. |
 | `recovery`, `idempotency` | `core/recovery/` | Interrupted execution detection; idempotency keys; UNCERTAIN external operations. |
@@ -29,6 +30,12 @@ All services are created by `createRuntime(root, { env, overrides })` in `runtim
 
 DRAFT, READY, BLOCKED, RUNNING, REVIEW, COMPLETED, FAILED, CANCELLED. COMPLETED requires validation PASS or a recorded human exception. RUNNING requires completed dependencies and an atomic claim. FAILED to READY is limited by `retryPolicy.maxRetries`.
 
-## Files under `.kelvyron/`
+## Files
 
-`config.json`, `state/`, `audit/audit.jsonl`, `governance/approvals.json`, `ACTIVE.md`, `deliverables/<slug>/v<N>.{json,md}`, `missions/<id>/`, `checkpoints/`, `backups/`, `reports/`, `logs/runtime.jsonl`, `install-manifest.json`, optional `workflows/` and `agents/` for custom definitions.
+Paths are built in `core/paths.mjs`.
+
+Workspace, `.kelvyron/` in the project (`.bootstrap/` for existing projects), not trusted for security decisions: `config.json`, `ACTIVE.md`, `deliverables/<slug>/v<N>.{json,md}`, `reports/`, `knowledge/`, `logs/runtime.jsonl`, `worktrees/`, `workspace-lock/` (projects without git), optional `workflows/` and `agents/` for custom definitions.
+
+Protected, `<KELVYRON_HOME>/projects/<projectId>/` (out of reach of sandboxed agents): `state/` or `state.db`, `audit/audit.jsonl`, `governance/approvals.json`, `governance/config-integrity.json`, `missions/<id>/`, `checkpoints/`, `locks/`, `backups/`, `install-manifest.json`.
+
+Projects in the legacy layout keep both parts in the workspace `.bootstrap/` until `kelvyron security relocate` moves the protected part out.

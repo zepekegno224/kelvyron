@@ -263,7 +263,7 @@ Serve the local HTTP API and the built web UI (127.0.0.1 only by default)
 
 - Usage: `kelvyron serve [--no-project] [--port N] [--host LOOPBACK_ADDR] [--origin URL[,URL]] [--no-autopilot]`
 - Security class: READ_ONLY
-- Reads use a bearer token (written to KELVYRON_HOME/api/token, mode 0600, new at each start, never printed) or a signed-in web session. Writes (approval decisions, mission start, follow-up, cancel) need a human web session signed in with a passkey (or the opt-in TOTP fallback) plus a CSRF token, and each approval decision needs its own passkey confirmation; the bearer token never writes. Allowed browser origins default to http://localhost:PORT and http://localhost:5173 (security.web.origins or --origin to change). Only loopback addresses are accepted: there is no remote mode. The web UI shows every project registered on this machine ("kelvyron init" registers one), each at its own address (/p/PROJECT_ID/). Started in a project folder, the server also serves that project by default; with --no-project it has no project of its own (start it from any folder, for example as the user service), and every project is equal. The autopilot of every project runs while the server runs (unless --no-autopilot).
+- Reads use a bearer token (written to KELVYRON_HOME/api/token, mode 0600, new at each start, never printed) or a signed-in web session. Writes (approval decisions, missions and task runs, objectives and the autopilot of a run, answers to agent questions, provider keys and settings) need a human web session signed in with a passkey (or the opt-in TOTP fallback) plus a CSRF token; the bearer token never writes. Each approval decision and each provider change is confirmed with a passkey, except that in the in-process approver mode a SENSITIVE decision made within the decision window (security.web.decisionWindowMinutes after a passkey sign-in or decision) needs no new prompt. Allowed browser origins default to http://localhost:PORT and http://localhost:5173 (security.web.origins or --origin to change). Only loopback addresses are accepted: there is no remote mode. The web UI shows every project registered on this machine ("kelvyron init" registers one), each at its own address (/p/PROJECT_ID/). Started in a project folder, the server also serves that project by default; with --no-project it has no project of its own (start it from any folder, for example as the user service), and every project is equal. The autopilot of every project runs while the server runs (unless --no-autopilot).
 
 ## Governance
 
@@ -664,7 +664,7 @@ Inspect, preview or apply a non-destructive installation of integrations
 
 ### kelvyron update
 
-Detect version and preview or apply the migration of a v2 installation to the current format (explicit approval required to apply)
+Detect version and preview or apply the migration of a pre-release installation (configVersion "2.0" or the Markdown orchestrator layout) to the current format (explicit approval required to apply)
 
 - Usage: `kelvyron update [--apply] [--rollback BACKUP_ID]`
 - Security class: SENSITIVE
@@ -692,7 +692,7 @@ List passkeys, revoke one, or seal the passkey store (revoke and seal: human, in
 
 - Usage: `kelvyron web credentials list | kelvyron web credentials revoke CREDENTIAL_ID | kelvyron web credentials seal`
 - Security class: SENSITIVE
-- Revoking a passkey also ends every web session. In daemon mode the approval daemon holds the passkeys and checks the passphrase itself. In-process mode: the passkey store is sealed with a key derived from the approver passphrase; "seal" re-seals it after you reviewed the listed passkeys (a store from before cycle 2.16, or one that fails its seal check).
+- Revoking a passkey also ends every web session. In daemon mode the approval daemon holds the passkeys and checks the passphrase itself. In-process mode: the passkey store is sealed with a key derived from the approver passphrase; "seal" re-seals it after you reviewed the listed passkeys (a store created by an older version, or one that fails its seal check).
 
 ### kelvyron web totp
 
@@ -700,7 +700,7 @@ Enable or disable the TOTP sign-in fallback (human, interactive terminal, approv
 
 - Usage: `kelvyron web totp enable | kelvyron web totp disable`
 - Security class: SENSITIVE
-- Opt-in. TOTP sign-in also asks for the approver passphrase. A TOTP session can read and start or message missions, but every approval decision still needs a passkey confirmation. The secret is shown once on this terminal and kept in KELVYRON_HOME/web (0600).
+- Opt-in. TOTP sign-in also asks for the approver passphrase. A TOTP session can read and start or message missions, but approval decisions and provider changes still need a passkey confirmation (in the in-process approver mode a SENSITIVE decision within the decision window opened by a passkey needs no new prompt). The secret is shown once on this terminal and kept in KELVYRON_HOME/web (0600).
 
 ### kelvyron web sessions
 

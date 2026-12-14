@@ -1,6 +1,6 @@
-# Frontend API contract (proposed)
+# Frontend API contract
 
-Status: IMPLEMENTED. `kelvyron serve` (`runtime/api/server.mjs`, node:http, no dependencies) serves every read endpoint below and, since cycle 2.15, a small write side (`runtime/api/web-layer.mjs`): web sign-in (passkeys, optional TOTP), approval decisions confirmed by a passkey per decision, mission start, follow-up and cancel, provider keys and settings confirmed by a passkey per change, the usage report (`GET /usage`) and the authenticated SSE stream. The bearer token stays read-only. Security design: docs/security.md, "Web authentication and decisions". Tests: `tests/integration/api-server.test.mjs`, `api-pagination.test.mjs`, `api-tasks.test.mjs`, `web-auth.test.mjs`, `web-daemon.test.mjs`, `web-events.test.mjs`, `web-missions.test.mjs`, `web-providers-usage.test.mjs`, `tests/unit/webauthn.test.mjs`, `tests/unit/provider-secrets.test.mjs`.
+Status: implemented. `kelvyron serve` (`runtime/api/server.mjs`, node:http, no dependencies) serves every read endpoint below and a write side (`runtime/api/web-layer.mjs`): web sign-in (passkeys, optional TOTP), approval decisions confirmed by a passkey, missions and task runs (start, follow-up, cancel), answers to agent questions, objectives and the autopilot of a run, provider keys and settings confirmed by a passkey per change, the usage report (`GET /usage`) and the authenticated SSE stream. The bearer token stays read-only. Security design: docs/security.md, "Web authentication and decisions". Tests: the `api-*` and `web-*` files of `tests/integration/` (with `multi-project`, `agent-questions`, `task-executions` and `autopilot`), plus `tests/unit/webauthn.test.mjs` and `tests/unit/provider-secrets.test.mjs`.
 
 ## Implementation status
 
@@ -9,21 +9,21 @@ Status: IMPLEMENTED. `kelvyron serve` (`runtime/api/server.mjs`, node:http, no d
 | GET /health (no auth, returns only `{"status":"ok"}`) | Implemented (addition to the contract) |
 | All read endpoints listed below | Implemented |
 | GET /session | Implemented: a signed-in human session (`kind: "human"`, `method`, `canDecide`, expiries, `csrfToken`), else the bearer token context (`principal: "local-token"`, `kind: "token"`, `canDecide: false`) |
-| Web sign-in (`/auth/*`) | Implemented (cycle 2.15): passkeys (WebAuthn, user verification required), first passkey enrolled with a one-time CLI code plus the approver passphrase, opt-in TOTP plus passphrase |
-| POST /approvals/{id}/decision | Implemented (cycle 2.15): human session plus a passkey assertion over the exact decision (`/decision/options` first). The bearer token gets 401 `SESSION_REQUIRED`. `capabilities.approvalDecisions` is false when `security.web.decisions` is false (403 `DECISIONS_DISABLED`), and, since cycle 2.16, in the in-process approver mode unless `security.web.allowInProcessDecisions` is true (403 `APPROVER_DAEMON_REQUIRED`, `capabilities.approverDaemonRequired: true`) |
-| POST /tasks/{id}/run, /missions/{id}/messages, /missions/{id}/cancel, GET /missions/{id} | Implemented (cycle 2.15), human session only for the POSTs. Since cycle 2.17 `run` also starts AI and gate tasks and answers 409 `NOT_STARTABLE` with a structured reason |
-| Task runs of the AI executor: GET /executions, GET /executions/{id}, POST /executions/{id}/cancel, `startability`, `executionPlan` and `executions` in GET /tasks/{id}, SSE `execution.*` | Implemented (cycle 2.17). `capabilities.taskRuns`, `capabilities.executionCancel` |
-| GET /events (SSE) | Implemented (cycle 2.15): bearer or session, bounded, redacted |
-| GET /usage | Implemented (cycle 2.15): tokens and money per day, provider, project, task, mission or model, with budgets and alerts. `capabilities.usage`. `scope=all` adds up every project the server knows |
-| GET /providers/settings, POST /providers/config[/options] | Implemented (cycle 2.15): provider key state (never a key) and editable settings; changes need a human session plus a passkey per change. `capabilities.providerConfig`; key changes are refused with 403 `APPROVER_DAEMON_REQUIRED` in the in-process mode without the opt-in (cycle 2.16) |
-| Answering a question asked by an agent | Implemented: an agent that cannot go on without a person's decision stops and asks (`question` in its result block); the task waits, BLOCKED, and `POST /tasks/{id}/answer` resumes the same agent session with the answer. `capabilities.agentQuestions` is true. A running agent is not interrupted to ask |
+| Web sign-in (`/auth/*`) | Implemented: passkeys (WebAuthn, user verification required), first passkey enrolled with a one-time CLI code plus the approver passphrase, opt-in TOTP plus passphrase |
+| POST /approvals/{id}/decision | Implemented: human session plus a passkey assertion over the exact decision (`/decision/options` first). The bearer token gets 401 `SESSION_REQUIRED`. `capabilities.approvalDecisions` is false when `security.web.decisions` is false (403 `DECISIONS_DISABLED`), and in the in-process approver mode unless `security.web.allowInProcessDecisions` is true (403 `APPROVER_DAEMON_REQUIRED`, `capabilities.approverDaemonRequired: true`) |
+| POST /tasks/{id}/run, /missions/{id}/messages, /missions/{id}/cancel, GET /missions/{id} | Implemented, human session only for the POSTs. `run` also starts AI and gate tasks and answers 409 `NOT_STARTABLE` with a structured reason |
+| Task runs of the AI executor: GET /executions, GET /executions/{id}, POST /executions/{id}/cancel, `startability`, `executionPlan` and `executions` in GET /tasks/{id}, SSE `execution.*` | Implemented. `capabilities.taskRuns`, `capabilities.executionCancel` |
+| GET /events (SSE) | Implemented: bearer or session, bounded, redacted |
+| GET /usage | Implemented: tokens and money per day, provider, project, task, mission or model, with budgets and alerts. `capabilities.usage`. `scope=all` adds up every project the server knows |
+| GET /providers/settings, POST /providers/config[/options] | Implemented: provider key state (never a key) and editable settings; changes need a human session plus a passkey per change. `capabilities.providerConfig`; key changes are refused with 403 `APPROVER_DAEMON_REQUIRED` in the in-process mode without the opt-in |
+| Answering a question asked by an agent | Implemented: an agent that cannot go on without a person's decision stops and asks (`question` in its result block); the task waits, BLOCKED, and `POST /tasks/{id}/answer` resumes the same agent session with the answer. `capabilities.agentQuestions` is true. A running agent cannot be interrupted or sent a message while it runs: it stops and asks |
 | Built web UI | Served by `kelvyron serve` from `frontend/dist` when it exists (strict CSP header, SPA fallback, no token in the browser) |
 
 ### Security measures of the implemented server
 
 - Binds to a loopback address only (127.0.0.1 by default). There is no remote mode: non-loopback addresses are always refused. Refused inside an agent session.
 - Bearer token: 32 random bytes generated at each start, written to `$KELVYRON_HOME/api/token` (0600, directory 0700, refused if the directory is a link or owned by another user), never printed or logged, removed on shutdown. Compared in constant time (SHA-256 of both sides, then `timingSafeEqual`). Every read endpoint except `/health` and `/auth/status` requires it or a signed-in web session (401 otherwise); it never authorizes a write.
-- In live mode the Vite dev proxy adds the header from `KELVYRON_API_TOKEN` server side, so the browser never sees the token (same goal as the HttpOnly cookie of the original proposal).
+- In live mode the Vite dev proxy adds the header from `KELVYRON_API_TOKEN` server side, so the browser never sees the token.
 - DNS rebinding: the `Host` header must be `localhost`, `127.0.0.1` or `[::1]` (any port), otherwise 421. A browser `Origin`, when present, must be loopback too (403). No CORS headers are ever sent.
 - Read endpoints: GET and HEAD only (405 with `Allow`); request bodies refused (413). Write endpoints: see "Command endpoints" (POST, JSON body at most 16 KiB); headers capped at 8 KiB; request timeout 10 s, header timeout 3 s, idle sockets closed after 5 s; 4 requests processed at once (503 beyond). Connections: only a client that has presented the token keeps a connection alive (every unauthenticated response carries `Connection: close`); past 64 open connections the oldest one without the token is evicted (hard cap 256).
 - Headers: `Content-Type: application/json`, `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`, `Referrer-Policy: no-referrer`, CORP and COOP same-origin.
@@ -44,11 +44,11 @@ Typed source of truth on the frontend side: `frontend/src/types/domain.ts`, `fro
 
 ## Authentication model
 
-Two principals (cycle 2.15):
+Two principals:
 
 - **Bearer token** (read-only, programmatic and dev proxy): `Authorization: Bearer` with the token from `$KELVYRON_HOME/api/token`. Authorizes every GET, never a write.
-- **Human web session**: created by a passkey sign-in (or the opt-in TOTP fallback). Cookie `bootstrap_session` (`__Host-bootstrap_session` with `security.web.secureCookies` behind HTTPS): 256 random bits, only its SHA-256 kept server side, `HttpOnly`, `SameSite=Strict`, `Path=/`, idle timeout 15 minutes, absolute lifetime 8 hours, a new id at every sign-in (no fixation), at most 8 sessions, ended by sign-out, by `kelvyron web sessions revoke`, by revoking a passkey or disabling TOTP, and when the server stops. Two copies of the cookie in one request count as none.
-- **CSRF**: the session view carries `csrfToken` (HMAC of the session id under a per-process key); it is also set as the readable cookie `bootstrap_csrf`. Every session POST must send `X-CSRF-Token` equal to both. Plus an exact `Origin` from the allowed list (default `http://localhost:PORT` and `http://localhost:5173`; `security.web.origins` or `serve --origin`), `Sec-Fetch-Site: same-origin` when the browser sends it, the `X-Bootstrap-Intent` header (`auth`, `approval-decision` or `mission`) and `Content-Type: application/json`.
+- **Human web session**: created by a passkey sign-in (or the opt-in TOTP fallback). Cookie `bootstrap_session` (`__Host-bootstrap_session` with `security.web.secureCookies` behind HTTPS): 256 random bits, only its SHA-256 kept server side, `HttpOnly`, `SameSite=Strict`, `Path=/`, idle timeout 15 minutes, absolute lifetime 8 hours, a new id at every sign-in (no fixation), at most 8 sessions, ended by sign-out, by `kelvyron web sessions revoke`, by revoking a passkey or disabling TOTP. Sessions survive a restart of the server: only the SHA-256 of each session id is kept in `<KELVYRON_HOME>/web/sessions.json` (0600, with an HMAC under `<KELVYRON_HOME>/keys/web-session.key`; a file that fails the check is ignored and every session ends). Two copies of the cookie in one request count as none.
+- **CSRF**: the session view carries `csrfToken` (HMAC of the session id under a key derived from the persistent web session key, so it stays valid across a restart); it is also set as the readable cookie `bootstrap_csrf`. Every session POST must send `X-CSRF-Token` equal to both. Plus an exact `Origin` from the allowed list (default `http://localhost:PORT` and `http://localhost:5173`; `security.web.origins` or `serve --origin`), `Sec-Fetch-Site: same-origin` when the browser sends it, the `X-Bootstrap-Intent` header (`auth`, `approval-decision`, `mission` or `provider-config`) and `Content-Type: application/json`.
 - `401` means missing or expired session (`SESSION_REQUIRED`) or a refused sign-in or step-up; `403` a refused origin, intent, CSRF token or policy; `429` the sign-in limiter (5 failures in 15 minutes lock sign-in for 15 minutes; 20 attempts per minute), with `Retry-After`.
 - Agent sessions cannot obtain a web session: `kelvyron web enroll` refuses agent sessions and non-interactive terminals, enrollment also needs the approver passphrase, and mission sandboxes have no network route to the serve port (separate network namespace).
 
@@ -62,12 +62,12 @@ A server started with `kelvyron serve --no-project` has no project of its own. W
 
 ## Read endpoints
 
-List endpoints (`/projects`, `/tasks`, `/workflow-runs`, `/agents`, `/approvals`, `/activity`, `/audit`, `/knowledge`, `/tasks/{id}/history`) return the page envelope described in "Pagination". `/providers` (a small fixed set) still returns a bare array. The frontend mapper also accepts a bare array or `{ "items": [...] }` from an older server and treats it as one complete page.
+List endpoints (`/projects`, `/tasks`, `/workflow-runs`, `/agents`, `/approvals`, `/missions`, `/deliverables`, `/executions`, `/activity`, `/audit`, `/knowledge`, `/tasks/{id}/history`) return the page envelope described in "Pagination". `/providers` (a small fixed set) still returns a bare array. The frontend mapper also accepts a bare array or `{ "items": [...] }` from an older server and treats it as one complete page.
 
 | Method and path | Returns | Source in runtime |
 | --- | --- | --- |
 | GET /runtime/status | RuntimeStatus | runtime.mjs, config, storage status |
-| GET /session | Session | web session store (new) |
+| GET /session | Session | web session store |
 | GET /projects | Project[] | state manager, discovery classifier |
 | GET /agents | Agent[] | runtime/agents registry plus task assignments |
 | GET /tasks | Task[] | task engine (task.schema.json plus `projectId`) |
@@ -90,11 +90,11 @@ List endpoints (`/projects`, `/tasks`, `/workflow-runs`, `/agents`, `/approvals`
 | GET /deliverables | DeliverableRecord[] (paged) | deliverable store, versions grouped by slug |
 | GET /deliverables/{id} | DeliverableRecord | deliverable store |
 | GET /deliverables/{id}/versions/{n}/content | DeliverableContent | rendered Markdown of one version in the workspace store |
-| GET /missions/{id} | MissionDetail | mission records (cycle 2.15) |
-| GET /usage | UsageReport | usage ledger of the ResourceManager (cycle 2.15), see "Usage" |
-| GET /providers/settings | ProviderSettings | provider registry, last provider check, provider key store (state only), global config (cycle 2.15) |
-| GET /executions | TaskExecution[] (paged, `?status=RUNNING,...`) | execution records of the AI executor (cycle 2.17), newest first |
-| GET /executions/{id} | TaskExecution | execution record (cycle 2.17); ids match `exe-[A-Za-z0-9-]{1,80}` (400 otherwise, 404 when unknown) |
+| GET /missions/{id} | MissionDetail | mission records |
+| GET /usage | UsageReport | usage ledger of the ResourceManager, see "Usage" |
+| GET /providers/settings | ProviderSettings | provider registry, last provider check, provider key store (state only), global config |
+| GET /executions | TaskExecution[] (paged, `?status=RUNNING,...`) | execution records of the AI executor, newest first |
+| GET /executions/{id} | TaskExecution | execution record; ids match `exe-[A-Za-z0-9-]{1,80}` (400 otherwise, 404 when unknown) |
 
 ## Pagination
 
@@ -106,19 +106,20 @@ Every list endpoint answers:
 
 - `limit`: optional query parameter, an integer from 1 to 500 (digits only), default 100. Anything else answers 400 `VALIDATION`.
 - `cursor`: optional, the `nextCursor` of the previous page. `nextCursor` is null on the last page.
-- `status`: optional, on `/tasks`, `/approvals` and `/knowledge` only, a comma separated list of allowlisted statuses (task statuses, `PENDING, APPROVED, REJECTED, REVOKED, CONSUMED, EXPIRED`, or `VERIFIED, UNVERIFIED, DEPRECATED`).
+- `status`: optional, on `/tasks`, `/approvals`, `/executions` and `/knowledge` only, a comma separated list of allowlisted statuses (task statuses, `PENDING, APPROVED, REJECTED, REVOKED, CONSUMED, EXPIRED`, `RUNNING, SUCCEEDED, FAILED, CANCELLED, BLOCKED, INTERRUPTED`, or `VERIFIED, UNVERIFIED, DEPRECATED`).
 - `run`: optional, on `/activity` and `/audit` only, a workflow run id (letters, digits, `.`, `_`, `:`, `-`, at most 128 characters). The page then holds only the events whose subject (`id`, `taskId`, `runId`, `missionId` or `approvalId`) is that run or one of its tasks, and `total` counts them. The run id is bound into the cursor like a status filter, so a cursor from another run or from the unscoped list answers 400. An unknown run answers an empty page; a malformed one answers 400 `VALIDATION`. The run page and the Control center run sheet use it for their "Execution events" list.
 - `type` and `actor`: optional, on `/audit` only. `type` (`[a-z][a-z0-9._-]{0,79}`) keeps that type and its sub-types (`task` keeps `task.*`); `actor` (`[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}`) keeps one actor. `kind`: optional, on `/knowledge` only (`[a-z][a-z-]{0,40}`, for example `strategic-decision`). Like `run`, each is bound into the cursor.
 - Unknown or repeated query parameters answer 400 `VALIDATION`. Error messages are fixed strings: the request is never echoed. Authentication, Host and Origin checks run before validation.
-- `total`: number of items matching the query across all pages. `statusCounts` (tasks, approvals and knowledge): count per status over the unfiltered list, so filter chips can show complete counts.
+- `total`: number of items matching the query across all pages. `statusCounts` (tasks, approvals, executions and knowledge): count per status over the unfiltered list, so filter chips can show complete counts.
 - `truncated`: false unless a hard cap made some items unreachable. Only `/activity` and `/audit` have one: they page over the newest 50000 audit entries and says `truncated: true` beyond, instead of dropping entries silently. The former silent caps (2000 items, 300 events) are gone.
 
 Sort orders (total and deterministic, the id breaks ties):
 
 | Endpoint | Order |
 | --- | --- |
-| /tasks | newest created first (`createdAt` desc, then `id` desc) |
-| /workflow-runs | newest started first (`startedAt` desc, then `id` desc) |
+| /tasks, /missions | newest created first (`createdAt` desc, then `id` desc) |
+| /workflow-runs, /executions | newest started first (`startedAt` desc, then `id` desc) |
+| /deliverables | most recently updated first (newest version), then `id` desc |
 | /agents, /projects | `id` ascending |
 | /approvals | `PENDING` first, then newest requested first (`requestedAt` desc, then `id` desc) |
 | /activity, /tasks/{id}/history | newest first (`at` desc, then `id` desc) |
@@ -131,7 +132,7 @@ Items are redacted as before; the `page` block is built by the server and is not
 
 ## Attention summary
 
-`GET /attention` is what the Brief, the header bell, the sidebar badge and the Approvals "Pending" section use, so paging can never hide a pending approval or a failed check:
+`GET /attention` is what Home, the header bell, the sidebar badge and the Approvals "Pending" section use, so paging can never hide a pending approval or a failed check:
 
 ```
 { "pendingApprovals": Approval[], "pendingTotal": number, "failedChecks": SecurityCapability[], "failedTotal": number,
@@ -173,19 +174,19 @@ PolicySet = { unknownClass: "SENSITIVE", neverPreauthorizable: ["DESTRUCTIVE"],
 
 All read-only, behind the bearer token, with the same Host, Origin, Connection, limits and error format as every other endpoint. Ids are validated after one URL decoding and are never echoed (400 `VALIDATION`); unknown ids answer 404 `NOT_FOUND`. Dot segments (`..`, `%2e%2e`) are resolved by URL parsing before routing and never reach an id. Endpoints without paging refuse any query parameter (400). Every body is redacted like the CLI output, and text written by agents or read from the workspace is terminal-safe (control, format and invisible characters become `?`).
 
-- `GET /workflows/{id}/definition` (id `[a-z][a-z0-9-]{0,79}`): `{ id, name, version, description, source, stages: [{ key, title, kind: "SEQUENTIAL"|"PARALLEL", dependsOn, gate, roles, expectedOutputs, purpose }], stagesTotal, truncated }`. At most 500 stages. `source` is a relative label (`builtin/<file>`, `company/workflows/<file>` or `.kelvyron/workflows/<file>`), never an absolute path. `roles` is the step's agent, `expectedOutputs` its outputs plus its deliverable name, `purpose` its description.
+- `GET /workflows/{id}/definition` (id `[a-z][a-z0-9-]{0,79}`): `{ id, name, version, description, source, stages: [{ key, title, kind: "SEQUENTIAL"|"PARALLEL", dependsOn, gate, roles, expectedOutputs, purpose }], stagesTotal, truncated }`. At most 500 stages. `source` is a relative label (`builtin/<file>`, `company/workflows/<file>`, or `<workspace folder>/workflows/<file>` where the workspace folder is `.kelvyron` or, for a project registered before the rename, `.bootstrap`), never an absolute path. `roles` is the step's agent, `expectedOutputs` its outputs plus its deliverable name, `purpose` its description.
 - `GET /missions`: paged (`limit`, `cursor`, no `status`), newest created first. Items `{ id, taskId, title, status, kind, provider, agentRole, readOnly, isolation, reason, errorClass, events, createdAt, startedAt, updatedAt }`. Objectives, context, working directory, process ids and results are never returned.
 - `GET /missions/{id}/log` (id `msn-[A-Za-z0-9-]{1,80}`, query `limit` 1 to 2000, default 500, and `cursor`): `{ missionId, lines: [{ seq, at, stream: "stdout"|"system", level, text }], nextCursor, truncated }`. Lines come from the mission's normalized event log (written redacted by the provider adapters, read without following links): agent messages are `stdout`, tool, session and result events are `system` one-line summaries (tool inputs are not returned). The newest `limit` lines are returned, oldest first; `nextCursor` (an opaque signed cursor bound to the mission) pages towards older lines. `seq` is the byte offset of the line in the log, stable while the log grows. One request reads at most 256 KiB of the log; a line longer than that is skipped and `truncated` is true. Each text is at most 2000 characters. A mission without output answers `lines: []`.
 - `GET /deliverables`: paged (`limit`, `cursor`, no `status`), most recently updated first, one item per deliverable.
 - `GET /deliverables/{id}` (id `dlv-[A-Za-z0-9-]{1,80}`): `{ id, name, kind: null, status, latestVersion, taskId, taskTitle, workflowRunId, stageKey, projectId, producedBy, missionId, createdAt, updatedAt, versions: [{ version, status, createdAt, producedBy, missionId, summary: null, contentType: "text/markdown", sizeBytes: null, sha256 }], versionsTotal }`. Versions newest first, at most 100.
 - `GET /deliverables/{id}/versions/{n}/content` (n `[1-9][0-9]{0,5}`): `{ deliverableId, version, contentType: "text/markdown", text, truncated, sizeBytes }`. At most 512 KiB is returned (`truncated: true` beyond, cut on a character boundary). Content with a NUL byte answers 415 `UNSUPPORTED_MEDIA_TYPE`. A missing file answers 404; a file or store that is a link, or a store outside the project, answers 500 `INTEGRITY` without content.
 
-Deliverables model: the runtime stores one record per version (`DeliverableStore`, collection `deliverables`). A deliverable is the group of versions sharing a slug. Its `id` is the id of its first version; every version id of the group is accepted by `GET /deliverables/{id}` and the content endpoint (task detail lists version ids). `stageKey` is the workflow step that created the task, `missionId` comes from the version's recorded evidence when present (else null), `sha256` is the store's hash of the canonical JSON content (not of the Markdown view). Content is the rendered Markdown view `<root>/.kelvyron/deliverables/<slug>/v<n>.md`: the path is rebuilt from the stored slug (`[a-z0-9-]`, checked) and the version number, must match the stored file name, is confined to the workspace store (no link in any component, store resolved inside the project) and is opened with `O_NOFOLLOW`. The API never writes deliverables.
+Deliverables model: the runtime stores one record per version (`DeliverableStore`, collection `deliverables`). A deliverable is the group of versions sharing a slug. Its `id` is the id of its first version; every version id of the group is accepted by `GET /deliverables/{id}` and the content endpoint (task detail lists version ids). `stageKey` is the workflow step that created the task, `missionId` comes from the version's recorded evidence when present (else null), `sha256` is the store's hash of the canonical JSON content (not of the Markdown view). Content is the rendered Markdown view `<root>/<workspace folder>/deliverables/<slug>/v<n>.md` (`.kelvyron/`, or `.bootstrap/` for a project registered before the rename): the path is rebuilt from the stored slug (`[a-z0-9-]`, checked) and the version number, must match the stored file name, is confined to the workspace store (no link in any component, store resolved inside the project) and is opened with `O_NOFOLLOW`. The API never writes deliverables.
 
 ## Task detail, history and graph
 
 - `GET /tasks/{id}`: `{ task, dependsOn, upstream, upstreamTruncated, blocks, downstream, downstreamTruncated, approvals, missions, missionsTotal, deliverables, comments, commentsTotal, acceptanceCriteriaStatus, intervention, notTracked }`. `task` is the Task read model plus `validation { status, requirements }`, `maxRetries`, `gate`, `deliverable`, `files` (at most 50), `completedAt`, `blockedReason`. `dependsOn` and `blocks` are direct links; `upstream` and `downstream` are transitive (with `depth`, at most 200 each). A dependency id that names no task is returned with `missing: true`. `approvals` are those bound to the task (`context.taskId`), `missions` the 20 latest (status, provider, kind, failure reason), `deliverables` the deliverable records (name, version, status, producer; never their content). `comments` are the task's comments and decisions `{ id, kind: "comment"|"decision", text, by, at }`, oldest first, at most the 200 newest (`commentsTotal` gives the full count). Comment text is untrusted plain text: it is cleaned of control characters, capped at 2000 characters and redacted when it is written, and clients must render it as text, never as HTML. A decision records what was decided; it is not an approval and grants nothing. `acceptanceCriteriaStatus` has one entry per acceptance criterion `{ index, criterion, status: "PENDING"|"MET"|"NOT_MET", by, at, note }` (0-based `index`; a status recorded for a criterion whose text later changed no longer applies, so it reads `PENDING`). This status is informational and never changes `validation`. `intervention` is `null` unless the task is `BLOCKED` waiting for an approval request; then it is `{ kind: "approval", approvalId, found, status, action, target }` (`found: false` when the id names no stored request). `notTracked` is kept for compatibility and is now an empty list. Task inputs and results are never returned. Annotations are written only through the CLI (`kelvyron task due`, `kelvyron task comment`, `kelvyron task criterion`), never over HTTP.
-- Since cycle 2.17 the task detail also has `startability`, `executionPlan`, `executions` and `executionsTotal`:
+- The task detail also has `startability`, `executionPlan`, `executions` and `executionsTotal`:
   - `startability` `{ taskId, status, executor, canStart, code, reason, action: "start"|"retry", blockingTasks: [{ id, title, status, missing }], approvalId, executionId, missionId, command }` says whether the web UI can start the task now and, when not, exactly why. Codes that can start: `READY`, `RETRY` (a FAILED task within its retry budget; starting returns it to READY first), `PROVIDER_UNAVAILABLE` (the last attempt found no provider; starting checks again), `APPROVAL_DECIDED` (the awaited approval was decided). Codes that cannot: `RUNNING` (with `executionId` or `missionId`), `DEPENDENCIES` (with `blockingTasks`), `APPROVAL_PENDING` (with `approvalId` and `command`), `BLOCKED` (another recorded reason), `REVIEW`, `FINISHED`, `DRAFT`, `RETRIES_EXHAUSTED`, `AGENT_FIRST`, `AGENT_SCOPE`, `QUESTION` (an agent asked a question: answer it, the task is not started again; with `missionId` and `command`), `CLI_ONLY` (discovery, validation, consolidation and other executors that run commands on this machine are started from the CLI). Computed from stored state only; no provider is probed.
   - `question` `{ text, missionId, askedAt, open, answer, answeredAt, answeredBy }` or null: the last question an agent asked about the task (untrusted agent text, cleaned and redacted when stored, at most 2000 characters) and, once answered, the answer. `open` is true while the task waits for it.
   - `executionPlan` `{ executor: "ai"|"agent"|"blocked", provider, mode, reason, keyedProviders, localProviders }`: who would execute an AI-type task under `providers.ai.useAgentsForAnalysis`, as a hint (configuration only: the agent CLIs are not run by a read). `null` for other executors.
@@ -200,13 +201,14 @@ Deliverables model: the runtime stores one record per version (`DeliverableStore
 ```ts
 RuntimeStatus { version; available: boolean; storage: 'sqlite'|'file'|'unknown';
   interactionModel: 'CLI_FIRST'|'AGENT_FIRST'|null;
-  capabilities: { events: boolean; approvalDecisions: boolean; missions: boolean; webAuth: boolean; agentQuestions: boolean; usage: boolean; providerConfig: boolean; approverDaemonRequired: boolean };
+  capabilities: { events: boolean; approvalDecisions: boolean; missions: boolean; webAuth: boolean; agentQuestions: boolean; usage: boolean;
+    providerConfig: boolean; taskRuns: boolean; executionCancel: boolean; workflowRuns: boolean; approverDaemonRequired: boolean };
   warnings: string[]; checkedAt }
 Session { authenticated: boolean; principal: string|null; expiresAt: string|null;
   kind: 'human'|'token'; method: 'webauthn'|'totp'|'bearer'; canDecide: boolean;
   createdAt?; idleExpiresAt?; csrfToken? }   (human sessions only for the last three)
 WebAuthState { mode: 'in-process'|'daemon'; rpId; enrolled; credentials: number; enrollmentOpen; totp; passphraseConfigured; decisions; signedIn;
-               storeIntegrity: 'VALID'|'LOCKED'|'TAMPERED'|'UNSEALED'|'EMPTY'|'DAEMON'; storeLocked: boolean;   (cycle 2.16)
+               storeIntegrity: 'VALID'|'LOCKED'|'TAMPERED'|'UNSEALED'|'EMPTY'|'DAEMON'; storeLocked: boolean;
                approverDaemonRequired: boolean; readOnlyReason: string|null; installSteps: string[] }
 DecisionBinding { v: 1; kind: 'bootstrap.web.decision'; rpId; nonce; issuedAt; notAfter; decision: 'APPROVE'|'REJECT'|'REVOKE';
   approval: { id; action; target; environment; scope; class; context: { taskId?, missionId? }|null };
@@ -225,7 +227,7 @@ Task { id; title; objective; projectId; type; mode; status: TaskStatus; priority
 WorkflowRun { id; workflowId; name; projectId; status: 'PENDING'|'RUNNING'|'BLOCKED'|'COMPLETED'|'FAILED'|'CANCELLED';
   progress: 0..1; currentStage; stages: { key; title; kind: 'SEQUENTIAL'|'PARALLEL'; status: TaskStatus;
   taskIds; agents; dependsOn; gate? }[]; validation: { rule; status: Verification; detail? }[]; blockers; startedAt; updatedAt;
-  autonomy: { approvalId; status: 'ACTIVE'|'EXPIRED'|'REVOKED'|...; until; by; grantedAt } | null   (phase 8: the mandate, null when the person decides)
+  autonomy: { approvalId; status: 'ACTIVE'|'EXPIRED'|'REVOKED'|...; until; by; grantedAt } | null   (the mandate, null when the person decides)
   deliberation: { [gate]: { revisions; critiques; escalated; revisionPending; entries: { at; role: 'critic'|'author'|'person'|'system';
     agent; provider; verdict: 'agree'|'revise'|null; summary; issues[] }[] } } | null }
 Agent { id; name; domain; mission; status: 'ACTIVE'|'IDLE'|'INACTIVE'; requiredCapabilities; provider;
@@ -236,15 +238,15 @@ Provider { id; name; kind: 'ai'|'agent'; availability: 'AVAILABLE'|'UNAVAILABLE'
 Approval { id; status; action; class: 'READ_ONLY'|'LOCAL_WRITE'|'SENSITIVE'|'DESTRUCTIVE'|'EXTERNAL';
   target; environment; scope; requestedBy; requestedAt; expiresAt; taskId; context; auditRef; decidedBy;
   integrity: 'VALID'|'TAMPERED'|'UNKNOWN';  (signature check of the stored record; the UI warns on TAMPERED)
-  derivedFrom: approvalId|null; decidedByAgents: boolean }  (phase 8: granted from a person's approval or mandate; decided by the agents under it)
+  derivedFrom: approvalId|null; decidedByAgents: boolean }  (granted from a person's approval or mandate; decided by the agents under it)
 SecurityReport { capabilities: { id; name; area; status: 'PASS'|'FAIL'|'SKIP'|'UNKNOWN'; detail; verifiedAt }[];
   knownVulnerabilities: string[]; residualRisks: string[]; selfTestAt }
 ActivityEvent { id; type; category; severity: 'info'|'warning'|'error'|'critical'; securityCritical; message; subject; at }
 ```
 
-`auth` must be `AUTHENTICATED` only when the server actually verified it (for example a successful provider check), otherwise `UNKNOWN`. Security capability ids expected by the UI: `sandbox`, `egress-proxy`, `filesystem-isolation`, `env-allowlist`, `workspace-manifest`, `approval-broker`, `approval-identity`, `keyed-audit`, plus any provider specific checks.
+`auth` must be `AUTHENTICATED` only when the server actually verified it (for example a successful provider check), otherwise `UNKNOWN`. Security capability ids expected by the UI: `sandbox`, `egress-proxy`, `filesystem-isolation`, `env-allowlist`, `workspace-manifest`, `approval-broker`, `approval-identity`, `approval-signatures`, `keyed-audit`, `state-integrity`, `web-approval-channel` (SKIP when web decisions are off, need the approver daemon or have no passkey), plus any provider specific checks.
 
-## Sign-in endpoints (cycle 2.15)
+## Sign-in endpoints
 
 All POST bodies are JSON objects (at most 16 KiB); WebAuthn fields are base64url strings. Pre-session ceremonies need the browser checks (Origin, Sec-Fetch-Site, `X-Bootstrap-Intent: auth`) but no session.
 
@@ -254,14 +256,14 @@ All POST bodies are JSON objects (at most 16 KiB); WebAuthn fields are base64url
 | POST /auth/enroll/options | `{ code }` (from `kelvyron web enroll`) | `{ enrollId, publicKey }` (PublicKeyCredentialCreationOptions JSON: ES256, EdDSA, RS256; `attestation: "none"`; `userVerification: "required"`) |
 | POST /auth/enroll | `{ enrollId, code, passphrase, label, credential: { id, response: { clientDataJSON, attestationObject } } }` | `{ credential, session }`; the code is consumed only on success; 5 wrong codes burn it |
 | POST /auth/login/options | `{}` | `{ loginId, publicKey }` (request options: `allowCredentials`, `userVerification: "required"`) |
-| POST /auth/login | `{ loginId, credential: { id, response: { clientDataJSON, authenticatorData, signature } }, passphrase? }` | `{ session }` and new cookies. In-process mode with a LOCKED store (first sign-in since the server started, cycle 2.16): `passphrase` (the approver passphrase) is required, else 423 `PASSKEY_STORE_LOCKED`; a store that fails its seal gives 409 `INTEGRITY` |
+| POST /auth/login | `{ loginId, credential: { id, response: { clientDataJSON, authenticatorData, signature } }, passphrase? }` | `{ session }` and new cookies. In-process mode with a LOCKED store (first sign-in since the server started): `passphrase` (the approver passphrase) is required, else 423 `PASSKEY_STORE_LOCKED`; a store that fails its seal gives 409 `INTEGRITY` |
 | POST /auth/totp/login | `{ code, passphrase }` | `{ session }` (only when TOTP was enabled with `kelvyron web totp enable`) |
-| POST /auth/unlock (session, in-process mode) | `{ passphrase }` | `{ storeIntegrity: 'VALID' }`: unlocks the sealed passkey store for a session restored after a restart (cycle 2.16); 401 on a wrong passphrase (counts as a sign-in failure) |
+| POST /auth/unlock (session, in-process mode) | `{ passphrase }` | `{ storeIntegrity: 'VALID' }`: unlocks the sealed passkey store for a session restored after a restart; 401 on a wrong passphrase (counts as a sign-in failure) |
 | POST /auth/logout (session) | `{}` | `{ authenticated: false }`, cookies cleared |
 
 The server verifies: challenge (single use, 5 minutes), `type`, exact origin, no cross-origin or `topOrigin`, RP id hash, flags UP and UV, the signature (ES256 DER, Ed25519, RS256 2048 to 4096 bits) over `authenticatorData || SHA-256(clientDataJSON)`, a strictly increasing signature counter when either side is non-zero, and attestation format `none` with an empty statement at registration.
 
-## Command endpoints (cycle 2.15)
+## Command endpoints
 
 Session POSTs: human session cookie first (else 401 `SESSION_REQUIRED`, even with a valid bearer token), then CSRF, Origin, Sec-Fetch-Site, intent and content type.
 
@@ -281,10 +283,10 @@ Body: the same fields plus { "stepUpId", "assertion": { id, response: { clientDa
 404, 409 CONFLICT (already decided), 409 INTEGRITY (TAMPERED record), 409 BINDING_CHANGED, 422 VALIDATION
 ```
 
-Phase 7, decision window (in-process approver mode only): when a passkey assertion was made in this session less than `security.web.decisionWindowMinutes` ago (global config, default 15, 0 to 60, 0 turns it off; a sign-in with a passkey or a decision confirmed with one opens it) and the request is SENSITIVE, `/decision/options` answers `{ stepUpId, binding, windowed: true, windowExpiresAt }` without `publicKey`, and `/decision` is sent without `assertion`. DESTRUCTIVE and EXTERNAL requests always get `windowed: false` and a `publicKey`. A decision the window allowed does not extend it; logout or a restart closes it. 401 `WINDOW_CLOSED` when it closed between the two calls (nothing decided). The audit entry `web.decision` has `confirmedBy: "window"` or `"passkey"`. `GET /auth/status` gives `decisionWindowMinutes` (0 when off or in daemon mode) and `decisionWindowUntil` (this session, or null).
+Decision window (in-process approver mode only): when a passkey assertion was made in this session less than `security.web.decisionWindowMinutes` ago (global config, default 15, 0 to 60, 0 turns it off; a sign-in with a passkey or a decision confirmed with one opens it) and the request is SENSITIVE, `/decision/options` answers `{ stepUpId, binding, windowed: true, windowExpiresAt }` without `publicKey`, and `/decision` is sent without `assertion`. DESTRUCTIVE and EXTERNAL requests always get `windowed: false` and a `publicKey`. A decision the window allowed does not extend it; logout or a restart closes it. 401 `WINDOW_CLOSED` when it closed between the two calls (nothing decided). The audit entry `web.decision` has `confirmedBy: "window"` or `"passkey"`. `GET /auth/status` gives `decisionWindowMinutes` (0 when off or in daemon mode) and `decisionWindowUntil` (this session, or null).
 
 ```
-POST /approvals/batch/options                  X-Bootstrap-Intent: approval-decision      (phase 7, in-process mode only)
+POST /approvals/batch/options                  X-Bootstrap-Intent: approval-decision      (in-process mode only)
 Body: { "ids": [1..20 distinct approval ids], "reason", "expiresInMinutes", "maxUses" }   (APPROVE only)
 200: { stepUpId, binding: BatchDecisionBinding, windowed, publicKey? }
      BatchDecisionBinding = { v: 1, kind: "bootstrap.web.batch-decision", rpId, nonce, issuedAt, notAfter, decision: "APPROVE",
@@ -311,13 +313,13 @@ POST /missions/{id}/cancel          X-Bootstrap-Intent: mission   Body: {}
 GET  /missions/{id}                 (read: bearer or session)
 ```
 
-- `run` goes through `orchestrator.runTask` exactly like `kelvyron run`: an unapproved task answers `{ status: "APPROVAL_REQUIRED", approvalId }` (the approval request is created and the task blocked), an approved one starts in the background and answers 202 `{ status: "RUNNING", missionId }` once running (or the final outcome if it ends within 3 s). Since cycle 2.17 it starts tasks of the `agent`, `ai` and `gate` executors (an AI run answers with `executionId` and `executor`); other executors answer 409 `NOT_STARTABLE` with code `CLI_ONLY`. Before starting, the server computes `startability`: a task that cannot start answers 409 `{ error: { code: "NOT_STARTABLE", message }, startability }` (the message is the precise reason: dependencies with their titles and statuses, the pending approval, already running, retry budget used up...). A FAILED task within its retry budget is first returned to READY (audited `web.task.retry`). AGENT_FIRST answers 409 `AGENT_FIRST` for agent tasks. At most 2 web-started runs (missions and AI runs together) at once (429 `TOO_MANY_RUNS`).
+- `run` goes through `orchestrator.runTask` exactly like `kelvyron run`: an unapproved task answers `{ status: "APPROVAL_REQUIRED", approvalId }` (the approval request is created and the task blocked), an approved one starts in the background and answers 202 `{ status: "RUNNING", missionId }` once running (or the final outcome if it ends within 3 s). It starts tasks of the `agent`, `ai` and `gate` executors (an AI run answers with `executionId` and `executor`); other executors answer 409 `NOT_STARTABLE` with code `CLI_ONLY`. Before starting, the server computes `startability`: a task that cannot start answers 409 `{ error: { code: "NOT_STARTABLE", message }, startability }` (the message is the precise reason: dependencies with their titles and statuses, the pending approval, already running, retry budget used up...). A FAILED task within its retry budget is first returned to READY (audited `web.task.retry`). AGENT_FIRST answers 409 `AGENT_FIRST` for agent tasks. At most 2 web-started runs (missions and AI runs together) at once (429 `TOO_MANY_RUNS`).
 - `messages` continues a finished mission's agent session (`missions.continue`, same as `kelvyron mission continue`). The agent.execute check comes first: without a usable approval the request is created and the answer is `APPROVAL_REQUIRED` (no mission is created). The text is not copied into the audit (only its length).
 - `answer` answers the question an agent asked about a task (`orchestrator.answerQuestion`, same as `kelvyron task answer`). Only a task BLOCKED on an open question accepts it (else 409 `NOT_WAITING`). The agent.execute check comes first: without a usable approval the request is created and the answer is `APPROVAL_REQUIRED` (nothing else changes; the question stays open). With it, the answer is recorded on the task, the task is claimed again and the agent's session goes on in a new mission whose prompt carries the question and the answer; its result is validated like any run (it may ask again). Answers 202 `{ status: "RUNNING", missionId, parentMissionId }` once running. The audit records `web.task.answer`, `task.question` and `task.question.answered` with sizes, not the text.
 - `cancel` stops the agent process (SIGTERM to its process tree), as `kelvyron mission cancel`.
 - Audited as `web.mission.start`, `web.task.answer`, `web.task.start` (AI and gate tasks), `web.task.retry`, `web.mission.message`, `web.mission.cancel`.
 
-### Task runs (cycle 2.17)
+### Task runs
 
 ```
 POST /executions/{id}/cancel        X-Bootstrap-Intent: mission   Body: {}
@@ -340,7 +342,7 @@ POST /workflow-runs/{id}/stop       X-Bootstrap-Intent: mission   Body: {}
 409 NOT_STARTABLE (the run is finished), 409 AGENT_FIRST
 ```
 
-### Objectives from the web UI (phase 8)
+### Objectives from the web UI
 
 ```
 POST /objectives/options            X-Bootstrap-Intent: mission   (only when agentsDecide is true)
@@ -377,7 +379,7 @@ See docs/autopilot.md for the behavior. In short:
 
 A run of the `objective-delivery` workflow creates tasks once a person approved its task list (docs/objective-delivery.md). `GET /workflow-runs` items list them in `stages` after the steps of the definition, with keys `work:<key>`, their `dependsOn` (keys of other created stages) and their agents, then the `delivery-acceptance` gate. Every decision gate stage carries `gate` (its name); its approval has the target `gate:<runId>:<gate>`.
 
-The Objectives page (`/objectives/:runId`) reads these stages as four phases for an objective-delivery 2.0.0 run: Understand (`clarify`), Plan and tasks (`plan`, `breakdown`, `plan-and-tasks-approval`, `create-tasks`), Work (`work:*`) and Acceptance (`delivery-acceptance`). A 1.0.0 run (it has a `plan-approval` stage) reads as five: Understand, Plan (`plan`, `plan-approval`), Tasks (`breakdown`, `breakdown-approval`, `create-tasks`), Work and Acceptance. A run keeps the stages of the version it started with, even when the current definition no longer has them. What the AI wrote at each step is the latest deliverable of its task (`GET /tasks/{id}`, then `GET /deliverables/{id}/versions/{n}/content`).
+The Objectives page (`/objectives/:runId`) reads these stages as four phases of an objective-delivery run (workflow definition version 2.0.0): Understand (`clarify`), Plan and tasks (`plan`, `breakdown`, `plan-and-tasks-approval`, `create-tasks`), Work (`work:*`) and Acceptance (`delivery-acceptance`). A run keeps the stages of the definition version it started with. What the AI wrote at each step is the latest deliverable of its task (`GET /tasks/{id}`, then `GET /deliverables/{id}/versions/{n}/content`).
 
 ### Provider configuration
 
@@ -386,7 +388,7 @@ GET  /providers/settings                     (read: bearer or session)
 200: ProviderSettings {
   providers: [{ id; kind: 'ai'|'agent'|'research'; detected: boolean|null; authenticated: boolean|null; method; lastCheckAt;
                 key: { provider; variable; stored; last4: string|null; updatedAt; environmentSet; source: 'environment'|'store'|'none';
-                       protection: 'daemon'|'keyring'|'file'|null } | null }];   (protection: cycle 2.16)
+                       protection: 'daemon'|'keyring'|'file'|null } | null }];
   settings: [{ path; label; kind: 'order'|'choice'|'int'|'usd'|'model'|'loopbackUrl'; options; min; max; nullable; value }];
   writable: boolean; notWritableReason; storeError; note;
   storeWarning: string|null (keys kept unencrypted: no usable keyring); keyStorage: string (where keys are kept);
@@ -407,7 +409,7 @@ ProviderConfigBinding { v: 1; kind: 'bootstrap.web.provider-config'; rpId; nonce
 ```
 
 - A key is never returned by any endpoint: only `stored`, at most `last4` (keys of 20 characters or more) and `updatedAt`. The binding signed by the passkey holds the key's SHA-256, length and last 4, never the key. The key is sent once, in the confirmation, and must match the confirmed digest, length and ending (else 409 `BINDING_CHANGED`, nothing stored). Key charset: letters, digits and `. _ ~ + / = : -`.
-- Editable settings (closed list, written to `$KELVYRON_HOME/config.json`, never to the project config): `providers.ai.order`, `providers.agents.order`, `providers.agents.default`, `resources.maxConcurrency` (1 to 16), `resources.maxAgentSessions` (1 to 5), `resources.budgetUsd` (0 to 100000 or null), `providers.ai.ollama.baseUrl` (https, or http to loopback; no credentials, query or fragment), and per agent provider `providers.agents.<id>.model` and, for providers that report a cost, `providers.agents.<id>.maxBudgetUsd` (0.01 to 1000). Anything else (security settings, sandbox, approver mode, `bwrapPath`, commands, `apiKeyEnv`, remote base URLs) is 422.
+- Editable settings (closed list, written to `$KELVYRON_HOME/config.json`, never to the project config): `providers.ai.order`, `providers.agents.order`, `providers.agents.default`, `resources.maxConcurrency` (1 to 16), `resources.maxAgentSessions` (1 to 5), `resources.budgetUsd` (0 to 100000 or null), `providers.ai.useAgentsForAnalysis` (`auto`, `always` or `never`, docs/provider-reference.md), `providers.ai.ollama.baseUrl` (https, or http to loopback; no credentials, query or fragment), and per agent provider `providers.agents.<id>.model` and, for providers that report a cost, `providers.agents.<id>.maxBudgetUsd` (0.01 to 1000). Anything else (security settings, sandbox, approver mode, `bwrapPath`, commands, `apiKeyEnv`, remote base URLs) is 422.
 - Refusals: 401 `SESSION_REQUIRED`, 403 `CSRF_REFUSED`/`ORIGIN_REFUSED`/`INTENT_REQUIRED`, 409 `AGENT_FIRST` (AGENT_FIRST mode), 403 `AGENT_SESSION` (the server runs inside an agent session), 409 `NOT_ENROLLED`, 401 `STEP_UP_REQUIRED` (missing, expired, reused or foreign step-up), 401 `STEP_UP_REFUSED`, 409 `BINDING_CHANGED`, 422 `VALIDATION` (messages never echo a key), 413 over 16 KiB.
 - Audited without values: `web.provider.key.set`, `web.provider.key.removed` (provider, variable, passkey reference), `web.provider.settings` (paths, before and after values, which are not secrets), `web.step_up.failed`.
 
@@ -423,7 +425,7 @@ UsageTotals { calls; failures; usageReportedCalls; usageUnreportedCalls; inputTo
 ```
 
 - Defaults: the last 30 days, `groupBy=day`. Days are UTC and inclusive. At most 366 days; `from` after `to`, invalid dates, unknown or repeated parameters: 400 `VALIDATION` with a fixed message. At most 200 groups (`truncated`); at most 200000 ledger rows scanned.
-- Never invented: a total is null when no call in the group reported it. `reportedCostUsd` is what the provider reported (Claude Code's `total_cost_usd`; on a subscription the CLI calls it an estimate, not a charge); `estimatedCostUsd` is KELVYRON's estimate from reported tokens and configured pricing. Ledger rows recorded before cycle 2.15 carry no mission id, cache tokens or reported cost.
+- Never invented: a total is null when no call in the group reported it. `reportedCostUsd` is what the provider reported (Claude Code's `total_cost_usd`; on a subscription the CLI calls it an estimate, not a charge); `estimatedCostUsd` is KELVYRON's estimate from reported tokens and configured pricing. A ledger row without a mission id, cache tokens or a reported cost counts those as not reported.
 - Budgets: the project budget (`resources.budgetUsd`) against the all-time estimated cost (what the runtime enforces); per agent provider, the per-mission cap (`maxBudgetUsd`) against the highest reported mission cost in the range. An alert is raised at 80 % of a cap and when it is reached.
 - `scope=project` (the default): the project the request names (`groupBy=project` has one group). `scope=all`: every project the server knows (the registry, forgotten projects excluded), each row counted in the project that recorded it; `groupBy=project` has one group per project, labelled with its name; each project keeps its own budget (`subject` is the project name; a per-mission cap is listed as `<project>: <provider>` only where a mission used it in the range). A server without a project of its own answers `scope=all` without a project id; any other usage request needs one (400 `PROJECT_REQUIRED`).
 - Not passed through the generic `redact` (its field-name rule would mask every `*Tokens` number); task titles and ids are redacted value by value.
@@ -436,19 +438,16 @@ id: <id>
 data: { "id": string, "type": RuntimeEventType, "at": ISO date, "subject": string|null, "data": object }
 ```
 
-Event types: `execution.started`, `execution.progress`, `execution.finished` (cycle 2.17: a task run of the AI executor started, chose an executor or provider, started or ended an attempt, was asked to cancel, finished; `subject` is the task id and `data` carries `executionId`, `taskId`, `provider`, `model`, `attempt`, `maxAttempts`, `role`, `executor`, `mode`, `reason`, `durationMs`, `status`, `errorClass`, `approvalId`, `by`), `runtime.status.changed`, `agent.started`, `agent.completed`, `agent.failed`, `task.created`, `task.status.changed`, `workflow.started`, `workflow.progress.changed`, `workflow.completed`, `approval.requested`, `approval.resolved`, `security.alert.created`, `provider.status.changed`, `mission.output` (only on a stream opened with `?mission=ID`; `data` is a mission log line `{ missionId, seq, at, stream, level, text }`, resumable with `after` = the last `seq` read), and `projects.changed` (only on a stream opened with `?projects=all`, not combined with `mission`: another project of the registry recorded an event; `subject` and `data.project` are its id, and nothing else of that project is sent; at most one per project per second; the web UI refetches `GET /projects`).
+Event types: `execution.started`, `execution.progress`, `execution.finished` (a task run of the AI executor started, chose an executor or provider, started or ended an attempt, was asked to cancel, finished; `subject` is the task id and `data` carries `executionId`, `taskId`, `provider`, `model`, `attempt`, `maxAttempts`, `role`, `executor`, `mode`, `reason`, `durationMs`, `status`, `errorClass`, `approvalId`, `by`), `runtime.status.changed`, `agent.started`, `agent.completed`, `agent.failed`, `task.created`, `task.status.changed`, `workflow.started`, `workflow.progress.changed`, `workflow.completed`, `approval.requested`, `approval.resolved`, `security.alert.created`, `provider.status.changed`, `mission.output` (only on a stream opened with `?mission=ID`; `data` is a mission log line `{ missionId, seq, at, stream, level, text }`, resumable with `after` = the last `seq` read), and `projects.changed` (only on a stream opened with `?projects=all`, not combined with `mission`: another project of the registry recorded an event; `subject` and `data.project` are its id, and nothing else of that project is sent; at most one per project per second; the web UI refetches `GET /projects`).
 
 Source: the keyed audit log, tailed once a second by one shared poller (at most 256 KiB per tick) and mapped to the types above; `data` carries a fixed whitelist of fields, terminal-filtered and redacted. Limits: 8 concurrent streams (429), 30 minutes per stream (the client reconnects; `retry: 5000`), heartbeat comment every 15 s, events over 8 KiB dropped, a slow client (over 256 KiB buffered) is disconnected. No `Last-Event-ID` replay of audit events.
 
 The frontend opens the stream only when `capabilities.events` is true, ignores unknown types, reconnects with exponential backoff (capped at 30 s), and refetches read models on each event (not on `mission.output`). Event payloads are treated as untrusted text.
 
-## Missing backend contracts (to implement in the runtime, with authorization)
+## Design notes
 
-1. An HTTP server bound to localhost, serving the endpoints above. DONE for the read endpoints (`kelvyron serve`).
-2. A web session and authentication service (no secrets in the browser). DONE (cycle 2.15): passkeys, optional TOTP.
-3. A trusted web approval channel in the approval broker. DONE (cycle 2.15): `web-webauthn`, a passkey assertion per decision; in daemon mode the daemon verifies it.
-4. An event bus in the runtime core feeding the SSE stream. DONE in the API layer (cycle 2.15) by tailing the keyed audit log; the core still has no event emitter.
-5. Read model additions: `projectId` on tasks, per-run stage status, agent status and workload, provider availability and auth status, a structured security report. DONE in the API layer (derived at read time, nothing persisted). Isolation capabilities (`sandbox`, `egress-proxy`, `filesystem-isolation`, `env-allowlist`, `workspace-manifest`, `approval-broker`) are reported `UNKNOWN` because the read-only server does not run the sandbox self-test.
-6. A settings API. PARTLY DONE (cycle 2.15): provider keys and a closed list of provider and resource settings (`POST /providers/config`); every other setting, and all security settings, stay CLI and config-file only.
-7. Usage endpoint: DONE (cycle 2.15), `GET /usage`.
-8. Answering a question asked by a running agent: NOT DONE. Missions run non-interactively (stream-json, no stdin channel); a follow-up message continues the session after the mission ends.
+- The SSE stream is fed by tailing the keyed audit log in the API layer; the runtime core has no event emitter of its own.
+- Read model additions (`projectId` on tasks, per-run stage status, agent status and workload, provider availability and auth status, the structured security report) are derived at read time; nothing is persisted for them.
+- The isolation capabilities of the security report (`sandbox`, `egress-proxy`, `filesystem-isolation`, `env-allowlist`, `workspace-manifest`, `approval-broker`) are reported `UNKNOWN`: the read-only server does not run the sandbox self-test (`kelvyron doctor` does).
+- Settings: only provider keys and the closed list of provider and resource settings above can be changed over HTTP (`POST /providers/config`); every other setting, and all security settings, stay CLI and config-file only.
+- Agents run non-interactively (stream-json, no stdin channel): a running agent cannot be interrupted or sent a message. When it needs a decision it stops and asks, and the answer (`POST /tasks/{id}/answer`) or a follow-up message (`POST /missions/{id}/messages`) continues its session in a new mission.
