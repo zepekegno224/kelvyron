@@ -26,7 +26,9 @@ export class DelegationEngine {
     return res.json.subtasks;
   }
 
-  delegate(parent, subtasks, { delegator = parent.assignedAgent ?? 'project-manager', limits = {}, deadline = null } = {}) {
+  // rootDependencies: tasks every subtask without an internal dependency also waits for (they give it
+  // context, e.g. the approved plan). keyPrefix: subtasks get workflowKey <prefix><key> in the run.
+  delegate(parent, subtasks, { delegator = parent.assignedAgent ?? 'project-manager', limits = {}, deadline = null, rootDependencies = [], keyPrefix = null } = {}) {
     const keys = new Set(subtasks.map((s) => s.key));
     for (const s of subtasks) for (const d of s.dependsOn ?? []) if (!keys.has(d)) throw new BootstrapError('VALIDATION', `Subtask ${s.key} depends on unknown ${d}`);
     const keyToId = {};
@@ -40,8 +42,9 @@ export class DelegationEngine {
       if (!candidates.length) throw new BootstrapError('VALIDATION', `No agent is scoped for subtask type "${s.type}" (${s.key})`);
       const owner = candidates[0];
       const t = this.tasks.create({
-        title: s.title, objective: s.expectedOutput ?? s.title, type: s.type, mode: parent.mode, assignedAgent: owner, owner,
-        dependencies: [...(s.dependsOn ?? []).map((d) => keyToId[d])], acceptanceCriteria: s.acceptanceCriteria, files: s.files ?? [],
+        title: s.title, objective: s.objective ?? s.expectedOutput ?? s.title, type: s.type, mode: parent.mode, assignedAgent: owner, owner,
+        dependencies: (s.dependsOn ?? []).length ? s.dependsOn.map((d) => keyToId[d]) : [...rootDependencies], acceptanceCriteria: s.acceptanceCriteria, files: s.files ?? [],
+        ...(keyPrefix ? { workflowKey: `${keyPrefix}${s.key}` } : {}),
         workflowRunId: parent.workflowRunId, inputs: { parentTask: parent.id }, idempotencyKey: `delegation:${parent.id}:${s.key}`, createdBy: delegator,
       });
       keyToId[s.key] = t.id;

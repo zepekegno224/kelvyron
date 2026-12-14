@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { tempDir, writeTree, scriptedEnv, bareEnv, makeRuntime, grantAll, initRepo, cli, REPO } from '../helpers.mjs';
+import { tempDir, writeTree, scriptedEnv, bareEnv, makeRuntime, grantAll, initRepo, cli, REPO, WORK_OK } from '../helpers.mjs';
 
 const json = (r) => { assert.equal(r.code, 0, r.err); return JSON.parse(r.out); };
 
@@ -104,7 +104,8 @@ test('9. resume an interrupted workflow', () => {
   try {
     const env = scriptedEnv(t.dir, []);
     cli(['init'], { cwd: t.dir, env });
-    const plan = json(cli(['plan', 'Organize a workshop', '--json'], { cwd: t.dir, env }));
+    // The plan-only workflow: one gate, so the resumed run completes after one approval.
+    const plan = json(cli(['plan', 'Organize a workshop', '--workflow', 'generic-plan', '--json'], { cwd: t.dir, env }));
     const rt = makeRuntime(t.dir, env);
     const first = plan.tasks.find((x) => x.status === 'READY');
     rt.tasks.claim(first.id, { by: 'crashed', executionId: 'x' });
@@ -161,18 +162,26 @@ test('12. validate a v2 to v2.1 migration plan', () => {
   } finally { t.cleanup(); }
 });
 
-test('13. CLI_FIRST end to end: init, discover, plan, run, approve, report', () => {
+test('13. CLI_FIRST end to end: init, discover, plan, run, approve the plan, the task list and the result, report', () => {
   const t = tempDir();
   try {
-    const env = scriptedEnv(t.dir, []);
+    // The breakdown proposes two tasks; every other AI step gets the default scripted answer.
+    const tasks = [{ key: 'figures', title: 'Collect the quarter figures', type: 'analysis', acceptanceCriteria: ['Figures listed'] },
+      { key: 'review-doc', title: 'Write the quarterly review', type: 'document', acceptanceCriteria: ['Review written'], dependsOn: ['figures'] }];
+    const env = scriptedEnv(t.dir, [{ match: 'TASK: Break the approved plan', json: { ...WORK_OK, tasks } }]);
     cli(['init', '--mode', 'generic'], { cwd: t.dir, env });
     assert.equal(cli(['discover'], { cwd: t.dir, env }).code, 0);
-    const plan = json(cli(['plan', 'Prepare a quarterly review', '--json'], { cwd: t.dir, env }));
-    assert.equal(json(cli(['run', '--workflow', plan.run.id, '--json'], { cwd: t.dir, env })).run.status, 'WAITING_APPROVAL');
-    const pending = json(cli(['approval', 'list', '--status', 'PENDING', '--json'], { cwd: t.dir, env }));
-    assert.equal(pending.length, 1);
-    grantAll(makeRuntime(t.dir, env));
+    const plan = json(cli(['plan', 'Prepare a quarterly review', '--no-autopilot', '--json'], { cwd: t.dir, env }));
+    assert.equal(plan.run.workflowId, 'objective-delivery');
+    for (const gate of ['plan-approval', 'breakdown-approval', 'delivery-acceptance']) {
+      assert.equal(json(cli(['run', '--workflow', plan.run.id, '--json'], { cwd: t.dir, env })).run.status, 'WAITING_APPROVAL', gate);
+      const pending = json(cli(['approval', 'list', '--status', 'PENDING', '--json'], { cwd: t.dir, env }));
+      assert.deepEqual(pending.map((a) => a.target), [`gate:${plan.run.id}:${gate}`]);
+      grantAll(makeRuntime(t.dir, env));
+    }
     assert.equal(json(cli(['run', '--workflow', '--json'], { cwd: t.dir, env })).run.status, 'COMPLETED');
+    const all = makeRuntime(t.dir, env).tasks.list({ workflowRunId: plan.run.id });
+    assert.deepEqual(all.filter((x) => x.workflowKey?.startsWith('work:')).map((x) => [x.workflowKey, x.status]), [['work:figures', 'COMPLETED'], ['work:review-doc', 'COMPLETED']]);
     const rep = cli(['report', 'validation'], { cwd: t.dir, env });
     assert.match(rep.out, /Facts/);
     assert.equal(cli(['audit', 'verify'], { cwd: t.dir, env }).code, 0);

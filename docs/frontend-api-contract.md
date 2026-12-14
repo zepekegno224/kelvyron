@@ -280,6 +280,10 @@ See docs/autopilot.md for the behavior. In short:
 - After a web approval that unblocks a task of a run: the run continues by itself if its autopilot is on, or was never set (it is then turned on). A run a person paused stays paused. The decision answer carries `workflowResumed`: the run id when a chain started, else null.
 - `GET /workflow-runs` items carry `chain` (`{ active: true, startedAt, trigger: "request"|"approval"|"tick"|"chain-end" }` while the autopilot runs a chain in this server, else null) and `autopilot` (`{ enabled, by, since, budgetUsd, pausedReason, pausedAt, spentUsd, uncostedCalls }`, null when never set). `capabilities.workflowRuns` says whether the endpoints exist.
 
+### Steps created during a run
+
+A run of the `objective-delivery` workflow creates tasks once a person approved its task list (docs/objective-delivery.md). `GET /workflow-runs` items list them in `stages` after the steps of the definition, with keys `work:<key>`, their `dependsOn` (keys of other created stages) and their agents, then the `delivery-acceptance` gate. Every decision gate stage carries `gate` (its name); its approval has the target `gate:<runId>:<gate>`.
+
 ### Provider configuration
 
 ```

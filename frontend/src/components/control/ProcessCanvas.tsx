@@ -216,7 +216,7 @@ export const ProcessScene = memo(function ProcessScene({ run, layout, tasks, app
         const b = layout.boxes.get(s.key)!;
         const d = states.get(s.key) ?? 'unknown';
         const tone = TONE_COLOR[STAGE_TONE[d]];
-        const gate = s.gate ? gateInfo(s, approvals) : null;
+        const gate = s.gate ? gateInfo(s, approvals, run.id) : null;
         const current = run.currentStage === s.key;
         const dim = mode === 'execution' && !hot(d) && d !== 'blocked' && d !== 'failed';
         const stageLabel = `Stage ${i + 1} of ${run.stages.length}: ${s.title}, ${DISPLAY_LABEL[d]}${current ? ', current stage' : ''}${s.kind === 'PARALLEL' ? ', tasks run in parallel' : ''}${gate ? `, human gate ${gate.state}` : ''}`;

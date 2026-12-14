@@ -70,7 +70,7 @@ function RunPage({ runId }: { runId: string }) {
             </Card>
 
             <Card title="Stages and dependencies" bodyClassName="">
-              {run.stages.length ? <StageGraph stages={run.stages} tasks={runTasks} current={run.currentStage} approvals={approvals.data ?? []} blockers={run.blockers} expandAll /> : <EmptyState title="No stages reported" />}
+              {run.stages.length ? <StageGraph stages={run.stages} tasks={runTasks} current={run.currentStage} approvals={approvals.data ?? []} blockers={run.blockers} runId={run.id} expandAll /> : <EmptyState title="No stages reported" />}
             </Card>
 
             <Card title="Agents per stage">

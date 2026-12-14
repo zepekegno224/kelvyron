@@ -11,7 +11,7 @@ test('interrupted task (owner process gone) is recovered within its retry budget
   try {
     const rt = makeRuntime(t.dir, scriptedEnv(t.dir, []));
     await rt.orchestrator.init({ mode: 'GENERIC_MODE' });
-    const { run } = await rt.orchestrator.plan('Prepare an offsite');
+    const { run } = await rt.orchestrator.plan('Prepare an offsite', { workflowId: 'generic-plan' });
     const first = rt.tasks.ready(run.id)[0];
     rt.tasks.claim(first.id, { by: 'crashed-process', executionId: 'exe-crash' });
     rt.state.update('tasks', first.id, (x) => { x.lease.pid = deadPid(); return x; });

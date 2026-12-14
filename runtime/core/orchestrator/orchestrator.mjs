@@ -10,7 +10,7 @@ import { discover } from '../../discovery/discovery-engine.mjs';
 import { gatesForTask } from '../validation/quality-gates.mjs';
 import { autopilotConfig, setAutopilot } from './autopilot.mjs';
 import { planBatch, runPool } from '../parallelism/scheduler.mjs';
-import { WORK_SCHEMA, EVIDENCE_RULES } from './work-schema.mjs';
+import { WORK_SCHEMA, EVIDENCE_RULES, BREAKDOWN_RULES, breakdownIssues } from './work-schema.mjs';
 import { checkFindingSources, researchCapability } from '../../adapters/research/research.mjs';
 import { missionPrompt } from '../../adapters/agent-providers/base.mjs';
 import { CONFIG_VERSION, readProjectConfigOnce, writeTrustedProjectConfig, fileDigest } from '../config/config.mjs';
@@ -19,17 +19,17 @@ import { outOfScope as outOfScopeOf } from '../validation/scope.mjs';
 import { validate as schemaValidate } from '../util/schema.mjs';
 import { ExecutionTracker } from '../execution/execution-tracker.mjs';
 
-const AI_TYPES = new Set(['analysis', 'planning', 'document', 'deliverable', 'research', 'review']);
+const AI_TYPES = new Set(['analysis', 'planning', 'document', 'deliverable', 'research', 'review', 'breakdown']);
 const AGENT_TYPES = new Set(['implementation', 'code-change', 'test-fix', 'refactor', 'operation', 'code-review']);
-const COMPLEXITY = { planning: 'high', analysis: 'medium', review: 'medium', deliverable: 'medium', research: 'medium', document: 'low' };
+const COMPLEXITY = { planning: 'high', breakdown: 'high', analysis: 'medium', review: 'medium', deliverable: 'medium', research: 'medium', document: 'low' };
 // AI-executed task types that may run as a read-only agent mission instead (cycle 2.17,
 // providers.ai.useAgentsForAnalysis). Research is not one of them: its sources are gathered by the
 // orchestrator for the AI path, and a sandboxed agent has no network.
-export const AGENT_ANALYSIS_TYPES = new Set(['analysis', 'planning', 'review', 'document', 'deliverable']);
+export const AGENT_ANALYSIS_TYPES = new Set(['analysis', 'planning', 'review', 'document', 'deliverable', 'breakdown']);
 export const ANALYSIS_MODES = ['auto', 'always', 'never'];
 // Executors a signed-in web session may start (cycle 2.17). Discovery, validation (workspace
-// commands) and consolidation stay on the CLI.
-export const WEB_EXECUTORS = new Set(['agent', 'ai', 'gate']);
+// commands) and consolidation stay on the CLI. Materialize only creates the tasks a person approved.
+export const WEB_EXECUTORS = new Set(['agent', 'ai', 'gate', 'materialize']);
 const APPROVAL_RE = /^awaiting approval (apr-[\w-]{1,80})/;
 const PROVIDER_RE = /^provider unavailable/i;
 
@@ -145,7 +145,7 @@ export class Orchestrator {
     const mode = this.rt.config.mode;
     if (mode === 'STARTUP_MODE') return 'startup-launch';
     if (mode === 'PROJECT_MODE') return profile?.classification?.types?.includes('SOFTWARE_PROJECT') ? 'software-delivery' : 'project-discovery';
-    return 'generic-plan';
+    return 'objective-delivery';
   }
 
   async plan(objective, { workflowId, actor = 'human', inputs = {}, autopilot } = {}) {
@@ -169,6 +169,7 @@ export class Orchestrator {
     if (task.type === 'discovery') return 'discovery';
     if (task.type === 'validation') return 'validation';
     if (task.type === 'consolidation') return 'consolidation';
+    if (task.type === 'materialize') return 'materialize';
     if (AGENT_TYPES.has(task.type)) return 'agent';
     if (AI_TYPES.has(task.type)) return 'ai';
     return 'ai';
@@ -433,8 +434,66 @@ export class Orchestrator {
       checks: [{ method: 'human', review: { accepted: true, reviewer: used.approver.name, note: used.id } }] };
     }
     if (rejected && !all.some((a) => a.status === 'PENDING' || a.status === 'APPROVED')) return { failed: `decision gate ${task.gate} was ${rejected.status.toLowerCase()} by a human (${rejected.id})` };
-    const req = rt.approvals.request({ action: 'decision.approve', target, environment: 'local', scope: task.title, reason: `Decision gate: ${task.title}`, requestedBy: actor });
+    const req = rt.approvals.request({ action: 'decision.approve', target, environment: 'local', scope: task.title, reason: `Decision gate: ${task.title}${this.gateSummary(task)}`.slice(0, 1000), requestedBy: actor });
     return { blocked: `awaiting approval ${req.id} (decision gate ${task.gate})` };
+  }
+
+  // What a person decides at a gate, when the gate follows a task breakdown: the proposed tasks.
+  gateSummary(task) {
+    const proposal = this.breakdownBefore(task);
+    if (!proposal) return '';
+    const list = proposal.tasks.map((t) => `${t.key} (${t.type})${t.dependsOn?.length ? ` after ${t.dependsOn.join(', ')}` : ''}`).join('; ');
+    return `. Approving creates ${proposal.tasks.length} task${proposal.tasks.length === 1 ? '' : 's'} that then run by themselves: ${list}`;
+  }
+
+  // The completed breakdown a task depends on, directly or through a gate, with its proposed tasks.
+  breakdownBefore(task) {
+    const rt = this.rt;
+    const seen = new Set();
+    const queue = [...(task.dependencies ?? [])];
+    while (queue.length) {
+      const id = queue.shift();
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const t = rt.tasks.get(id);
+      if (t.type === 'breakdown') return t.status === 'COMPLETED' && Array.isArray(t.result?.output?.tasks) ? { task: t, tasks: t.result.output.tasks } : null;
+      if (t.type === 'gate') queue.push(...t.dependencies);
+    }
+    return null;
+  }
+
+  // Objective delivery (phase 3): creates the tasks of the approved breakdown in the run, each with
+  // the agent scoped for its type, its dependencies and the approved plan as context, then a final
+  // human acceptance gate after the last ones. It runs only once the breakdown-approval gate it
+  // depends on was granted, and checks the proposal again (types, agents, dependencies, paths).
+  async exec_materialize(task, { actor }) {
+    const rt = this.rt;
+    if (!task.workflowRunId) return { failed: 'task creation needs a workflow run' };
+    if (!(task.dependencies ?? []).some((id) => rt.tasks.get(id).type === 'gate')) return { failed: 'task creation must follow a human approval gate' };
+    const proposal = this.breakdownBefore(task);
+    if (!proposal) return { failed: 'no completed task breakdown precedes this step' };
+    const issues = this.breakdownIssues(proposal.tasks);
+    if (issues.length) return { failed: `the approved breakdown cannot be created: ${issues.slice(0, 3).join('; ')}` };
+    const run = rt.workflows.getRun(task.workflowRunId);
+    const planId = Object.entries(run.taskMap ?? {}).find(([, id]) => rt.tasks.get(id)?.type === 'planning')?.[1];
+    const subtasks = proposal.tasks.map((t) => ({ key: t.key, title: t.title, type: t.type, objective: `${t.objective ?? t.title}${run.objective ? ` (for: ${run.objective})` : ''}`,
+      acceptanceCriteria: t.acceptanceCriteria, dependsOn: t.dependsOn ?? [], files: t.files ?? [], agent: t.agent }));
+    const record = rt.delegation.delegate(task, subtasks, { delegator: proposal.task.assignedAgent ?? 'project-manager',
+      rootDependencies: [planId, proposal.task.id].filter(Boolean), keyPrefix: 'work:' });
+    const used = new Set(proposal.tasks.flatMap((t) => t.dependsOn ?? []));
+    const leaves = record.children.filter((c) => !used.has(c.key)).map((c) => c.taskId);
+    const acceptance = rt.tasks.create({ title: 'Human acceptance of the delivered work', objective: `Accept the delivered work${run.objective ? ` (for: ${run.objective})` : ''}`,
+      type: 'gate', gate: 'delivery-acceptance', mode: task.mode, workflowRunId: run.id, workflowKey: 'delivery-acceptance', dependencies: leaves,
+      acceptanceCriteria: ['A person reviewed the results of the created tasks and accepted them'], idempotencyKey: `materialize:${task.id}:delivery-acceptance`, createdBy: actor });
+    const created = record.children.map((c) => ({ key: c.key, taskId: c.taskId, title: rt.tasks.get(c.taskId).title, type: c.scope.type, agent: c.owner, dependsOn: proposal.tasks.find((t) => t.key === c.key).dependsOn ?? [] }));
+    rt.workflows.addSteps(run.id, [...created.map((c) => ({ key: `work:${c.key}`, taskId: c.taskId, title: c.title, type: c.type, agent: c.agent, dependsOn: c.dependsOn.map((d) => `work:${d}`) })),
+      { key: 'delivery-acceptance', taskId: acceptance.id, title: acceptance.title, type: 'gate', gate: 'delivery-acceptance', agent: null, dependsOn: leaves.map((id) => `work:${record.children.find((c) => c.taskId === id).key}`) }], actor);
+    for (const id of new Set(created.map((c) => c.agent))) rt.agents.activate(id, 'orchestrator');
+    const content = ['## Tasks created from the approved breakdown', '', ...created.map((c) => `- **${c.title}** (${c.type}, ${c.agent})${c.dependsOn.length ? `, after ${c.dependsOn.join(', ')}` : ''}: ${c.taskId}`), '', `Final human acceptance: ${acceptance.id}`].join('\n');
+    return { output: { summary: `Created ${created.length} task${created.length === 1 ? '' : 's'} from the approved breakdown (${record.id}), then a final human acceptance gate (${acceptance.id}).`, content,
+      tasks: created, delegationId: record.id, acceptanceTaskId: acceptance.id, findings: [],
+      criteria: task.acceptanceCriteria.map((c) => ({ criterion: c, met: true, evidence: `${created.length} tasks created (${record.id}) with acceptance gate ${acceptance.id}` })) },
+    checks: [{ method: 'nonEmpty' }] };
   }
 
   // Cross-provider consolidation: collects the implementation and the independent review, compares
@@ -632,6 +691,7 @@ export class Orchestrator {
     const system = [
       contract ? `You act as the ${contract.name}. Mission: ${contract.mission}\nResponsibilities: ${contract.responsibilities.join('; ')}\nRestrictions: ${contract.restrictions.join('; ')}\nQuality criteria: ${contract.qualityCriteria.join('; ')}` : 'You are a careful analyst working inside Bootstrap Orchestrator.',
       EVIDENCE_RULES,
+      ...(task.type === 'breakdown' ? [BREAKDOWN_RULES] : []),
       research.available ? `SOURCES are provided in the context as sourceId entries. Only those may be cited.` : 'No research sources are available. You MUST NOT use VERIFIED_FACT or SOURCE_SUPPORTED_FINDING. Provide a researchPlan describing what must be researched and how.',
       'Respond only with the JSON object requested. Write the main deliverable in Markdown in "content".',
     ].join('\n\n');
@@ -642,7 +702,7 @@ export class Orchestrator {
         purpose: `task:${task.type}`, taskId: task.id, actor, signal, schema: WORK_SCHEMA,
         requirements: { complexity: COMPLEXITY[task.type] ?? 'medium', ...(task.executionPolicy?.modelRequirements ?? {}) },
         system, messages: [{ role: 'user', content: user }], maxTokens: 6000,
-        validateOutput: (r) => this.workIssues(r.json, research),
+        validateOutput: (r) => this.workIssues(r.json, research, task),
         onAttempt: executionId ? (ev) => this.executions.attempt(executionId, ev, actor) : undefined,
       });
     } catch (e) {
@@ -656,18 +716,22 @@ export class Orchestrator {
     }) };
     const provider = { provider: res.provider, model: res.model, executor: 'ai', selectionReason: plan.reason, escalated: res.escalated, fellBack: res.fellBack, attempts: res.attempts.length, failedAttempts: res.attempts.filter((a) => a.outcome !== 'success').map((a) => ({ model: `${a.provider}/${a.model}`, outcome: a.outcome, issues: a.validation?.issues?.slice(0, 3) })), testDouble: res.provider === 'scripted' };
     let deliverable = null;
-    if (task.deliverable || ['deliverable', 'research', 'document', 'planning', 'analysis'].includes(task.type)) {
+    if (task.deliverable || ['deliverable', 'research', 'document', 'planning', 'analysis', 'breakdown'].includes(task.type)) {
       deliverable = rt.deliverables.save({ name: task.deliverable ?? task.title, taskId: task.id, workflowRunId: task.workflowRunId, content: output, producedBy: `${task.assignedAgent ?? 'orchestrator'} via ${res.provider}/${res.model}`, evidence: { contextId: ctx.id, sources: output.findings.filter((f) => f.sourceId).map((f) => f.sourceId) } });
       if (task.assignedAgent) rt.bus.send({ type: 'DELIVERABLE', from: task.assignedAgent, to: 'orchestrator', taskId: task.id, payload: { deliverableId: deliverable.id } });
     }
     return { output, deliverable, provider, checks: [{ method: 'schema', schema: WORK_SCHEMA }, { method: 'nonEmpty' }, { method: 'evidence' }] };
   }
 
-  // Problems with a work output (WORK_SCHEMA plus the evidence rules), shared by both executors.
-  workIssues(json, research) {
+  // Problems with a work output (WORK_SCHEMA plus the evidence rules, and the task list of a
+  // breakdown), shared by both executors.
+  workIssues(json, research, task = null) {
     const rt = this.rt;
-    return [...checkFindingSources(json?.findings, rt.sources), ...(!research.available && json?.findings?.some((f) => ['VERIFIED_FACT', 'SOURCE_SUPPORTED_FINDING'].includes(f.level)) ? ['sourced findings are not allowed without research sources'] : [])];
+    return [...checkFindingSources(json?.findings, rt.sources), ...(!research.available && json?.findings?.some((f) => ['VERIFIED_FACT', 'SOURCE_SUPPORTED_FINDING'].includes(f.level)) ? ['sourced findings are not allowed without research sources'] : []),
+      ...(task?.type === 'breakdown' ? this.breakdownIssues(json?.tasks) : [])];
   }
+
+  breakdownIssues(tasks) { return breakdownIssues(tasks, { match: (type, preferred) => this.rt.agents.match(type, { preferred }) }); }
 
   // An AI-type task executed as a READ-ONLY agent mission (cycle 2.17): the same read-only mission
   // path as a code review (sandbox, no workspace lease, readOnlyViolation check, agent.execute
@@ -678,7 +742,7 @@ export class Orchestrator {
     const ctx = this.buildContext(task);
     const research = researchCapability({ sources: rt.sources });
     const mission = rt.missions.create(task, { context: ctx, cwd: rt.root, isolation: 'none', kind: 'analysis', readOnly: true, provider: plan.provider });
-    Object.assign(mission, { evidenceRules: EVIDENCE_RULES, researchAvailable: research.available, taskType: task.type });
+    Object.assign(mission, { evidenceRules: task.type === 'breakdown' ? `${EVIDENCE_RULES}\n\n${BREAKDOWN_RULES}` : EVIDENCE_RULES, researchAvailable: research.available, taskType: task.type });
     if (executionId) this.executions.linkMission(executionId, mission.id, actor);
     const attempt = (ev) => { if (executionId) this.executions.attempt(executionId, { attempt: 1, provider: plan.provider, model: 'read-only mission', role: 'primary', ...ev }, actor); };
     // The attempt is shown only once the mission can run: without its agent.execute approval the
@@ -702,20 +766,20 @@ export class Orchestrator {
       return { failed: `read-only ${providerInfo.provider} mission ${mission.id} ${res.status}: ${why}`, output: res.result ?? null, provider: providerInfo, errorClass: res.mission.errorClass ?? res.status, ...(res.status === 'BUDGET_EXCEEDED' ? { budgetExceeded: true } : {}) };
     }
     const json = res.result;
-    const issues = [...schemaValidate(WORK_SCHEMA, json), ...this.workIssues(json, research)];
+    const issues = [...schemaValidate(WORK_SCHEMA, json), ...this.workIssues(json, research, task)];
     if (issues.length) {
       attempt({ phase: 'end', status: 'invalid-output', errorKind: 'INVALID_OUTPUT', issues, error: `output rejected: ${issues.slice(0, 3).join('; ')}`, durationMs: Date.now() - t0 });
       return { failed: `the ${providerInfo.provider} read-only mission ${mission.id} returned output that does not match the required work schema: ${issues.slice(0, 3).join('; ')}`, output: json ?? null, provider: providerInfo, errorClass: 'INVALID_OUTPUT' };
     }
     attempt({ phase: 'end', status: 'succeeded', durationMs: Date.now() - t0 });
-    const keep = ['summary', 'content', 'findings', 'assumptions', 'recommendations', 'openQuestions', 'researchPlan', 'criteria'];
+    const keep = ['summary', 'content', 'findings', 'assumptions', 'recommendations', 'openQuestions', 'researchPlan', 'criteria', ...(task.type === 'breakdown' ? ['tasks'] : [])];
     const output = Object.fromEntries(keep.filter((k) => json[k] !== undefined).map((k) => [k, json[k]]));
     output.findings = (output.findings ?? []).map((f) => {
       const src = f.sourceId ? rt.sources.get(f.sourceId) : null;
       return src ? { ...f, source: src.title, reference: src.reference, retrievedAt: src.retrievedAt, excerpt: src.excerpt } : f;
     });
     let deliverable = null;
-    if (task.deliverable || ['deliverable', 'document', 'planning', 'analysis'].includes(task.type)) {
+    if (task.deliverable || ['deliverable', 'document', 'planning', 'analysis', 'breakdown'].includes(task.type)) {
       deliverable = rt.deliverables.save({ name: task.deliverable ?? task.title, taskId: task.id, workflowRunId: task.workflowRunId, content: output, producedBy: `${task.assignedAgent ?? 'orchestrator'} via ${providerInfo.provider} (read-only mission ${mission.id})`, evidence: { contextId: ctx.id, missionId: mission.id, sources: output.findings.filter((f) => f.sourceId).map((f) => f.sourceId) } });
       if (task.assignedAgent) rt.bus.send({ type: 'DELIVERABLE', from: task.assignedAgent, to: 'orchestrator', taskId: task.id, payload: { deliverableId: deliverable.id } });
     }

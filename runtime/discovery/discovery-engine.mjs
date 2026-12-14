@@ -53,7 +53,7 @@ export async function discover(root, { git, configuredMode, aiProviders = [], ag
   const workflows = [];
   if (t.has('SOFTWARE_PROJECT') || t.has('INFRASTRUCTURE_PROJECT')) workflows.push('project-discovery', 'software-delivery');
   if (t.has('STARTUP_PROJECT') || t.has('BUSINESS_PROJECT') || t.has('EMPTY_WORKSPACE')) workflows.push('startup-launch');
-  workflows.push('generic-plan');
+  workflows.push('objective-delivery', 'generic-plan');
   return {
     id: 'current', generatedAt: now(), root,
     identity: { name: fact(name, 'DETECTED', nameEv), git: gitInfo.repository ? fact({ branch: gitInfo.branch, head: gitInfo.head, clean: gitInfo.clean }, 'VERIFIED', ['git']) : fact(null, 'UNAVAILABLE', ['not a git repository']) },

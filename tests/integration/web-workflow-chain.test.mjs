@@ -30,8 +30,9 @@ before(async () => {
   // Anything about the "Stoppable" objective answers after 30 s, so a chain can be stopped mid-step.
   env = scriptedEnv(t.dir, [{ match: 'Stoppable', delayMs: 30000, json: {} }]);
   await rt().orchestrator.init({ mode: 'GENERIC_MODE' });
-  plan = await rt().orchestrator.plan('Launch a newsletter');
-  slow = await rt().orchestrator.plan('Stoppable launch of a podcast');
+  // Plan-only runs (one gate), so one web approval takes a run to the end.
+  plan = await rt().orchestrator.plan('Launch a newsletter', { workflowId: 'generic-plan' });
+  slow = await rt().orchestrator.plan('Stoppable launch of a podcast', { workflowId: 'generic-plan' });
   setApproverPassphrase(env, PASS);
   srv = createApiServer({ root: t.dir, env, token: TOKEN, web: { origins: [ORIGIN] }, overrides: { security: { web: { allowInProcessDecisions: true } } } });
   await new Promise((ok) => srv.listen(0, '127.0.0.1', ok));

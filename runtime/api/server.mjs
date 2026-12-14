@@ -160,7 +160,10 @@ function runView(rt, all, run) {
   const list = all.filter((t) => t.workflowRunId === run.id);
   let def = null; try { def = rt.workflows.get(run.workflowId); } catch { /* definition removed */ }
   const byId = new Map(list.map((t) => [t.id, t]));
-  const steps = def?.tasks ?? Object.keys(run.taskMap ?? {}).map((key) => ({ key }));
+  // Steps of the definition, then those created while the run executes (tasks of an approved
+  // breakdown, objective-delivery workflow).
+  const dynamic = Array.isArray(run.dynamicSteps) ? run.dynamicSteps.filter((s) => typeof s?.key === 'string').slice(0, 50) : [];
+  const steps = def ? [...def.tasks, ...dynamic] : Object.keys(run.taskMap ?? {}).map((key) => dynamic.find((s) => s.key === key) ?? { key });
   const stages = steps.filter((s) => run.taskMap?.[s.key]).map((s) => {
     const t = byId.get(run.taskMap[s.key]);
     return { key: s.key, title: s.title ?? t?.title ?? s.key, kind: s.parallel ? 'PARALLEL' : 'SEQUENTIAL', status: t?.status ?? 'DRAFT',

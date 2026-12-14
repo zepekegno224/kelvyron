@@ -76,8 +76,10 @@ export function notableDependencies(stages: WorkflowStage[], index: number): str
 
 export type GateState = 'approved' | 'pending' | 'rejected' | 'unknown';
 
-export function gateInfo(stage: WorkflowStage, approvals: Approval[]): { state: GateState; approval: Approval | null } {
-  const matches = approvals.filter((a) => a.target === stage.gate);
+/** A run's decision gates are approved on target "gate:<runId>:<gate>" (the bare gate name in older data). */
+export function gateInfo(stage: WorkflowStage, approvals: Approval[], runId?: string | null): { state: GateState; approval: Approval | null } {
+  const runTarget = runId && stage.gate ? `gate:${runId}:${stage.gate}` : null;
+  const matches = approvals.filter((a) => a.target === stage.gate || (runTarget !== null && a.target === runTarget));
   const approval = matches.find((a) => a.status === 'PENDING') ?? matches[0] ?? null;
   if (approval) {
     const state: GateState = approval.status === 'PENDING' ? 'pending'

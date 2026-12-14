@@ -113,6 +113,20 @@ export class WorkflowEngine {
     return saved;
   }
 
+  // Steps created while the run executes (objective delivery: the tasks of an approved breakdown),
+  // recorded with the run so its views list them after the steps of the definition.
+  addSteps(runId, steps, by = 'system') {
+    const saved = this.state.update('workflowRuns', runId, (r) => {
+      r.taskMap = { ...r.taskMap, ...Object.fromEntries(steps.map((s) => [s.key, s.taskId])) };
+      const known = new Set((r.dynamicSteps ?? []).map((s) => s.key));
+      r.dynamicSteps = [...(r.dynamicSteps ?? []), ...steps.filter((s) => !known.has(s.key))];
+      r.updatedAt = now();
+      return r;
+    });
+    this.audit?.record('workflow.steps.added', { runId, steps: steps.length }, by);
+    return saved;
+  }
+
   getRun(id) {
     const r = this.state.get('workflowRuns', id);
     if (!r) throw new BootstrapError('NOT_FOUND', `Workflow run ${id} not found`);

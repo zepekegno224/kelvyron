@@ -43,7 +43,8 @@ test('the supervisor advances a run by itself, waits at the gate, and resumes af
   const { t, rt } = await project([], fast);
   const pilot = pilotFor(rt);
   try {
-    const { run, tasks } = await rt().orchestrator.plan('Launch a newsletter');
+    // The plan-only workflow (one gate); the full objective delivery is in objective-delivery.test.mjs.
+    const { run, tasks } = await rt().orchestrator.plan('Launch a newsletter', { workflowId: 'generic-plan' });
     pilot.start();
     await until(() => atGate(rt, tasks[2]));
     assert.equal(rt().tasks.get(tasks[1].id).status, 'COMPLETED');

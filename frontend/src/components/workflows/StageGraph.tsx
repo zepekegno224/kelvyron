@@ -94,8 +94,8 @@ const GATE_STYLE: Record<GateState, { icon: typeof Lock; tone: string; label: st
   unknown: { icon: Lock, tone: 'text-muted', label: 'Not reported', badge: 'UNKNOWN' },
 };
 
-function GateRow({ stage, approvals }: { stage: WorkflowStage; approvals: Approval[] }) {
-  const { state, approval } = gateInfo(stage, approvals);
+function GateRow({ stage, approvals, runId }: { stage: WorkflowStage; approvals: Approval[]; runId?: string | null }) {
+  const { state, approval } = gateInfo(stage, approvals, runId);
   const g = GATE_STYLE[state];
   return (
     <div data-gate={stage.gate} className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 rounded-md border border-border bg-surface-2 px-2.5 py-2 text-xs">
@@ -123,8 +123,8 @@ function timingText(state: StageDisplay, t: { start: string | null; end: string 
  * current stage and the next one start expanded. `expandAll` (the workflow run page, where
  * everything is shown) starts with every stage expanded.
  */
-export function StageGraph({ stages, tasks, current, approvals = [], blockers = [], expandAll = false }: {
-  stages: WorkflowStage[]; tasks: Task[]; current: string | null; approvals?: Approval[]; blockers?: string[]; expandAll?: boolean;
+export function StageGraph({ stages, tasks, current, approvals = [], blockers = [], expandAll = false, runId = null }: {
+  stages: WorkflowStage[]; tasks: Task[]; current: string | null; approvals?: Approval[]; blockers?: string[]; expandAll?: boolean; runId?: string | null;
 }) {
   const states = deriveStageStates(stages, blockers);
   const currentKey = (current && stages.some((s) => s.key === current) ? current : null)
@@ -218,7 +218,7 @@ export function StageGraph({ stages, tasks, current, approvals = [], blockers = 
                 {!isCollapsed && (
                   <div id={bodyId} className={`space-y-2 pb-1 pl-5 ${stageTasks.length || s.gate || deps.length ? 'pt-1.5' : ''}`}>
                     {deps.length > 0 && <p className="text-xs text-faint">Depends on {deps.map((k) => stages.find((x) => x.key === k)?.title ?? k).join(', ')}</p>}
-                    {s.gate && <GateRow stage={s} approvals={approvals} />}
+                    {s.gate && <GateRow stage={s} approvals={approvals} runId={runId} />}
                     {stageTasks.length > 0 && (
                       <ul className={`space-y-px ${s.kind === 'PARALLEL' ? 'border-l-2 border-border-strong pl-2' : ''}`}>
                         {stageTasks.map(({ id, task }) => (

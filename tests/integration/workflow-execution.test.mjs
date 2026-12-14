@@ -10,7 +10,7 @@ test('generic workflow: AI tasks, human gate blocks until approved, then complet
   try {
     const rt = makeRuntime(t.dir, scriptedEnv(t.dir, []));
     await rt.orchestrator.init({ mode: 'GENERIC_MODE' });
-    const { run } = await rt.orchestrator.plan('Organize a community meetup');
+    const { run } = await rt.orchestrator.plan('Organize a community meetup', { workflowId: 'generic-plan' });
     let r = await rt.orchestrator.runWorkflow(run.id);
     assert.equal(r.run.status, 'WAITING_APPROVAL', JSON.stringify(r.outcomes));
     const pending = rt.approvals.list({ status: 'PENDING' });
