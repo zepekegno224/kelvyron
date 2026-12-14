@@ -251,6 +251,27 @@ describe('mission console', () => {
     expect(screen.getByText(/not supported by the runtime/)).toBeInTheDocument();
   });
 
+  it('the agent\'s result block is not shown as raw JSON: the output points to the formatted result of this mission', async () => {
+    const block = 'Nothing was changed.\n\nBOOTSTRAP_RESULT_BEGIN\n{"summary": "Market model", "content": "# Market size\\n\\n| Code | Parameter |';
+    const log = { ...LOG, lines: [...LOG.lines, { seq: 1, at: '2026-12-13T09:01:00Z', stream: 'stdout', level: 'info', text: block }] };
+    const { adapter } = live({
+      '/runtime/status': STATUS, '/session': HUMAN, '/missions/msn-1': MISSION, '/missions/msn-1/log': log,
+      '/tasks/task-1': { task: { id: 'task-1', status: 'COMPLETED', acceptanceCriteria: [] }, comments: [], commentsTotal: 0, acceptanceCriteriaStatus: [], intervention: null, notTracked: [],
+        deliverables: [
+          { id: 'dlv-old', name: 'Market model', version: 1, status: 'DRAFT', producedBy: 'analyst via claude-code (read-only mission msn-0)', createdAt: '2026-12-13T08:00:00Z' },
+          { id: 'dlv-1', name: 'Market model', version: 2, status: 'DRAFT', producedBy: 'analyst via claude-code (read-only mission msn-1)', createdAt: '2026-12-13T09:01:00Z' },
+        ] },
+      '/deliverables/dlv-1/versions/2/content': { deliverableId: 'dlv-1', version: 2, contentType: 'text/markdown', text: '# Market size in Abidjan\n\nEvery input is an assumption.', truncated: false },
+    });
+    renderApp(adapter, '/missions/msn-1');
+    expect(await screen.findByText('Nothing was changed.')).toBeInTheDocument();
+    expect(screen.getByTestId('output-result-pointer')).toHaveTextContent(/shown, formatted, under Result/);
+    expect(screen.queryByText(/BOOTSTRAP_RESULT_BEGIN/)).toBeNull();
+    const result = await screen.findByTestId('mission-result');
+    expect(result).toHaveTextContent('Market model, version 2');
+    expect(within(result).getByRole('heading', { name: 'Market size in Abidjan' })).toBeInTheDocument();
+  });
+
   it('cancels a running mission after a confirmation', async () => {
     const user = userEvent.setup();
     let mission: Record<string, unknown> = { ...MISSION, status: 'RUNNING', active: true };

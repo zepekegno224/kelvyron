@@ -40,6 +40,8 @@ before(async () => {
     ev({ type: 'message', text: `hello <b>bold</b> key ${FAKE_KEY} \u001b[31mred‮` }),
     ev({ type: 'tool.started', tool: 'Bash' }),
     ev({ type: 'tool.completed', isError: true }),
+    ev({ type: 'rate_limit', status: 'allowed', resetsAt: 1796220000 }),
+    ev({ type: 'result', isError: false, subtype: 'success', numTurns: 3, durationMs: 66200 }),
     'not json\n',
   ].join(''));
   for (let i = 0; i < 30; i++) appendFileSync(join(dir, 'events.jsonl'), ev({ type: 'message', text: `line ${i}` }));
@@ -113,7 +115,7 @@ test('GET /missions/{id}/log: tail-limited, paged backwards, redacted, terminal-
   const all = [...r.json.lines];
   let cursor = r.json.nextCursor;
   while (cursor) { const n = await call(`/api/v1/missions/${ids.mission}/log?limit=10&cursor=${cursor}`); assert.equal(n.status, 200, n.text); all.unshift(...n.json.lines); cursor = n.json.nextCursor; }
-  assert.equal(all.length, 35);
+  assert.equal(all.length, 37);
   for (let i = 1; i < all.length; i++) assert.ok(all[i].seq > all[i - 1].seq);
   assert.equal(new Set(all.map((l) => l.seq)).size, all.length);
   const hello = all.find((l) => l.text.startsWith('hello'));
@@ -123,6 +125,9 @@ test('GET /missions/{id}/log: tail-limited, paged backwards, redacted, terminal-
   assert.ok(hello.text.includes('<b>bold</b>'), 'markup is plain text data');
   assert.equal(all.find((l) => l.text.startsWith('tool completed')).level, 'error');
   assert.equal(all.find((l) => l.text === 'Unreadable log entry.').level, 'warning');
+  // Provider events read as sentences, not as event names.
+  assert.deepEqual(all.filter((l) => /usage limit|^finished/.test(l.text)).map((l) => [l.text, l.level]), [['provider usage limit: not reached', 'info'], ['finished (3 turns, 66 s)', 'info']]);
+  assert.ok(!all.some((l) => l.text === 'rate_limit' || l.text.startsWith('result')));
   // Cursor bound to its mission; bad limits refused.
   const other = rt.missions.create(rt.tasks.get(ids.task), { provider: 'codex' });
   assert.equal((await call(`/api/v1/missions/${other.id}/log?cursor=${r.json.nextCursor}`)).status, 400);

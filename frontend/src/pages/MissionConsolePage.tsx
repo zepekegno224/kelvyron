@@ -12,6 +12,7 @@ import { Card, Field, Mono } from '../components/shared/Card';
 import { StatusBadge } from '../components/shared/StatusBadge';
 import { dateTime } from '../utils/format';
 import { ActionOutcome } from '../components/missions/ActionOutcome';
+import { MissionResult, readableOutput } from '../components/missions/MissionResult';
 import { visibleText } from '../utils/visible';
 
 const MAX_LINES = 1000;
@@ -129,13 +130,23 @@ export function MissionConsolePage() {
       <Card title="Output" bodyClassName="p-0">
         <ol ref={feed} aria-label="Mission output" aria-live="polite" className="max-h-[50vh] overflow-y-auto px-4 py-3 font-mono text-[12px] leading-relaxed">
           {lines.length === 0 && <li className="text-faint">No output yet.</li>}
-          {lines.map((l) => (
-            <li key={l.seq} className={l.level === 'error' || l.stream === 'stderr' ? 'text-danger' : l.stream === 'system' ? 'text-muted' : ''}>
-              <span className="mr-2 text-faint">{l.at ? l.at.slice(11, 19) : ''}</span><span className="whitespace-pre-wrap break-words">{l.text}</span>
-            </li>
-          ))}
+          {lines.map((l) => {
+            const out = l.stream === 'stdout' ? readableOutput(l.text) : { text: l.text, result: false };
+            return (
+              <li key={l.seq} className={l.level === 'error' || l.stream === 'stderr' ? 'text-danger' : l.level === 'warning' ? 'text-warning' : l.stream === 'system' ? 'text-muted' : ''}>
+                <span className="mr-2 text-faint">{l.at ? l.at.slice(11, 19) : ''}</span>
+                {out.text && <span className="whitespace-pre-wrap break-words">{out.text}</span>}
+                {out.result && <span className="block font-sans text-muted" data-testid="output-result-pointer">{mission?.taskId && !mission.active ? 'The agent returned its result: it is shown, formatted, under Result.' : 'The agent returned its result.'}</span>}
+              </li>
+            );
+          })}
         </ol>
       </Card>
+      {mission?.taskId && !mission.active && (
+        <Card title="Result">
+          <MissionResult missionId={missionId} taskId={mission.taskId} />
+        </Card>
+      )}
       <Card title="Talk to the agent">
         {why && <p className="mb-3 flex gap-2 rounded-md bg-surface-2 p-2.5 text-[13px] text-muted" data-testid="mission-unavailable"><Lock aria-hidden className="mt-0.5 size-3.5 shrink-0" />{why}{!human && adapter.mode === 'live' && <> <Link to={`/login?next=${encodeURIComponent(`/missions/${encodeURIComponent(missionId)}`)}`} className="font-medium text-primary hover:underline">Sign in</Link></>}</p>}
         <form onSubmit={send} className="space-y-2" aria-label="Follow-up message">

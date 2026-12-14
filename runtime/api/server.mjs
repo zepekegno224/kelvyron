@@ -929,12 +929,25 @@ function logLine(seq, raw, env) {
   else if (type === 'tool.started') text = `tool started: ${String(e.tool ?? 'unknown').slice(0, 120)}`;
   else if (type === 'tool.completed') text = `tool completed${err ? ' with an error' : ''}`;
   else if (type === 'session.started') text = `session started${typeof e.model === 'string' ? ` (model ${e.model.slice(0, 80)})` : ''}`;
-  else if (type === 'result') text = `result${err ? ': error' : ''}${typeof e.subtype === 'string' ? ` (${e.subtype.slice(0, 60)})` : ''}`;
+  else if (type === 'result') {
+    // Said for a person: "finished (3 turns, 66 s)", or "finished with an error (error_max_turns)".
+    const sub = typeof e.subtype === 'string' && e.subtype !== 'success' ? e.subtype.slice(0, 60) : null;
+    const facts = [Number.isInteger(e.numTurns) ? `${e.numTurns} turn${e.numTurns === 1 ? '' : 's'}` : null, Number.isFinite(e.durationMs) ? `${Math.round(e.durationMs / 1000)} s` : null, sub].filter(Boolean);
+    text = `finished${err ? ' with an error' : ''}${facts.length ? ` (${facts.join(', ')})` : ''}`;
+  } else if (type === 'rate_limit') {
+    // The provider's usage limit, as the agent CLI reports it ("allowed" is the normal case).
+    const resets = Number.isFinite(e.resetsAt) && e.resetsAt > 0 ? ` (resets ${new Date(e.resetsAt * 1000).toISOString().slice(11, 16)} UTC)` : '';
+    text = e.status === 'allowed' ? 'provider usage limit: not reached'
+      : e.status === 'allowed_warning' ? `provider usage limit: nearly reached${resets}`
+        : e.status === 'rejected' ? `provider usage limit reached: the provider refuses for now${resets}`
+          : 'provider usage limit reported';
+  }
   else if (type === 'file.changed') text = `files changed: ${(Array.isArray(e.files) ? e.files : []).slice(0, 20).map((f) => String(f?.path ?? '')).join(', ')}`;
   else text = type;
   return {
     seq, at: typeof e.at === 'string' ? e.at.slice(0, 40) : '', stream,
-    level: err || /error|fail/i.test(type) ? 'error' : /rate_limit|warn/.test(type) ? 'warning' : 'info',
+    level: err || /error|fail/i.test(type) || (type === 'rate_limit' && e.status === 'rejected') ? 'error'
+      : (type === 'rate_limit' && e.status !== 'allowed') || /warn/.test(type) ? 'warning' : 'info',
     text: terminalText(redactString(text, { env })).slice(0, CONTROL.maxLogLineChars),
   };
 }
