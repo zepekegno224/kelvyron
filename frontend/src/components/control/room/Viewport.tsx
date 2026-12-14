@@ -26,7 +26,7 @@ function fitView(cw: number, ch: number, w: number, h: number, ins: Insets, floo
   return { k, x: ins.left + Math.max(0, (aw - w * k) / 2), y: ins.top + (h * k <= ah ? (ah - h * k) / 2 : 0) };
 }
 /** Readable zoom floor of the first view. */
-const READABLE = 0.85;
+export const READABLE = 0.85;
 
 /**
  * Pan and zoom surface of the control room. The scene (children, in scene coordinates) is drawn
@@ -167,18 +167,20 @@ export function Viewport({ label, width, height, children, mini, fitKey, help, f
   );
 }
 
-const MINI_W = 176; const MINI_H = 112;
+const MINI_W = 176; const MINI_H = 112; const MINI_MIN_H = 40;
 
 /** Overview of the whole scene with the visible area outlined; a click centers the view there. */
 const Minimap = memo(function Minimap({ items, width, height, view, size, onCenter }: {
   items: MiniItem[]; width: number; height: number; view: View; size: { w: number; h: number }; onCenter: (x: number, y: number) => void;
 }) {
   const m = Math.min(MINI_W / Math.max(1, width), MINI_H / Math.max(1, height));
+  // The minimap takes the shape of the scene: a long, flat process is a strip, not a mostly empty box.
+  const mw = Math.max(MINI_MIN_H, Math.round(width * m)); const mh = Math.max(MINI_MIN_H, Math.round(height * m));
   const rects = useMemo(() => items.map((r, i) => <rect key={i} x={r.x * m} y={r.y * m} width={Math.max(1.5, r.w * m)} height={Math.max(1.5, r.h * m)} rx={1} fill={r.tone} />), [items, m]);
   const vx = (-view.x / view.k) * m; const vy = (-view.y / view.k) * m;
   return (
     <div className="cr-hud pointer-events-auto hidden p-1.5 sm:block">
-      <svg width={MINI_W} height={MINI_H} role="img" aria-label="Minimap: the whole canvas, with the visible area outlined. Click to move there."
+      <svg width={mw} height={mh} role="img" aria-label="Minimap: the whole canvas, with the visible area outlined. Click to move there."
         className="block cursor-pointer" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); onCenter((e.clientX - r.left) / m, (e.clientY - r.top) / m); }}>
         <g opacity={0.85}>{rects}</g>
         <rect x={vx} y={vy} width={(size.w / view.k) * m} height={(size.h / view.k) * m} fill="rgb(106 168 255 / 0.08)" stroke="var(--cr-accent)" strokeWidth={1} rx={2} />

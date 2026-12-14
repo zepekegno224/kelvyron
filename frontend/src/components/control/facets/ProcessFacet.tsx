@@ -6,7 +6,7 @@ import { pagedSelectors, usePaged } from '../../../hooks/usePaged';
 import { StatusBadge } from '../../shared/StatusBadge';
 import { ErrorState, Loading } from '../../shared/states';
 import { AgentMatrix, DefinitionPanel, RunEvents, ValidationList, runEvents } from '../../workflows/RunPanels';
-import { ProcessScene, layoutProcess, processFocusRect, processMini, type DeliverableMark, type ProcessMode } from '../ProcessCanvas';
+import { ProcessScene, fitProcessLayout, processFocusRect, processMini, type DeliverableMark, type ProcessMode } from '../ProcessCanvas';
 import { Viewport } from '../room/Viewport';
 import { CanvasNotice, CanvasSkeleton, ContextLine, ProcessText, SlideOver, TextSurface, useRoom } from '../room/RoomUi';
 import { isBackendGap } from '../../../services/api/errors';
@@ -31,7 +31,10 @@ export function useRunScene(runId: string | undefined) {
   const approvals = useResource(selectors.approvals);
   const run = runId ? runs.data?.find((r) => r.id === runId) ?? null : null;
   const runTasks = useMemo(() => (run ? (tasks.data ?? []).filter((t) => t.workflowRunId === run.id) : []), [run, tasks.data]);
-  const layout = useMemo(() => (run ? layoutProcess(run.stages) : null), [run]);
+  // Lanes wrap to the free area (side margins only: opening a sheet never reflows the map).
+  const { width, height, insets } = useRoom();
+  const aw = Math.max(240, width - 48); const ah = Math.max(160, height - insets.top - insets.bottom);
+  const layout = useMemo(() => (run ? fitProcessLayout(run.stages, aw, ah) : null), [run, aw, ah]);
   const mini = useMemo(() => (run && layout ? processMini(run, layout) : []), [run, layout]);
   return { runs, tasks, approvals, run, runTasks, layout, mini };
 }
@@ -57,7 +60,7 @@ export function RunCanvas({ scene, mode, trace, onSelectTask, deliverables, onSe
   return (
     <Viewport label={`Process map of ${run.name}`} width={layout.width} height={layout.height} mini={mini} fitKey={`${run.id}:${mode}`}
       focus={rect ? { key: `${run.id}:${trace.task}`, ...rect } : null}
-      help="Stages run from Start on the left to End on the right; each task is a button.">
+      help="Stages run from Start on the left to End, in rows read top to bottom when the process is long; each task is a button.">
       <ProcessScene run={run} layout={layout} tasks={runTasks} approvals={approvals.data ?? []} mode={mode} selectedTask={trace.task ?? null}
         onSelectTask={onSelectTask} deliverables={deliverables} selectedDeliverable={trace.deliverable ?? null} onSelectDeliverable={onSelectDeliverable} />
     </Viewport>

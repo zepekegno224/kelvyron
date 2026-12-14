@@ -6,9 +6,11 @@ export const DEFAULT_INSETS: Insets = { top: 176, right: 24, bottom: 80, left: 2
 
 /**
  * Room-wide view state shared by the page, the facets and the canvas: the lists sheet, the text
- * view, the free area of the canvas (overlays and open sheets excluded) and the slot of the HUD
- * where a facet puts its context line.
+ * view, the free area of the canvas (overlays and open sheets excluded), the canvas size and the
+ * slot of the HUD where a facet puts its context line.
  */
-export interface RoomState { lists: boolean; setLists: (open: boolean) => void; textView: boolean; insets: Insets; slot: HTMLElement | null }
-export const RoomContext = createContext<RoomState>({ lists: false, setLists: () => {}, textView: false, insets: DEFAULT_INSETS, slot: null });
+export interface RoomState { lists: boolean; setLists: (open: boolean) => void; textView: boolean; insets: Insets; slot: HTMLElement | null;
+  /** Size of the canvas in pixels (layouts that wrap use it). */
+  width: number; height: number }
+export const RoomContext = createContext<RoomState>({ lists: false, setLists: () => {}, textView: false, insets: DEFAULT_INSETS, slot: null, width: 1200, height: 720 });
 export const useRoom = () => useContext(RoomContext);

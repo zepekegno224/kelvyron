@@ -6,7 +6,7 @@ import { layoutTaskGraph } from '../src/components/control/room/graphLayout';
 import { GraphScene } from '../src/components/control/room/GraphScene';
 import { CanvasSkeleton } from '../src/components/control/room/RoomUi';
 import { Viewport } from '../src/components/control/room/Viewport';
-import { layoutProcess } from '../src/components/control/ProcessCanvas';
+import { fitProcessLayout, handoffPath, layoutProcess } from '../src/components/control/ProcessCanvas';
 import { blockerChains, criticalPath } from '../src/components/control/flow';
 import { buildTaskGraph } from '../src/utils/taskGraph';
 import type { Task, WorkflowStage } from '../src/types/domain';
@@ -95,6 +95,39 @@ describe('process map v3', () => {
     expect(l.boxes.get('gate')!.gate).toBe(true);
     expect(l.boxes.get('b')!.col).toBe(l.boxes.get('c')!.col);
     expect(l.lanes.find((x) => x.stages.length === 2)).toBeTruthy();
+  });
+
+  it('wraps a long process into balanced rows that read left to right, top to bottom', () => {
+    const six = ['a', 'b', 'c', 'd', 'e', 'f'].map((k, i, all) => stage(k, i ? [all[i - 1]] : []));
+    const one = layoutProcess(six);
+    expect(one.rows).toHaveLength(1);
+    const two = layoutProcess(six, 4); // 6 lanes, at most 4 a row: balanced as 3 + 3
+    expect(two.rows).toHaveLength(2);
+    expect(two.lanes.filter((l) => l.row === 0).map((l) => l.stages[0])).toEqual(['a', 'b', 'c']);
+    expect(two.boxes.get('d')!.row).toBe(1);
+    expect(two.boxes.get('d')!.x).toBe(two.boxes.get('a')!.x);
+    expect(two.boxes.get('d')!.y).toBeGreaterThan(two.boxes.get('c')!.y + two.boxes.get('c')!.h);
+    expect(two.width).toBeLessThan(one.width);
+    // End follows the last lane of the last row; Start stays on the first row.
+    expect(two.end.y).toBeGreaterThan(two.start.y);
+    expect(two.end.x).toBeGreaterThan(two.boxes.get('f')!.x);
+    // A hand-off to the next row goes down through the gap between the rows, not across cards.
+    const rowEnd = two.rows[0].y + two.rows[0].h;
+    const d = handoffPath({ x: 10, y: 30, row: 0, side: 20 }, { x: 5, y: rowEnd + 80, row: 1, side: 0 }, two);
+    expect(d).toContain(`${rowEnd + 24}`);
+  });
+
+  it('picks the row count that shows the whole process largest in the free area', () => {
+    const six = ['a', 'b', 'c', 'd', 'e', 'f'].map((k, i, all) => stage(k, i ? [all[i - 1]] : []));
+    expect(fitProcessLayout(six, 4000, 400).rows).toHaveLength(1); // wide screen: one row
+    expect(fitProcessLayout(six, 1000, 700).rows.length).toBeGreaterThan(1); // narrower: wraps
+  });
+
+  it('counts the followed run\'s deliverables, not every deliverable', async () => {
+    renderApp(new DemoRuntimeAdapter(), '/control?facet=deliverables&run=run-cr-0031');
+    const summary = screen.getByRole('region', { name: 'Deliverables summary' });
+    expect(await within(summary).findByText(/from Cross-provider implementation and review/)).toBeInTheDocument();
+    expect(within(summary).getByText(/in all/)).toBeInTheDocument();
   });
 
   it('shows a progress fill and marks the current stage', async () => {

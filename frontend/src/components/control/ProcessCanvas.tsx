@@ -14,38 +14,112 @@ const GATE = 64; const GATE_BOX_H = 112;
 /** Vertical anchor of hand-offs, from the top of a stage box (header of a card, centre of a gate). */
 const ANCHOR = 30;
 
-export interface StageBox { x: number; y: number; h: number; col: number; gate: boolean }
+export interface StageBox { x: number; y: number; h: number; col: number; row: number; gate: boolean }
 export interface CanvasLayout {
   boxes: Map<string, StageBox>;
   width: number; height: number;
   starts: string[]; ends: string[];
-  /** One lane per column (parallel stages share a lane). */
-  lanes: { x: number; stages: string[] }[];
+  /** One lane per column (parallel stages share a lane); a lane sits on one row. */
+  lanes: { x: number; y: number; h: number; row: number; stages: string[] }[];
+  /** Rows of lanes, top to bottom: top edge, height and vertical centre. */
+  rows: { y: number; h: number; mid: number }[];
+  /** Top left corners of the Start (first row) and End (after the last lane) terminals. */
+  start: { x: number; y: number }; end: { x: number; y: number };
 }
 
 const isGateNode = (s: WorkflowStage) => !!s.gate && s.taskIds.length === 0;
+/** Vertical space between two rows of lanes; hand-offs to the next row run through it. */
+const ROW_GAP = 48;
+/** Width of a row of n lanes with both terminals. */
+const rowWidth = (n: number) => PAD * 2 + TERM * 2 + GAP_X * 2 + n * STAGE_W + Math.max(0, n - 1) * GAP_X;
 
-/** Lanes from stage dependencies (parallel stages share one), Start terminal left, End terminal right. */
-export function layoutProcess(stages: WorkflowStage[]): CanvasLayout {
+/** Largest zoom (capped at 1.15, as the camera does) at which a layout fits the free area. */
+const fitZoom = (l: CanvasLayout, aw: number, ah: number) => Math.min(aw / Math.max(1, l.width), ah / Math.max(1, l.height), 1.15);
+
+/**
+ * Process layout for a free area of aw by ah pixels: the number of rows whose fit zoom is the
+ * largest, fewer rows on a tie. A long workflow wraps into rows read top to bottom instead of
+ * running off the right edge while most of the height stays empty.
+ */
+export function fitProcessLayout(stages: WorkflowStage[], aw: number, ah: number): CanvasLayout {
+  let best = layoutProcess(stages);
+  let bestK = fitZoom(best, aw, ah);
+  for (let per = best.lanes.length - 1; per >= 1; per--) {
+    const l = layoutProcess(stages, per);
+    const k = fitZoom(l, aw, ah);
+    if (k > bestK + 0.01) { best = l; bestK = k; }
+  }
+  return best;
+}
+
+/**
+ * Lanes from stage dependencies (parallel stages share one), Start terminal left, End terminal
+ * after the last lane. With perRow, lanes wrap into balanced rows of at most that many lanes.
+ */
+export function layoutProcess(stages: WorkflowStage[], perRow = Infinity): CanvasLayout {
   const cols = stageColumns(stages);
   const heightOf = (s: WorkflowStage) => (isGateNode(s) ? GATE_BOX_H : HEAD_H + BAR_H + Math.max(1, s.taskIds.length) * ROW_H + FOOT_H);
   const colH = cols.map((c) => c.reduce((a, s) => a + heightOf(s), 0) + GAP_Y * (c.length - 1));
-  const inner = Math.max(160, ...colH);
-  const height = PAD * 2 + LANE_HEAD + inner;
+  const cap = Math.max(1, Math.min(Math.max(1, cols.length), Number.isFinite(perRow) ? Math.floor(perRow) : cols.length));
+  const rowCount = Math.max(1, Math.ceil(cols.length / cap));
+  const per = Math.max(1, Math.ceil(cols.length / rowCount));
   const boxes = new Map<string, StageBox>();
   const lanes: CanvasLayout['lanes'] = [];
-  cols.forEach((c, ci) => {
-    const x = PAD + TERM + GAP_X + ci * (STAGE_W + GAP_X);
-    lanes.push({ x, stages: c.map((s) => s.key) });
-    let y = PAD + LANE_HEAD + (inner - colH[ci]) / 2;
-    for (const s of c) { const h = heightOf(s); boxes.set(s.key, { x, y, h, col: ci, gate: isGateNode(s) }); y += h + GAP_Y; }
-  });
+  const rows: CanvasLayout['rows'] = [];
+  let top = PAD;
+  for (let r = 0; r < rowCount; r++) {
+    const idx = cols.map((_, i) => i).slice(r * per, r * per + per);
+    const inner = Math.max(160, ...idx.map((i) => colH[i]));
+    const laneH = LANE_HEAD + inner;
+    rows.push({ y: top, h: laneH, mid: top + LANE_HEAD + inner / 2 });
+    idx.forEach((ci, j) => {
+      const x = PAD + TERM + GAP_X + j * (STAGE_W + GAP_X);
+      lanes.push({ x, y: top, h: laneH, row: r, stages: cols[ci].map((s) => s.key) });
+      let y = top + LANE_HEAD + (inner - colH[ci]) / 2;
+      for (const s of cols[ci]) { const h = heightOf(s); boxes.set(s.key, { x, y, h, col: ci, row: r, gate: isGateNode(s) }); y += h + GAP_Y; }
+    });
+    top += laneH + ROW_GAP;
+  }
   const keys = new Set(stages.map((s) => s.key));
   const starts = stages.filter((s) => !s.dependsOn.some((d) => keys.has(d))).map((s) => s.key);
   const needed = new Set(stages.flatMap((s) => s.dependsOn));
   const ends = stages.filter((s) => !needed.has(s.key)).map((s) => s.key);
-  const width = PAD * 2 + TERM * 2 + GAP_X * 2 + cols.length * STAGE_W + Math.max(0, cols.length - 1) * GAP_X;
-  return { boxes, width, height, starts, ends, lanes };
+  const lastN = Math.max(0, cols.length - (rowCount - 1) * per);
+  const width = rowWidth(Math.min(per, Math.max(1, cols.length)));
+  const last = rows[rows.length - 1];
+  return {
+    boxes, width, height: top - ROW_GAP + PAD, starts, ends, lanes, rows,
+    start: { x: PAD, y: rows[0].mid - TERM / 2 },
+    end: { x: PAD + TERM + GAP_X + lastN * (STAGE_W + GAP_X), y: last.mid - TERM / 2 },
+  };
+}
+
+/** Rounded orthogonal polyline through the given points. */
+function roundedPath(pts: { x: number; y: number }[], radius = 10): string {
+  let d = `M${pts[0].x},${pts[0].y}`;
+  for (let i = 1; i < pts.length - 1; i++) {
+    const p = pts[i - 1]; const c = pts[i]; const n = pts[i + 1];
+    const l1 = Math.hypot(c.x - p.x, c.y - p.y); const l2 = Math.hypot(n.x - c.x, n.y - c.y);
+    if (l1 < 0.5 || l2 < 0.5) continue;
+    const r = Math.min(radius, l1 / 2, l2 / 2);
+    d += ` L${c.x + ((p.x - c.x) / l1) * r},${c.y + ((p.y - c.y) / l1) * r} Q${c.x},${c.y} ${c.x + ((n.x - c.x) / l2) * r},${c.y + ((n.y - c.y) / l2) * r}`;
+  }
+  const z = pts[pts.length - 1];
+  return `${d} L${z.x},${z.y}`;
+}
+
+/** An end of a hand-off: anchor point, its row, and the free x just outside its lane. */
+interface Port { x: number; y: number; row: number; side: number }
+
+/**
+ * Path of a hand-off. On one row it is routed orthogonally; to a later row it leaves to the right,
+ * drops into the gap below its row, runs back left and enters the target lane from its left side.
+ */
+export function handoffPath(a: Port, b: Port, layout: CanvasLayout): string {
+  if (a.row === b.row) return orthogonalPath([{ x: a.x, y: a.y }, { x: b.x, y: b.y }]);
+  const row = layout.rows[Math.min(a.row, b.row)];
+  const ch = row.y + row.h + ROW_GAP / 2;
+  return roundedPath([{ x: a.x, y: a.y }, { x: a.side, y: a.y }, { x: a.side, y: ch }, { x: b.side, y: ch }, { x: b.side, y: b.y }, { x: b.x, y: b.y }]);
 }
 
 /** Minimap rectangles for a process layout. */
@@ -100,13 +174,16 @@ export const ProcessScene = memo(function ProcessScene({ run, layout, tasks, app
   const states = useMemo(() => deriveStageStates(run.stages, run.blockers), [run.stages, run.blockers]);
   const byId = useMemo(() => new Map(tasks.map((t) => [t.id, t])), [tasks]);
   const reveal = useReveal();
-  const midY = PAD + LANE_HEAD + (layout.height - PAD * 2 - LANE_HEAD) / 2;
-  const startX = PAD; const endX = layout.width - PAD - TERM;
+  const first = layout.rows[0]; const last = layout.rows[layout.rows.length - 1];
   const doneAll = run.status === 'COMPLETED';
   const hot = (d: StageDisplay | undefined) => d === 'running' || d === 'review';
   const outX = (k: string) => { const b = layout.boxes.get(k)!; return b.gate ? b.x + STAGE_W / 2 + GATE / 2 : b.x + STAGE_W; };
   const inX = (k: string) => { const b = layout.boxes.get(k)!; return b.gate ? b.x + STAGE_W / 2 - GATE / 2 : b.x; };
   const ay = (k: string) => layout.boxes.get(k)!.y + (layout.boxes.get(k)!.gate ? GATE / 2 + 2 : ANCHOR);
+  const out = (k: string): Port => { const b = layout.boxes.get(k)!; return { x: outX(k), y: ay(k), row: b.row, side: b.x + STAGE_W + GAP_X / 2 }; };
+  const inn = (k: string): Port => { const b = layout.boxes.get(k)!; return { x: inX(k), y: ay(k), row: b.row, side: b.x - GAP_X / 2 }; };
+  const startPort: Port = { x: layout.start.x + TERM, y: first.mid, row: 0, side: layout.start.x + TERM + GAP_X / 2 };
+  const endPort: Port = { x: layout.end.x, y: last.mid, row: layout.rows.length - 1, side: layout.end.x - GAP_X / 2 };
 
   return (
     <g role="group" aria-label={`Process map of ${run.name}, ${run.stages.length} stages from start to end`} data-testid="process-canvas" data-mode={mode}>
@@ -114,26 +191,26 @@ export const ProcessScene = memo(function ProcessScene({ run, layout, tasks, app
       <g aria-hidden>
         {layout.lanes.map((l, i) => (
           <g key={i} data-lane={i}>
-            <rect x={l.x - GAP_X / 2 + 6} y={PAD} width={STAGE_W + GAP_X - 12} height={layout.height - PAD * 2} rx={14} fill={i % 2 ? 'transparent' : 'var(--cr-lane)'} stroke="var(--cr-line)" strokeOpacity={0.5} />
-            <text x={l.x} y={PAD + 26} fontSize={11.5} fontWeight={500} fill="var(--cr-faint)">Step {i + 1}{l.stages.length > 1 ? `, ${l.stages.length} in parallel` : ''}</text>
+            <rect x={l.x - GAP_X / 2 + 6} y={l.y} width={STAGE_W + GAP_X - 12} height={l.h} rx={14} fill={i % 2 ? 'transparent' : 'var(--cr-lane)'} stroke="var(--cr-line)" strokeOpacity={0.5} />
+            <text x={l.x} y={l.y + 26} fontSize={11.5} fontWeight={500} fill="var(--cr-faint)">Step {i + 1}{l.stages.length > 1 ? `, ${l.stages.length} in parallel` : ''}</text>
             {l.stages.length > 1 && (() => {
               const ys = l.stages.map((k) => layout.boxes.get(k)!); const y1 = ys[0].y + 8; const y2 = ys[ys.length - 1].y + ys[ys.length - 1].h - 8;
-              return <g><GitFork x={l.x + STAGE_W - 18} y={PAD + 14} width={14} height={14} color="var(--cr-faint)" /><path d={`M${l.x - 12},${y1} h-6 V${y2} h6`} fill="none" stroke="var(--cr-line-strong)" strokeWidth={1.5} /></g>;
+              return <g><GitFork x={l.x + STAGE_W - 18} y={l.y + 14} width={14} height={14} color="var(--cr-faint)" /><path d={`M${l.x - 12},${y1} h-6 V${y2} h6`} fill="none" stroke="var(--cr-line-strong)" strokeWidth={1.5} /></g>;
             })()}
           </g>
         ))}
-        {layout.starts.map((k) => <path key={`s-${k}`} d={orthogonalPath([{ x: startX + TERM, y: midY }, { x: inX(k), y: ay(k) }])} fill="none" stroke="var(--cr-done)" strokeOpacity={0.8} strokeWidth={1.5} markerEnd="url(#cr-arrow-done)" />)}
+        {layout.starts.map((k) => <path key={`s-${k}`} d={handoffPath(startPort, inn(k), layout)} fill="none" stroke="var(--cr-done)" strokeOpacity={0.8} strokeWidth={1.5} markerEnd="url(#cr-arrow-done)" />)}
         {run.stages.flatMap((s) => s.dependsOn.map((d) => {
           if (!layout.boxes.has(d) || !layout.boxes.has(s.key)) return null;
           const done = states.get(d) === 'done';
           const flowing = done && hot(states.get(s.key));
-          return <path key={`${d}>${s.key}`} data-edge={`${d}>${s.key}`} data-flow={flowing ? 'live' : done ? 'done' : 'pending'} d={orthogonalPath([{ x: outX(d), y: ay(d) }, { x: inX(s.key), y: ay(s.key) }])} fill="none"
+          return <path key={`${d}>${s.key}`} data-edge={`${d}>${s.key}`} data-flow={flowing ? 'live' : done ? 'done' : 'pending'} d={handoffPath(out(d), inn(s.key), layout)} fill="none"
             className={flowing ? 'cr-flow' : undefined} stroke={flowing ? 'var(--cr-run)' : done ? 'var(--cr-done)' : 'var(--cr-edge)'} strokeWidth={flowing ? 2 : 1.5}
             strokeDasharray={flowing ? '8 6' : done ? undefined : '4 4'} markerEnd={`url(#${flowing ? 'cr-arrow-run' : done ? 'cr-arrow-done' : 'cr-arrow'})`} />;
         }))}
-        {layout.ends.map((k) => <path key={`e-${k}`} d={orthogonalPath([{ x: outX(k), y: ay(k) }, { x: endX, y: midY }])} fill="none" stroke={doneAll ? 'var(--cr-done)' : 'var(--cr-edge)'} strokeWidth={1.5} strokeDasharray={doneAll ? undefined : '4 4'} markerEnd={`url(#${doneAll ? 'cr-arrow-done' : 'cr-arrow'})`} />)}
-        <Terminal x={startX} y={midY - TERM / 2} label="Start" reached />
-        <Terminal x={endX} y={midY - TERM / 2} label="End" reached={doneAll} />
+        {layout.ends.map((k) => <path key={`e-${k}`} d={handoffPath(out(k), endPort, layout)} fill="none" stroke={doneAll ? 'var(--cr-done)' : 'var(--cr-edge)'} strokeWidth={1.5} strokeDasharray={doneAll ? undefined : '4 4'} markerEnd={`url(#${doneAll ? 'cr-arrow-done' : 'cr-arrow'})`} />)}
+        <Terminal x={layout.start.x} y={layout.start.y} label="Start" reached />
+        <Terminal x={layout.end.x} y={layout.end.y} label="End" reached={doneAll} />
       </g>
       {run.stages.map((s, i) => {
         const b = layout.boxes.get(s.key)!;

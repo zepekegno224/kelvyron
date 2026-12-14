@@ -41,6 +41,9 @@ export function DeliverablesFacet() {
     return m;
   }, [index.items]);
   const graphMarks = useMemo(() => ({ deliverables: marks }), [marks]);
+  // With a run followed, the headline counts that run's deliverables (the canvas shows only it).
+  const runId = scene.run?.id;
+  const runCount = useMemo(() => (runId ? index.items.filter((d) => d.workflowRunId === runId).length : 0), [index.items, runId]);
   const byId = useMemo(() => new Map(index.items.map((d) => [d.id, d])), [index.items]);
   const pickDeliverable = useCallback((taskId: string, id: string) => {
     const d = byId.get(id);
@@ -61,12 +64,19 @@ export function DeliverablesFacet() {
 
       <FacetCard label="Deliverables summary">
         {index.status === 'loading' && <p className="text-[13px] text-[var(--cr-muted)]">Reading deliverables...</p>}
-        {index.status === 'success' && (
+        {index.status === 'success' && (scene.run ? (
+          <>
+            <h2 className="text-[15px] font-semibold leading-snug">
+              {runCount === 0 ? `No deliverable from ${scene.run.name}${index.hasMore ? ' among those loaded' : ' yet'}.` : `${runCount} deliverable${runCount === 1 ? '' : 's'} from ${scene.run.name}${index.hasMore ? ' among those loaded' : ''}.`}
+            </h2>
+            <p className="mt-0.5 text-xs text-[var(--cr-muted)]">{index.total} in all{index.hasMore ? `, ${index.items.length} loaded; the index lists the rest` : ''}. Document markers sit on the task that produced them; select one to read it.</p>
+          </>
+        ) : (
           <>
             <h2 className="text-[15px] font-semibold leading-snug">{index.total} deliverable{index.total === 1 ? '' : 's'} produced.</h2>
             <p className="mt-0.5 text-xs text-[var(--cr-muted)]">Document markers sit on the task that produced them{index.hasMore ? `; ${index.items.length} loaded, the index lists the rest` : ''}. Select one to read it.</p>
           </>
-        )}
+        ))}
         {index.status === 'error' && (gap
           ? <div className="space-y-3"><GapNotice error={index.error}>Deliverables of one task are available: select a task on the canvas to see what the runtime reports for it.</GapNotice>{trace.task && <TaskDeliverables taskId={trace.task} trace={trace} />}</div>
           : <ErrorState error={index.error} onRetry={index.reload} />)}

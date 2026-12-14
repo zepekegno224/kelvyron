@@ -64,6 +64,8 @@ export function escapeSelection(trace: Trace): Partial<Record<keyof Trace, null>
 
 /** Height of the HUD when it cannot be measured (tests, first paint). */
 const HUD_FALLBACK = 136;
+/** Size of the room when it cannot be measured (tests, first paint). */
+const ROOM_FALLBACK = { w: 1200, h: 720 };
 const SHEET_W = 440; const LISTS_W = 400; const EDGE = 12;
 
 /**
@@ -86,7 +88,9 @@ export function ControlCenterPage() {
   const [textView, setTextView] = useState(false);
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   const hud = useRef<HTMLDivElement>(null);
+  const roomEl = useRef<HTMLDivElement>(null);
   const [hudH, setHudH] = useState(HUD_FALLBACK);
+  const [roomSize, setRoomSize] = useState(ROOM_FALLBACK);
   const reduced = useReducedMotion();
   const subject = inspectorSubject(trace);
   const subjectKey = subject ? `${subject}:${trace[subject]}` : '';
@@ -107,6 +111,19 @@ export function ControlCenterPage() {
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
+  useLayoutEffect(() => {
+    const el = roomEl.current;
+    if (!el) return;
+    const measure = () => {
+      const w = el.clientWidth || ROOM_FALLBACK.w; const h = el.clientHeight || ROOM_FALLBACK.h;
+      setRoomSize((s) => (s.w === w && s.h === h ? s : { w, h }));
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   const hasSelection = Object.keys(trace).length > 0;
   const drawerOpen = drawer && !!subject;
   const insets = useMemo<Insets>(() => ({
@@ -114,7 +131,7 @@ export function ControlCenterPage() {
     right: drawerOpen ? SHEET_W + EDGE * 2 + 16 : 24,
     left: lists ? LISTS_W + EDGE * 2 + 16 : 24,
   }), [hudH, drawerOpen, lists]);
-  const room = useMemo<RoomState>(() => ({ lists, setLists, textView, insets, slot }), [lists, textView, insets, slot]);
+  const room = useMemo<RoomState>(() => ({ lists, setLists, textView, insets, slot, width: roomSize.w, height: roomSize.h }), [lists, textView, insets, slot, roomSize]);
 
   useControlKeys({
     onFacet: (f) => { setFacet(f); document.getElementById(facetTabId(f))?.focus(); },
@@ -134,11 +151,11 @@ export function ControlCenterPage() {
 
   return (
     <RoomContext.Provider value={room}>
-      <div data-theme="dark" data-testid="control-room" data-facet={facet} style={{ '--cr-top': `${EDGE + hudH + 8}px` } as CSSProperties}
+      <div ref={roomEl} data-theme="dark" data-testid="control-room" data-facet={facet} style={{ '--cr-top': `${EDGE + hudH + 8}px` } as CSSProperties}
         className={`cr-room cr-grid absolute inset-0 overflow-hidden ${reduced ? 'cr-reduced-motion' : ''}`}>
         <div ref={hud} data-testid="room-hud" className="cr-hud pointer-events-auto absolute inset-x-3 top-3 z-20">
           <header className="flex flex-wrap items-center gap-x-2 gap-y-1 px-2 py-2">
-            <h1 className="cr-display shrink-0 px-2">Control center</h1>
+            <h1 className="cr-display sr-only shrink-0 px-2 xl:not-sr-only">Control center</h1>
             <FacetTrack facet={facet} onFacet={setFacet} trace={trace} />
             <span aria-hidden className="mx-1 hidden h-6 w-px bg-[var(--cr-line)] lg:block" />
             <KpiChips trace={trace} />
