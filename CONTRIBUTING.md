@@ -8,16 +8,15 @@ Thank you for your interest. KELVYRON (Bootstrap Orchestrator) governs AI models
 - Vulnerabilities: never in a public issue. Follow [SECURITY.md](SECURITY.md).
 - Conduct: [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) applies everywhere in the project.
 
-## Developer Certificate of Origin (sign-off)
+## Contributor License Agreement
 
-The project is licensed under the GNU AGPL, version 3 or later ([LICENSE](LICENSE)). Contributions are accepted under the same license; there is no separate contributor agreement. Instead, every commit must be signed off: by adding a `Signed-off-by` line you certify the [Developer Certificate of Origin 1.1](https://developercertificate.org/), that is, that you wrote the change or otherwise have the right to submit it under the project's license.
+KELVYRON exists in two editions (see [docs/editions.md](docs/editions.md)): the Community Edition, this repository, free software under the GNU AGPL, version 3 or later ([LICENSE](LICENSE)); and a commercial edition offered by the maintainer under other terms. So that contributions can go into both, every contributor signs the [Contributor License Agreement](CLA.md) once, before the first pull request is merged.
 
-```bash
-git commit -s -m "What the change does"
-# adds: Signed-off-by: Your Name <you@example.org>
-```
+- You keep the copyright on your work. You grant the maintainer a license to use it in every edition, including the commercial one.
+- In return, every contribution accepted into the Community Edition stays available under the AGPL (section 4 of the agreement).
+- Signing is a comment in your pull request: the CLA check posts the exact sentence to copy, and records your signature (GitHub account, date, pull request) once, for all your future contributions.
 
-Use your real name (or the name you are publicly known by) and an address you control; a GitHub no-reply address is fine. Pull requests with unsigned commits cannot be merged (`git rebase --signoff main` fixes a branch).
+If you contribute as part of your job, check that your employer agrees, or ask for the corporate agreement in an issue.
 
 ## Development setup
 
@@ -58,10 +57,10 @@ The automated suite needs no network and no account: AI calls use a labeled scri
 1. Fork, create a branch from `main`, keep the change focused.
 2. Add or update tests that fail without your change.
 3. Run the backend suite and the frontend checks above; paste the summary lines in the pull request.
-4. Fill in the pull request template, including what you verified and what you could not verify.
+4. Fill in the pull request template, including what you verified and what you could not verify, and sign the CLA when the check asks for it.
 
 A maintainer reviews every pull request. Changes to the sandbox, the approval engine, secret handling, the web authentication or the Git Guard get a second, security-focused review.
 
 ## License of your contribution
 
-By contributing you agree that your contribution is licensed under the GNU Affero General Public License, version 3 or (at your option) any later version, as stated by your sign-off. You keep the copyright on your work; add yourself to [AUTHORS.md](AUTHORS.md) in your pull request if you wish.
+Your contribution is published in the Community Edition under the GNU Affero General Public License, version 3 or (at the maintainer's option) any later version, and may also be used in the commercial edition, as set out in the [Contributor License Agreement](CLA.md). You keep the copyright on your work; add yourself to [AUTHORS.md](AUTHORS.md) in your pull request if you wish.

@@ -6,9 +6,11 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import rootPackage from '../package.json';
 
-// AGPL-3.0 section 13: people who use the web UI over a network are offered the source of the
-// version they use. The link comes from "repository" in the root package.json: whoever runs a
-// modified version sets it to where their modified source is published. https only.
+// Edition and AGPL-3.0 section 13: the license comes from "license" in the root package.json
+// (AGPL-3.0-or-later in the Community Edition, the commercial license in the private edition).
+// People who use the Community Edition over a network are offered the source of the version they
+// use: the link comes from "repository" in the root package.json; whoever runs a modified version
+// sets it to where their modified source is published. https only.
 function sourceUrl(pkg: { repository?: string | { url?: string } }): string {
   const raw = typeof pkg.repository === 'string' ? pkg.repository : pkg.repository?.url ?? '';
   const url = raw.replace(/^git\+/, '').replace(/\.git$/, '');
@@ -27,7 +29,10 @@ const apiToken = env.BOOTSTRAP_API_TOKEN?.trim();
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
-  define: { __KELVYRON_SOURCE_URL__: JSON.stringify(sourceUrl(rootPackage as { repository?: string | { url?: string } })) },
+  define: {
+    __KELVYRON_SOURCE_URL__: JSON.stringify(sourceUrl(rootPackage as { repository?: string | { url?: string } })),
+    __KELVYRON_LICENSE__: JSON.stringify(typeof (rootPackage as { license?: unknown }).license === 'string' ? (rootPackage as { license: string }).license : ''),
+  },
   // The dev server listens on loopback only, and the token is added only to requests the browser
   // marks as coming from this page (Sec-Fetch-Site: same-origin). A request from another local
   // process without that header reaches the API without the token (audit A48-03). A local process

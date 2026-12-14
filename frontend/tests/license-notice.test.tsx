@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { screen, within } from '@testing-library/react';
 import { fakeHttp, jsonResponse, renderApp } from './helpers';
-import { LICENSE_ID, SOURCE_URL } from '../src/app/source';
+import { COMMUNITY, EDITION, LICENSE_ID, SOURCE_URL } from '../src/app/source';
 
 const expired = () => jsonResponse({ error: { code: 'UNAUTHORIZED', message: 'A valid bearer token or a signed-in session is required.' } }, 401);
 const AUTH = { storeIntegrity: { status: 'VALID' }, enrolled: true, methods: ['webauthn'] };
@@ -17,7 +17,11 @@ describe('license notice', () => {
     expect(await screen.findByRole('button', { name: /Sign in with a passkey/ })).toBeInTheDocument();
     const notices = screen.getAllByTestId('license-notice');
     expect(notices.length).toBeGreaterThan(0);
+    // This repository is the Community Edition (root package.json license).
     expect(LICENSE_ID).toBe('AGPL-3.0-or-later');
+    expect(COMMUNITY).toBe(true);
+    expect(EDITION).toBe('Community Edition');
+    expect(notices[0]).toHaveTextContent('Community Edition');
     expect(notices[0]).toHaveTextContent('AGPL-3.0-or-later');
     const link = within(notices[0]).queryByRole('link', { name: 'Source code' });
     if (SOURCE_URL) { expect(link).toHaveAttribute('href', SOURCE_URL); expect(SOURCE_URL.startsWith('https://')).toBe(true); }

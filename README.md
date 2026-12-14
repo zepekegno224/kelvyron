@@ -82,9 +82,13 @@ The automated suite uses a clearly labeled scripted test double for AI responses
 
 [Architecture](docs/architecture.md) · [Installation](docs/installation.md) · [Governance](docs/governance.md) · [Security](docs/security.md) · [Agents](docs/agent-reference.md) · [Providers](docs/provider-reference.md) · [Runtime](docs/runtime-reference.md) · [Startup mode](docs/startup-mode.md) · [CLI](docs/cli-reference.md) · [Migration](docs/migration-v2-to-v2.1.md) · [Implementation status](docs/implementation-status.md) · [Publishing](docs/publishing.md)
 
+## Editions
+
+This repository is the KELVYRON Community Edition, free software under the GNU AGPL. A commercial edition with additional features is offered by the maintainer under a commercial license: see [docs/editions.md](docs/editions.md).
+
 ## Contributing
 
-Contributions are welcome: read [CONTRIBUTING.md](CONTRIBUTING.md) first. Every commit is signed off under the [Developer Certificate of Origin](https://developercertificate.org/) (`git commit -s`). Be respectful: [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md). Report vulnerabilities privately: [SECURITY.md](SECURITY.md).
+Contributions are welcome: read [CONTRIBUTING.md](CONTRIBUTING.md) first. Contributors sign the [Contributor License Agreement](CLA.md) once, from their first pull request. Be respectful: [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md). Report vulnerabilities privately: [SECURITY.md](SECURITY.md).
 
 ## License
 

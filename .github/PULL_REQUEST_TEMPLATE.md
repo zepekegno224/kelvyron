@@ -14,4 +14,4 @@
 - [ ] Web UI: `npx tsc --noEmit -p . && npx vitest run && npx vite build` (in `frontend/`), if the UI changed
 - [ ] Documentation updated (`docs/`, `docs/cli-reference.md` regenerated after a CLI change)
 - [ ] No security test removed or weakened; only synthetic credentials and data
-- [ ] Every commit is signed off (`git commit -s`, see CONTRIBUTING.md)
+- [ ] I have signed the Contributor License Agreement (CLA.md), or will when the CLA check asks
