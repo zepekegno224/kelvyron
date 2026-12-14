@@ -3,9 +3,11 @@ import { ApiAuthError, ApiResponseError, ApiUnavailableError, BackendGapError, O
 import {
   DELIVERABLE_ID_RE, MAX_PAGE_LIMIT, MISSION_ID_RE, TASK_ID_RE, WORKFLOW_ID_RE, mapActivity, mapDeliverableContent, mapDeliverableRecord, mapExecutionLog, mapWorkflowDefinition, mapTaskDetail, mapTaskGraph, mapTaskHistoryItem, mapAgent, mapApproval, mapAttention, mapList, mapPage, mapProject, mapProvider, mapRuntimeStatus,
   mapSecurityReport, mapSession, mapTask, mapWorkflowRun, csrfFrom, mapWebAuthState, mapDecisionBinding, mapMissionAction, mapMissionDetail,
-  mapUsageReport, mapProviderSettings, mapProviderConfigBinding, mapExecution, mapStartability, EXECUTION_ID_RE,
+  mapUsageReport, mapProviderSettings, mapProviderConfigBinding, mapExecution, mapStartability, EXECUTION_ID_RE, mapChainResult,
 } from './mappers';
-import type { Approval, AttentionSummary, MissionActionResult, MissionDetail, Page, PageQuery, ProviderSettings, RuntimeStatus, Session, TaskExecution, UsageReport, WebAuthState } from '../../types/domain';
+
+const RUN_ID_RE = /^run-[A-Za-z0-9-]{1,80}$/;
+import type { DecidedApproval, WorkflowChainResult, AttentionSummary, MissionActionResult, MissionDetail, Page, PageQuery, ProviderSettings, RuntimeStatus, Session, TaskExecution, UsageReport, WebAuthState } from '../../types/domain';
 import type { RuntimeEvent } from '../../types/events';
 import { connectEventStream } from '../events/event-stream';
 import { bindingDigest, browserPasskeys, canonical, sha256Hex, type PasskeyClient } from '../auth/webauthn';
@@ -265,12 +267,13 @@ export class HttpRuntimeAdapter implements RuntimeAdapter {
     return { request: { ...req, reason: body.reason }, stepUpId: String(raw.stepUpId ?? ''), binding, publicKey, digestVerified };
   };
 
-  confirmDecision = async (p: PreparedDecision): Promise<Approval> => {
+  confirmDecision = async (p: PreparedDecision): Promise<DecidedApproval> => {
     if (!p.digestVerified) throw new OperationUnavailableError('The confirmation prepared by the runtime does not match your decision. Nothing was signed or sent.');
     const assertion = await this.passkeys.get(p.publicKey);
     const raw = await this.write(`/approvals/${encodeURIComponent(p.request.approvalId)}/decision`, { ...this.decisionBody(p.request), stepUpId: p.stepUpId, assertion }, 'approval-decision', { timeoutMs: 30000 });
     // The UI only reflects the state the backend returns; nothing is updated optimistically.
-    return mapApproval(raw);
+    const resumed = (raw as { workflowResumed?: unknown } | null)?.workflowResumed;
+    return { ...mapApproval(raw), workflowResumed: typeof resumed === 'string' && RUN_ID_RE.test(resumed) ? resumed : null };
   };
 
   // ---------------------------------------------------------------- missions
@@ -285,6 +288,14 @@ export class HttpRuntimeAdapter implements RuntimeAdapter {
   // its startability (the precise reason and what blocks it).
   startTaskMission = async (taskId: string): Promise<MissionActionResult> =>
     mapMissionAction(await this.write(`/tasks/${this.checkId(taskId)}/run`, {}, 'mission', { timeoutMs: 20000 }));
+
+  runWorkflow = async (runId: string): Promise<WorkflowChainResult> => this.chain(runId, 'run');
+  stopWorkflow = async (runId: string): Promise<WorkflowChainResult> => this.chain(runId, 'stop');
+  private async chain(runId: string, op: 'run' | 'stop'): Promise<WorkflowChainResult> {
+    if (!RUN_ID_RE.test(runId)) throw new OperationUnavailableError('Invalid workflow run id.');
+    const raw = await this.write(`/workflow-runs/${encodeURIComponent(runId)}/${op}`, {}, 'mission', { timeoutMs: 20000 });
+    try { return mapChainResult(raw); } catch { throw new ApiResponseError('The runtime returned an unexpected workflow answer.'); }
+  }
 
   cancelExecution = async (executionId: string): Promise<TaskExecution> => {
     if (!EXECUTION_ID_RE.test(executionId)) throw new OperationUnavailableError('Invalid execution id.');

@@ -36,7 +36,7 @@ export const PAGING = Object.freeze({
   defaultLimit: 100, maxLimit: 500, maxCursorChars: 512, maxCursorKeyChars: 200, maxActivityScan: 50_000, maxAttention: 1000,
 });
 // Defaults; the live values come from the web layer (security.web.decisions can turn decisions off).
-export const CAPABILITIES = Object.freeze({ events: true, approvalDecisions: true, missions: true, webAuth: true, agentQuestions: false, usage: true, providerConfig: true, taskRuns: true, executionCancel: true });
+export const CAPABILITIES = Object.freeze({ events: true, approvalDecisions: true, missions: true, webAuth: true, agentQuestions: false, usage: true, providerConfig: true, taskRuns: true, executionCancel: true, workflowRuns: true });
 
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
 export const isLoopbackAddress = (h) => LOOPBACK_HOSTS.has(String(h).toLowerCase()) || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(String(h));
@@ -153,6 +153,9 @@ function runView(rt, all, run) {
     validation: list.filter((t) => t.validation?.status && t.validation.status !== 'UNKNOWN').map((t) => ({ rule: `task ${t.id}`, status: ['PASS', 'FAIL', 'SKIP'].includes(t.validation.status) ? t.validation.status : 'UNKNOWN' })),
     blockers: list.filter((t) => t.status === 'BLOCKED' && !/depend/i.test(String(t.blockedReason ?? ''))).map((t) => `${t.id}: ${t.blockedReason ?? 'blocked'}`),
     startedAt: iso(run.startedAt), updatedAt: run.updatedAt ?? run.startedAt ?? '',
+    // A chain started from the web ("Run the workflow", or resumed after a web approval) and still
+    // running in this server; null otherwise (a CLI "bootstrap run --workflow" is not seen here).
+    chain: (() => { try { return rt.workflowChain?.(run.id) ?? null; } catch { return null; } })(),
   };
 }
 
@@ -1062,7 +1065,8 @@ export function createApiServer({ root, env = process.env, token, allowedHosts =
     try {
       const rt = createRuntime(root, { env, overrides });
       rt.executionHeld = (id) => web?.executionHeld(id) ?? false;
-      if (path === '/runtime/status') route = (r) => status(r, web?.capabilities() ?? { ...CAPABILITIES, events: false, approvalDecisions: false, missions: false, webAuth: false, providerConfig: false, taskRuns: false, executionCancel: false });
+      rt.workflowChain = (id) => web?.chainOf(id) ?? null;
+      if (path === '/runtime/status') route = (r) => status(r, web?.capabilities() ?? { ...CAPABILITIES, events: false, approvalDecisions: false, missions: false, webAuth: false, providerConfig: false, taskRuns: false, executionCancel: false, workflowRuns: false });
       if (path === '/security/report') route = (r) => securityReport(r, web);
       if (usageQuery) return send(res, 200, route(rt));
       // Untrusted workspace content is returned as data; values that look like secrets are redacted as the CLI does.

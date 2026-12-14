@@ -53,6 +53,8 @@ export interface RuntimeCapabilities {
   taskRuns: boolean;
   /** Cycle 2.17: a running AI-provider call can be cancelled from a signed-in session (POST /executions/{id}/cancel). */
   executionCancel: boolean;
+  /** A whole workflow run can be chained from a signed-in session (POST /workflow-runs/{id}/run and /stop). */
+  workflowRuns: boolean;
 }
 
 export interface RuntimeStatus {
@@ -332,6 +334,29 @@ export interface WorkflowRun {
   blockers: string[];
   startedAt: string | null;
   updatedAt: string;
+  /**
+   * A chain started from the web ("Run the workflow", or resumed after a web approval) still running
+   * in the server: each finished task starts the ready ones after it. Null when none (a chain run
+   * with "bootstrap run --workflow" in a terminal is not reported).
+   */
+  chain?: WorkflowChain | null;
+}
+
+/** The approval as decided, and the workflow run that continued by itself because of it (if any). */
+export type DecidedApproval = Approval & { workflowResumed: string | null };
+
+export interface WorkflowChain {
+  active: boolean;
+  startedAt: string | null;
+  trigger: 'button' | 'approval';
+}
+
+/** POST /workflow-runs/{id}/run and /stop. */
+export interface WorkflowChainResult {
+  status: 'RUNNING' | 'STOPPING';
+  runId: string;
+  startedAt: string | null;
+  readyTaskIds: string[];
 }
 
 export interface Agent {

@@ -62,6 +62,7 @@ export function ApprovalDecision({ approval, onDecided }: { approval: Approval; 
   const [busy, setBusy] = useState<'prepare' | 'confirm' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
+  const [resumed, setResumed] = useState<string | null>(null);
   const [storeLocked, setStoreLocked] = useState(false);
   const [unlockPass, setUnlockPass] = useState('');
 
@@ -74,7 +75,7 @@ export function ApprovalDecision({ approval, onDecided }: { approval: Approval; 
   const choices: ApprovalDecisionKind[] = approval.status === 'APPROVED' ? ['REVOKE'] : ['APPROVE', 'REJECT'];
 
   const prepare = async (decision: ApprovalDecisionKind) => {
-    setBusy('prepare'); setError(null); setDone(null);
+    setBusy('prepare'); setError(null); setDone(null); setResumed(null);
     try {
       setPrepared(await adapter.prepareDecision({ approvalId: approval.id, decision, reason, ...(decision === 'APPROVE' ? { expiresInMinutes: expires, maxUses: uses } : {}) }));
     } catch (e) {
@@ -88,6 +89,7 @@ export function ApprovalDecision({ approval, onDecided }: { approval: Approval; 
       const result = await adapter.confirmDecision(prepared);
       setPrepared(null); setReason('');
       setDone(`The runtime recorded: ${result.status}.`);
+      setResumed(result.workflowResumed);
       onDecided();
     } catch (e) {
       const info = describeError(e); setError(`${info.title}: ${info.message}`);
@@ -163,6 +165,11 @@ export function ApprovalDecision({ approval, onDecided }: { approval: Approval; 
       )}
       {error && <p role="alert" className="text-[13px] text-danger">{error}</p>}
       {done && <p role="status" className="text-[13px] text-success">{done}</p>}
+      {resumed && (
+        <p role="status" className="text-[13px]" data-testid="workflow-resumed">
+          The workflow continues by itself: the tasks this approval unblocked are starting. <Link to={`/workflows/${encodeURIComponent(resumed)}`} className="font-medium text-primary hover:underline">Follow the run</Link>
+        </p>
+      )}
       <p className="text-xs leading-relaxed text-faint">Also in a terminal: <Mono>bootstrap approval grant {visibleText(approval.id)}</Mono> or <Mono>bootstrap approval reject {visibleText(approval.id)} --reason TEXT</Mono></p>
     </div>
   );

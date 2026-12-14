@@ -8,6 +8,7 @@ import { EmptyState } from '../components/shared/states';
 import { StageGraph } from '../components/workflows/StageGraph';
 import { AgentMatrix, DefinitionPanel, RunEventsPanel, RunTasks, ValidationList } from '../components/workflows/RunPanels';
 import { runHref, validTraceId } from '../components/control/trace';
+import { RunChain } from '../components/workflows/RunChain';
 import { dateTime, relativeTime } from '../utils/format';
 
 /**
@@ -49,6 +50,7 @@ function RunPage({ runId }: { runId: string }) {
                 <Radar aria-hidden className="size-4" />Open in Control center
               </Link>
             </header>
+            <RunChain run={run} />
 
             <Card bodyClassName="">
               <dl className="grid grid-cols-2 divide-border md:grid-cols-5 md:divide-x">

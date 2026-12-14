@@ -1,4 +1,5 @@
 import { useCallback, useMemo, type ReactNode } from 'react';
+import { RunChain } from '../../workflows/RunChain';
 import { Link } from 'react-router-dom';
 import { AlertTriangle } from 'lucide-react';
 import { selectors, useResource } from '../../../hooks/useResource';
@@ -145,6 +146,7 @@ function Section({ title, meta, children }: { title: string; meta?: string; chil
 function RunDetails({ run, tasks, trace, onSelectAgent }: { run: WorkflowRun; tasks: Task[]; trace: Trace; onSelectAgent: (id: string) => void }) {
   return (
     <div>
+      <div className="pb-3"><RunChain run={run} /></div>
       <Section title="Agents across the process" meta={`${new Set(run.stages.flatMap((s) => s.agents)).size} agents`}>
         <AgentMatrix run={run} tasks={tasks} onSelectAgent={onSelectAgent} selectedAgent={trace.agent ?? null} />
       </Section>

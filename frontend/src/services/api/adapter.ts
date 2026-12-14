@@ -1,5 +1,5 @@
 import type {
-  ActivityEvent, Agent, Approval, ApprovalDecisionKind, ProviderConfigBinding, ProviderSettings, UsageGroupBy, UsageReport, AttentionSummary, DecisionBinding, MissionActionResult, MissionDetail, Page, PageQuery, TaskDetail, TaskExecution, TaskGraph, TaskHistoryItem, Project, Provider, RuntimeStatus, SecurityReport, Session, Task, WebAuthState, WorkflowRun,
+  ActivityEvent, Agent, Approval, ApprovalDecisionKind, DecidedApproval, WorkflowChainResult, ProviderConfigBinding, ProviderSettings, UsageGroupBy, UsageReport, AttentionSummary, DecisionBinding, MissionActionResult, MissionDetail, Page, PageQuery, TaskDetail, TaskExecution, TaskGraph, TaskHistoryItem, Project, Provider, RuntimeStatus, SecurityReport, Session, Task, WebAuthState, WorkflowRun,
 } from '../../types/domain';
 import type { RuntimeEvent } from '../../types/events';
 import type { DeliverableContent, DeliverableRecord, ExecutionLog, WorkflowDefinition } from '../../types/control';
@@ -102,10 +102,14 @@ export interface RuntimeAdapter {
    * confirm with a passkey assertion over that binding. Only the backend result is shown.
    */
   prepareDecision(request: ApprovalDecisionRequest): Promise<PreparedDecision>;
-  confirmDecision(prepared: PreparedDecision): Promise<Approval>;
+  confirmDecision(prepared: PreparedDecision): Promise<DecidedApproval>;
   // Missions from the web (human session only).
   /** Starts a task (agent mission, AI-provider run or decision gate); NOT_STARTABLE carries the reason. */
   startTaskMission(taskId: string): Promise<MissionActionResult>;
+  /** Chains a workflow run: ready tasks start, and each finished task starts the next ones, until a gate, review, failure or nothing is ready. */
+  runWorkflow(runId: string): Promise<WorkflowChainResult>;
+  /** Stops a chain started from the web: the running step is cancelled and no further one starts. */
+  stopWorkflow(runId: string): Promise<WorkflowChainResult>;
   /** Cancels a running AI-provider run held by the serving runtime (POST /executions/{id}/cancel, cycle 2.17). */
   cancelExecution(executionId: string): Promise<TaskExecution>;
   /** Runs of the AI executor, newest first (GET /executions, cycle 2.17). */
