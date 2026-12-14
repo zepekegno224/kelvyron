@@ -6,7 +6,7 @@
 # Signatures (GitHub account, id, date, pull request) are stored in signatures/cla.json on the
 # "cla-signatures" branch of this repository. This workflow never checks out or runs the code of
 # the pull request (pull_request_target runs with the base repository's permissions).
-# Add the maintainer's own login to the allowlist below.
+# The maintainer (zepekegno224) and bots do not need to sign.
 name: CLA
 
 on:
@@ -33,5 +33,5 @@ jobs:
           path-to-signatures: signatures/cla.json
           path-to-document: ${{ github.server_url }}/${{ github.repository }}/blob/main/CLA.md
           branch: cla-signatures
-          allowlist: dependabot[bot],github-actions[bot]
+          allowlist: zepekegno224,dependabot[bot],github-actions[bot]
           lock-pullrequest-aftermerge: false
