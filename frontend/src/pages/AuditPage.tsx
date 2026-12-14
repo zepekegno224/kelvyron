@@ -70,7 +70,10 @@ function AuditRow({ e }: { e: AuditEntry }) {
   );
 }
 
-export function AuditPage() {
+const PROJECT_INTRO = 'Every action the runtime recorded, newest first, in a log where each entry is chained to the previous one. Read only: nothing here changes the log.';
+
+/** `intro`: the server's own log (outside any project) says what it holds. */
+export function AuditPage({ intro = PROJECT_INTRO }: { intro?: string } = {}) {
   const integrity = useResource(selectors.auditIntegrity);
   const [type, setType] = useState<AuditType | 'ALL'>('ALL');
   const [actorDraft, setActorDraft] = useState('');
@@ -83,7 +86,7 @@ export function AuditPage() {
 
   return (
     <>
-      <PageIntro>Every action the runtime recorded, newest first, in a log where each entry is chained to the previous one. Read only: nothing here changes the log.</PageIntro>
+      <PageIntro>{intro}</PageIntro>
       <div className="space-y-5">
         <Card title="Integrity" bodyClassName="p-4">
           <Resource state={integrity} label="Checking the audit log">{(v) => <IntegrityPanel v={v} onCheck={integrity.reload} />}</Resource>

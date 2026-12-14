@@ -1155,8 +1155,11 @@ function safeMessage(e, env) {
 
 // web: { enabled = true, origins, rpId, secureCookies } (cycle 2.15); uiDir: built frontend to serve
 // (startApiServer passes frontend/dist when it exists); clock: injectable for session expiry tests.
-/** Reads that do not belong to a project, answered by a server without one. */
-const PROJECT_FREE_READS = new Set(['/session', '/projects']);
+/**
+ * Reads that do not belong to a project, answered by a server without one. Its own audit log (sign-ins,
+ * sign-outs, sessions made outside any project) is read the same way as a project's.
+ */
+const PROJECT_FREE_READS = new Set(['/session', '/projects', '/audit', '/audit/integrity']);
 
 /** Where a server without a project keeps what is its own (created 0700 on first use). */
 export function serverHome(env = process.env) {

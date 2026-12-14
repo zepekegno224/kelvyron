@@ -84,12 +84,15 @@ export const routes: RouteObject[] = [
  * page, and any other address (an old link without a project) opened in the project it most likely
  * meant. The project pages above (`routes`) run under /p/<project id>/.
  */
+const SERVER_LOG_INTRO = 'What this server recorded outside any project, newest first: sign-ins, sign-outs, sessions and passkey use from the list of projects. Each project keeps its own log, on its Audit page. Read only; chained and signed like a project log.';
+
 export const rootRoutes: RouteObject[] = [
   {
     element: <RootShell />,
     children: [
       { index: true, element: <WorkspacesPage /> },
       { path: 'login', element: <LoginPage /> },
+      { path: 'server/audit', element: <AuditPage intro={SERVER_LOG_INTRO} /> },
       { path: '*', element: <OpenWorkspace /> },
     ],
   },

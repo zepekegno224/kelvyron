@@ -219,6 +219,11 @@ test('a server without a project of its own: every project is equal, a request n
     // A server just started: its first passkey sign-in also takes the approver passphrase (in-process store).
     const c = await login(new WebClient({ port: hp, origin: ORIGIN }), { passphrase: PASS });
     assert.equal((await c.call('/api/v1/auth/status')).status, 200);
+    // That sign-in belongs to no project: it is in the server's own log, readable without a project.
+    const log = await get('/audit?limit=50');
+    assert.equal(log.status, 200);
+    assert.ok(log.json.items.some((e) => /^web\.login/.test(e.type)), 'the sign-in is in the server log');
+    assert.equal((await get('/audit/integrity')).json.valid, true);
     const write = await c.post('/api/v1/objectives', { objective: 'Plan it', agentsDecide: false }, 'mission');
     assert.equal(write.status, 400, write.text); assert.equal(write.json.error.code, 'PROJECT_REQUIRED');
     // Its own data (the global configuration and the sign-in audit) is not a project.

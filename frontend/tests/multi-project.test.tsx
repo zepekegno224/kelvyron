@@ -21,7 +21,7 @@ const run = (id: string, name: string) => ({ id, workflowId: 'software-delivery'
 /** A runtime serving alpha and knowing beta; every answer depends on the project the request names. */
 function twoProjects() {
   const calls: { path: string; project: string | null }[] = [];
-  const state = { betaWaiting: 3 };
+  const state = { betaWaiting: 3, human: false };
   const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input).replace('/api/v1', '');
     const headers = (init?.headers ?? {}) as Record<string, string>;
@@ -31,7 +31,9 @@ function twoProjects() {
     const p = path.split('?')[0];
     if (named && named !== BETA && named !== ALPHA) return jsonResponse({ error: { code: 'PROJECT_NOT_FOUND', message: 'This server does not know that project.' } }, 404);
     if (p === '/runtime/status') return jsonResponse(STATUS);
-    if (p === '/session') return jsonResponse({ authenticated: true, principal: 'local-token', kind: 'token', method: 'bearer', canDecide: false });
+    if (p === '/session') return jsonResponse(state.human ? { authenticated: true, principal: 'owner', kind: 'human', method: 'webauthn', canDecide: true } : { authenticated: true, principal: 'local-token', kind: 'token', method: 'bearer', canDecide: false });
+    if (p === '/audit/integrity') return jsonResponse({ valid: true, entries: 1, signed: true, anchored: true, checkedAt: '2026-12-14T08:00:00Z' });
+    if (p === '/audit') return jsonResponse({ items: [{ id: 'a1', seq: 1, at: '2026-12-14T07:59:00Z', type: named ? 'task.created' : 'web.login', actor: 'web:owner', data: '{}', signed: true }] });
     if (p === '/projects') return jsonResponse({ items: [project(ALPHA, 'alpha', true, named === ALPHA, 0), project(BETA, 'beta', false, inBeta, state.betaWaiting)] });
     if (p === '/workflow-runs') return jsonResponse({ items: [inBeta ? run('run-beta-1', 'Beta launch') : run('run-alpha-1', 'Alpha cleanup')] });
     return jsonResponse({ items: [] });
@@ -165,6 +167,18 @@ describe('workspaces', () => {
     changed(BETA);
     await waitFor(() => expect(screen.getByTestId('waiting-elsewhere')).toHaveTextContent('+4'));
     expect(shown).toEqual([['KELVYRON: beta', { body: '4 waiting for you in this project', tag: `project:${BETA}` }]]);
+  });
+
+  it('the server log shows what was recorded outside any project, from the list of projects', async () => {
+    const user = userEvent.setup();
+    const { adapter, calls, state } = twoProjects();
+    state.human = true;
+    renderApp(adapter, '/', { root: true });
+    await user.click(await screen.findByTestId('server-log'));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Server log' })).toBeInTheDocument();
+    expect(screen.getByText(/What this server recorded outside any project/)).toBeInTheDocument();
+    expect(await screen.findByText('web.login')).toBeInTheDocument();
+    expect(calls.filter((c) => c.path.startsWith('/audit')).every((c) => c.project === null)).toBe(true);
   });
 
   it('the demo shows every project at once: no workspaces, no switcher', async () => {
