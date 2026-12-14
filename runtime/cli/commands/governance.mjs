@@ -91,7 +91,7 @@ export const governanceCommands = {
     async run(ctx) {
       const inAgent = ['BOOTSTRAP_SANDBOX', 'BOOTSTRAP_BROKER_SOCKET', 'CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'BOOTSTRAP_MISSION_ID', 'BOOTSTRAP_AGENT_SESSION', 'CODEX_SANDBOX', 'CODEX_THREAD_ID'].find((k) => ctx.env[k]);
       if (inAgent || !process.stdin.isTTY || !process.stdout.isTTY) throw new BootstrapError('UNAUTHORIZED', 'The approver passphrase can only be set by you, in an interactive terminal outside any agent session');
-      if (runtime(ctx).approvals.remote) throw new BootstrapError('USAGE', 'In daemon mode the approver passphrase belongs to the approval daemon: run "sudo -u bootstrap-approver bootstrap-approverd set-passphrase" instead');
+      if (runtime(ctx).approvals.remote) throw new BootstrapError('USAGE', 'In daemon mode the approver passphrase belongs to the approval daemon: run "sudo -u bootstrap-approver /opt/bootstrap-approver/bin/node /opt/bootstrap-approver/runtime/cli/approverd.mjs set-passphrase --home /var/lib/bootstrap-approver" instead');
       let current = null;
       if (isApproverConfigured(ctx.env)) { current = readSecretFromTty('Current approver passphrase: '); verifyApproverPassphrase(ctx.env, current); }
       const p1 = readSecretFromTty(`New approver passphrase (at least ${MIN_LENGTH} characters): `);

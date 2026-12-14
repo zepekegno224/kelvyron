@@ -206,7 +206,9 @@ function readConfig() {
 }
 const getPath = (o, p) => p.split('.').reduce((a, k) => (a && typeof a === 'object' ? a[k] : undefined), o);
 const setPath = (o, p, v) => { const ks = p.split('.'); let a = o; for (const k of ks.slice(0, -1)) { if (!a[k] || typeof a[k] !== 'object' || Array.isArray(a[k])) a[k] = {}; a = a[k]; } a[ks.at(-1)] = v; };
-const DAEMON = { socket: '/run/bootstrap-approver/approverd.sock', publicKeyFile: '/etc/bootstrap-approver/approver.pub', group: 'bootstrap-approval' };
+const DAEMON = { socket: '/run/bootstrap-approver/approverd.sock', publicKeyFile: '/etc/bootstrap-approver/approver.pub', group: 'bootstrap-approval',
+  node: '/opt/bootstrap-approver/bin/node', cli: '/opt/bootstrap-approver/runtime/cli/approverd.mjs', home: '/var/lib/bootstrap-approver' };
+DAEMON.setPassphrase = `sudo -u bootstrap-approver ${DAEMON.node} ${DAEMON.cli} set-passphrase --home ${DAEMON.home}`;
 
 async function configure(found) {
   section('4. Global configuration');
@@ -230,24 +232,39 @@ async function configure(found) {
     if (getPath(c.cfg, 'security.approver.mode') === 'daemon') want('security.approver.mode', 'in-process');
     want('security.web.allowInProcessDecisions', true);
   } else {
-    const installed = existsSync(DAEMON.publicKeyFile);
+    let installed = existsSync(DAEMON.publicKeyFile);
     const groups = run('id', ['-nG']).stdout?.split(/\s+/) ?? [];
-    if (!installed) {
-      report('todo', 'approval daemon not installed', `run: sudo ${join(REPO, 'scripts', 'install-approver-identity.sh')} --client-user ${process.env.USER || '$USER'}, then: sudo -u bootstrap-approver bootstrap-approverd set-passphrase, log out and back in, and run this installer again with --approver daemon`);
+    const user = process.env.USER || run('id', ['-un']).stdout.trim();
+    const script = join(REPO, 'scripts', 'install-approver-identity.sh');
+    if (!installed && interactive && !CHECK && !DRY && await yesNo('The approval daemon is not installed. Install it now? (runs sudo: your password is asked)', true)) {
+      const r = run('sudo', [script, '--client-user', user], { stdio: 'inherit', timeout: 0 });
+      installed = r.status === 0 && existsSync(DAEMON.publicKeyFile);
+      report(installed ? 'ok' : 'bad', installed ? 'approval daemon installed' : 'approval daemon installation failed', installed ? '' : `exit ${r.status}; you can run it yourself: sudo ${script} --client-user ${user}`);
+      if (installed) {
+        console.log('  Now choose the approval daemon passphrase (asked for every protected decision; the daemon keeps it, Bootstrap never sees its hash):');
+        const p = run('sudo', ['-u', 'bootstrap-approver', DAEMON.node, DAEMON.cli, 'set-passphrase', '--home', DAEMON.home], { stdio: 'inherit', timeout: 0 });
+        report(p.status === 0 ? 'ok' : 'todo', p.status === 0 ? 'approval daemon passphrase set' : 'approval daemon passphrase not set', p.status === 0 ? '' : `run: ${DAEMON.setPassphrase}`);
+      }
+    }
+    if (!installed || !groups.includes(DAEMON.group)) {
+      report('todo', installed ? `last step for the daemon: log out of your desktop session and log back in (your account was added to the "${DAEMON.group}" group), then run this installer again with --approver daemon` : 'approval daemon not installed',
+        installed ? 'a new terminal is not enough: the group applies from the next login' : `run this installer in your terminal and answer yes, or: sudo ${script} --client-user ${user}, then ${DAEMON.setPassphrase}, log out and back in, and run this installer again with --approver daemon`);
       mode = current;
-    } else if (!groups.includes(DAEMON.group)) {
-      report('todo', `your session is not in the "${DAEMON.group}" group yet`, 'log out and back in, then run this installer again with --approver daemon');
-      mode = current;
+      if (getPath(c.cfg, 'security.web.allowInProcessDecisions') !== true && interactive && !CHECK && !DRY && await yesNo('Until then, allow approvals from the web UI in simple mode? (switched to the daemon on the next run)', true)) want('security.web.allowInProcessDecisions', true);
     } else {
       want('security.approver.mode', 'daemon'); want('security.approver.socket', DAEMON.socket); want('security.approver.publicKeyFile', DAEMON.publicKeyFile);
       if (getPath(c.cfg, 'security.web.allowInProcessDecisions') === true) want('security.web.allowInProcessDecisions', false);
+      mode = 'daemon';
     }
   }
   if (!getPath(c.cfg, 'providers.agents.default')) {
     if (found.claude) want('providers.agents.default', 'claude-code');
     else if (found.codex) want('providers.agents.default', 'codex');
   }
-  if (!changes.length) report('ok', `${c.file}`, `approval mode ${mode}, nothing to change`);
+  // What the web UI can actually do with this configuration (not what was asked for).
+  const webState = getPath(c.cfg, 'security.approver.mode') === 'daemon' ? 'daemon' : getPath(c.cfg, 'security.web.allowInProcessDecisions') === true ? 'simple' : null;
+  if (!changes.length) report('ok', `${c.file}`, 'nothing to change');
+
   else if (CHECK) report('warn', `${c.file} would change`, changes.join('; '));
   else if (DRY) report('info', `would set in ${c.file}`, changes.join('; '));
   else {
@@ -256,12 +273,13 @@ async function configure(found) {
     writeFileAtomic(c.file, `${JSON.stringify(c.cfg, null, 2)}\n`, 0o600);
     report('ok', `updated ${c.file}`, changes.join('; '));
   }
-  return { mode, changed: changes.length > 0 };
+  report(webState ? 'ok' : 'todo', webState ? `approvals from the web UI: ${webState === 'daemon' ? 'enabled, checked by the approval daemon' : 'enabled (simple mode: passphrase + passkey)'}` : 'approvals from the web UI are OFF (read only)', webState ? '' : 'run this installer again and choose an approval mode');
+  return { mode: webState === 'daemon' ? 'daemon' : 'simple', changed: changes.length > 0 };
 }
 
 async function passphrase(mode) {
   section('5. Approver passphrase');
-  if (mode === 'daemon') { report('info', 'held by the approval daemon', 'change it with: sudo -u bootstrap-approver bootstrap-approverd set-passphrase'); return; }
+  if (mode === 'daemon') { report('info', 'held by the approval daemon', `change it with: ${DAEMON.setPassphrase}`); return; }
   let set = false;
   try { const { isApproverConfigured } = await import('../runtime/security/approver-secret.mjs'); set = isApproverConfigured({ ...process.env, BOOTSTRAP_HOME: BHOME }); } catch (e) { report('warn', 'could not read the passphrase state', e.message); }
   if (set) { report('ok', 'an approver passphrase is set'); return; }

@@ -9,14 +9,15 @@ node scripts/install.mjs
 ```
 
 Run it in your own terminal (it refuses to run inside an agent session). No root and no sudo. It can
-be run again at any time: it is also the update command (`git pull && node scripts/install.mjs`).
+be run again at any time: it is also the update command (after the code changed, run it again; with a
+remote repository: `git pull && node scripts/install.mjs`).
 
 | Step | What it does |
 |---|---|
 | Prerequisites | Checks Node.js, git, that bubblewrap can create a sandbox, Claude Code and Codex (optional). |
 | Web UI | Builds `frontend/dist` when it is missing or older than the sources (`npm ci` once, then `npm run build`). |
 | Command | Writes a small launcher `~/.local/bin/bootstrap`. A file it did not write is never replaced (`--force` keeps a backup). |
-| Global config | Merges `BOOTSTRAP_HOME/config.json` (default `~/.bootstrap`): never overwritten, backed up first, left alone if it is not valid JSON. Asks the approval mode: `simple` (passphrase plus passkey, checked by Bootstrap, sets `security.web.allowInProcessDecisions`) or `daemon` (the separate approval identity; you run `sudo scripts/install-approver-identity.sh` first, see [Security](security.md)). Sets the default agent provider when none is set. |
+| Global config | Merges `BOOTSTRAP_HOME/config.json` (default `~/.bootstrap`): never overwritten, backed up first, left alone if it is not valid JSON. Asks the approval mode: `simple` (passphrase plus passkey, checked by Bootstrap, sets `security.web.allowInProcessDecisions`) or `daemon` (the separate approval identity, see [Security](security.md): the installer offers to run `sudo scripts/install-approver-identity.sh` for you, then asks for the daemon passphrase; after you log out and back in, run it again with `--approver daemon` to switch, then enroll a passkey again, since the daemon keeps its own). Until the daemon is ready it offers simple mode in the meantime, and it always prints whether approvals from the web UI are on. Sets the default agent provider when none is set. |
 | Passphrase | Asks for the approver passphrase on your terminal if none is set. |
 | Service | Installs the web UI as the systemd user service `bootstrap-web.service` for the project folder you choose: starts at login, restarts on failure, logs with `journalctl --user -u bootstrap-web -f`. A `bootstrap serve` you started by hand on the same port is never stopped: the installer asks you to stop it. |
 | Check | Waits for `http://localhost:7878/` to answer, shows whether web approvals are enabled, and opens a passkey enrollment if none is enrolled. |
