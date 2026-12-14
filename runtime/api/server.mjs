@@ -10,10 +10,10 @@ import { createServer } from 'node:http';
 import { attentionItems } from '../core/orchestrator/retry-policy.mjs';
 import { autopilotOf } from '../core/orchestrator/autopilot.mjs';
 import { randomBytes, timingSafeEqual, createHash, createHmac } from 'node:crypto';
-import { lstatSync, mkdirSync, chmodSync, unlinkSync, openSync, fstatSync, readSync, closeSync, realpathSync, constants as fsConstants } from 'node:fs';
+import { lstatSync, statSync, mkdirSync, chmodSync, unlinkSync, openSync, fstatSync, readSync, closeSync, realpathSync, constants as fsConstants } from 'node:fs';
 import { join, basename, sep, extname } from 'node:path';
 import { createRuntime, VERSION } from '../core/runtime.mjs';
-import { globalHome } from '../core/paths.mjs';
+import { globalHome, projectPaths } from '../core/paths.mjs';
 import { homedir } from 'node:os';
 import { CLASSES, OPERATIONS, REQUIRES_APPROVAL } from '../security/classification.mjs';
 import { atomicWrite, confinedPath } from '../core/util/fs.mjs';
@@ -98,29 +98,48 @@ function status(rt, capabilities = CAPABILITIES) {
 // Multi-project: every project this server knows (runtime/core/projects-registry.mjs), its own first.
 // "served": the folder the server was started in (none when it runs without a project); "current":
 // the project this request acts on; "waiting": how many things wait for a person there.
+// Each row is kept by the server (rt.projectRow) while nothing changed in that project, so the
+// list, read again at every live event, does not open every project each time.
 function projects(rt) {
   const known = rt.knownProjects?.() ?? [{ id: rt.paths.projectId, root: rt.paths.root, served: true }];
   const rows = [];
+  const cached = rt.projectRow ?? ((k, build) => build());
   for (const k of known) {
-    let prt = null;
-    try { prt = k.id === rt.paths.projectId ? rt : rt.openProject(k.root); } catch { continue; }
-    const p = prt.state.getSingleton('project');
-    if (!p) continue;
-    const profile = prt.state.getSingleton('profile');
-    const types = profile?.classification?.types ?? [];
-    // What waits for a person there (pending approvals, reviews, failures...), for the list of projects.
-    let waiting = null;
-    try { waiting = prt.approvals.list().filter((a) => a.status === 'PENDING').length + attentionItems(prt).filter((i) => i.needsYou).length; } catch { /* unknown */ }
-    rows.push({
-      id: k.id, name: String(p.name ?? k.id), root: prt.paths.root, mode: p.mode ?? null,
-      type: types.length === 1 ? types[0] : types.length > 1 ? 'MIXED_PROJECT' : 'UNKNOWN_PROJECT',
-      classificationConfidence: typeof profile?.classification?.confidence === 'number' ? profile.classification.confidence : null,
-      status: p.activeWorkflowRun ? 'ACTIVE' : 'IDLE', objective: p.objective ?? null,
-      activeWorkflowRun: p.activeWorkflowRun ?? null, lastActivityAt: iso(p.updatedAt),
-      served: k.served === true, current: k.id === rt.paths.projectId, waiting,
-    });
+    const row = cached(k, () => projectRow(rt, k));
+    if (row) rows.push({ ...row, current: k.id === rt.paths.projectId });
   }
   return rows;
+}
+
+/** One row of GET /projects (without "current", which depends on the request). */
+function projectRow(rt, k) {
+  let prt = null;
+  try { prt = k.id === rt.paths.projectId ? rt : rt.openProject(k.root); } catch { return null; }
+  const p = prt.state.getSingleton('project');
+  if (!p) return null;
+  const profile = prt.state.getSingleton('profile');
+  const types = profile?.classification?.types ?? [];
+  // What waits for a person there (pending approvals, reviews, failures...), for the list of projects.
+  let waiting = null;
+  try { waiting = prt.approvals.list().filter((a) => a.status === 'PENDING').length + attentionItems(prt).filter((i) => i.needsYou).length; } catch { /* unknown */ }
+  return {
+    id: k.id, name: String(p.name ?? k.id), root: prt.paths.root, mode: p.mode ?? null,
+    type: types.length === 1 ? types[0] : types.length > 1 ? 'MIXED_PROJECT' : 'UNKNOWN_PROJECT',
+    classificationConfidence: typeof profile?.classification?.confidence === 'number' ? profile.classification.confidence : null,
+    status: p.activeWorkflowRun ? 'ACTIVE' : 'IDLE', objective: p.objective ?? null,
+    activeWorkflowRun: p.activeWorkflowRun ?? null, lastActivityAt: iso(p.updatedAt),
+    served: k.served === true, waiting,
+  };
+}
+
+// How long a project row may be reused at most, even when nothing changed on disk: what waits for a
+// person also depends on the time (an execution running beyond its limit).
+const PROJECT_ROW_TTL_MS = 30_000;
+const PROJECT_ROW_MAX = 256;
+/** Changes whenever the project's state, approvals or audit change (sizes and modification times). */
+function projectStamp(root, env) {
+  const p = projectPaths(root, env);
+  return [p.state, p.stateDb, `${p.stateDb}-wal`, p.approvals, p.audit].map((f) => { try { const st = statSync(f); return `${st.size}:${st.mtimeMs}`; } catch { return '-'; } }).join('|');
 }
 
 // Annotation summaries carried by every task read model (lists, detail, graph nodes).
@@ -1165,6 +1184,21 @@ export function createApiServer({ root: served = null, env = process.env, token,
     missionView: (m) => redact(missionView(m), { env }),
   });
   const ui = uiDir ? createStaticUi(uiDir) : null;
+  // Rows of GET /projects, by project id: { stamp, at, row }. The stamp is taken before the row is
+  // built, so a change made meanwhile is seen at the next read.
+  const projectRows = new Map();
+  const projectRow = (k, build) => {
+    let stamp = null;
+    try { stamp = projectStamp(k.root, env); } catch { /* not kept */ }
+    const hit = projectRows.get(k.id);
+    if (stamp && hit && hit.stamp === stamp && clock() - hit.at < PROJECT_ROW_TTL_MS) return hit.row;
+    const row = build();
+    if (stamp && row) {
+      if (!projectRows.has(k.id) && projectRows.size >= PROJECT_ROW_MAX) projectRows.clear();
+      projectRows.set(k.id, { stamp, at: clock(), row });
+    } else projectRows.delete(k.id);
+    return row;
+  };
 
   // Open sockets, oldest first, and whether each has presented the token (audit A49-02).
   const sockets = new Map();
@@ -1310,6 +1344,7 @@ export function createApiServer({ root: served = null, env = process.env, token,
       // A signed-in person looking at another project: its autopilot runs from now on.
       if (session) web?.openProject(projectRoot);
       rt.knownProjects = () => knownProjects(served, env);
+      rt.projectRow = projectRow;
       rt.openProject = (r) => createRuntime(r, { env, overrides });
       rt.executionHeld = (id) => web?.executionHeld(id) ?? false;
       rt.workflowChain = (id) => web?.chainOf(id) ?? null;

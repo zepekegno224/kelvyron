@@ -5,12 +5,12 @@
 // and event streams act on the project named. A software authenticator builds real assertions.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { tempDir, bareEnv, cli, makeRuntime, writeTree } from '../helpers.mjs';
 import { createApiServer } from '../../runtime/api/server.mjs';
-import { projectId } from '../../runtime/core/paths.mjs';
+import { projectId, projectPaths } from '../../runtime/core/paths.mjs';
 import { knownProjects, resolveProject } from '../../runtime/core/projects-registry.mjs';
 import { setApproverPassphrase } from '../../runtime/security/approver-secret.mjs';
 import { createEnrollmentCode } from '../../runtime/security/web-credentials.mjs';
@@ -87,6 +87,29 @@ test('GET /projects lists both projects, marks the served one and the one the re
   assert.deepEqual(mine.json.items.map((p) => [p.name, p.served, p.current]).sort(), [['alpha', true, true], ['beta', false, false]]);
   const theirs = await read('/projects', idB);
   assert.deepEqual(theirs.json.items.map((p) => [p.name, p.current]).sort(), [['alpha', false], ['beta', true]]);
+});
+
+test('the list of projects reuses a row while nothing changed in that project, and counts again as soon as something did', async () => {
+  const beta = async () => (await read('/projects')).json.items.find((p) => p.id === idB);
+  const before = (await beta()).waiting;
+  // Something new waits in beta: the next read counts it.
+  rtB().approvals.request({ action: 'deploy', target: 'beta', reason: 'counted at once' });
+  assert.equal((await beta()).waiting, before + 1);
+  if ((env.BOOTSTRAP_STORAGE || 'file') === 'file') {
+    // A change that leaves the project's state files looking untouched (times put back): the row is reused...
+    const dir = projectPaths(b.dir, env).state;
+    const fixed = Math.floor(statSync(dir).mtimeMs / 1000) - 60; // whole seconds: restored exactly
+    utimesSync(dir, fixed, fixed);
+    assert.equal((await beta()).name, 'beta');
+    rtB().state.setSingleton('project', { ...rtB().state.getSingleton('project'), name: 'beta renamed' });
+    utimesSync(dir, fixed, fixed);
+    assert.equal((await beta()).name, 'beta', 'reused');
+    // ...for 30 seconds at most.
+    now += 31_000;
+    assert.equal((await beta()).name, 'beta renamed', 'built again after the time limit');
+    rtB().state.setSingleton('project', { ...rtB().state.getSingleton('project'), name: 'beta' });
+    assert.equal((await beta()).name, 'beta', 'a real change is seen at once');
+  }
 });
 
 test('reads act on the project named, and a project the server does not know is refused', async () => {

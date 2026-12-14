@@ -58,7 +58,7 @@ One server shows every project of its Bootstrap home (`runtime/core/projects-reg
 
 A server started with `bootstrap serve --no-project` has no project of its own. Without a project named, it answers only sign-in (`/auth/*`), `GET /session`, `GET /projects` and its own event stream; anything else answers `400 PROJECT_REQUIRED`. What belongs to the server itself (the global configuration it reads, the audit of sign-ins made without a project) is kept in `<BOOTSTRAP_HOME>/server`, which is never listed as a project. With the periodic pass on (the default of `bootstrap serve`), every project has its autopilot from the start; a project registered later gets it within a minute.
 
-`GET /projects` lists every known project, the server's own first (none without a project). Each item adds `served` (the folder the server was started in), `current` (the project this request acts on) and `waiting` (pending approvals plus work that needs a person there, or null when it cannot be read) to the fields below.
+`GET /projects` lists every known project, the server's own first (none without a project). Each item adds `served` (the folder the server was started in), `current` (the project this request acts on) and `waiting` (pending approvals plus work that needs a person there, or null when it cannot be read) to the fields below. The server keeps each row while nothing changed in that project (its state, approvals and audit files have the same sizes and modification times), for 30 seconds at most, so reading the list at every live event does not open every project each time.
 
 ## Read endpoints
 
