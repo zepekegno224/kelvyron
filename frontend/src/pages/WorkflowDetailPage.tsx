@@ -77,12 +77,12 @@ function RunPage({ runId }: { runId: string }) {
               <AgentMatrix run={run} tasks={runTasks} selectedAgent={null} onSelectAgent={(a) => navigate(`/agents?id=${encodeURIComponent(a)}`)} />
             </Card>
 
-            <div className="grid gap-5 xl:grid-cols-2">
+            <div className="grid items-start gap-5 xl:grid-cols-2">
               <Card title="Validation results"><ValidationList run={run} /></Card>
               <Card title="Process template"><DefinitionPanel run={run} /></Card>
             </div>
 
-            <div className="grid gap-5 xl:grid-cols-2">
+            <div className="grid items-start gap-5 xl:grid-cols-2">
               <Card title={`Tasks of this run (${runTasks.length})`}>
                 {tasks.status === 'error' ? <p className="text-[13px] text-muted">Tasks unavailable.</p> : <RunTasks run={run} tasks={tasks.data ?? []} />}
               </Card>

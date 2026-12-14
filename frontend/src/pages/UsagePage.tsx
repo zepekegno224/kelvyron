@@ -26,7 +26,7 @@ function Tile({ label, value, sub }: { label: string; value: string; sub?: strin
   return (
     <div className="min-w-0 rounded-[var(--radius-card)] border border-border bg-surface p-3.5">
       <p className="text-xs text-faint">{label}</p>
-      <p className={`mt-1 truncate font-semibold tabular-nums ${value === NOT_REPORTED ? 'text-[13px] text-muted' : 'text-[18px] text-text'}`}>{value}</p>
+      <p className={`mt-1 font-semibold leading-tight tabular-nums [overflow-wrap:anywhere] ${value === NOT_REPORTED ? 'text-[13px] text-muted' : 'text-[18px] text-text'}`}>{value}</p>
       {sub && <p className="mt-0.5 text-xs text-muted">{sub}</p>}
     </div>
   );
@@ -128,7 +128,14 @@ function Report({ r }: { r: UsageReport }) {
           </table>
         </div>
       </Card>
-      {r.groups.length === 0 ? <Card><EmptyState title="No provider call in this range">Calls appear here once AI providers or agent missions run.</EmptyState></Card> : (
+      {r.groups.length === 0 ? (
+        <Card>
+          {t.calls > 0
+            // The totals count calls but no group came back: say that, never "no call" under a non-zero total.
+            ? <EmptyState title="No breakdown for this grouping">The totals above count {t.calls.toLocaleString('en-US')} calls, but the runtime returned no group for this grouping. Try another Group by.</EmptyState>
+            : <EmptyState title="No provider call in this range">Calls appear here once AI providers or agent missions run.</EmptyState>}
+        </Card>
+      ) : (
         <>
           <Card bodyClassName="grid gap-6 p-4 lg:grid-cols-2">
             <BarChart id="chart-tokens" title="Tokens reported (input + output)" groups={r.groups} value={(g) => sumOrNull(g.inputTokens, g.outputTokens)} format={tokens} />

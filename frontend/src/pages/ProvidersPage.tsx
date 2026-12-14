@@ -56,7 +56,7 @@ export function ProvidersPage() {
               return (
                 <section key={kind} aria-labelledby={`providers-${kind}`}>
                   <h2 id={`providers-${kind}`} className="mb-2 text-[13px] font-semibold">{kind === 'ai' ? 'AI model providers' : 'Agent execution providers'}</h2>
-                  {items.length ? <div className="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">{items.map((p) => <ProviderCard key={p.id} p={p} />)}</div>
+                  {items.length ? <div className="grid items-start gap-3 md:grid-cols-2 2xl:grid-cols-3">{items.map((p) => <ProviderCard key={p.id} p={p} />)}</div>
                     : <Card><EmptyState title="No provider of this kind is configured" /></Card>}
                 </section>
               );

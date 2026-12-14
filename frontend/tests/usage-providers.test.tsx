@@ -81,6 +81,13 @@ describe('usage', () => {
     renderApp(new DemoRuntimeAdapter(), '/usage');
     expect(await screen.findByText(/Demonstration data: not measured/)).toBeInTheDocument();
   });
+
+  it('never says "no provider call" under totals that count calls', async () => {
+    // Demo mode only groups by provider: grouped by day, the totals count calls but no group comes back.
+    renderApp(new DemoRuntimeAdapter(), '/usage');
+    expect(await screen.findByText('No breakdown for this grouping')).toBeInTheDocument();
+    expect(screen.queryByText('No provider call in this range')).toBeNull();
+  });
 });
 
 describe('provider configuration', () => {

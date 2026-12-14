@@ -13,9 +13,9 @@ import { STATUS_META, ticketContext, ticketKey, ticketTimeline } from './ticket'
 
 const LINK = 'text-primary hover:underline';
 
-function Block({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
+function Block({ title, note, children, dup }: { title: string; note?: string; children: ReactNode; dup?: string }) {
   return (
-    <section>
+    <section data-dup={dup}>
       <h3 className="mb-2 text-xs font-semibold uppercase tracking-[0.04em] text-faint">{title}{note && <span className="ml-2 font-normal normal-case tracking-normal">({note})</span>}</h3>
       {children}
     </section>
@@ -59,7 +59,9 @@ export function TicketDetail({ task, all, runs, approvals, events, previous = nu
         </button>
       )}
       <div className="grid gap-6 md:grid-cols-[minmax(0,1fr)_17rem]">
-        <div className="min-w-0 space-y-6">
+        {/* The runtime detail (TaskInsight) has its own change history: when it shows it, the
+            ticket's activity below (the same transitions and events) is not repeated. */}
+        <div className="min-w-0 space-y-6 [&:has(#hist-h)_[data-dup=activity]]:hidden">
           <TaskInsight taskId={task.id} onSelect={onSelect} />
           <Block title="Description">
             <p className="whitespace-pre-line text-[14px] leading-relaxed">{task.objective || 'No objective recorded.'}</p>
@@ -107,7 +109,7 @@ export function TicketDetail({ task, all, runs, approvals, events, previous = nu
             ) : <p className="text-[13px] text-muted">No approval was requested for this task.</p>}
           </Block>
 
-          <Block title="Activity">
+          <Block title="Activity" dup="activity">
             {timeline.length ? (
               <ol aria-label="Ticket activity" className="space-y-3 border-l border-border pl-4">
                 {timeline.map((e, i) => (
