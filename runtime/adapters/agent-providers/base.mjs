@@ -16,7 +16,7 @@
 import { readUntrustedText } from '../../core/util/fs.mjs';
 import { homedir } from 'node:os';
 import { spawn, spawnSync } from 'node:child_process';
-import { createWriteStream, existsSync, readFileSync, chmodSync } from 'node:fs';
+import { createWriteStream, existsSync, readFileSync, readdirSync, chmodSync } from 'node:fs';
 import { join } from 'node:path';
 import { redactString } from '../../security/secret-redaction.mjs';
 
@@ -101,17 +101,58 @@ export function agentEnv(env, { missionId, projectRoot }) {
   return out;
 }
 
+// Processes of one mission, found by the BOOTSTRAP_MISSION_ID entry of their environment (Linux
+// /proc). A signal sent while bubblewrap is still setting up its namespaces kills bwrap but can leave
+// the process inside running, in its own session and PID namespace, out of reach of the process
+// group: it is found here. Only processes of this user whose environment names exactly this mission
+// are signalled; unreadable entries (other users) are skipped.
+const MISSION_RE = /^msn-[A-Za-z0-9-]{1,80}$/;
+export function missionProcesses(missionId) {
+  if (process.platform !== 'linux' || !MISSION_RE.test(String(missionId ?? ''))) return [];
+  const entry = `BOOTSTRAP_MISSION_ID=${missionId}`;
+  const out = [];
+  let dirs = [];
+  try { dirs = readdirSync('/proc'); } catch { return []; }
+  for (const d of dirs) {
+    if (!/^\d+$/.test(d) || Number(d) === process.pid) continue;
+    let env;
+    try { env = readFileSync(`/proc/${d}/environ`, 'latin1'); } catch { continue; }
+    if (env.split('\0').includes(entry)) out.push(Number(d));
+  }
+  return out;
+}
+export function signalMission(missionId, sig) {
+  let n = 0;
+  for (const pid of missionProcesses(missionId)) { try { process.kill(pid, sig); n++; } catch { /* gone or not ours */ } }
+  return n;
+}
+
 // Runs a provider process. Output streams to files (0600) and, line by line, to onLine for live
 // event parsing. The child gets its own process group so cancellation and timeouts stop every
 // process the agent started, not only the CLI.
 // When `sandbox` is given (agent missions), the command is launched through it: see
 // runtime/security/agent-sandbox.mjs. The provider never chooses whether it is sandboxed.
 export function runProcess({ command, args, cwd, env, outFile, errFile, timeoutMs, onSpawn, stdin, onLine, signal, sandbox }) {
+  const missionId = env?.BOOTSTRAP_MISSION_ID ?? null;
   if (sandbox) ({ command, args, env } = sandbox.wrap({ command, args, cwd, env }));
   return new Promise((resolve) => {
     let child;
     try { child = spawn(command, args, { cwd, env, stdio: [stdin != null ? 'pipe' : 'ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32', shell: false }); } catch (e) { resolve({ exitCode: null, error: e.code ?? e.message, timedOut: false }); return; }
-    const killTree = (sig) => { try { if (process.platform !== 'win32' && child.pid) process.kill(-child.pid, sig); else child.kill(sig); } catch { try { child.kill(sig); } catch { /* gone */ } } };
+    let closed = false;
+    const signalAll = (sig) => {
+      try { if (process.platform !== 'win32' && child.pid) process.kill(-child.pid, sig); else child.kill(sig); } catch { try { child.kill(sig); } catch { /* gone */ } }
+      if (missionId) signalMission(missionId, sig);
+    };
+    // SIGTERM first; while the output is still open (something of the mission survived), SIGKILL
+    // the group and every process of the mission, again a little later for a process still being
+    // created when the first sweep ran.
+    let escalated = false;
+    const killTree = (sig = 'SIGTERM') => {
+      signalAll(sig);
+      if (sig === 'SIGKILL' || escalated) return;
+      escalated = true;
+      for (const ms of [2000, 5000, 8000]) setTimeout(() => { if (!closed) signalAll('SIGKILL'); }, ms).unref();
+    };
     child.killTree = killTree;
     onSpawn?.(child);
     const out = createWriteStream(outFile, { mode: 0o600 }); const err = createWriteStream(errFile, { mode: 0o600 });
@@ -127,12 +168,13 @@ export function runProcess({ command, args, cwd, env, outFile, errFile, timeoutM
     }
     if (stdin != null) { child.stdin.on('error', () => {}); child.stdin.write(stdin); child.stdin.end(); }
     let timedOut = false; let cancelled = false;
-    const stop = () => { killTree('SIGTERM'); setTimeout(() => killTree('SIGKILL'), 5000).unref(); };
+    const stop = () => killTree('SIGTERM');
     const timer = setTimeout(() => { timedOut = true; stop(); }, timeoutMs);
     const onAbort = () => { cancelled = true; stop(); };
     signal?.addEventListener?.('abort', onAbort, { once: true });
     child.on('error', (e) => { clearTimeout(timer); resolve({ exitCode: null, error: e.code ?? e.message, timedOut, cancelled }); });
     child.on('close', (code, sig) => {
+      closed = true;
       clearTimeout(timer); signal?.removeEventListener?.('abort', onAbort);
       Promise.all([new Promise((r) => out.end(r)), new Promise((r) => err.end(r))]).then(() => resolve({ exitCode: code, signal: sig, timedOut, cancelled }));
     });

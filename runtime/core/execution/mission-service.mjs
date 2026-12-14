@@ -18,7 +18,7 @@ import { existsSync, readFileSync, chmodSync } from 'node:fs';
 import { ensureDir, atomicWriteJson } from '../util/fs.mjs';
 import { newId, now } from '../util/ids.mjs';
 import { BootstrapError } from '../util/errors.mjs';
-import { parseResultBlock } from '../../adapters/agent-providers/base.mjs';
+import { parseResultBlock, signalMission } from '../../adapters/agent-providers/base.mjs';
 import { CLAUDE_BYPASS_MODES } from '../../adapters/agent-providers/claude-code.mjs';
 import { CODEX_BYPASS_SANDBOXES } from '../../adapters/agent-providers/codex.mjs';
 import { tryLockName } from '../../security/workspace-lock.mjs';
@@ -371,7 +371,11 @@ export class MissionService {
       const { spawn } = await import('node:child_process');
       const { connect } = await import('node:net');
       child = spawn(w.command, w.args, { env: w.env, stdio });
-      const killTree = (sig = 'SIGTERM') => { try { child.kill(sig); } catch { /* gone */ } setTimeout(() => { try { child.kill('SIGKILL'); } catch { /* gone */ } }, 2000).unref(); };
+      const killTree = (sig = 'SIGTERM') => {
+        try { child.kill(sig); } catch { /* gone */ }
+        signalMission(mission.id, sig);
+        setTimeout(() => { if (child.exitCode === null && child.signalCode === null) { try { child.kill('SIGKILL'); } catch { /* gone */ } } signalMission(mission.id, 'SIGKILL'); }, 2000).unref();
+      };
       child.killTree = killTree;
       this.children.set(mission.id, child);
       this.state.update('missions', mission.id, (m) => { m.pid = child.pid; return m; });
@@ -416,7 +420,13 @@ export class MissionService {
     if (!ACTIVE.includes(m.status)) throw new BootstrapError('CONFLICT', `Mission ${id} is ${m.status}`);
     const child = this.children.get(id);
     let signalled = false;
-    if (child) { (child.killTree ?? ((s) => child.kill(s)))('SIGTERM'); signalled = true; } else if (m.pid && isOurAgent(m.pid)) { try { process.kill(-m.pid, 'SIGTERM'); signalled = true; } catch { try { process.kill(m.pid, 'SIGTERM'); signalled = true; } catch { /* gone */ } } }
+    if (child) { (child.killTree ?? ((s) => child.kill(s)))('SIGTERM'); signalled = true; } else {
+      // Run by another process (CLI): its group when the pid is still one of our agents, then every
+      // process of this mission, forced a little later if any survived.
+      if (m.pid && isOurAgent(m.pid)) { try { process.kill(-m.pid, 'SIGTERM'); signalled = true; } catch { try { process.kill(m.pid, 'SIGTERM'); signalled = true; } catch { /* gone */ } } }
+      if (signalMission(id, 'SIGTERM')) signalled = true;
+      if (signalled) setTimeout(() => signalMission(id, 'SIGKILL'), 3000).unref();
+    }
     this.setStatus(id, 'CANCELLED', { reason: `cancelled by ${by}`, signalled, errorClass: 'CANCELLED' });
     this.audit?.record('mission.cancelled', { id, signalled }, by);
     return this.state.get('missions', id);
