@@ -119,6 +119,19 @@ export interface DecisionBinding {
 }
 
 /** What one passkey signs to approve several requests at once (phase 7): the exact list, one grant. */
+/** Phase 8: what the passkey signs to let the agents decide for a new objective (the autonomy mandate). */
+export interface ObjectiveBinding {
+  v: 1;
+  kind: string;
+  rpId: string;
+  nonce: string;
+  issuedAt: string;
+  notAfter: string;
+  action: 'run.autonomy';
+  objective: { sha256: string; length: number };
+  budgetUsd: number | null;
+}
+
 export interface BatchDecisionBinding {
   v: 1;
   kind: string;
@@ -358,6 +371,48 @@ export interface WorkflowRun {
   chain?: WorkflowChain | null;
   /** The run's autopilot, persisted (null: never set, the run is started by hand). */
   autopilot?: RunAutopilot | null;
+  /** Phase 8: the autonomy mandate of the run ("let the agents decide"); null: the person decides. */
+  autonomy?: RunAutonomy | null;
+  /** Phase 8: how the agents deliberated at each gate (critiques, revisions, escalation), by gate key. */
+  deliberation?: Record<string, GateDeliberation> | null;
+}
+
+export interface RunAutonomy {
+  approvalId: string;
+  /** ACTIVE: the agents decide; otherwise the mandate was revoked, expired or rejected. */
+  status: 'ACTIVE' | 'EXPIRED' | 'REVOKED' | 'CONSUMED' | 'REJECTED' | 'PENDING';
+  until: string | null;
+  by: string | null;
+  grantedAt: string | null;
+}
+
+export interface DeliberationEntry {
+  at: string | null;
+  /** critic: reviewed; author: revised the plan; person: sent it back with a comment; system: escalation or error. */
+  role: 'critic' | 'author' | 'person' | 'system';
+  agent: string | null;
+  provider: string | null;
+  verdict: 'agree' | 'revise' | null;
+  summary: string;
+  issues: string[];
+}
+
+export interface GateDeliberation {
+  revisions: number;
+  critiques: number;
+  escalated: boolean;
+  /** A person sent the plan back; the author revises it at the next step of the run. */
+  revisionPending: boolean;
+  entries: DeliberationEntry[];
+}
+
+/** POST /objectives: the run created, and its mandate when the agents decide. */
+export interface CreatedObjective {
+  runId: string;
+  workflowId: string;
+  autonomy: { approvalId: string; status: 'ACTIVE'; until: string | null } | null;
+  started: WorkflowChainResult | null;
+  warning: string | null;
 }
 
 export interface RunAutopilot {
@@ -437,6 +492,10 @@ export interface Approval {
   decidedBy: string | null;
   /** Signature check of the stored record by the runtime. TAMPERED: never act on it. */
   integrity: ApprovalIntegrity;
+  /** Phase 8: granted from this approval or mandate of a person (not decided on its own). */
+  derivedFrom?: string | null;
+  /** Phase 8: the agents decided it (author and critic agreed) under the person's mandate. */
+  decidedByAgents?: boolean;
 }
 
 export type ApprovalIntegrity = 'VALID' | 'TAMPERED' | 'UNKNOWN';

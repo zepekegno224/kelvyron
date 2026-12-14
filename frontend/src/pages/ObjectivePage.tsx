@@ -16,6 +16,8 @@ import { DeliverableReader, latestDeliverable } from '../components/shared/Deliv
 import { TicketDetail } from '../components/tasks/TicketDetail';
 import { useSelection } from '../hooks/useSelection';
 import { RunChain } from '../components/workflows/RunChain';
+import { NewObjective } from '../components/workflows/NewObjective';
+import { AutonomyBanner, DeliberationLog, RequestChanges } from '../components/workflows/Deliberation';
 import { StatusIcon } from '../components/tasks/TicketList';
 import { STATUS_META } from '../components/tasks/ticket';
 import { runHref, validTraceId } from '../components/control/trace';
@@ -60,12 +62,13 @@ export function ObjectivesPage() {
   return (
     <>
       <PageIntro>
-        Each objective you gave Bootstrap, where it stands and what it needs from you. Start a new one in a terminal with{' '}
-        <code className="font-mono text-xs">bootstrap plan "your objective"</code>: Bootstrap plans it, you approve the plan and the task list, then the tasks run by themselves.
+        Each objective you gave Bootstrap, where it stands and what it needs from you. Give a new one here (or in a terminal with{' '}
+        <code className="font-mono text-xs">bootstrap plan "your objective"</code>): Bootstrap plans it and breaks it into tasks; you approve them, or let the agents decide between themselves and step in only when they do not agree.
       </PageIntro>
+      <div className="mb-4"><NewObjective /></div>
       <Resource state={runs} label="Loading objectives">
         {(list) => {
-          if (!list.length) return <Card><EmptyState title="No objective yet">Give one with <code className="font-mono">bootstrap plan "your objective"</code>.</EmptyState></Card>;
+          if (!list.length) return <Card><EmptyState title="No objective yet">Give one with <strong>New objective</strong> above, or <code className="font-mono">bootstrap plan "your objective"</code>.</EmptyState></Card>;
           const t = tasks.data ?? [];
           const a = approvals.data ?? [];
           const ordered = objectiveOrder(list, (r) => needsYou(r, t, a));
@@ -77,7 +80,7 @@ export function ObjectivesPage() {
                 <ul className="space-y-3" aria-label="Objectives in progress">
                   {open.map((r) => <ObjectiveRow key={r.id} run={r} tasks={t} approvals={a} />)}
                 </ul>
-              ) : <Card><EmptyState title="Nothing in progress">Every objective is finished. Give a new one with <code className="font-mono">bootstrap plan "your objective"</code>.</EmptyState></Card>}
+              ) : <Card><EmptyState title="Nothing in progress">Every objective is finished. Give a new one with <strong>New objective</strong> above.</EmptyState></Card>}
               {over.length > 0 && (
                 <details className="group" data-testid="objectives-finished">
                   <summary className="cursor-pointer text-[13px] font-medium text-muted hover:text-text">Finished ({over.length})</summary>
@@ -171,6 +174,7 @@ function ObjectiveView({ runId }: { runId: string }) {
               </p>
             </header>
 
+            <AutonomyBanner run={run} approvals={apps} />
             <NowCard run={run} next={next} phases={phases} />
             <RunChain run={run} />
 
@@ -266,7 +270,9 @@ function NowCard({ run, next, phases }: { run: WorkflowRun; next: NextStep; phas
               <div className="mt-2"><TaskOutput taskId={rt.id} /></div>
             </details>
           ))}
+          {next.kind === 'decide' && gate && run.deliberation?.[gate] && <DeliberationLog d={run.deliberation[gate]} gate={gate} />}
           {next.kind === 'decide' && next.approval && <ApprovalDecision key={next.approval.id} approval={next.approval} onDecided={refresh} />}
+          {next.kind === 'decide' && next.approval && gate === 'plan-and-tasks-approval' && <RequestChanges key={`rc-${next.approval.id}`} runId={run.id} />}
           {next.command && <p className="text-xs text-muted">In a terminal: <code className="rounded bg-surface-2 px-1.5 py-0.5 font-mono text-[11.5px] text-text">{next.command}</code></p>}
           {next.kind === 'done' && <p className="text-[13px]"><Link to={runHref(run.id)} className={LINK}>See every deliverable in the Control center</Link></p>}
         </div>
@@ -289,15 +295,19 @@ function PhaseDetail({ phase, run }: { phase: Phase; run: WorkflowRun }) {
               <li key={st.key} className="flex flex-wrap items-center gap-2 text-[13px]">
                 <StatusIcon status={status} className="size-3.5" />
                 {t ? <TaskLink id={t.id} className="text-text hover:underline">{st.title}</TaskLink> : <span>{st.title}</span>}
-                <span className="text-xs text-muted">{STATUS_META[status].label}{st.gate ? ', your decision' : t?.assignedAgent ? `, ${t.assignedAgent}` : ''}</span>
+                <span className="text-xs text-muted">{STATUS_META[status].label}{st.gate ? (run.autonomy?.status === 'ACTIVE' ? ', the agents decide' : ', your decision') : t?.assignedAgent ? `, ${t.assignedAgent}` : ''}</span>
               </li>
             );
           })}
         </ul>
       )}
+      {phase.stages.filter((st) => st.gate && run.deliberation?.[st.gate]).map((st) => <DeliberationLog key={st.key} d={run.deliberation![st.gate!]} gate={st.gate!} />)}
       {phase.approval && (
         <p className="text-xs text-muted" data-testid="phase-approval">
-          {phase.approval.status === 'PENDING' ? 'Waiting for your decision' : `${phase.approval.status === 'REJECTED' ? 'Rejected' : 'Approved'}${phase.approval.decidedBy ? ` by ${phase.approval.decidedBy}` : ''}`}
+          {phase.approval.status === 'PENDING' ? 'Waiting for your decision'
+            : phase.approval.status === 'REVOKED' ? 'Sent back for changes'
+              : phase.approval.decidedByAgents ? `Approved by the agents (author and critic agreed)${phase.approval.decidedBy ? `, on ${phase.approval.decidedBy}'s mandate` : ''}`
+                : `${phase.approval.status === 'REJECTED' ? 'Rejected' : 'Approved'}${phase.approval.decidedBy ? ` by ${phase.approval.decidedBy}` : ''}`}
           {' '}(<Link to={`/approvals?id=${encodeURIComponent(phase.approval.id)}`} className={LINK}>{phase.approval.id}</Link>)
         </p>
       )}

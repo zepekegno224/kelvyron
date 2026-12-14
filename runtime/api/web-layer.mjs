@@ -9,6 +9,7 @@
 import { openSync, fstatSync, readSync, closeSync, lstatSync, constants as fsConstants } from 'node:fs';
 import { Autopilot, autopilotOf, setAutopilot } from '../core/orchestrator/autopilot.mjs';
 import { join } from 'node:path';
+import { createHash } from 'node:crypto';
 import { userInfo } from 'node:os';
 import { createRuntime } from '../core/runtime.mjs';
 import { projectPaths } from '../core/paths.mjs';
@@ -18,7 +19,7 @@ import { redact } from '../security/secret-redaction.mjs';
 import { WEB_CHANNEL } from '../security/approval-engine.mjs';
 import { grantRefusal } from '../security/decision-policy.mjs';
 import { WebAuthnError, sameString, readAssertionBody } from '../security/webauthn.mjs';
-import { decisionBinding, batchBinding, configBinding, bindingChallenge, DECISIONS, STEP_UP_MS, BATCH_MAX } from '../security/web-binding.mjs';
+import { decisionBinding, batchBinding, configBinding, objectiveBinding, bindingChallenge, DECISIONS, STEP_UP_MS, BATCH_MAX } from '../security/web-binding.mjs';
 import { setProviderSecret, removeProviderSecret } from '../security/provider-secrets.mjs';
 import { normalizeChange, keyMatches, applySettings, providerSettingsView } from './provider-settings.mjs';
 import { checkEnrollmentCode, enrollmentOpen } from '../security/web-credentials.mjs';
@@ -618,6 +619,112 @@ export function createWebLayer({ root, env = process.env, overrides = {}, clock 
     const st = pilot.pause(id, `web:${principal}`, 'paused from the web UI');
     return { status: 'PAUSED', runId: id, startedAt: null, readyTaskIds: [], autopilot: st, reason: null };
   }
+  // ---------------------------------------------------------------- objectives (phase 8)
+
+  // A person starts an objective from the web UI. With "let the agents decide" (agentsDecide) they
+  // also grant the autonomy mandate of the new run (run.autonomy, SENSITIVE): confirmed with the
+  // passkey, or by the open decision window, in the in-process mode only. Without it the plan and its
+  // tasks wait for the person's decision as usual.
+  const OBJECTIVE_MAX = 2000;
+  const MANDATE_RECORD = { class: 'SENSITIVE', action: 'run.autonomy' };
+  function parseObjective(body) {
+    const objective = cleanText(body.objective, { min: 3, max: OBJECTIVE_MAX, what: 'The objective' });
+    if (typeof body.agentsDecide !== 'boolean') throw http(422, 'VALIDATION', 'agentsDecide must be true or false.');
+    const budgetUsd = body.budgetUsd ?? null;
+    if (budgetUsd !== null && !(typeof budgetUsd === 'number' && Number.isFinite(budgetUsd) && budgetUsd > 0 && budgetUsd <= 10000)) throw http(422, 'VALIDATION', 'budgetUsd must be a number above 0 and at most 10000, or null.');
+    return { objective, agentsDecide: body.agentsDecide, budgetUsd: budgetUsd === null ? null : Math.round(budgetUsd * 100) / 100 };
+  }
+  function mandateAllowed(rt) {
+    if (!decisionsEnabled) throw decisionsOff();
+    if (authority.mode !== 'in-process' || rt.approvals.remote) throw http(409, 'AUTONOMY_UNAVAILABLE', 'With the separate approver identity each operation is approved on its own: the agents cannot decide in your place. Start the objective without "let the agents decide".');
+    const refusal = grantRefusal(rt, MANDATE_RECORD, env);
+    if (refusal) throw http(403, 'POLICY_REFUSED', refusal);
+  }
+  const objectiveDigest = (o) => createHash('sha256').update(o.objective, 'utf8').digest('hex');
+  function objectiveOptions(s, body) {
+    const o = parseObjective(body);
+    if (!o.agentsDecide) throw http(422, 'VALIDATION', 'Only an objective the agents decide needs a confirmation; send it to /objectives directly.');
+    const rt = runtime();
+    mandateAllowed(rt);
+    const creds = credentials();
+    if (!creds.length) throw http(409, 'NOT_ENROLLED', 'A passkey is required to let the agents decide; none is enrolled.');
+    const ch = authority.challenge('objective');
+    const now = clock();
+    const notAfter = Math.min(now + STEP_UP_MS, Date.parse(ch.expiresAt) || now + STEP_UP_MS);
+    const binding = objectiveBinding({ objectiveSha256: objectiveDigest(o), objectiveLength: o.objective.length, budgetUsd: o.budgetUsd, nonce: ch.nonce, rpId: authority.rpId, issuedAt: new Date(now).toISOString(), notAfter: new Date(notAfter).toISOString() });
+    const windowed = inWindow(s, MANDATE_RECORD);
+    keepStepUp(ch.nonce, { session: s.rec.hash, objective: binding.objective.sha256, binding, expiresAt: notAfter, windowed });
+    if (windowed) return { stepUpId: ch.nonce, binding, windowed: true, windowExpiresAt: new Date(windows.get(s.rec.hash)).toISOString() };
+    return { stepUpId: ch.nonce, binding, windowed: false, publicKey: { challenge: bindingChallenge(binding), rpId: authority.rpId, allowCredentials: creds.map((c) => ({ type: 'public-key', id: c.id })), userVerification: 'required', timeout: STEP_UP_MS } };
+  }
+  async function createObjective(s, body) {
+    const o = parseObjective(body);
+    const rt = runtime();
+    let proof = null; let p = null;
+    if (o.agentsDecide) {
+      mandateAllowed(rt);
+      const stepUpId = typeof body.stepUpId === 'string' ? body.stepUpId : '';
+      p = stepUps.get(stepUpId);
+      stepUps.delete(stepUpId);
+      if (!p || p.session !== s.rec.hash || !p.objective || p.expiresAt <= clock()) {
+        audit('web.step_up.failed', { action: 'run.autonomy', reason: 'missing, expired, reused or foreign step-up' });
+        throw http(401, 'STEP_UP_REQUIRED', 'The passkey confirmation is missing, expired, already used, or belongs to another objective or session. Nothing was created.');
+      }
+      const binding = objectiveBinding({ objectiveSha256: objectiveDigest(o), objectiveLength: o.objective.length, budgetUsd: o.budgetUsd, nonce: p.binding.nonce, rpId: p.binding.rpId, issuedAt: p.binding.issuedAt, notAfter: p.binding.notAfter });
+      if (canonical(binding) !== canonical(p.binding)) {
+        audit('web.step_up.failed', { action: 'run.autonomy', reason: 'objective changed after the confirmation was prepared' });
+        throw http(409, 'BINDING_CHANGED', 'The objective changed after the confirmation was prepared. Nothing was created; confirm again.');
+      }
+      if (p.windowed) {
+        if (!inWindow(s, MANDATE_RECORD)) {
+          audit('web.step_up.failed', { action: 'run.autonomy', reason: 'decision window closed' });
+          throw http(401, 'WINDOW_CLOSED', 'The passkey window closed before the objective was sent. Nothing was created; confirm with your passkey.');
+        }
+      } else {
+        try { readAssertionBody(body.assertion); } catch (e) { throw http(422, 'VALIDATION', e.message); }
+        try { proof = authority.assert({ purpose: 'objective', nonce: p.binding.nonce, binding, credential: body.assertion }); } catch (e) {
+          audit('web.step_up.failed', { action: 'run.autonomy', reason: String(e.message).slice(0, 200) });
+          if (e instanceof WebAuthnError) throw http(401, 'STEP_UP_REFUSED', `Passkey confirmation refused: ${e.message}. Nothing was created.`);
+          throw e;
+        }
+        openWindow(s.rec.hash);
+      }
+    }
+    let planned;
+    try { planned = await rt.orchestrator.plan(o.objective, { actor: `web:${principal}`, autopilot: true }); } catch (e) {
+      if (e?.code === 'VALIDATION') throw http(422, 'VALIDATION', safeMessage(e, env));
+      if (e?.code === 'NOT_FOUND') throw http(409, 'NOT_INITIALIZED', safeMessage(e, env));
+      throw e;
+    }
+    const runId = planned.run.id;
+    let mandate = null; let warning = null;
+    if (o.agentsDecide) {
+      try { mandate = rt.orchestrator.grantMandate(runId, { approver: { name: principal, channel: WEB_CHANNEL, kind: 'human' }, budgetUsd: o.budgetUsd }); } catch (e) {
+        warning = `The objective was created, but the agents could not be given the decisions (${safeMessage(e, env)}): you decide.`;
+      }
+    }
+    credCache = null;
+    audit('web.objective.created', { runId, chars: o.objective.length, agentsDecide: Boolean(mandate), mandate: mandate?.id ?? null, budgetUsd: o.budgetUsd, ...(o.agentsDecide ? { confirmedBy: p?.windowed ? 'window' : 'passkey', keyRef: proof?.credentialId?.slice(0, 16) ?? 'window' } : {}) });
+    let started = null;
+    try { started = await runWorkflowWeb(s, runId); } catch (e) { audit('web.workflow.resume.failed', { runId, reason: terminalText(String(e?.message ?? e)).slice(0, 200) }); }
+    return { runId, workflowId: planned.run.workflowId, autonomy: mandate ? { approvalId: mandate.id, status: 'ACTIVE', until: mandate.expiresAt } : null, started, ...(warning ? { warning } : {}) };
+  }
+  /** "Request changes": the plan and its tasks go back to the author with the person's comment, then the run continues. */
+  async function reviseRun(s, id, body) {
+    const feedback = cleanText(body.feedback, { min: 3, max: 4000, what: 'The comment' });
+    const rt = runtime();
+    try { rt.workflows.getRun(id); } catch (e) { if (e?.code === 'NOT_FOUND') throw http(404, 'NOT_FOUND', 'Workflow run not found.'); throw e; }
+    try { rt.orchestrator.requestChanges(id, { feedback, by: `web:${principal}` }); } catch (e) {
+      if (e?.code === 'CONFLICT') throw http(409, 'CONFLICT', safeMessage(e, env));
+      if (e?.code === 'VALIDATION') throw http(422, 'VALIDATION', safeMessage(e, env));
+      throw e;
+    }
+    audit('web.objective.changes_requested', { runId: id, chars: feedback.length });
+    let started = null;
+    try { started = await runWorkflowWeb(s, id); } catch (e) { audit('web.workflow.resume.failed', { runId: id, reason: terminalText(String(e?.message ?? e)).slice(0, 200) }); }
+    return { runId: id, status: 'REVISING', started };
+  }
+
   /**
    * After a web approval: the workflow runs whose task waited for exactly this approval continue by
    * themselves. A run whose autopilot was never set (older runs) gets it on; a run a person paused
@@ -897,6 +1004,10 @@ export function createWebLayer({ root, env = process.env, overrides = {}, clock 
     if (m) return { kind: 'session', name: m[2] ? 'decisionOptions' : 'decide', rawId: m[1], idRe: APPROVAL_ID, intents: ['approval-decision'] };
     m = /^\/tasks\/([^/]+)\/run$/.exec(path);
     if (m) return { kind: 'session', name: 'runTask', rawId: m[1], idRe: TASK_ID, intents: ['mission'] };
+    if (path === '/objectives/options') return { kind: 'session', name: 'objectiveOptions', intents: ['mission'] };
+    if (path === '/objectives') return { kind: 'session', name: 'createObjective', intents: ['mission'] };
+    m = /^\/workflow-runs\/([^/]+)\/revise$/.exec(path);
+    if (m) return { kind: 'session', name: 'reviseRun', rawId: m[1], idRe: RUN_ID, intents: ['mission'] };
     m = /^\/workflow-runs\/([^/]+)\/(run|stop)$/.exec(path);
     if (m) return { kind: 'session', name: m[2] === 'run' ? 'runWorkflow' : 'stopWorkflow', rawId: m[1], idRe: RUN_ID, intents: ['mission'] };
     m = /^\/executions\/([^/]+)\/cancel$/.exec(path);
@@ -969,6 +1080,9 @@ export function createWebLayer({ root, env = process.env, overrides = {}, clock 
     if (r.name === 'cancelExecution') return send(200, cancelExecution(s, id));
     if (r.name === 'runWorkflow') { const out = await runWorkflowWeb(s, id); return send(out.status === 'RUNNING' ? 202 : 200, out); }
     if (r.name === 'stopWorkflow') return send(200, stopWorkflowWeb(s, id));
+    if (r.name === 'objectiveOptions') return send(200, objectiveOptions(s, body));
+    if (r.name === 'createObjective') return send(201, await createObjective(s, body));
+    if (r.name === 'reviseRun') return send(202, await reviseRun(s, id, body));
     return send(200, cancel(s, id));
   }
 

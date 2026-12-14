@@ -25,7 +25,7 @@ export const OPERATIONS = Object.freeze({
   'secret.rotate': SENSITIVE, 'external.communicate': EXTERNAL, 'research.web': EXTERNAL, 'purchase': EXTERNAL, 'financial.commit': EXTERNAL,
   'install.apply': SENSITIVE, 'install.uninstall': DESTRUCTIVE, 'migration.apply': SENSITIVE, 'git.hooks.install': SENSITIVE,
   'git.history.rewrite': DESTRUCTIVE, 'git.ref.delete': DESTRUCTIVE, 'git.config.override': EXTERNAL,
-  'decision.approve': SENSITIVE, 'test.execute': LOCAL_WRITE, 'quality.exception': SENSITIVE, 'agent.scope.override': SENSITIVE, 'git.merge.worktree': SENSITIVE,
+  'decision.approve': SENSITIVE, 'run.autonomy': SENSITIVE, 'test.execute': LOCAL_WRITE, 'quality.exception': SENSITIVE, 'agent.scope.override': SENSITIVE, 'git.merge.worktree': SENSITIVE,
 });
 
 export function classify(action) {

@@ -215,7 +215,10 @@ Task { id; title; objective; projectId; type; mode; status: TaskStatus; priority
   existed answer null and zero counts.)
 WorkflowRun { id; workflowId; name; projectId; status: 'PENDING'|'RUNNING'|'BLOCKED'|'COMPLETED'|'FAILED'|'CANCELLED';
   progress: 0..1; currentStage; stages: { key; title; kind: 'SEQUENTIAL'|'PARALLEL'; status: TaskStatus;
-  taskIds; agents; dependsOn; gate? }[]; validation: { rule; status: Verification; detail? }[]; blockers; startedAt; updatedAt }
+  taskIds; agents; dependsOn; gate? }[]; validation: { rule; status: Verification; detail? }[]; blockers; startedAt; updatedAt;
+  autonomy: { approvalId; status: 'ACTIVE'|'EXPIRED'|'REVOKED'|...; until; by; grantedAt } | null   (phase 8: the mandate, null when the person decides)
+  deliberation: { [gate]: { revisions; critiques; escalated; revisionPending; entries: { at; role: 'critic'|'author'|'person'|'system';
+    agent; provider; verdict: 'agree'|'revise'|null; summary; issues[] }[] } } | null }
 Agent { id; name; domain; mission; status: 'ACTIVE'|'IDLE'|'INACTIVE'; requiredCapabilities; provider;
   assignedTaskIds; recentResults: { taskId; status; at }[] }
 Provider { id; name; kind: 'ai'|'agent'; availability: 'AVAILABLE'|'UNAVAILABLE'|'NOT_CONFIGURED'|'UNKNOWN';
@@ -223,7 +226,8 @@ Provider { id; name; kind: 'ai'|'agent'; availability: 'AVAILABLE'|'UNAVAILABLE'
   selectionPolicy; activeMissions: number|null; limitations: string[] }
 Approval { id; status; action; class: 'READ_ONLY'|'LOCAL_WRITE'|'SENSITIVE'|'DESTRUCTIVE'|'EXTERNAL';
   target; environment; scope; requestedBy; requestedAt; expiresAt; taskId; context; auditRef; decidedBy;
-  integrity: 'VALID'|'TAMPERED'|'UNKNOWN' }  (signature check of the stored record; the UI warns on TAMPERED)
+  integrity: 'VALID'|'TAMPERED'|'UNKNOWN';  (signature check of the stored record; the UI warns on TAMPERED)
+  derivedFrom: approvalId|null; decidedByAgents: boolean }  (phase 8: granted from a person's approval or mandate; decided by the agents under it)
 SecurityReport { capabilities: { id; name; area; status: 'PASS'|'FAIL'|'SKIP'|'UNKNOWN'; detail; verifiedAt }[];
   knownVulnerabilities: string[]; residualRisks: string[]; selfTestAt }
 ActivityEvent { id; type; category; severity: 'info'|'warning'|'error'|'critical'; securityCritical; message; subject; at }
@@ -324,6 +328,28 @@ POST /workflow-runs/{id}/stop       X-Bootstrap-Intent: mission   Body: {}
 401 SESSION_REQUIRED, 403 CSRF_REFUSED / ORIGIN_REFUSED / INTENT_REQUIRED, 400 VALIDATION (bad id), 404,
 409 NOT_STARTABLE (the run is finished), 409 AGENT_FIRST
 ```
+
+### Objectives from the web UI (phase 8)
+
+```
+POST /objectives/options            X-Bootstrap-Intent: mission   (only when agentsDecide is true; in-process approver mode)
+Body: { "objective": string (3..2000), "agentsDecide": true, "budgetUsd": number (0 < x <= 10000) | null }
+200: { stepUpId, binding: ObjectiveBinding, windowed, windowExpiresAt?, publicKey? }
+     ObjectiveBinding = { v: 1, kind: "bootstrap.web.objective-mandate", rpId, nonce, issuedAt, notAfter, action: "run.autonomy",
+                          objective: { sha256 (hex, of the trimmed text with \n line endings), length }, budgetUsd }
+POST /objectives                    X-Bootstrap-Intent: mission
+Body: { objective, agentsDecide, budgetUsd? } plus { stepUpId, assertion? } when agentsDecide is true
+201: { runId, workflowId, autonomy: { approvalId, status: "ACTIVE", until } | null, started: chain result | null, warning? }
+POST /workflow-runs/{id}/revise     X-Bootstrap-Intent: mission   Body: { "feedback": string (3..4000) }
+202: { runId, status: "REVISING", started }
+401 SESSION_REQUIRED / STEP_UP_REQUIRED / STEP_UP_REFUSED / WINDOW_CLOSED, 403 POLICY_REFUSED / DECISIONS_DISABLED,
+409 AUTONOMY_UNAVAILABLE (daemon mode), 409 BINDING_CHANGED (another objective or budget than the one signed), 409 NOT_INITIALIZED,
+409 CONFLICT (revise: the plan and its tasks are not waiting for a decision), 404 (unknown run), 422 VALIDATION
+```
+
+- Without `agentsDecide` the run is created as with `bootstrap plan` (autopilot on) and started; the person decides at each gate. No confirmation is needed: creating a plan grants nothing.
+- With `agentsDecide` the passkey signs the binding (or, the request being SENSITIVE, the decision window confirms it); the server recomputes the binding from the submitted objective and budget and requires it to be identical, then creates the run and grants the mandate with `approver.channel = "web-webauthn"`. Audited `web.objective.created` (`agentsDecide`, `mandate`, `confirmedBy`).
+- `revise` withdraws the pending request of the plan and tasks gate and lets the author revise them (docs/objective-delivery.md); audited `web.objective.changes_requested`.
 
 See docs/autopilot.md for the behavior. In short:
 

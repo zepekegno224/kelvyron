@@ -1,5 +1,6 @@
 import { readFileSync, existsSync, mkdirSync, renameSync, readdirSync } from 'node:fs';
-import { runtime, requireArg, intFlag, table, humanApprover } from './util.mjs';
+import { runtime, requireArg, intFlag, table, humanApprover, agentContext } from './util.mjs';
+import { MANDATE_SCOPE, MANDATE_DAYS } from '../../core/orchestrator/autonomy.mjs';
 import { planRelocation, relocate } from '../../security/relocate.mjs';
 import { statusSummary, buildReport, reportToMarkdown, renderActive } from '../../core/reporting/reports.mjs';
 import { getPath, setProjectConfig, trustProjectConfig, readRegularFile, describeExecutableSettings, MODES } from '../../core/config/config.mjs';
@@ -84,17 +85,38 @@ export const coreCommands = {
   },
   plan: {
     group: 'Work', class: 'LOCAL_WRITE', summary: 'Create a workflow run and task plan for an objective', agentRoot: true,
-    usage: 'bootstrap plan "objective" [--workflow ID] [--no-autopilot]',
-    details: 'New runs advance by themselves (autopilot, on by default: autopilot.enabledByDefault) while "bootstrap serve" or "bootstrap autopilot watch" runs. They stop at every approval, review and failure, and pause at the run budget (autopilot.budgetUsd). --no-autopilot leaves the run to be started by hand.',
+    usage: 'bootstrap plan "objective" [--workflow ID] [--no-autopilot] [--agents-decide]',
+    details: 'New runs advance by themselves (autopilot, on by default: autopilot.enabledByDefault) while "bootstrap serve" or "bootstrap autopilot watch" runs. They stop at every approval, review and failure, and pause at the run budget (autopilot.budgetUsd). --no-autopilot leaves the run to be started by hand. --agents-decide grants the agents an autonomy mandate for this objective (approver passphrase, interactive terminal): a critic reviews the plan and the tasks, the author revises them, and you are asked only when they do not agree. Not with the separate approver identity.',
     async run(ctx) {
       const objective = requireArg(ctx.args.join(' ').trim(), 'objective', this.usage);
       const rt = runtime(ctx);
+      let approver = null;
+      if (ctx.flags['agents-decide']) {
+        if (rt.approvals.remote) throw new BootstrapError('UNAUTHORIZED', 'With the separate approver identity each operation is approved on its own: the agents cannot decide in your place. Run "bootstrap plan" without --agents-decide.');
+        approver = await humanApprover(ctx, 'mandate', `Let the agents decide for: ${objective.slice(0, 300)}\n${MANDATE_SCOPE}\nValid ${MANDATE_DAYS} days; revoke it with "bootstrap approval revoke ID".`);
+      }
       const { run, tasks, autopilot } = await rt.orchestrator.plan(objective, { workflowId: typeof ctx.flags.workflow === 'string' ? ctx.flags.workflow : undefined, ...(ctx.flags['no-autopilot'] ? { autopilot: false } : {}) });
-      const next = autopilot?.enabled
+      const mandate = approver ? rt.orchestrator.grantMandate(run.id, { approver }) : null;
+      const next = (mandate ? `The agents decide for this objective (mandate ${mandate.id}, until ${mandate.expiresAt}); you are asked when they do not agree.\n` : '') + (autopilot?.enabled
         ? `Autopilot on (budget ${autopilot.budgetUsd === null ? 'none' : `$${autopilot.budgetUsd}`}): the run advances by itself while "bootstrap serve" or "bootstrap autopilot watch" runs, and waits for you at each approval.\nBy hand instead: bootstrap autopilot off ${run.id}, then bootstrap run --workflow ${run.id}`
-        : `Next: bootstrap run --workflow ${run.id}`;
-      return { data: { run, autopilot, tasks: tasks.map((t) => ({ id: t.id, key: t.workflowKey, title: t.title, type: t.type, status: t.status, agent: t.assignedAgent, dependencies: t.dependencies })) },
+        : `Next: bootstrap run --workflow ${run.id}`);
+      return { data: { run, autopilot, autonomy: mandate ? { approvalId: mandate.id, until: mandate.expiresAt } : null, tasks: tasks.map((t) => ({ id: t.id, key: t.workflowKey, title: t.title, type: t.type, status: t.status, agent: t.assignedAgent, dependencies: t.dependencies })) },
         text: `Workflow ${run.workflowId} v${run.version} started: ${run.id}\n\n${table(tasks.map((t) => ({ ...t, agent: t.assignedAgent ?? (t.type === 'gate' ? 'HUMAN' : '-') })), [['id', 'TASK'], ['type', 'TYPE'], ['status', 'STATUS'], ['agent', 'OWNER'], ['title', 'TITLE']])}\n\n${next}` };
+    },
+  },
+  'objective revise': {
+    group: 'Work', class: 'LOCAL_WRITE', summary: 'Send the plan and its tasks back to the author with a comment (instead of rejecting them)',
+    usage: 'bootstrap objective revise RUN_ID --text "what to change"',
+    details: 'Only while the plan and its tasks wait for your decision. The pending request is withdrawn; the author (project-manager) revises the plan and the task list with your comment, then you decide again (or the agents deliberate, under a mandate). Not from inside an agent session.',
+    async run(ctx) {
+      const id = requireArg(ctx.args[0], 'RUN_ID', this.usage);
+      const text = typeof ctx.flags.text === 'string' ? ctx.flags.text : '';
+      if (!text.trim()) throw new BootstrapError('USAGE', this.usage);
+      const inAgent = agentContext(ctx.env);
+      if (inAgent) throw new BootstrapError('UNAUTHORIZED', `The plan is sent back by a person, not from inside an agent session (${inAgent} is set).`);
+      const rt = runtime(ctx);
+      const run = rt.orchestrator.requestChanges(id, { feedback: text, by: 'human' });
+      return { data: { runId: run.id, status: 'REVISING' }, text: `${run.id}: sent back to the author with your comment. The plan and its tasks are revised at the next step of the run (autopilot, or bootstrap run --workflow ${run.id}).` };
     },
   },
   run: {

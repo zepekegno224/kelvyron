@@ -101,7 +101,9 @@ export function nextStep(run: WorkflowRun, phases: Phase[], tasks: Task[], appro
   const gatePhase = phases.find((p) => p.approval?.status === 'PENDING');
   if (gatePhase?.approval) {
     const gate = gatePhase.stages.find((s) => s.gate)?.gate ?? '';
-    return { ...base, kind: 'decide', title: GATE_ACTION[gate] ?? `Decide: ${gatePhase.title}`, detail: gatePhase.approval.context || null, approval: gatePhase.approval, phase: gatePhase, command: `bootstrap approval grant ${gatePhase.approval.id}` };
+    const disagreed = run.deliberation?.[gate]?.escalated === true;
+    const action = GATE_ACTION[gate] ?? `Decide: ${gatePhase.title}`;
+    return { ...base, kind: 'decide', title: disagreed ? `The agents did not agree. ${action}` : action, detail: gatePhase.approval.context || null, approval: gatePhase.approval, phase: gatePhase, command: `bootstrap approval grant ${gatePhase.approval.id}` };
   }
   const other = approvals.find((a) => a.status === 'PENDING' && a.taskId && ids.has(a.taskId));
   if (other) {
@@ -115,6 +117,15 @@ export function nextStep(run: WorkflowRun, phases: Phase[], tasks: Task[], appro
   const ap = run.autopilot;
   if (ap && !ap.enabled && ap.pausedReason && run.status !== 'COMPLETED') return { ...base, kind: 'paused', title: 'The autopilot is paused', detail: ap.pausedReason, command: `bootstrap autopilot on ${run.id}` };
   const running = own.filter((t) => t.status === 'RUNNING');
+  // Phase 8: under a mandate a running gate is the agents deliberating.
+  const deliberating = running.find((t) => t.type === 'gate');
+  if (deliberating && run.autonomy?.status === 'ACTIVE') {
+    const g = run.stages.find((s) => s.taskIds.includes(deliberating.id))?.gate ?? '';
+    const phase = phases.find((p) => p.tasks.some((t) => t.id === deliberating.id)) ?? null;
+    return { ...base, kind: 'working', phase, tasks: [deliberating],
+      title: g === 'delivery-acceptance' ? 'The agents are checking the delivered work against the objective' : 'The agents are reviewing the plan and the task list',
+      detail: 'A critic reviews; the author revises when needed (at most twice). You are asked only if they do not agree.' };
+  }
   if (running.length) return { ...base, kind: 'working', title: running.length === 1 ? `Bootstrap is working on "${running[0].title}"` : `Bootstrap is working on ${running.length} tasks`, tasks: running };
   if (run.status === 'COMPLETED' || (own.length > 0 && own.every((t) => finished(t.status)))) return { ...base, kind: 'done', title: 'Delivered and accepted' };
   const ready = own.filter((t) => t.status === 'READY');

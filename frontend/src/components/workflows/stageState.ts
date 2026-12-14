@@ -80,7 +80,8 @@ export type GateState = 'approved' | 'pending' | 'rejected' | 'unknown';
 export function gateInfo(stage: WorkflowStage, approvals: Approval[], runId?: string | null): { state: GateState; approval: Approval | null } {
   const runTarget = runId && stage.gate ? `gate:${runId}:${stage.gate}` : null;
   const matches = approvals.filter((a) => a.target === stage.gate || (runTarget !== null && a.target === runTarget));
-  const approval = matches.find((a) => a.status === 'PENDING') ?? matches[0] ?? null;
+  // A request withdrawn by "request changes" (phase 8) is REVOKED; the pending or granted one counts.
+  const approval = matches.find((a) => a.status === 'PENDING') ?? matches.find((a) => a.status === 'APPROVED' || a.status === 'CONSUMED') ?? matches[0] ?? null;
   if (approval) {
     const state: GateState = approval.status === 'PENDING' ? 'pending'
       : approval.status === 'APPROVED' || approval.status === 'CONSUMED' ? 'approved'

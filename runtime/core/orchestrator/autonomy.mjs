@@ -1,0 +1,329 @@
+// Autonomy (phase 8): the agents decide between themselves, the person is asked only when they do not
+// agree.
+//
+// Authority never comes from an agent. When a person starts an objective with "let the agents
+// decide", they grant an autonomy mandate (run.autonomy on run:<id>) through a trusted channel (web
+// passkey, or the terminal with the approver passphrase). Every step the agents then take on their own
+// is a grant derived from that mandate (ApprovalEngine.grantDerived): it names the person, the channel
+// and the mandate, and is audited. Revoking the mandate revokes what was derived from it.
+//
+// What the agents may do under a mandate: run the tasks of this objective in the sandbox
+// (agent.execute), call the AI providers for them (ai.invoke.remote, bound to the task), decide the
+// gates of the run when the author and the critic agree, and settle a result the checks left
+// undecided. Never: destructive operations, push, deploy or any other external operation, executable
+// configuration changes, or a task that asks for a human review by policy. None of it exists in daemon
+// mode, where every grant is signed by the separate approver.
+//
+// Deliberation (author and critic): at the plan-and-tasks gate the critic (product-owner, on another
+// AI provider when one is configured) reviews the plan and the task list against the objective. When
+// it agrees, the gate is approved from the mandate. When it asks for changes, the author
+// (project-manager) revises the plan and the tasks with the critique, at most MAX_REVISIONS times; if
+// they still disagree, the person decides, with both positions summarized. At the acceptance gate the
+// critic (qa-engineer when code changed, product-owner otherwise) reviews the delivered work; when it
+// does not agree, the person decides with the critique.
+//
+// A person can also send the plan back with a comment ("request changes"): the author revises it with
+// the comment, then the agents deliberate again (mandate) or the person decides again.
+import { BootstrapError } from '../util/errors.mjs';
+import { now } from '../util/ids.mjs';
+
+export const MAX_REVISIONS = 2;
+export const MANDATE_DAYS = 7;
+export const DELIBERATED_GATES = new Set(['plan-and-tasks-approval', 'delivery-acceptance']);
+const MAX_ENTRIES = 30;
+const AGENT_TYPES = new Set(['implementation', 'code-change', 'test-fix', 'refactor', 'operation', 'code-review']);
+
+export const MANDATE_SCOPE = 'The agents may run the tasks of this objective in the sandbox and within its budget, call the AI providers for them, '
+  + 'decide its plan, task list and acceptance when the author and the critic agree, and settle results the checks left undecided. '
+  + 'They may not delete or overwrite, push, deploy or take any other external action, nor accept executable configuration changes: those still ask you. '
+  + 'You are asked whenever they do not agree.';
+
+const CRITIC_SCHEMA = {
+  type: 'object', required: ['verdict', 'summary', 'issues'],
+  properties: {
+    verdict: { type: 'string', enum: ['agree', 'revise'] },
+    summary: { type: 'string', minLength: 1, maxLength: 1500 },
+    issues: { type: 'array', maxItems: 10, items: { type: 'string', maxLength: 500 } },
+  },
+};
+const REVISION_SCHEMA = {
+  type: 'object', required: ['plan', 'tasks', 'summary'],
+  properties: {
+    plan: { type: 'string', minLength: 1, maxLength: 40000 },
+    tasks: { type: 'array' },
+    summary: { type: 'string', minLength: 1, maxLength: 1500 },
+  },
+};
+
+const clip = (s, n) => { const t = String(s ?? ''); return t.length > n ? `${t.slice(0, n)}\n[...]` : t; };
+const contentOf = (task) => (task?.result?.output?.content ?? '');
+
+/** The valid autonomy mandate of a run (human, trusted channel, not expired), or null. */
+export function mandateFor(rt, runId) {
+  if (!runId || rt.approvals.remote) return null;
+  return rt.approvals.list().find((a) => a.action === 'run.autonomy' && a.target === `run:${runId}` && a.status === 'APPROVED' && a.integrity === 'VALID'
+    && a.approver?.kind === 'human' && !a.approver?.derivedFrom && Date.parse(a.expiresAt) > Date.now()) ?? null;
+}
+
+/** Grants the autonomy mandate of a run. The approver must be a human on a trusted channel (ApprovalEngine.grant checks it). */
+export function grantMandate(rt, runId, { approver, budgetUsd = null }) {
+  if (rt.approvals.remote) throw new BootstrapError('UNAUTHORIZED', 'With the separate approver identity each operation is approved on its own: the agents cannot decide in your place.');
+  const run = rt.workflows.getRun(runId);
+  const req = rt.approvals.request({ action: 'run.autonomy', target: `run:${run.id}`, environment: 'local', scope: `Agents decide for ${run.id}`,
+    reason: `${MANDATE_SCOPE}${budgetUsd ? ` Budget: $${budgetUsd}.` : ''}`.slice(0, 1000), requestedBy: approver.name });
+  const rec = rt.approvals.grant(req.id, { approver, expiresInMinutes: MANDATE_DAYS * 24 * 60, maxUses: 1 });
+  rt.audit.record('autonomy.granted', { runId: run.id, approvalId: rec.id, expiresAt: rec.expiresAt }, approver.name);
+  return rec;
+}
+
+/** What covers the operations of a task: the run's mandate, or for created work tasks the human approval of the plan and its tasks. */
+export function coverParent(rt, task) {
+  const runId = task.workflowRunId;
+  if (!runId || rt.approvals.remote) return null;
+  const m = mandateFor(rt, runId);
+  if (m) return m;
+  if (!String(task.workflowKey ?? '').startsWith('work:')) return null;
+  return rt.approvals.list().find((a) => a.action === 'decision.approve' && a.target === `gate:${runId}:plan-and-tasks-approval` && ['APPROVED', 'CONSUMED'].includes(a.status)
+    && a.approver?.kind === 'human' && !a.approver?.derivedFrom) ?? null;
+}
+
+/** Derives one grant when nothing usable covers the operation yet. Returns the grant, or null when already allowed. */
+function derive(rt, parent, task, { action, target, context = null, deliberation = null }, actor) {
+  if (rt.guard.check({ action, target, ...(context ? { context } : {}) }).allowed && action !== 'decision.approve') return null;
+  const via = parent.action === 'run.autonomy' ? 'the autonomy mandate' : 'the approval of the plan and its tasks';
+  const req = rt.approvals.request({ action, target, environment: 'local', reason: `Covered by ${via} (${parent.id}): ${task.title}`.slice(0, 1000), requestedBy: actor, ...(context ? { context } : {}) });
+  return rt.approvals.grantDerived(req.id, { parentId: parent.id, runId: task.workflowRunId, by: actor, deliberation });
+}
+
+/** Remote providers an AI call with these requirements may use (primary, escalation, fallbacks). */
+async function remoteProviders(rt, requirements) {
+  if (!rt.ai.registry.discovered.size) await rt.ai.refresh();
+  const sel = rt.ai.plan({ needsStructured: true, ...requirements });
+  const chain = [sel.primary, ...(sel.escalation ?? []), ...(sel.fallbacks ?? [])].filter(Boolean);
+  return [...new Set(chain.map((m) => m.provider))].filter((p) => rt.ai.providers.get(p)?.remote);
+}
+
+/**
+ * Before a task runs: the grants its operations need, derived from what covers it (mandate, or the
+ * plan and tasks approval for created work tasks). Best effort: when nothing can be derived the task
+ * asks for its approval as before.
+ */
+export async function coverTask(orc, task, executor, actor, requirements = null) {
+  const rt = orc.rt;
+  const parent = coverParent(rt, task);
+  if (!parent) return [];
+  const granted = [];
+  try {
+    const agentRun = executor === 'agent' || (executor === 'ai' && orc.analysisPlan(task, { probe: false }).executor === 'agent');
+    if (agentRun) { const g = derive(rt, parent, task, { action: 'agent.execute', target: `task:${task.id}` }, actor); if (g) granted.push(g.id); }
+    if (executor === 'ai' || requirements) {
+      const req = requirements ?? { complexity: orc.complexityOf(task), ...(task.executionPolicy?.modelRequirements ?? {}) };
+      for (const p of await remoteProviders(rt, req)) {
+        const g = derive(rt, parent, task, { action: 'ai.invoke.remote', target: `provider:${p}`, context: { taskId: task.id } }, actor);
+        if (g) granted.push(g.id);
+      }
+    }
+  } catch (e) {
+    rt.audit.record('approval.derived.refused', { taskId: task.id, parent: parent.id, reason: String(e.message).slice(0, 200) }, actor);
+  }
+  return granted;
+}
+
+// ---------------------------------------------------------------- deliberation state (on the run)
+
+function state(rt, runId, gate) {
+  const run = rt.workflows.getRun(runId);
+  return { revisions: 0, critiques: 0, escalated: false, revisedAt: null, pendingRevision: null, entries: [], ...(run.deliberation?.[gate] ?? {}) };
+}
+function save(rt, runId, gate, patch) {
+  return rt.state.update('workflowRuns', runId, (r) => {
+    const cur = { revisions: 0, critiques: 0, escalated: false, revisedAt: null, pendingRevision: null, entries: [], ...(r.deliberation?.[gate] ?? {}) };
+    const next = { ...cur, ...patch, entries: [...cur.entries, ...(patch.add ?? [])].slice(-MAX_ENTRIES) };
+    delete next.add;
+    r.deliberation = { ...(r.deliberation ?? {}), [gate]: next };
+    r.updatedAt = now();
+    return r;
+  });
+}
+export const deliberationOf = (run, gate) => run?.deliberation?.[gate] ?? null;
+
+// ---------------------------------------------------------------- the critic and the author
+
+/** The AI provider the critic uses: another one than the author's when one is configured. */
+async function criticProvider(rt, authorProvider) {
+  if (!rt.ai.registry.discovered.size) await rt.ai.refresh();
+  const sel = rt.ai.plan({ needsStructured: true, complexity: 'high' });
+  const chain = [sel.primary, ...(sel.escalation ?? []), ...(sel.fallbacks ?? [])].filter(Boolean).map((m) => m.provider);
+  return chain.find((p) => p !== authorProvider) ?? null;
+}
+
+function contractText(rt, id) {
+  try {
+    const c = rt.agents.contract(id);
+    return `You act as the ${c.name}. Mission: ${c.mission}\nQuality criteria: ${c.qualityCriteria.join('; ')}`;
+  } catch { return 'You are a careful reviewer working inside Bootstrap Orchestrator.'; }
+}
+
+async function invoke(orc, gateTask, parent, { agent, provider, system, user, schema, validateOutput, actor }) {
+  const rt = orc.rt;
+  const requirements = { complexity: 'high', ...(provider ? { provider } : {}) };
+  if (parent) await coverTask(orc, gateTask, 'gate', actor, requirements);
+  const res = await rt.ai.invoke({ purpose: `deliberation:${agent}`, taskId: gateTask.id, actor, schema, requirements, system: `${contractText(rt, agent)}\n\n${system}`,
+    messages: [{ role: 'user', content: user }], maxTokens: 4000, validateOutput });
+  return res;
+}
+
+function planMaterial(rt, run) {
+  const plan = run.taskMap?.plan ? rt.tasks.get(run.taskMap.plan) : null;
+  const breakdown = run.taskMap?.breakdown ? rt.tasks.get(run.taskMap.breakdown) : null;
+  return { plan, breakdown, planText: contentOf(plan), tasks: breakdown?.result?.output?.tasks ?? [] };
+}
+
+async function critiquePlan(orc, gateTask, run, parent, actor) {
+  const rt = orc.rt;
+  const m = planMaterial(rt, run);
+  const provider = await criticProvider(rt, m.plan?.result?.provider?.provider ?? null);
+  const res = await invoke(orc, gateTask, parent, {
+    agent: 'product-owner', provider, schema: CRITIC_SCHEMA, actor,
+    system: 'Review the plan and the task list proposed for the objective. Answer "agree" when they deliver the objective with checkable tasks and sensible dependencies, even if you would phrase things differently. Answer "revise" only for problems that matter: a missing part of the objective, a wrong order, an unverifiable task, an unrealistic scope. List each problem in "issues" as an instruction the author can apply. Respond only with the JSON object.',
+    user: `OBJECTIVE: ${run.objective}\n\nPLAN:\n${clip(m.planText, 12000)}\n\nTASKS:\n${clip(JSON.stringify(m.tasks, null, 2), 12000)}`,
+  });
+  return { ...res.json, agent: 'product-owner', provider: res.provider };
+}
+
+async function critiqueWork(orc, gateTask, run, parent, actor) {
+  const rt = orc.rt;
+  const work = rt.tasks.list({ workflowRunId: run.id }).filter((t) => String(t.workflowKey ?? '').startsWith('work:'));
+  const code = work.some((t) => AGENT_TYPES.has(t.type));
+  const agent = code ? 'qa-engineer' : 'product-owner';
+  const authors = new Set(work.map((t) => t.result?.provider?.provider).filter(Boolean));
+  const provider = await criticProvider(rt, authors.size === 1 ? [...authors][0] : null);
+  const parts = work.map((t) => `## ${t.title} (${t.status})\nCriteria: ${t.acceptanceCriteria.join('; ')}\nValidation: ${t.validation?.status ?? 'UNKNOWN'}\n${clip(contentOf(t) || t.result?.output?.summary || '(no written output)', 4000)}`);
+  const res = await invoke(orc, gateTask, parent, {
+    agent, provider, schema: CRITIC_SCHEMA, actor,
+    system: 'Review the delivered work against the objective and each task\'s acceptance criteria. Answer "agree" when the objective is delivered and every criterion is met with evidence. Answer "revise" when something required is missing or wrong, and list each problem in "issues". Respond only with the JSON object.',
+    user: `OBJECTIVE: ${run.objective}\n\nDELIVERED WORK:\n${clip(parts.join('\n\n'), 24000)}`,
+  });
+  return { ...res.json, agent, provider: res.provider };
+}
+
+/** The author revises the plan and the task list with a critique or a person's comment, then both are saved as new versions. */
+export async function revisePlan(orc, gateTask, run, { feedback, from }, parent, actor) {
+  const rt = orc.rt;
+  const m = planMaterial(rt, run);
+  if (!m.plan || !m.breakdown) throw new BootstrapError('VALIDATION', 'This run has no plan and task breakdown to revise');
+  const res = await invoke(orc, gateTask, parent, {
+    agent: 'project-manager', provider: null, schema: REVISION_SCHEMA, actor,
+    system: `Revise the plan and the task list with the feedback below. Keep what is right; change what the feedback asks. "plan" is the full revised plan in Markdown; "tasks" is the full revised task list; "summary" says what changed and, when you disagree with part of the feedback, why.\n\n${BREAKDOWN_RULES_HINT}`,
+    user: `OBJECTIVE: ${run.objective}\n\nFEEDBACK (${from}):\n${clip(feedback, 6000)}\n\nCURRENT PLAN:\n${clip(m.planText, 12000)}\n\nCURRENT TASKS:\n${clip(JSON.stringify(m.tasks, null, 2), 12000)}`,
+    validateOutput: (r) => orc.breakdownIssues(r.json?.tasks),
+  });
+  const { plan: planText, tasks, summary } = res.json;
+  const list = ['## Tasks', '', ...tasks.map((t) => `- **${t.title}** (${t.type})${t.dependsOn?.length ? `, after ${t.dependsOn.join(', ')}` : ''}: ${t.objective ?? ''}`)].join('\n');
+  const by = `project-manager via ${res.provider}/${res.model} (revision)`;
+  const planOut = { ...(m.plan.result?.output ?? {}), content: planText, summary: `Revised: ${summary}`.slice(0, 1000) };
+  const bdOut = { ...(m.breakdown.result?.output ?? {}), content: list, tasks, summary: `Revised: ${summary}`.slice(0, 1000) };
+  const planDlv = rt.deliverables.save({ name: m.plan.deliverable ?? m.plan.title, taskId: m.plan.id, workflowRunId: run.id, content: planOut, producedBy: by, evidence: { revision: from } });
+  const bdDlv = rt.deliverables.save({ name: m.breakdown.deliverable ?? m.breakdown.title, taskId: m.breakdown.id, workflowRunId: run.id, content: bdOut, producedBy: by, evidence: { revision: from } });
+  rt.tasks.setResult(m.plan.id, { ...m.plan.result, output: planOut, deliverable: planDlv?.id ?? m.plan.result?.deliverable ?? null });
+  rt.tasks.setResult(m.breakdown.id, { ...m.breakdown.result, output: bdOut, deliverable: bdDlv?.id ?? m.breakdown.result?.deliverable ?? null });
+  rt.audit.record('deliberation.revised', { runId: run.id, from, tasks: tasks.length }, actor);
+  return { summary, tasks: tasks.length, provider: res.provider };
+}
+const BREAKDOWN_RULES_HINT = 'Each task: {"key": "lowercase-hyphenated-id", "title": "...", "type": one of analysis, research, document, deliverable, planning, review, implementation, code-review, "objective": "...", "acceptanceCriteria": ["1 to 8 checkable criteria"], "dependsOn": ["keys"], "files": ["relative paths, implementation tasks only"]}. 1 to 12 tasks, no cycle.';
+
+/**
+ * The deliberation of a gate under a mandate. Returns { agreed, record } when the critic agrees,
+ * { escalate, summary } when the person must decide.
+ */
+export async function deliberate(orc, gateTask, run, parent, actor) {
+  const rt = orc.rt;
+  const gate = gateTask.gate;
+  let st = state(rt, run.id, gate);
+  for (;;) {
+    let c;
+    try {
+      c = gate === 'delivery-acceptance' ? await critiqueWork(orc, gateTask, run, parent, actor) : await critiquePlan(orc, gateTask, run, parent, actor);
+    } catch (e) {
+      const summary = `The critic could not review (${String(e.message).slice(0, 200)}): you decide.`;
+      save(rt, run.id, gate, { escalated: true, add: [{ at: now(), role: 'system', summary }] });
+      return { escalate: true, summary };
+    }
+    const entry = { at: now(), role: 'critic', agent: c.agent, provider: c.provider, verdict: c.verdict, summary: clip(c.summary, 1500), issues: (c.issues ?? []).slice(0, 10).map((i) => clip(i, 500)) };
+    st = state(rt, run.id, gate);
+    save(rt, run.id, gate, { critiques: st.critiques + 1, add: [entry] });
+    rt.audit.record('deliberation.critique', { runId: run.id, gate, verdict: c.verdict, agent: c.agent, provider: c.provider }, actor);
+    if (c.verdict === 'agree') return { agreed: true, record: { runId: run.id, gate, critic: c.agent, provider: c.provider, critiques: st.critiques + 1, revisions: st.revisions, summary: entry.summary } };
+    // The acceptance is not redone by the agents: the person decides with the critique.
+    if (gate === 'delivery-acceptance' || st.revisions >= MAX_REVISIONS) {
+      const summary = gate === 'delivery-acceptance'
+        ? `The ${c.agent} does not accept the delivered work: ${entry.summary}${entry.issues.length ? ` Issues: ${entry.issues.join('; ')}` : ''}`
+        : `The agents did not agree after ${st.revisions} revision${st.revisions === 1 ? '' : 's'}. ${c.agent}: ${entry.summary}${entry.issues.length ? ` Issues: ${entry.issues.join('; ')}` : ''} Author (project-manager): ${st.entries.filter((e) => e.role === 'author').at(-1)?.summary ?? 'see the revised plan'}`;
+      save(rt, run.id, gate, { escalated: true, add: [{ at: now(), role: 'system', summary: 'Escalated to you.' }] });
+      rt.audit.record('deliberation.escalated', { runId: run.id, gate }, actor);
+      return { escalate: true, summary: clip(summary, 900) };
+    }
+    try {
+      const r = await revisePlan(orc, gateTask, rt.workflows.getRun(run.id), { feedback: [entry.summary, ...entry.issues].join('\n- '), from: `critic ${c.agent}` }, parent, actor);
+      st = state(rt, run.id, gate);
+      save(rt, run.id, gate, { revisions: st.revisions + 1, revisedAt: now(), add: [{ at: now(), role: 'author', agent: 'project-manager', provider: r.provider, summary: clip(r.summary, 1500) }] });
+    } catch (e) {
+      const summary = `The author could not revise the plan (${String(e.message).slice(0, 200)}). Critic: ${entry.summary}`;
+      save(rt, run.id, gate, { escalated: true, add: [{ at: now(), role: 'system', summary }] });
+      return { escalate: true, summary: clip(summary, 900) };
+    }
+  }
+}
+
+/** A person sends the plan and its tasks back with a comment: the pending request is withdrawn, the author revises at the next run of the gate. */
+export function requestChanges(orc, runId, { feedback, by }) {
+  const rt = orc.rt;
+  const text = String(feedback ?? '').trim();
+  if (text.length < 3 || text.length > 4000) throw new BootstrapError('VALIDATION', 'Say what to change, in 3 to 4000 characters.');
+  const run = rt.workflows.getRun(runId);
+  const gateId = run.taskMap?.['plan-and-tasks-approval'];
+  if (!gateId) throw new BootstrapError('VALIDATION', 'Only a plan and its tasks waiting for approval can be sent back for changes.');
+  const gateTask = rt.tasks.get(gateId);
+  const target = `gate:${run.id}:plan-and-tasks-approval`;
+  const pending = rt.approvals.list({ status: 'PENDING' }).filter((a) => a.action === 'decision.approve' && a.target === target);
+  if (!pending.length || gateTask.status !== 'BLOCKED') throw new BootstrapError('CONFLICT', 'The plan and its tasks are not waiting for your decision.');
+  for (const a of pending) rt.approvals.withdraw(a.id, { by, reason: `changes requested: ${text.slice(0, 200)}` });
+  save(rt, run.id, 'plan-and-tasks-approval', { pendingRevision: { feedback: text, by, at: now() }, escalated: false, revisions: 0, add: [{ at: now(), role: 'person', agent: by, summary: clip(text, 1500) }] });
+  rt.tasks.unblock(gateId, by);
+  rt.audit.record('objective.changes_requested', { runId: run.id, chars: text.length }, by);
+  return rt.workflows.getRun(run.id);
+}
+
+/** Applies a pending "request changes" at the next run of the gate. */
+export async function applyPendingRevision(orc, gateTask, run, parent, actor) {
+  const rt = orc.rt;
+  const st = state(rt, run.id, gateTask.gate);
+  if (!st.pendingRevision) return null;
+  const r = await revisePlan(orc, gateTask, run, { feedback: st.pendingRevision.feedback, from: `person ${st.pendingRevision.by}` }, parent, actor);
+  save(rt, run.id, gateTask.gate, { pendingRevision: null, revisedAt: now(), add: [{ at: now(), role: 'author', agent: 'project-manager', provider: r.provider, summary: clip(r.summary, 1500) }] });
+  return r;
+}
+
+/** Under a mandate, a result the checks left undecided is settled by the critic (never executable configuration changes, never a human-review policy). */
+export async function agentReview(orc, task, actor) {
+  const rt = orc.rt;
+  const parent = mandateFor(rt, task.workflowRunId);
+  if (!parent || task.executionPolicy?.humanReview) return null;
+  const agent = AGENT_TYPES.has(task.type) ? 'qa-engineer' : 'product-owner';
+  let res;
+  try {
+    const provider = await criticProvider(rt, task.result?.provider?.provider ?? null);
+    res = await invoke(orc, task, parent, {
+      agent, provider, schema: CRITIC_SCHEMA, actor,
+      system: 'The automatic checks could not decide whether this result meets its acceptance criteria. Answer "agree" when every criterion is met with evidence, "revise" otherwise, listing what is missing in "issues". Respond only with the JSON object.',
+      user: `TASK: ${task.title}\nOBJECTIVE: ${task.objective}\nCRITERIA:\n${task.acceptanceCriteria.map((c, i) => `${i + 1}. ${c}`).join('\n')}\n\nRESULT:\n${clip(contentOf(task) || task.result?.output?.summary || '(no written output)', 16000)}`,
+    });
+  } catch (e) {
+    rt.audit.record('deliberation.review.unavailable', { taskId: task.id, reason: String(e.message).slice(0, 200) }, actor);
+    return null;
+  }
+  const v = res.json;
+  const evidence = { reviewer: `${agent} (agents, mandate ${parent.id})`, provider: res.provider, verdict: v.verdict, summary: clip(v.summary, 1000), issues: (v.issues ?? []).slice(0, 10) };
+  rt.audit.record('deliberation.review', { taskId: task.id, verdict: v.verdict, agent, provider: res.provider, mandate: parent.id }, actor);
+  return { accept: v.verdict === 'agree', evidence, note: clip(v.summary, 300) };
+}

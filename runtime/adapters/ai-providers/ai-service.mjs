@@ -59,7 +59,9 @@ export class AIService {
       if (signal?.aborted) throw cancelled(model.provider);
       const provider = this.providers.get(model.provider);
       this.resources?.checkBudget();
-      this.guard.authorize({ action: provider.remote ? 'ai.invoke.remote' : 'ai.invoke.local', target: `provider:${model.provider}` }, actor);
+      // The task the call is for (phase 8): an approval bound to that task (derived from the plan and
+      // tasks approval, or the autonomy mandate of its run) is usable for it and nothing else.
+      this.guard.authorize({ action: provider.remote ? 'ai.invoke.remote' : 'ai.invoke.local', target: `provider:${model.provider}`, ...(taskId ? { context: { taskId } } : {}) }, actor);
       const limit = this.resources?.limiter(`ai:${model.provider}`, this.config.providers?.ai?.[model.provider]?.maxConcurrent ?? (provider.remote ? 4 : 1));
       for (let retry = 0; retry <= maxRetries; retry++) {
         if (signal?.aborted) throw cancelled(model.provider);

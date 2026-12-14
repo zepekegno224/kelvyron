@@ -1,5 +1,5 @@
 import type {
-  ActivityEvent, Agent, Approval, ApprovalDecisionKind, DecidedApproval, WorkflowChainResult, ProviderConfigBinding, ProviderSettings, UsageGroupBy, UsageReport, AttentionSummary, AuditEntry, AuditIntegrity, KnowledgeEntry, PolicySet, DecisionBinding, BatchDecisionBinding, MissionActionResult, MissionDetail, Page, PageQuery, TaskDetail, TaskExecution, TaskGraph, TaskHistoryItem, Project, Provider, RuntimeStatus, SecurityReport, Session, Task, WebAuthState, WorkflowRun,
+  ActivityEvent, Agent, Approval, ApprovalDecisionKind, DecidedApproval, WorkflowChainResult, ProviderConfigBinding, ProviderSettings, UsageGroupBy, UsageReport, AttentionSummary, AuditEntry, AuditIntegrity, KnowledgeEntry, PolicySet, DecisionBinding, BatchDecisionBinding, ObjectiveBinding, CreatedObjective, MissionActionResult, MissionDetail, Page, PageQuery, TaskDetail, TaskExecution, TaskGraph, TaskHistoryItem, Project, Provider, RuntimeStatus, SecurityReport, Session, Task, WebAuthState, WorkflowRun,
 } from '../../types/domain';
 import type { RuntimeEvent } from '../../types/events';
 import type { DeliverableContent, DeliverableRecord, ExecutionLog, WorkflowDefinition } from '../../types/control';
@@ -53,6 +53,24 @@ export interface BatchDecisionResult {
   decided: DecidedApproval[];
   /** Workflow runs that went on by themselves after the grants. */
   workflowsResumed: string[];
+}
+
+/** Phase 8: a new objective from the web UI. agentsDecide also grants the autonomy mandate (passkey, or the decision window). */
+export interface NewObjectiveRequest {
+  objective: string;
+  agentsDecide: boolean;
+  /** Spending limit shown in the mandate (USD), or null. */
+  budgetUsd?: number | null;
+}
+
+export interface PreparedObjective {
+  request: NewObjectiveRequest;
+  stepUpId: string;
+  binding: ObjectiveBinding;
+  publicKey: Record<string, unknown>;
+  /** The binding names exactly this objective (SHA-256 recomputed here) and budget, and the challenge is its digest. */
+  digestVerified: boolean;
+  windowed: boolean;
 }
 
 /** A provider change from the web UI. The key (SET_KEY) stays in this object only until it is confirmed. */
@@ -145,6 +163,13 @@ export interface RuntimeAdapter {
   runWorkflow(runId: string): Promise<WorkflowChainResult>;
   /** Stops a chain started from the web: the running step is cancelled and no further one starts. */
   stopWorkflow(runId: string): Promise<WorkflowChainResult>;
+  /** Phase 8: starts an objective the person decides (no confirmation needed). */
+  createObjective(request: NewObjectiveRequest): Promise<CreatedObjective>;
+  /** Phase 8: "let the agents decide": prepare the mandate confirmation, then confirm it (passkey, or none inside the window). */
+  prepareObjective(request: NewObjectiveRequest): Promise<PreparedObjective>;
+  confirmObjective(prepared: PreparedObjective): Promise<CreatedObjective>;
+  /** Phase 8: sends the plan and its tasks back to the author with a comment (instead of rejecting them). */
+  requestChanges(runId: string, feedback: string): Promise<void>;
   /** Cancels a running AI-provider run held by the serving runtime (POST /executions/{id}/cancel, cycle 2.17). */
   cancelExecution(executionId: string): Promise<TaskExecution>;
   /** Runs of the AI executor, newest first (GET /executions, cycle 2.17). */

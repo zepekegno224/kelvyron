@@ -100,9 +100,17 @@ Check runtime health: node, state integrity, audit chain, providers, git
 
 Create a workflow run and task plan for an objective
 
-- Usage: `bootstrap plan "objective" [--workflow ID] [--no-autopilot]`
+- Usage: `bootstrap plan "objective" [--workflow ID] [--no-autopilot] [--agents-decide]`
 - Security class: LOCAL_WRITE
-- New runs advance by themselves (autopilot, on by default: autopilot.enabledByDefault) while "bootstrap serve" or "bootstrap autopilot watch" runs. They stop at every approval, review and failure, and pause at the run budget (autopilot.budgetUsd). --no-autopilot leaves the run to be started by hand.
+- New runs advance by themselves (autopilot, on by default: autopilot.enabledByDefault) while "bootstrap serve" or "bootstrap autopilot watch" runs. They stop at every approval, review and failure, and pause at the run budget (autopilot.budgetUsd). --no-autopilot leaves the run to be started by hand. --agents-decide grants the agents an autonomy mandate for this objective (approver passphrase, interactive terminal): a critic reviews the plan and the tasks, the author revises them, and you are asked only when they do not agree. Not with the separate approver identity.
+
+### bootstrap objective revise
+
+Send the plan and its tasks back to the author with a comment (instead of rejecting them)
+
+- Usage: `bootstrap objective revise RUN_ID --text "what to change"`
+- Security class: LOCAL_WRITE
+- Only while the plan and its tasks wait for your decision. The pending request is withdrawn; the author (project-manager) revises the plan and the task list with your comment, then you decide again (or the agents deliberate, under a mandate). Not from inside an agent session.
 
 ### bootstrap run
 

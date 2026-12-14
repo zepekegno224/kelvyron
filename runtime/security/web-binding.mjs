@@ -63,6 +63,25 @@ export function isBatchBinding(b) {
     && canonical(b).length <= 8192 * 4);
 }
 
+// Phase 8: an objective started from the web UI with "let the agents decide". The person confirms
+// the autonomy mandate (run.autonomy) with the passkey; the binding holds the SHA-256 of the objective
+// text, its length and the budget, so what was signed is exactly what is created.
+export const OBJECTIVE_KIND = 'bootstrap.web.objective-mandate';
+
+export function objectiveBinding({ objectiveSha256, objectiveLength, budgetUsd, nonce, rpId, issuedAt, notAfter }) {
+  return {
+    v: 1, kind: OBJECTIVE_KIND, rpId: String(rpId), nonce: String(nonce), issuedAt: String(issuedAt), notAfter: String(notAfter),
+    action: 'run.autonomy', objective: { sha256: String(objectiveSha256), length: Number(objectiveLength) }, budgetUsd: budgetUsd == null ? null : Number(budgetUsd),
+  };
+}
+
+export function isObjectiveBinding(b) {
+  return Boolean(b && typeof b === 'object' && !Array.isArray(b) && b.v === 1 && b.kind === OBJECTIVE_KIND && b.action === 'run.autonomy'
+    && typeof b.nonce === 'string' && typeof b.rpId === 'string' && typeof b.notAfter === 'string' && typeof b.issuedAt === 'string'
+    && b.objective && /^[a-f0-9]{64}$/.test(String(b.objective.sha256)) && Number.isInteger(b.objective.length)
+    && (b.budgetUsd === null || (typeof b.budgetUsd === 'number' && Number.isFinite(b.budgetUsd))) && canonical(b).length <= 4096);
+}
+
 // Provider configuration changes from the web UI (API keys and non-secret provider settings) are
 // confirmed the same way. The binding never holds a key: only its SHA-256, its length and, for keys
 // of 20 characters or more, its last 4 characters, which the page shows before the passkey prompt.

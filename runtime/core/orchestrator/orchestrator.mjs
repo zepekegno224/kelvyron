@@ -18,6 +18,7 @@ import { renderActive } from '../reporting/reports.mjs';
 import { outOfScope as outOfScopeOf } from '../validation/scope.mjs';
 import { validate as schemaValidate } from '../util/schema.mjs';
 import { ExecutionTracker } from '../execution/execution-tracker.mjs';
+import { mandateFor, deliberationOf, deliberate, applyPendingRevision, coverTask, agentReview, DELIBERATED_GATES, grantMandate, requestChanges, coverParent } from './autonomy.mjs';
 
 const AI_TYPES = new Set(['analysis', 'planning', 'document', 'deliverable', 'research', 'review', 'breakdown']);
 const AGENT_TYPES = new Set(['implementation', 'code-change', 'test-fix', 'refactor', 'operation', 'code-review']);
@@ -276,6 +277,9 @@ export class Orchestrator {
     const executionId = newId('exe');
     task = rt.tasks.claim(taskId, { by: actor, executionId });
     if (task.assignedAgent) rt.agents.assign(task.assignedAgent, taskId, task.type);
+    // Phase 7/8: what the person already approved (the plan and its tasks, or the autonomy mandate)
+    // covers this task's agent run and AI calls; derived just before it runs.
+    if (executor === 'agent' || executor === 'ai') await coverTask(this, task, executor, actor);
     // Runs of the AI executor (provider calls, or a read-only agent mission instead) get an
     // execution record with live progress and a cancellable signal (cycle 2.17).
     const tracked = executor === 'ai' ? this.executions.start({ id: executionId, task, actor, signal }) : null;
@@ -372,8 +376,23 @@ export class Orchestrator {
       rt.tasks.transition(task.id, 'FAILED', { by: actor, reason: 'validation FAIL' });
       return { taskId: task.id, status: 'FAILED', validation: 'FAIL', failures: result.results.filter((r) => r.result === 'FAIL').map((r) => `${r.method}: ${JSON.stringify(r.evidence).slice(0, 300)}`) };
     }
+    // Phase 8: under an autonomy mandate the critic settles what the checks left undecided.
+    const verdict = await agentReview(this, rt.tasks.get(task.id), actor);
+    if (verdict) {
+      const results = [...(result.results ?? []), { target: `task:${task.id}`, method: 'agents', executionStatus: 'EXECUTED', result: verdict.accept ? 'PASS' : 'FAIL', evidence: verdict.evidence, timestamp: now(), validator: verdict.evidence.reviewer, limitations: ['decided by agents under the person\'s mandate'] }];
+      rt.tasks.setValidation(task.id, { status: verdict.accept ? 'PASS' : 'FAIL', results, reviewedBy: verdict.evidence.reviewer, validatedAt: now() });
+      rt.tasks.transition(task.id, verdict.accept ? 'COMPLETED' : 'FAILED', { by: actor, reason: `agents review ${verdict.accept ? 'accepted' : 'rejected'}: ${verdict.note}` });
+      return { taskId: task.id, status: verdict.accept ? 'COMPLETED' : 'FAILED', validation: verdict.accept ? 'PASS' : 'FAIL', reviewedBy: 'agents' };
+    }
     return { taskId: task.id, status: 'REVIEW', validation: result.status, note: 'requires human review: bootstrap task review <id> --accept|--reject' };
   }
+
+  // Phase 8 entry points (autonomy.mjs).
+  complexityOf(task) { return COMPLEXITY[task.type] ?? 'medium'; }
+  mandateFor(runId) { return mandateFor(this.rt, runId); }
+  coverParent(task) { return coverParent(this.rt, task); }
+  grantMandate(runId, opts) { const r = grantMandate(this.rt, runId, opts); this.refreshActive(); return r; }
+  requestChanges(runId, opts) { const r = requestChanges(this, runId, opts); this.refreshActive(); return r; }
 
   async runWorkflow(runId, { maxTasks = 100, actor = 'orchestrator', signal, onProgress, shouldContinue } = {}) {
     const rt = this.rt;
@@ -424,20 +443,50 @@ export class Orchestrator {
   async exec_gate(task, { actor }) {
     const rt = this.rt;
     const target = `gate:${task.workflowRunId ?? 'adhoc'}:${task.gate ?? task.id}`;
-    const all = rt.approvals.list().filter((a) => a.action === 'decision.approve' && a.target === target);
+    const run = task.workflowRunId ? rt.workflows.getRun(task.workflowRunId) : null;
+    const mandate = run ? mandateFor(rt, run.id) : null;
+    // Phase 8: a plan sent back by a person is revised first (the earlier request was withdrawn).
+    if (run && deliberationOf(run, task.gate)?.pendingRevision) {
+      try { await applyPendingRevision(this, task, run, mandate, actor); } catch (e) {
+        if (e.code === 'UNAUTHORIZED' && e.details?.action) throw e;
+        return { failed: `the plan could not be revised: ${String(e.message).slice(0, 300)}` };
+      }
+    }
+    const all = rt.approvals.list().filter((a) => a.action === 'decision.approve' && a.target === target && !a.withdrawn);
     const rejected = all.find((a) => a.status === 'REJECTED' || a.status === 'REVOKED');
     const decision = rt.guard.check({ action: 'decision.approve', target });
-    if (decision.allowed && decision.approvalId) {
-      const used = rt.approvals.consume(decision.approvalId, actor);
-      rt.knowledge.add({ kind: 'strategic-decision', statement: `${task.title}: approved`, provenance: { source: 'human', by: used.approver.name, approvalId: used.id, taskId: task.id } });
-      rt.bus.send({ type: 'DECISION', from: used.approver.name, to: 'orchestrator', taskId: task.id, payload: { decision: 'APPROVED', rationale: used.history.find((h) => h.event === 'APPROVED')?.reason ?? 'approved by human owner' } });
-      return { output: { summary: `Approved by ${used.approver.name} via ${used.approver.channel} (${used.id})`, decision: 'APPROVED', approvalId: used.id,
-        criteria: task.acceptanceCriteria.map((c) => ({ criterion: c, met: true, evidence: `human approval ${used.id}` })) },
-      checks: [{ method: 'human', review: { accepted: true, reviewer: used.approver.name, note: used.id } }] };
-    }
+    if (decision.allowed && decision.approvalId) return this.gateApproved(task, rt.approvals.consume(decision.approvalId, actor));
     if (rejected && !all.some((a) => a.status === 'PENDING' || a.status === 'APPROVED')) return { failed: `decision gate ${task.gate} was ${rejected.status.toLowerCase()} by a human (${rejected.id})` };
-    const req = rt.approvals.request({ action: 'decision.approve', target, environment: 'local', scope: task.title, reason: `Decision gate: ${task.title}${this.gateSummary(task)}`.slice(0, 1000), requestedBy: actor });
+    // Phase 8: under an autonomy mandate the author and the critic decide; the person is asked only
+    // when they do not agree (or when the critic cannot run).
+    let escalation = '';
+    const pendingHuman = all.some((a) => a.status === 'PENDING');
+    if (mandate && DELIBERATED_GATES.has(task.gate) && !pendingHuman && !deliberationOf(rt.workflows.getRun(run.id), task.gate)?.escalated) {
+      const d = await deliberate(this, task, rt.workflows.getRun(run.id), mandate, actor);
+      if (d.agreed) {
+        const g = rt.approvals.request({ action: 'decision.approve', target, environment: 'local', scope: task.title, reason: `Decided by the agents: ${d.record.summary}`.slice(0, 1000), requestedBy: actor });
+        rt.approvals.grantDerived(g.id, { parentId: mandate.id, runId: run.id, by: actor, deliberation: d.record });
+        return this.gateApproved(task, rt.approvals.consume(g.id, actor));
+      }
+      escalation = ` ${d.summary}`;
+    } else if (mandate && deliberationOf(rt.workflows.getRun(run.id), task.gate)?.escalated) {
+      escalation = ` The agents did not agree: see the deliberation.`;
+    }
+    const req = rt.approvals.request({ action: 'decision.approve', target, environment: 'local', scope: task.title, reason: `Decision gate: ${task.title}${escalation}${this.gateSummary(task)}`.slice(0, 1000), requestedBy: actor });
     return { blocked: `awaiting approval ${req.id} (decision gate ${task.gate})` };
+  }
+
+  // The gate's approval was used: recorded as a decision (by a person, or by the agents under the
+  // person's mandate), then the gate completes.
+  gateApproved(task, used) {
+    const rt = this.rt;
+    const agents = used.approver?.decidedBy === 'agents';
+    const who = agents ? `the agents (mandate ${used.approver.derivedFrom} of ${used.approver.name})` : used.approver.name;
+    rt.knowledge.add({ kind: 'strategic-decision', statement: `${task.title}: approved${agents ? ' by the agents' : ''}`, provenance: { source: agents ? 'agents' : 'human', by: used.approver.name, approvalId: used.id, taskId: task.id, ...(agents ? { mandate: used.approver.derivedFrom } : {}) } });
+    rt.bus.send({ type: 'DECISION', from: agents ? 'agents' : used.approver.name, to: 'orchestrator', taskId: task.id, payload: { decision: 'APPROVED', rationale: agents ? (used.deliberation?.summary ?? 'the author and the critic agreed') : used.history.find((h) => h.event === 'APPROVED')?.reason ?? 'approved by human owner' } });
+    return { output: { summary: `Approved by ${who} via ${used.approver.channel} (${used.id})`, decision: 'APPROVED', approvalId: used.id, ...(agents ? { decidedBy: 'agents', deliberation: used.deliberation ?? null } : {}),
+      criteria: task.acceptanceCriteria.map((c) => ({ criterion: c, met: true, evidence: `${agents ? 'agents decision' : 'human approval'} ${used.id}` })) },
+    checks: [{ method: 'human', review: { accepted: true, reviewer: agents ? `agents under ${used.approver.name}'s mandate` : used.approver.name, note: used.id } }] };
   }
 
   // What a person decides at a gate, when the gate follows a task breakdown: the proposed tasks.

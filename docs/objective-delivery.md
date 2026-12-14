@@ -22,7 +22,31 @@ Approving the plan and its tasks also lets the agents run the created tasks that
 - is valid 7 days for at most 5 uses (the run and its retries);
 - runs inside the agent sandbox and the run budget, like any mission.
 
-It never covers anything else: destructive operations, pushes, deploys and remote model calls (`ai.invoke.remote`, EXTERNAL, asked per provider) still ask. With the separate approver identity (`security.approver.mode = "daemon"`) no grant is derived (every grant is signed by the approver); each agent run asks for its own approval, and the create step says so (`approval.derived.refused`).
+Since phase 8 it also covers the remote model calls of the created tasks: before a created task runs, each remote provider its call may use (primary, escalation, fallbacks) gets an `ai.invoke.remote` grant derived from the gate approval, bound to that task (`context.taskId`; valid 1 day, 10 uses). A call for another task, or with no task, still asks.
+
+It never covers anything else: destructive operations, pushes, deploys and any other external operation still ask. With the separate approver identity (`security.approver.mode = "daemon"`) no grant is derived (every grant is signed by the approver); each agent run asks for its own approval, and the create step says so (`approval.derived.refused`).
+
+### Request changes instead of rejecting
+
+While the plan and its tasks wait for the decision, the person can send them back with a comment: "Request changes" on the Objectives page (`POST /workflow-runs/{id}/revise`) or `bootstrap objective revise RUN_ID --text "what to change"`. The pending request is withdrawn (REVOKED with `withdrawn: true`, audited `approval.withdrawn`), the gate goes back to READY, and at its next run the author (project-manager) revises the plan and the task list with the comment. Both are saved as new versions of their deliverables and checked with the same rules as a breakdown. Then the person decides again (or the agents deliberate, under a mandate). Nothing is created meanwhile. Sending a plan back grants nothing, so it needs a signed-in session but no passkey; it is refused from inside an agent session. Audited `objective.changes_requested`.
+
+### The agents decide between themselves (phase 8)
+
+When an objective is started with "Let the agents decide between themselves" (checked by default on the web form, `bootstrap plan "..." --agents-decide` in a terminal), the person grants an autonomy mandate for this run: a `run.autonomy` approval (SENSITIVE) on `run:<id>`, valid 7 days, confirmed with the passkey (or by the decision window) on the web, with the approver passphrase in an interactive terminal. Authority never comes from an agent: every step the agents then take alone is a grant derived from the mandate (`ApprovalEngine.grantDerived`), that keeps the person and the channel, names the mandate in `derivedFrom`, and is audited `approval.derived`.
+
+Under a mandate:
+
+| Step | Who decides |
+| --- | --- |
+| Plan and tasks gate | A critic (product-owner, on another AI provider when one is configured) reviews the plan and the task list against the objective. When it agrees, the gate is approved from the mandate (`decidedBy: "agents"`, with the deliberation record). When it asks for changes, the author (project-manager) revises the plan and the tasks with the critique, at most 2 times. If they still disagree, the person decides: the request states both positions. |
+| Acceptance gate | The critic (qa-engineer when code changed, product-owner otherwise) reviews the delivered work against the objective and every criterion. When it agrees, the run is accepted from the mandate; otherwise the person decides with the critique. The agents do not redo the work by themselves. |
+| A result the checks left undecided | The critic settles it (validation method `agents`, audited `deliberation.review`). Never for executable configuration changes or a task whose policy asks for a human review. |
+| Agent runs and remote model calls of the run | Derived from the mandate, as for the one decision. |
+| Destructive operations, push, deploy, other external operations | Always the person. |
+
+The deliberation is kept on the run (`run.deliberation[gate]`: critiques, revisions, escalation, the last 30 entries) and shown on the Objective page ("How the agents decided"). Revoking the mandate ("Take back the decisions", or `bootstrap approval revoke ID`) revokes the grants derived from it that are still usable; the next decisions ask the person. With the separate approver identity (`security.approver.mode = "daemon"`) there is no mandate: every grant is signed by the approver.
+
+Limits: the agents cannot answer each other's questions during a task (agent questions are not supported), the acceptance is not redone automatically, and a critic that cannot answer (provider error, invalid answer) hands the decision to the person.
 
 ### Runs started with version 1.0.0
 
@@ -60,4 +84,4 @@ The created tasks appear in the run after the steps of the definition, with keys
 
 ## Audit
 
-`workflow.steps.added` (run, number of steps), `delegation.created` (the created tasks and their agents), the decision gates (`approval.*`), `approval.derived` (an agent run covered by the plan and tasks approval) or `approval.derived.refused`, and the usual task and autopilot events.
+`workflow.steps.added` (run, number of steps), `delegation.created` (the created tasks and their agents), the decision gates (`approval.*`), `approval.derived` (an agent run, a remote model call or a gate covered by the plan and tasks approval or by the mandate) or `approval.derived.refused`, `autonomy.granted`, `deliberation.critique`, `deliberation.revised`, `deliberation.escalated`, `deliberation.review`, `approval.withdrawn`, `objective.changes_requested`, and the usual task and autopilot events.

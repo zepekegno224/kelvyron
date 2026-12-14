@@ -97,6 +97,10 @@ export class DemoRuntimeAdapter implements RuntimeAdapter {
   startTaskMission = async (_taskId?: string): Promise<never> => this.refuse('start missions');
   runWorkflow = async (_runId?: string): Promise<never> => this.refuse('run workflows');
   stopWorkflow = async (_runId?: string): Promise<never> => this.refuse('stop workflows');
+  createObjective = async (_r?: unknown): Promise<never> => this.refuse('start objectives');
+  prepareObjective = async (_r?: unknown): Promise<never> => this.refuse('start objectives');
+  confirmObjective = async (_p?: unknown): Promise<never> => this.refuse('start objectives');
+  requestChanges = async (_id?: string, _f?: string): Promise<never> => this.refuse('send a plan back');
   cancelExecution = async (_executionId?: string): Promise<never> => this.refuse('cancel runs');
   // The demonstration data records no AI-provider run.
   pageExecutions = async (q?: PageQuery) => clone(paginate([] as TaskExecution[], { tag: 'x', dirs: [-1, -1], key: (x: TaskExecution) => [x.startedAt ?? '', x.id], status: (x: TaskExecution) => x.status }, q));

@@ -1,13 +1,13 @@
-import type { ApprovalDecisionRequest, BatchDecisionRequest, BatchDecisionResult, PreparedBatchDecision, ConnectionState, EnrollRequest, EventSubscription, PreparedDecision, PreparedProviderChange, ProviderChangeRequest, RuntimeAdapter, TotpRequest, UsageQuery } from './adapter';
+import type { ApprovalDecisionRequest, BatchDecisionRequest, BatchDecisionResult, PreparedBatchDecision, ConnectionState, EnrollRequest, EventSubscription, NewObjectiveRequest, PreparedObjective, PreparedDecision, PreparedProviderChange, ProviderChangeRequest, RuntimeAdapter, TotpRequest, UsageQuery } from './adapter';
 import { ApiAuthError, ApiResponseError, ApiUnavailableError, BackendGapError, OperationUnavailableError } from './errors';
 import {
   DELIVERABLE_ID_RE, MAX_PAGE_LIMIT, MISSION_ID_RE, TASK_ID_RE, WORKFLOW_ID_RE, mapActivity, mapAuditEntry, mapAuditIntegrity, mapKnowledge, mapPolicies, mapDeliverableContent, mapDeliverableRecord, mapExecutionLog, mapWorkflowDefinition, mapTaskDetail, mapTaskGraph, mapTaskHistoryItem, mapAgent, mapApproval, mapAttention, mapList, mapPage, mapProject, mapProvider, mapRuntimeStatus,
   mapSecurityReport, mapSession, mapTask, mapWorkflowRun, csrfFrom, mapWebAuthState, mapDecisionBinding, mapMissionAction, mapMissionDetail,
-  mapUsageReport, mapProviderSettings, mapProviderConfigBinding, mapExecution, mapStartability, EXECUTION_ID_RE, mapChainResult,
+  mapUsageReport, mapProviderSettings, mapProviderConfigBinding, mapExecution, mapStartability, EXECUTION_ID_RE, mapChainResult, mapCreatedObjective,
 } from './mappers';
 
 const RUN_ID_RE = /^run-[A-Za-z0-9-]{1,80}$/;
-import type { BatchDecisionBinding, DecidedApproval, WorkflowChainResult, AttentionSummary, MissionActionResult, MissionDetail, Page, PageQuery, ProviderSettings, RuntimeStatus, Session, TaskExecution, UsageReport, WebAuthState } from '../../types/domain';
+import type { BatchDecisionBinding, CreatedObjective, ObjectiveBinding, DecidedApproval, WorkflowChainResult, AttentionSummary, MissionActionResult, MissionDetail, Page, PageQuery, ProviderSettings, RuntimeStatus, Session, TaskExecution, UsageReport, WebAuthState } from '../../types/domain';
 import type { RuntimeEvent } from '../../types/events';
 import { connectEventStream } from '../events/event-stream';
 import { bindingDigest, browserPasskeys, canonical, sha256Hex, type PasskeyClient } from '../auth/webauthn';
@@ -337,6 +337,55 @@ export class HttpRuntimeAdapter implements RuntimeAdapter {
 
   runWorkflow = async (runId: string): Promise<WorkflowChainResult> => this.chain(runId, 'run');
   stopWorkflow = async (runId: string): Promise<WorkflowChainResult> => this.chain(runId, 'stop');
+  // ---------------------------------------------------------------- objectives (phase 8)
+
+  /** The objective as the runtime will read it (line endings, trimmed), checked before anything is sent. */
+  private objectiveBody(req: NewObjectiveRequest) {
+    const objective = String(req.objective ?? '').replace(/\r\n?/g, '\n').trim();
+    if (objective.length < 3 || objective.length > 2000) throw new OperationUnavailableError('The objective must be 3 to 2000 characters.');
+    if (UNSAFE_INPUT.test(objective)) throw new OperationUnavailableError('The objective contains control or invisible formatting characters.');
+    const b = req.budgetUsd ?? null;
+    if (b !== null && !(Number.isFinite(b) && b > 0 && b <= 10000)) throw new OperationUnavailableError('The budget must be above 0 and at most 10000 USD.');
+    return { objective, agentsDecide: req.agentsDecide === true, budgetUsd: b === null ? null : Math.round(b * 100) / 100 };
+  }
+  private createdObjective(raw: unknown): CreatedObjective {
+    try { return mapCreatedObjective(raw); } catch { throw new ApiResponseError('The runtime returned an unexpected answer for the new objective.'); }
+  }
+
+  createObjective = async (req: NewObjectiveRequest): Promise<CreatedObjective> => {
+    const body = this.objectiveBody({ ...req, agentsDecide: false });
+    return this.createdObjective(await this.write('/objectives', body, 'mission', { timeoutMs: 30000 }));
+  };
+
+  prepareObjective = async (req: NewObjectiveRequest): Promise<PreparedObjective> => {
+    const body = this.objectiveBody({ ...req, agentsDecide: true });
+    const raw = obj(await this.write('/objectives/options', body, 'mission'));
+    const binding = obj(raw.binding) as unknown as ObjectiveBinding;
+    const o = obj(binding.objective);
+    // Before any passkey prompt: what will be signed names exactly this objective and this budget.
+    const same = binding.v === 1 && binding.action === 'run.autonomy' && o.sha256 === (await sha256Hex(body.objective)) && o.length === body.objective.length
+      && (binding.budgetUsd ?? null) === body.budgetUsd;
+    const publicKey = obj(raw.publicKey);
+    const windowed = raw.windowed === true;
+    const digestVerified = same && (windowed || (typeof publicKey.challenge === 'string' && (await bindingDigest(binding)) === publicKey.challenge));
+    return { request: { ...req, objective: body.objective, agentsDecide: true, budgetUsd: body.budgetUsd }, stepUpId: String(raw.stepUpId ?? ''), binding, publicKey, digestVerified, windowed };
+  };
+
+  confirmObjective = async (p: PreparedObjective): Promise<CreatedObjective> => {
+    if (!p.digestVerified) throw new OperationUnavailableError('The confirmation prepared by the runtime does not match your objective. Nothing was signed or sent.');
+    const assertion = p.windowed ? undefined : await this.passkeys.get(p.publicKey);
+    const raw = await this.write('/objectives', { ...this.objectiveBody(p.request), stepUpId: p.stepUpId, ...(assertion ? { assertion } : {}) }, 'mission', { timeoutMs: 30000 });
+    return this.createdObjective(raw);
+  };
+
+  requestChanges = async (runId: string, feedback: string): Promise<void> => {
+    if (!RUN_ID_RE.test(runId)) throw new OperationUnavailableError('Invalid workflow run id.');
+    const text = String(feedback ?? '').replace(/\r\n?/g, '\n').trim();
+    if (text.length < 3 || text.length > 4000) throw new OperationUnavailableError('Say what to change, in 3 to 4000 characters.');
+    if (UNSAFE_INPUT.test(text)) throw new OperationUnavailableError('The comment contains control or invisible formatting characters.');
+    await this.write(`/workflow-runs/${encodeURIComponent(runId)}/revise`, { feedback: text }, 'mission', { timeoutMs: 20000 });
+  };
+
   private async chain(runId: string, op: 'run' | 'stop'): Promise<WorkflowChainResult> {
     if (!RUN_ID_RE.test(runId)) throw new OperationUnavailableError('Invalid workflow run id.');
     const raw = await this.write(`/workflow-runs/${encodeURIComponent(runId)}/${op}`, {}, 'mission', { timeoutMs: 20000 });

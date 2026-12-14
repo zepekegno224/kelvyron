@@ -15,6 +15,13 @@ const MAX_EXPIRY_MIN = 7 * 24 * 60;
 // Derived agent.execute grants (objective delivery 2.0.0): the run's tasks and their retries.
 export const DERIVED_EXPIRY_MIN = 7 * 24 * 60;
 export const DERIVED_MAX_USES = 5;
+const DAY_MIN = 24 * 60;
+const DERIVABLE = Object.freeze([
+  { action: 'agent.execute', class: 'SENSITIVE', target: (t) => /^task:task-[A-Za-z0-9-]+$/.test(t), expiryMin: DERIVED_EXPIRY_MIN, maxUses: DERIVED_MAX_USES },
+  { action: 'ai.invoke.remote', class: 'EXTERNAL', target: (t) => /^provider:[a-z0-9][a-z0-9_-]{0,40}$/.test(t), taskBound: true, expiryMin: DAY_MIN, maxUses: 10 },
+  { action: 'decision.approve', class: 'SENSITIVE', target: (t, runId) => t.startsWith(`gate:${runId}:`), mandateOnly: true, expiryMin: 60, maxUses: 1 },
+]);
+const rule = (r) => DERIVABLE.find((d) => d.action === r.action) ?? {};
 const VAGUE_TARGETS = new Set(['*', 'all', 'any', 'everything', 'go ahead', 'yes', 'ok', '']);
 
 function required(obj, fields) {
@@ -91,38 +98,64 @@ export class ApprovalEngine {
     return rec;
   }
 
-  // Objective delivery 2.0.0 (phase 7): the person who approves "the plan and its tasks" at the
-  // plan-and-tasks-approval gate also lets the agents run those tasks. For each created agent task
-  // the orchestrator requests an agent.execute approval on task:<id> and grants it here from that
-  // human decision. Narrow on purpose: only agent.execute (SENSITIVE, sandboxed, inside the run
-  // budget), only on a task:<id> target, only from a decision.approve on a plan-and-tasks gate that a
-  // human granted through a trusted channel, never in daemon mode (where every grant is signed by
-  // the separate approver), at most DERIVED_MAX_USES uses (retries) for DERIVED_EXPIRY_MIN minutes.
-  // The record keeps who approved, through which channel, and the parent approval.
-  grantDerived(id, { parentId, runId, by = 'orchestrator' }) {
-    if (this.remote) throw new BootstrapError('UNAUTHORIZED', 'Derived grants are not available with the separate approver identity: each agent run is approved on its own');
+  // Derived grants: authority a human gave once, used by the orchestrator for the steps it covers.
+  // Two parents, both granted by a human through a trusted channel, both bound to one run:
+  // - the approval of the plan and its tasks (objective delivery 2.0.0, phase 7):
+  //   decision.approve on gate:<run>:plan-and-tasks-approval;
+  // - the autonomy mandate (phase 8, "let the agents decide"): run.autonomy on run:<run>, given when
+  //   the objective is started, valid until it expires or is revoked (revoking it revokes every grant
+  //   derived from it).
+  // What a child may be (DERIVABLE below): agent.execute on one task, ai.invoke.remote on one
+  // provider bound to one task, and, from the mandate only, decision.approve on a gate of that run
+  // once the agents agreed (deliberation). Never anything DESTRUCTIVE, no push, deploy or other
+  // external operation. Never in daemon mode (every grant is signed by the separate approver). The
+  // child keeps who approved, through which channel, and the parent; audited approval.derived.
+  grantDerived(id, { parentId, runId, by = 'orchestrator', deliberation = null }) {
+    if (this.remote) throw new BootstrapError('UNAUTHORIZED', 'Derived grants are not available with the separate approver identity: each operation is approved on its own');
+    if (typeof runId !== 'string' || !/^run-[A-Za-z0-9-]+$/.test(runId)) throw new BootstrapError('UNAUTHORIZED', 'A derived grant needs the run it belongs to');
     const parent = this.store.get(parentId);
     if (parent.integrity !== 'VALID') throw new BootstrapError('INTEGRITY', `Approval ${parentId} failed signature verification`);
-    // The parent must be the gate of this very run: a decision on one run never covers another.
-    if (parent.action !== 'decision.approve' || typeof runId !== 'string' || !/^run-[A-Za-z0-9-]+$/.test(runId) || parent.target !== `gate:${runId}:plan-and-tasks-approval`) {
-      throw new BootstrapError('UNAUTHORIZED', 'Only the approval of the plan and its tasks of this run can cover its agent runs');
-    }
-    if (!['APPROVED', 'CONSUMED'].includes(parent.status) || parent.approver?.kind !== 'human' || !this.trustedChannels.includes(parent.approver.channel)) {
-      throw new BootstrapError('UNAUTHORIZED', `Approval ${parentId} was not granted by a human through a trusted channel`);
+    // The parent must belong to this very run: a decision on one run never covers another.
+    const kind = parent.action === 'decision.approve' && parent.target === `gate:${runId}:plan-and-tasks-approval` ? 'gate'
+      : parent.action === 'run.autonomy' && parent.target === `run:${runId}` ? 'mandate' : null;
+    if (!kind) throw new BootstrapError('UNAUTHORIZED', 'Only the approval of the plan and its tasks, or the autonomy mandate, of this run can cover its operations');
+    const live = kind === 'gate' ? ['APPROVED', 'CONSUMED'].includes(parent.status) : parent.status === 'APPROVED' && Date.parse(parent.expiresAt) > this.clock();
+    if (!live || parent.approver?.kind !== 'human' || parent.approver?.derivedFrom || !this.trustedChannels.includes(parent.approver.channel)) {
+      throw new BootstrapError('UNAUTHORIZED', `Approval ${parentId} was not granted by a human through a trusted channel, or is no longer valid`);
     }
     const rec = this.store.mutate((records) => {
       const r = records.find((x) => x.id === id);
       if (!r) throw new BootstrapError('NOT_FOUND', `Approval ${id} not found`);
       if (r.status !== 'PENDING') throw new BootstrapError('CONFLICT', `Approval ${id} is ${r.status}, not PENDING`);
-      if (r.action !== 'agent.execute' || r.class !== 'SENSITIVE' || !/^task:task-[A-Za-z0-9-]+$/.test(r.target)) throw new BootstrapError('UNAUTHORIZED', 'A derived grant only covers agent.execute on one task');
+      const rule = DERIVABLE.find((d) => d.action === r.action);
+      if (!rule || r.class !== rule.class || !rule.target(r.target, runId) || (rule.taskBound && !r.context?.taskId)) throw new BootstrapError('UNAUTHORIZED', 'A derived grant only covers agent.execute on one task, ai.invoke.remote for one task, or a decision gate of the run');
+      if (rule.mandateOnly && kind !== 'mandate') throw new BootstrapError('UNAUTHORIZED', 'Only the autonomy mandate lets the agents decide a gate');
+      if (rule.mandateOnly && !(deliberation && typeof deliberation === 'object')) throw new BootstrapError('UNAUTHORIZED', 'A gate decided by the agents needs the record of their deliberation');
       Object.assign(r, {
-        status: 'APPROVED', approver: { name: parent.approver.name, channel: parent.approver.channel, kind: 'human', derivedFrom: parent.id },
-        decidedAt: now(), expiresAt: new Date(this.clock() + DERIVED_EXPIRY_MIN * 60000).toISOString(), maxUses: DERIVED_MAX_USES, uses: 0,
+        status: 'APPROVED', approver: { name: parent.approver.name, channel: parent.approver.channel, kind: 'human', derivedFrom: parent.id, ...(rule.mandateOnly ? { decidedBy: 'agents' } : {}) },
+        decidedAt: now(), expiresAt: new Date(this.clock() + rule.expiryMin * 60000).toISOString(), maxUses: rule.maxUses, uses: 0,
+        ...(deliberation ? { deliberation } : {}),
       });
-      r.history.push({ at: now(), event: 'APPROVED', by: parent.approver.name, channel: parent.approver.channel, derivedFrom: parent.id });
+      r.history.push({ at: now(), event: 'APPROVED', by: parent.approver.name, channel: parent.approver.channel, derivedFrom: parent.id, ...(rule.mandateOnly ? { decidedBy: 'agents' } : {}) });
       return r;
     });
-    this.audit?.record('approval.derived', { id, action: rec.action, target: rec.target, parent: parent.id, runId, approver: parent.approver.name, expiresAt: rec.expiresAt, maxUses: rec.maxUses }, by);
+    this.audit?.record('approval.derived', { id, action: rec.action, target: rec.target, parent: parent.id, parentKind: kind, runId, approver: parent.approver.name, ...(rule(rec).mandateOnly ? { decidedBy: 'agents' } : {}), expiresAt: rec.expiresAt, maxUses: rec.maxUses }, by);
+    return rec;
+  }
+
+  // The requester takes back a request it no longer needs (a plan sent back for changes: the new
+  // version gets a new request). Only a PENDING request; it ends REVOKED with a WITHDRAWN event. It
+  // removes authority, so no trusted channel is needed.
+  withdraw(id, { by = 'orchestrator', reason = '' } = {}) {
+    const rec = this.store.mutate((records) => {
+      const r = records.find((x) => x.id === id);
+      if (!r) throw new BootstrapError('NOT_FOUND', `Approval ${id} not found`);
+      if (r.status !== 'PENDING') throw new BootstrapError('CONFLICT', `Approval ${id} is ${r.status}, not PENDING`);
+      r.status = 'REVOKED'; r.decidedAt = now(); r.withdrawn = true;
+      r.history.push({ at: now(), event: 'WITHDRAWN', by, reason: String(reason).slice(0, 500) });
+      return r;
+    });
+    this.audit?.record('approval.withdrawn', { id, reason: String(reason).slice(0, 200) }, by);
     return rec;
   }
 
@@ -138,6 +171,12 @@ export class ApprovalEngine {
       if (status === 'REVOKED' && !['APPROVED', 'PENDING'].includes(r.status)) throw new BootstrapError('CONFLICT', `Cannot revoke a ${r.status} approval`);
       r.status = status; r.decidedAt = now();
       r.history.push({ at: now(), event: status, by: approver.name, reason });
+      // Revoking a parent revokes what was derived from it (an autonomy mandate taken back).
+      if (status === 'REVOKED') {
+        for (const c of records) {
+          if (c.approver?.derivedFrom === r.id && c.status === 'APPROVED') { c.status = 'REVOKED'; c.decidedAt = now(); c.history.push({ at: now(), event: 'REVOKED', by: approver.name, reason: `parent ${r.id} revoked` }); }
+        }
+      }
       return r;
     });
     this.audit?.record(`approval.${status.toLowerCase()}`, { id, reason }, approver.name);

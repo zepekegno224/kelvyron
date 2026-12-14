@@ -6,7 +6,7 @@ import {
   type ActivityEvent, type Agent, type Approval, type ApprovalClass, type AuthStatus, type Availability,
   type EventCategory, type OperatingMode, type Project, type Provider, type RuntimeStatus, type SecurityCapability,
   type AttentionSummary, type AttentionWorkItem, ATTENTION_KINDS, type AuditEntry, type AuditIntegrity, type KnowledgeEntry, KNOWLEDGE_STATUSES, type PolicySet, type CriterionStatus, type TaskComment, type TaskIntervention, CRITERION_STATUSES, type Deliverable, type Mission, type Page, type TaskDetail, type TaskGraph, type TaskHistoryItem, type TaskRef, type SecurityReport, type Session, type WebAuthState, type DecisionBinding, type MissionActionResult, type MissionDetail, type Severity, type Task, type TaskStatus, type VerificationStatus, type WorkflowRun,
-  type WorkflowRunStatus, type WorkflowStage, type WorkflowChain, type WorkflowChainResult, type RunAutopilot,
+  type WorkflowRunStatus, type WorkflowStage, type WorkflowChain, type WorkflowChainResult, type RunAutopilot, type RunAutonomy, type GateDeliberation, type CreatedObjective,
   ATTEMPT_STATUSES, EXECUTION_STATUSES, STARTABILITY_CODES, type ExecutionAttempt, type ExecutionPlan, type TaskExecution, type TaskStartability,
   type UsageGroupBy, type UsageTotals, type UsageReport, type BudgetLevel, type ProviderSettings, type ProviderSettingKind, type ProviderConfigBinding,
 } from '../../types/domain';
@@ -270,6 +270,53 @@ export function mapWorkflowRun(raw: unknown): WorkflowRun {
     chain: mapChain(r.chain),
     autopilot: mapRunAutopilot(r.autopilot),
     objective: typeof r.objective === 'string' && r.objective.trim() ? visibleText(r.objective).slice(0, 2000) : null,
+    autonomy: mapAutonomy(r.autonomy),
+    deliberation: mapDeliberation(r.deliberation),
+  };
+}
+
+const AUTONOMY_STATUS = ['ACTIVE', 'EXPIRED', 'REVOKED', 'CONSUMED', 'REJECTED', 'PENDING'] as const;
+function mapAutonomy(raw: unknown): RunAutonomy | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const a = obj(raw);
+  if (!str(a.approvalId)) return null;
+  return {
+    approvalId: str(a.approvalId), status: oneOf(AUTONOMY_STATUS, a.status, 'EXPIRED'), until: isoOrNull(a.until),
+    by: strOrNull(a.by) ? visibleText(str(a.by)).slice(0, 80) : null, grantedAt: isoOrNull(a.grantedAt),
+  };
+}
+
+const ROLES = ['critic', 'author', 'person', 'system'] as const;
+function mapDeliberation(raw: unknown): Record<string, GateDeliberation> | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const out: Record<string, GateDeliberation> = {};
+  for (const [gate, v] of Object.entries(raw as Record<string, unknown>).slice(0, 5)) {
+    if (!v || typeof v !== 'object') continue;
+    const d = obj(v);
+    out[gate] = {
+      revisions: Math.max(0, Math.floor(num(d.revisions))), critiques: Math.max(0, Math.floor(num(d.critiques))),
+      escalated: d.escalated === true, revisionPending: d.revisionPending === true,
+      entries: list(d.entries).slice(-30).map((e) => ({
+        at: isoOrNull(e.at), role: oneOf(ROLES, e.role, 'system'), agent: strOrNull(e.agent) ? visibleText(str(e.agent)).slice(0, 80) : null,
+        provider: strOrNull(e.provider) ? visibleText(str(e.provider)).slice(0, 40) : null,
+        verdict: e.verdict === 'agree' || e.verdict === 'revise' ? e.verdict : null,
+        summary: visibleText(str(e.summary)).slice(0, 1600), issues: strList(e.issues).slice(0, 10).map((i) => visibleText(i).slice(0, 500)),
+      })),
+    };
+  }
+  return Object.keys(out).length ? out : null;
+}
+
+export function mapCreatedObjective(raw: unknown): CreatedObjective {
+  const r = obj(raw);
+  if (!str(r.runId)) throw new Error('not a created objective');
+  const a = r.autonomy && typeof r.autonomy === 'object' ? obj(r.autonomy) : null;
+  let started: WorkflowChainResult | null = null;
+  try { started = r.started ? mapChainResult(r.started) : null; } catch { started = null; }
+  return {
+    runId: str(r.runId), workflowId: str(r.workflowId),
+    autonomy: a && str(a.approvalId) ? { approvalId: str(a.approvalId), status: 'ACTIVE', until: isoOrNull(a.until) } : null,
+    started, warning: strOrNull(r.warning) ? visibleText(str(r.warning)).slice(0, 400) : null,
   };
 }
 
@@ -330,6 +377,7 @@ export function mapApproval(raw: unknown): Approval {
     requestedBy: shown(r.requestedBy, 'unknown'), requestedAt: str(r.requestedAt), expiresAt: strOrNull(r.expiresAt),
     taskId: strOrNull(r.taskId), context: shownOrNull(r.context), auditRef: strOrNull(r.auditRef), decidedBy: strOrNull(r.decidedBy),
     integrity: oneOf(['VALID', 'TAMPERED', 'UNKNOWN'] as const, r.integrity, 'UNKNOWN'),
+    derivedFrom: /^apr-[\w-]{1,80}$/.test(str(r.derivedFrom)) ? str(r.derivedFrom) : null, decidedByAgents: r.decidedByAgents === true,
   };
 }
 

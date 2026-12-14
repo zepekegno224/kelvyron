@@ -159,7 +159,7 @@ function spendOf(rt, taskIds) {
   return { usd: Math.round(usd * 1e6) / 1e6, uncosted };
 }
 
-function runView(rt, all, run) {
+function runView(rt, all, run, autonomy = () => []) {
   const list = all.filter((t) => t.workflowRunId === run.id);
   let def = null; try { def = rt.workflows.get(run.workflowId); } catch { /* definition removed */ }
   const byId = new Map(list.map((t) => [t.id, t]));
@@ -202,7 +202,34 @@ function runView(rt, all, run) {
       const spent = spendOf(rt, list.map((t) => t.id));
       return { ...ap, spentUsd: spent.usd, uncostedCalls: spent.uncosted };
     })(),
+    // Phase 8: the autonomy mandate of the run (the latest one; null: the person decides) and the
+    // deliberation of its gates (critiques, revisions, escalation), for the Objectives page.
+    autonomy: (() => {
+      const m = autonomy().filter((a) => a.target === `run:${run.id}`).at(-1);
+      if (!m) return null;
+      const active = m.status === 'APPROVED' && m.integrity === 'VALID' && Date.parse(m.expiresAt) > Date.now() && !rt.approvals.remote;
+      return { approvalId: m.id, status: active ? 'ACTIVE' : m.status === 'APPROVED' ? 'EXPIRED' : m.status, until: m.expiresAt ?? null, by: m.approver?.name ? homeless(String(m.approver.name).slice(0, 80)) : null, grantedAt: m.decidedAt ?? null };
+    })(),
+    deliberation: deliberationView(run),
   };
+}
+
+function deliberationView(run) {
+  const d = run.deliberation;
+  if (!d || typeof d !== 'object') return null;
+  const out = {};
+  for (const [gate, v] of Object.entries(d).slice(0, 5)) {
+    if (!v || typeof v !== 'object') continue;
+    out[gate] = {
+      revisions: Number(v.revisions) || 0, critiques: Number(v.critiques) || 0, escalated: v.escalated === true, revisionPending: Boolean(v.pendingRevision),
+      entries: (Array.isArray(v.entries) ? v.entries : []).slice(-30).map((e) => ({
+        at: e?.at ?? null, role: ['critic', 'author', 'person', 'system'].includes(e?.role) ? e.role : 'system', agent: e?.agent ? homeless(String(e.agent).slice(0, 80)) : null,
+        provider: e?.provider ? String(e.provider).slice(0, 40) : null, verdict: ['agree', 'revise'].includes(e?.verdict) ? e.verdict : null,
+        summary: homeless(redactString(String(e?.summary ?? '')).slice(0, 1600)), issues: (Array.isArray(e?.issues) ? e.issues : []).slice(0, 10).map((i) => homeless(redactString(String(i)).slice(0, 500))),
+      })),
+    };
+  }
+  return Object.keys(out).length ? out : null;
 }
 
 function agentView(contracts, all, a) {
@@ -272,6 +299,9 @@ function approvalView(auditRefs, a) {
     requestedBy: a.requestedBy, requestedAt: a.requestedAt, expiresAt: a.expiresAt ?? null, taskId: a.context?.taskId ?? null,
     context: a.reason ? `Requester reason (unverified): ${a.reason}` : null, auditRef: auditRefs.get(a.id) ?? null,
     decidedBy: a.approver?.name ?? null, integrity: a.integrity ?? 'UNKNOWN',
+    // Phase 8: a grant derived from a person's approval or mandate (never a decision of its own), and
+    // whether the agents decided it under that mandate.
+    derivedFrom: a.approver?.derivedFrom ?? null, decidedByAgents: a.approver?.decidedBy === 'agents',
   };
 }
 
@@ -367,7 +397,12 @@ export const LISTS = {
   '/workflow-runs': {
     // Newest started first, then id descending.
     tag: 'w', dirs: [-1, -1], key: (r) => [str0(r.startedAt), str0(r.id)],
-    load: (rt) => { const all = rt.tasks.list(); return { rows: rt.workflows.runs(), view: (r) => runView(rt, all, r) }; },
+    load: (rt) => {
+      const all = rt.tasks.list();
+      let mandates = null;
+      const autonomy = () => (mandates ??= (() => { try { return rt.approvals.list().filter((a) => a.action === 'run.autonomy'); } catch { return []; } })());
+      return { rows: rt.workflows.runs(), view: (r) => runView(rt, all, r, autonomy) };
+    },
   },
   '/agents': {
     tag: 'g', dirs: [1], key: (a) => [str0(a.id)],
