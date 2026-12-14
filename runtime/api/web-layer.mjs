@@ -247,7 +247,7 @@ export function createWebLayer({ root, env = process.env, overrides = {}, clock 
   const regOptions = (nonce) => {
     const creds = credentials();
     return {
-      challenge: nonce, rp: { id: authority.rpId, name: 'Bootstrap Orchestrator' },
+      challenge: nonce, rp: { id: authority.rpId, name: 'KELVYRON' },
       user: { id: authority.userHandle(), name: 'bootstrap-owner', displayName: principal },
       pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -8 }, { type: 'public-key', alg: -257 }],
       authenticatorSelection: { userVerification: 'required', residentKey: 'preferred' }, attestation: 'none', timeout: 120_000,

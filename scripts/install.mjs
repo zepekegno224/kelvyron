@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Simple, repeatable installation of Bootstrap Orchestrator for one user (no root, no sudo).
+// Simple, repeatable installation of KELVYRON for one user (no root, no sudo).
 //
 //   node scripts/install.mjs            install or update (safe to run again at any time)
 //   node scripts/install.mjs --check    diagnose only, changes nothing
@@ -28,6 +28,7 @@ import { createInterface } from 'node:readline/promises';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const CLI = join(REPO, 'runtime', 'cli', 'index.mjs');
+// Kept as written: it is how existing installs are recognized. Renaming it would make the installer treat them as foreign.
 const MARKER = '# Installed by Bootstrap Orchestrator scripts/install.mjs';
 const UNIT = 'bootstrap-web.service';
 const AGENT_ENV = ['BOOTSTRAP_SANDBOX', 'CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'BOOTSTRAP_MISSION_ID', 'BOOTSTRAP_AGENT_SESSION', 'CODEX_SANDBOX', 'CODEX_THREAD_ID'];
@@ -323,7 +324,7 @@ function unitText(project) {
   const q = (s) => `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
   return `${MARKER}
 [Unit]
-Description=Bootstrap Orchestrator web UI (local only, http://localhost:${PORT}/)
+Description=KELVYRON web UI (local only, http://localhost:${PORT}/)
 Documentation=file://${REPO}/docs/frontend.md
 
 [Service]
@@ -431,7 +432,7 @@ async function uninstall() {
 }
 
 async function main() {
-  console.log(`${C.b}Bootstrap Orchestrator installer${C.off} ${C.dim}(${REPO}; BOOTSTRAP_HOME ${BHOME})${C.off}${CHECK ? ' -- check only, nothing is changed' : DRY ? ' -- dry run' : ''}`);
+  console.log(`${C.b}KELVYRON installer${C.off} ${C.dim}(${REPO}; BOOTSTRAP_HOME ${BHOME})${C.off}${CHECK ? ' -- check only, nothing is changed' : DRY ? ' -- dry run' : ''}`);
   if (inAgent && !CHECK && !DRY) {
     console.error(`\nRun the installer in your own terminal, not inside an agent session (${inAgent} is set): it asks for your passphrase and starts the web UI.`);
     return 2;

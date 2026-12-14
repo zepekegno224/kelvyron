@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Bootstrap Orchestrator CLI. Every command declares a security classification, validates input,
+// KELVYRON CLI (command: bootstrap). Every command declares a security classification, validates input,
 // prints a human summary or JSON (--json), returns structured errors and stable exit codes.
 import { terminalText, terminalJson } from '../core/util/terminal.mjs';
 import { resolve } from 'node:path';
@@ -42,7 +42,7 @@ export function helpText(name) {
   }
   const groups = {};
   for (const [n, c] of Object.entries(COMMANDS)) (groups[c.group ?? 'General'] ??= []).push(`  ${n.padEnd(22)} ${c.summary}`);
-  return [`Bootstrap Orchestrator ${VERSION}`, '', 'Usage: bootstrap <command> [options]   (global: --json, --cwd DIR, --help)', '',
+  return [`KELVYRON ${VERSION}`, '', 'Usage: bootstrap <command> [options]   (global: --json, --cwd DIR, --help)', '',
     ...Object.entries(groups).flatMap(([g, l]) => [`${g}:`, ...l, '']), 'Run "bootstrap help <command>" for details.'].join('\n');
 }
 

@@ -789,7 +789,7 @@ export class Orchestrator {
     const research = researchCapability({ sources: rt.sources });
     const contract = task.assignedAgent ? rt.agents.contract(task.assignedAgent) : null;
     const system = [
-      contract ? `You act as the ${contract.name}. Mission: ${contract.mission}\nResponsibilities: ${contract.responsibilities.join('; ')}\nRestrictions: ${contract.restrictions.join('; ')}\nQuality criteria: ${contract.qualityCriteria.join('; ')}` : 'You are a careful analyst working inside Bootstrap Orchestrator.',
+      contract ? `You act as the ${contract.name}. Mission: ${contract.mission}\nResponsibilities: ${contract.responsibilities.join('; ')}\nRestrictions: ${contract.restrictions.join('; ')}\nQuality criteria: ${contract.qualityCriteria.join('; ')}` : 'You are a careful analyst working inside KELVYRON.',
       EVIDENCE_RULES,
       ...(task.type === 'breakdown' ? [BREAKDOWN_RULES] : []),
       research.available ? `SOURCES are provided in the context as sourceId entries. Only those may be cited.` : 'No research sources are available. You MUST NOT use VERIFIED_FACT or SOURCE_SUPPORTED_FINDING. Provide a researchPlan describing what must be researched and how.',

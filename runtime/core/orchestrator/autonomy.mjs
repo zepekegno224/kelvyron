@@ -194,7 +194,7 @@ function contractText(rt, id) {
   try {
     const c = rt.agents.contract(id);
     return `You act as the ${c.name}. Mission: ${c.mission}\nQuality criteria: ${c.qualityCriteria.join('; ')}`;
-  } catch { return 'You are a careful reviewer working inside Bootstrap Orchestrator.'; }
+  } catch { return 'You are a careful reviewer working inside KELVYRON.'; }
 }
 
 async function invoke(orc, gateTask, parent, { agent, provider, system, user, schema, validateOutput, actor }) {

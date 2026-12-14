@@ -114,7 +114,7 @@ function lookupWrapKey(env) {
 }
 function createWrapKey(env) {
   const key = randomBytes(32);
-  const r = runTool(env, ['store', '--label', 'Bootstrap Orchestrator provider key encryption', ...attrs(env)], key.toString('base64'));
+  const r = runTool(env, ['store', '--label', 'KELVYRON provider key encryption', ...attrs(env)], key.toString('base64'));
   if (r.error || r.status !== 0) { const reason = r.error ?? `secret-tool store failed (${r.stderr.slice(0, 160) || `exit ${r.status}`})`; unavailable.set(homeId(env), { at: Date.now(), reason }); return { error: reason }; }
   wrapCache.delete(homeId(env));
   const back = lookupWrapKey(env); // read back what the keyring holds

@@ -42,7 +42,7 @@ export function missionPrompt(mission) {
   const review = mission.kind === 'review';
   const analysis = mission.kind === 'analysis';
   return [
-    'You are executing a mission dispatched by Bootstrap Orchestrator. Bootstrap enforces governance; follow these rules:',
+    'You are executing a mission dispatched by KELVYRON. KELVYRON enforces governance; follow these rules:',
     '- Work only within the stated scope and working directory.',
     '- Do NOT commit, push, merge, rebase, delete files, run migrations, deploy or contact external services. These require human approval through Bootstrap and are blocked.',
     '- Do not read secret files (.env, keys, credentials).',
