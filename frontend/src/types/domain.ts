@@ -340,6 +340,19 @@ export interface WorkflowRun {
    * with "bootstrap run --workflow" in a terminal is not reported).
    */
   chain?: WorkflowChain | null;
+  /** The run's autopilot, persisted (null: never set, the run is started by hand). */
+  autopilot?: RunAutopilot | null;
+}
+
+export interface RunAutopilot {
+  enabled: boolean;
+  by: string | null;
+  since: string | null;
+  budgetUsd: number | null;
+  pausedReason: string | null;
+  pausedAt: string | null;
+  spentUsd: number;
+  uncostedCalls: number;
 }
 
 /** The approval as decided, and the workflow run that continued by itself because of it (if any). */
@@ -348,15 +361,17 @@ export type DecidedApproval = Approval & { workflowResumed: string | null };
 export interface WorkflowChain {
   active: boolean;
   startedAt: string | null;
-  trigger: 'button' | 'approval';
+  /** button: a person pressed it; approval: resumed by an approval; autopilot: the supervisor's own pass. */
+  trigger: 'button' | 'approval' | 'autopilot';
 }
 
 /** POST /workflow-runs/{id}/run and /stop. */
 export interface WorkflowChainResult {
-  status: 'RUNNING' | 'STOPPING';
+  /** RUNNING: a chain started; WAITING: autopilot on, nothing ready yet (reason says why); PAUSED. */
+  status: 'RUNNING' | 'WAITING' | 'PAUSED';
   runId: string;
   startedAt: string | null;
-  readyTaskIds: string[];
+  reason: string | null;
 }
 
 export interface Agent {

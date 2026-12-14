@@ -40,6 +40,11 @@ export const DEFAULTS = Object.freeze({
   storage: { backend: 'auto' },
   companyOs: { enabled: false, domains: [] },
   qualityGates: { requireAcceptanceCriteria: true },
+  // Autopilot (docs/autopilot.md): new workflow runs advance by themselves while "bootstrap serve"
+  // (or "bootstrap autopilot watch") runs; each run stops at gates, reviews and failures, and is
+  // paused when its spend reaches budgetUsd (reported or estimated cost of its calls). Not settable
+  // from an untrusted project file (not in UNTRUSTED_ALLOW).
+  autopilot: { enabledByDefault: true, budgetUsd: 5, intervalMs: 5000, maxIdleChains: 3, idleBackoffMs: 30000, maxParallelRuns: 2 },
 });
 
 const clone = (v) => JSON.parse(JSON.stringify(v));

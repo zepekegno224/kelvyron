@@ -1,3 +1,4 @@
+import { Loader2, Pause, PlayCircle } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import type { WorkflowRun, WorkflowRunStatus } from '../types/domain';
@@ -32,6 +33,23 @@ export function runStanding(r: WorkflowRun): { text: string; tone: 'warning' | '
 }
 const TONE = { warning: 'text-warning', danger: 'text-danger', muted: 'text-muted', text: 'text-text' } as const;
 
+/** Small mark next to the status: the run advances by itself (spinning while a chain runs), or its autopilot is paused. */
+export function AutopilotMark({ run }: { run: WorkflowRun }) {
+  if (run.status === 'COMPLETED' || run.status === 'CANCELLED') return null;
+  const running = Boolean(run.chain?.active);
+  const ap = run.autopilot;
+  if (!running && !ap) return null;
+  const label = running ? 'Autopilot running' : ap?.enabled ? 'Autopilot on' : 'Autopilot paused';
+  const Icon = running ? Loader2 : ap?.enabled ? PlayCircle : Pause;
+  return (
+    <span data-testid="autopilot-mark" title={ap?.pausedReason && !ap.enabled ? `${label}: ${ap.pausedReason}` : label}
+      className={`inline-flex size-5 items-center justify-center rounded-full ${running || ap?.enabled ? 'text-primary' : 'text-muted'}`}>
+      <Icon aria-hidden className={`size-3.5 ${running ? 'motion-safe:animate-spin' : ''}`} />
+      <span className="sr-only">{label}</span>
+    </span>
+  );
+}
+
 const columns: Column<WorkflowRun>[] = [
   {
     key: 'name', header: 'Workflow run', sortValue: (r) => r.name,
@@ -42,7 +60,7 @@ const columns: Column<WorkflowRun>[] = [
       </div>
     ),
   },
-  { key: 'status', header: 'Status', sortValue: (r) => STATUS_ORDER[r.status], render: (r) => <StatusBadge status={r.status} />, className: 'w-px whitespace-nowrap' },
+  { key: 'status', header: 'Status', sortValue: (r) => STATUS_ORDER[r.status], render: (r) => <span className="inline-flex items-center gap-1.5"><StatusBadge status={r.status} /><AutopilotMark run={r} /></span>, className: 'w-px whitespace-nowrap' },
   { key: 'progress', header: 'Progress', sortValue: (r) => r.progress, render: (r) => <div className="w-24 xl:w-28"><ProgressBar value={r.progress} label={`${r.name} progress`} /></div>, hideOnMobile: true, className: 'w-px' },
   {
     key: 'stage', header: 'Where it stands', sortValue: (r) => r.currentStage ?? '', className: 'w-full',

@@ -7,6 +7,7 @@
 // human session cookie plus a CSRF token bound to that session sent both as a header and a cookie.
 // The bearer token is read-only and never authorizes a write.
 import { openSync, fstatSync, readSync, closeSync, lstatSync, constants as fsConstants } from 'node:fs';
+import { Autopilot, autopilotOf, setAutopilot } from '../core/orchestrator/autopilot.mjs';
 import { join } from 'node:path';
 import { userInfo } from 'node:os';
 import { createRuntime } from '../core/runtime.mjs';
@@ -352,7 +353,7 @@ export function createWebLayer({ root, env = process.env, overrides = {}, clock 
     return { stepUpId: ch.nonce, binding, publicKey: { challenge: bindingChallenge(binding), rpId: authority.rpId, allowCredentials: creds.map((c) => ({ type: 'public-key', id: c.id })), userVerification: 'required', timeout: STEP_UP_MS } };
   }
 
-  function decide(s, id, body) {
+  async function decide(s, id, body) {
     if (!decisionsEnabled) throw decisionsOff();
     const d = parseDecision(body);
     const stepUpId = typeof body.stepUpId === 'string' ? body.stepUpId : '';
@@ -389,7 +390,7 @@ export function createWebLayer({ root, env = process.env, overrides = {}, clock 
     }
     credCache = null;
     audit('web.decision', { id, decision: d.decision, reason: d.reason, keyRef: proof?.credentialId?.slice(0, 16) ?? 'verified-by-daemon', mode: authority.mode, ...(d.decision === 'APPROVE' ? { expiresInMinutes: d.expiresInMinutes, maxUses: d.maxUses } : {}) });
-    const workflowResumed = d.decision === 'APPROVE' ? resumeAfterApproval(id) : null;
+    const workflowResumed = d.decision === 'APPROVE' ? await resumeAfterApproval(id) : null;
     const fresh = runtime().approvals.list().find((x) => x.id === id);
     return { ...approvalView(fresh), workflowResumed };
   }
@@ -465,91 +466,75 @@ export function createWebLayer({ root, env = process.env, overrides = {}, clock 
     return { status: 'RUNNING', taskId: id, missionId: m?.id ?? null, executionId: r.runningExecution?.id ?? exe(null), executor, reason: null };
   }
 
-  // ------------------------------------------------------------ workflow chains
-  // "Run the workflow" from the web, and its automatic resumption after a web approval: the same
-  // loop as "bootstrap run --workflow RUN_ID" (orchestrator.runWorkflow). Each finished task makes the
-  // tasks that depend on it ready, and they start with their assigned agent. The chain stops by
-  // itself at an approval or decision gate, a human review, a failure, a budget overrun, or when no
-  // task is ready. At most one chain per run in this server; it counts as one web run (WEB.maxRuns).
-  const chains = new Map();
-  const chainOf = (runId) => { const c = chains.get(runId); return c ? { active: true, startedAt: c.startedAt, trigger: c.trigger } : null; };
-  function readyTasks(rt, runId) {
-    return rt.tasks.ready(runId).filter((t) => !(rt.orchestrator.executorFor(t) === 'agent' && rt.config.interaction === 'AGENT_FIRST'));
-  }
-  /** Why a chain cannot start now: a fixed, actionable sentence (no request data echoed). */
+  // ------------------------------------------------------------ autopilot
+  // Workflow runs that advance by themselves (runtime/core/orchestrator/autopilot.mjs). The setting
+  // is persisted on the run; this process hosts the supervisor. "Run the workflow" turns it on and
+  // looks at the run at once; Stop pauses it (persisted) and aborts its chain here. The periodic
+  // pass (options.autopilot, on in "bootstrap serve") also picks up approvals granted with the CLI
+  // and resumes runs after a restart.
+  const pilot = new Autopilot({ runtime, clock, onEvent: (e) => { if (e.type === 'paused') audit('web.autopilot.paused', { runId: e.runId, reason: String(e.reason).slice(0, 200) }); } });
+  if (options.autopilot) pilot.start();
+  const chainOf = (runId) => pilot.chainOf(runId);
+  /** Why nothing starts now: a fixed, actionable sentence (no request data echoed). */
   function chainBlocker(rt, runId) {
     const list = rt.tasks.list({ workflowRunId: runId });
     if (list.length && list.every((t) => ['COMPLETED', 'CANCELLED'].includes(t.status))) return 'Every task of this run is finished.';
     const awaiting = list.find((t) => t.status === 'BLOCKED' && /^awaiting approval apr-/.test(t.blockedReason ?? ''));
     if (awaiting) return `Waiting for an approval (${awaiting.blockedReason.match(/apr-[\w-]+/)[0]}). Decide it on the Approvals page: the workflow then continues by itself.`;
-    if (list.some((t) => t.status === 'REVIEW')) return 'A task waits for a human review. Accept or reject it on its page, then run the workflow again.';
+    if (list.some((t) => t.status === 'REVIEW')) return 'A task waits for a human review. Accept or reject it on its page: the workflow then continues by itself.';
     const failed = list.find((t) => t.status === 'FAILED');
-    if (failed) return `A task failed (${failed.id}). Retry it from its page, then run the workflow again.`;
+    if (failed) return `A task failed (${failed.id}). Retry it from its page: the workflow then continues by itself.`;
     if (list.some((t) => t.status === 'RUNNING')) return 'A task of this run is already running.';
     return 'No task of this run is ready to start.';
   }
-  function startChain(rt, runId, trigger) {
-    const actor = `web:${principal}`;
-    const ac = new AbortController();
-    const entry = { startedAt: new Date(clock()).toISOString(), trigger, ac };
-    chains.set(runId, entry);
-    audit('web.workflow.chain.start', { runId, trigger });
-    const p = rt.orchestrator.runWorkflow(runId, { actor, signal: ac.signal });
-    track(rt, 'workflow', runId, p, ac);
-    p.then((r) => {
-      const counts = {};
-      for (const o of r?.outcomes ?? []) counts[o.status] = (counts[o.status] ?? 0) + 1;
-      audit('web.workflow.chain.end', { runId, trigger, stopped: ac.signal.aborted, outcomes: counts });
-    }, (e) => audit('web.workflow.chain.end', { runId, trigger, error: terminalText(String(e?.message ?? e)).slice(0, 200) }))
-      .finally(() => { if (chains.get(runId) === entry) chains.delete(runId); });
-    return entry;
-  }
-  function runWorkflowWeb(s, id) {
+  async function runWorkflowWeb(s, id) {
     const rt = runtime();
-    try { rt.workflows.getRun(id); } catch (e) { if (e?.code === 'NOT_FOUND') throw http(404, 'NOT_FOUND', 'Workflow run not found.'); throw e; }
+    let run; try { run = rt.workflows.getRun(id); } catch (e) { if (e?.code === 'NOT_FOUND') throw http(404, 'NOT_FOUND', 'Workflow run not found.'); throw e; }
     if (rt.config.interaction === 'AGENT_FIRST') throw http(409, 'AGENT_FIRST', 'AGENT_FIRST mode: tasks are claimed by the agent session, not started from the web UI.');
-    if (chains.has(id)) throw http(409, 'ALREADY_RUNNING', 'This workflow is already running from this server.');
-    if (runs.size >= WEB.maxRuns) throw http(429, 'TOO_MANY_RUNS', `At most ${WEB.maxRuns} tasks, missions or workflows can be started from the web UI at once.`, { 'Retry-After': '30' });
-    rt.orchestrator.unblockApproved(id);
-    const ready = readyTasks(rt, id);
-    if (!ready.length) throw http(409, 'NOT_STARTABLE', chainBlocker(rt, id));
-    const c = startChain(rt, id, 'button');
-    return { status: 'RUNNING', runId: id, startedAt: c.startedAt, readyTaskIds: ready.map((t) => t.id).slice(0, 50) };
+    if (['COMPLETED', 'CANCELLED', 'FAILED'].includes(rt.workflows.refresh(id).status)) throw http(409, 'NOT_STARTABLE', chainBlocker(rt, id) === 'Every task of this run is finished.' ? 'Every task of this run is finished.' : `This run is ${run.status}.`);
+    const st = await pilot.resume(id, `web:${principal}`, { only: id });
+    const chain = pilot.chainOf(id);
+    const fresh = runtime();
+    if (chain) {
+      return { status: 'RUNNING', runId: id, startedAt: chain.startedAt, readyTaskIds: [], autopilot: st, reason: null };
+    }
+    const reason = st.enabled ? chainBlocker(fresh, id) : (st.pausedReason ?? 'The autopilot is paused.');
+    return { status: st.enabled ? 'WAITING' : 'PAUSED', runId: id, startedAt: null, readyTaskIds: [], autopilot: autopilotOf(fresh.workflows.getRun(id)), reason };
   }
   function stopWorkflowWeb(s, id) {
-    const c = chains.get(id);
-    if (!c) throw http(409, 'NOT_RUNNING', 'This workflow is not running from this server; a chain started with the CLI is stopped there (Ctrl+C).');
-    c.ac.abort();
-    audit('web.workflow.chain.stop', { runId: id });
-    return { status: 'STOPPING', runId: id };
+    const rt = runtime();
+    try { rt.workflows.getRun(id); } catch (e) { if (e?.code === 'NOT_FOUND') throw http(404, 'NOT_FOUND', 'Workflow run not found.'); throw e; }
+    const st = pilot.pause(id, `web:${principal}`, 'paused from the web UI');
+    return { status: 'PAUSED', runId: id, startedAt: null, readyTaskIds: [], autopilot: st, reason: null };
   }
   /**
    * After a web approval: the workflow runs whose task waited for exactly this approval continue by
-   * themselves, as if "Run the workflow" had been pressed. Never in AGENT_FIRST mode, never twice for
-   * a run, never beyond WEB.maxRuns (the run then simply waits for a manual start).
+   * themselves. A run whose autopilot was never set (older runs) gets it on; a run a person paused
+   * stays paused. Never in AGENT_FIRST mode.
    */
-  function resumeAfterApproval(approvalId) {
+  async function resumeAfterApproval(approvalId) {
     try {
       const rt = runtime();
       if (rt.config.interaction === 'AGENT_FIRST') return null;
       const re = new RegExp(`^awaiting approval ${approvalId}(\\b|$)`);
       const runIds = [...new Set(rt.tasks.list({ status: 'BLOCKED' }).filter((t) => t.workflowRunId && re.test(t.blockedReason ?? '')).map((t) => t.workflowRunId))];
       for (const runId of runIds) {
-        if (chains.has(runId) || runs.size >= WEB.maxRuns) continue;
-        rt.orchestrator.unblockApproved(runId);
-        if (!readyTasks(rt, runId).length) continue;
-        startChain(rt, runId, 'approval');
-        return runId;
+        const ap = autopilotOf(rt.workflows.getRun(runId));
+        if (ap && !ap.enabled) continue;
+        if (!ap) setAutopilot(rt, runId, { enabled: true, by: `web:${principal}` });
+        await pilot.tick('approval', { only: runId });
+        if (pilot.chainOf(runId)) return runId;
       }
     } catch (e) { audit('web.workflow.resume.failed', { approvalId, reason: terminalText(String(e?.message ?? e)).slice(0, 200) }); }
     return null;
   }
 
   /** Whether this server process runs the execution (so it can cancel it). */
-  const executionHeld = (id) => [...runs].some((e) => e.rt.orchestrator?.executions?.holds(id));
+  const holders = () => [...runs, ...pilot.holders()];
+  const executionHeld = (id) => holders().some((e) => e.rt.orchestrator?.executions?.holds(id));
 
   function cancelExecution(s, id) {
-    const owner = [...runs].find((e) => e.rt.orchestrator?.executions?.holds(id));
+    const owner = holders().find((e) => e.rt.orchestrator?.executions?.holds(id));
     const rt = owner?.rt ?? runtime();
     const rec = rt.state.get('executions', id);
     if (!rec) throw http(404, 'NOT_FOUND', 'Execution not found.');
@@ -860,13 +845,13 @@ export function createWebLayer({ root, env = process.env, overrides = {}, clock 
       return send(200, { storeIntegrity: authority.integrity() });
     }
     if (r.name === 'decisionOptions') return send(200, decisionOptions(s, id, body));
-    if (r.name === 'decide') return send(200, decide(s, id, body));
+    if (r.name === 'decide') return send(200, await decide(s, id, body));
     if (r.name === 'providerConfigOptions') return send(200, providerConfigOptions(s, body));
     if (r.name === 'providerConfig') return send(200, providerConfig(s, body));
     if (r.name === 'runTask') { const out = await runTask(s, id); return send(out.status === 'RUNNING' ? 202 : 200, out); }
     if (r.name === 'message') { const out = await message(s, id, body); return send(out.status === 'RUNNING' ? 202 : 200, out); }
     if (r.name === 'cancelExecution') return send(200, cancelExecution(s, id));
-    if (r.name === 'runWorkflow') return send(202, runWorkflowWeb(s, id));
+    if (r.name === 'runWorkflow') { const out = await runWorkflowWeb(s, id); return send(out.status === 'RUNNING' ? 202 : 200, out); }
     if (r.name === 'stopWorkflow') return send(200, stopWorkflowWeb(s, id));
     return send(200, cancel(s, id));
   }
@@ -881,6 +866,7 @@ export function createWebLayer({ root, env = process.env, overrides = {}, clock 
   function close() {
     for (const st of [...streams]) closeStream(st);
     for (const e of runs) e.ac.abort();
+    pilot.close();
     if (timer) clearInterval(timer);
   }
 

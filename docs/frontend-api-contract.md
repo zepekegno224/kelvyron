@@ -259,24 +259,26 @@ POST /executions/{id}/cancel        X-Bootstrap-Intent: mission   Body: {}
 
 Cancel aborts the provider call through its `AbortController` (the HTTP request to the model, a backoff wait, or the read-only agent mission). The task returns to READY within its retry budget (FAILED otherwise), the execution ends `CANCELLED`, and the cancellation is audited twice: `web.execution.cancel` (who, from the web) and `task.execution.cancelled`. A run started by `bootstrap run` in a terminal is listed and followed but can only be stopped there.
 
-### Workflow chains ("Run the workflow")
+### Autopilot of a run
 
 ```
 POST /workflow-runs/{id}/run        X-Bootstrap-Intent: mission   Body: {}
-202: { status: "RUNNING", runId, startedAt, readyTaskIds: string[] }
+202: { status: "RUNNING", runId, startedAt, reason: null, autopilot }     a chain started
+200: { status: "WAITING", runId, startedAt: null, reason, autopilot }     on, nothing ready yet (reason says why)
 POST /workflow-runs/{id}/stop       X-Bootstrap-Intent: mission   Body: {}
-200: { status: "STOPPING", runId }
+200: { status: "PAUSED", runId, startedAt: null, reason: null, autopilot }
 401 SESSION_REQUIRED, 403 CSRF_REFUSED / ORIGIN_REFUSED / INTENT_REQUIRED, 400 VALIDATION (bad id), 404,
-409 NOT_STARTABLE (message: why nothing can start), 409 ALREADY_RUNNING, 409 NOT_RUNNING (stop), 409 AGENT_FIRST, 429 TOO_MANY_RUNS
+409 NOT_STARTABLE (the run is finished), 409 AGENT_FIRST
 ```
 
-- `run` starts `orchestrator.runWorkflow`, the loop of `bootstrap run --workflow RUN_ID`, in the background. The ready tasks start, and each finished task makes the tasks that depend on it ready; they start with their assigned agent, independent ones in parallel within `resources.maxConcurrency`. The chain stops by itself at an approval or decision gate, a human review, a failure, a budget overrun, or when no task is ready. Each task still goes through `runTask` and the guard: no approval is skipped.
-- When nothing can start, 409 `NOT_STARTABLE` gives one fixed sentence: every task finished, waiting for an approval (with its id), a task waiting for review, a failed task to retry, or no task ready.
-- One chain per run in a server process (409 `ALREADY_RUNNING`); a chain counts as one of the 2 web-started runs (429 `TOO_MANY_RUNS`). The chain lives in the server process: a restart ends it (interrupted tasks are recovered as for any run).
-- `stop` aborts the chain: the running step is cancelled through its signal and no further step starts. A chain started by `bootstrap run --workflow` in a terminal is stopped there.
-- Resumption after a web approval: when `POST /approvals/{id}/decision` grants an approval that a task of a workflow run was waiting for, that run continues by itself (same chain, trigger `approval`), unless the server runs in AGENT_FIRST mode, a chain already runs for it, or the web run limit is reached (the run then waits for "Run the workflow"). The decision answer carries `workflowResumed`: the run id, or null. Approvals granted with the CLI do not resume a run: use `bootstrap run --workflow RUN_ID`.
-- `GET /workflow-runs` items carry `chain`: `{ active: true, startedAt, trigger: "button"|"approval" }` while a web chain runs in this server, null otherwise. `capabilities.workflowRuns` says whether the endpoints exist.
-- Audited as `web.workflow.chain.start`, `web.workflow.chain.stop`, `web.workflow.chain.end` (outcome counts, stopped or not), and `web.workflow.resume.failed`.
+See docs/autopilot.md for the behavior. In short:
+
+- `run` turns the run's autopilot on (persisted on the run, audited `autopilot.on` with the person) and looks at the run at once: the ready tasks start through `orchestrator.runWorkflow`, the loop of `bootstrap run --workflow`. Each finished task starts the ones that depend on it with their assigned agent. The chain stops by itself at an approval or decision gate, a human review, a failure, or when nothing is ready, and the autopilot picks the run up again as soon as a task is ready. Pressing it again is harmless (one chain per run).
+- `reason` (WAITING) is one fixed sentence: waiting for an approval (with its id), a review, a failed task to retry, or no task ready.
+- `stop` pauses the autopilot (persisted, `autopilot.off` with the reason "paused from the web UI") and aborts the run's chain in this server: the running step is cancelled and nothing else starts. Only a person turns it on again.
+- The supervisor runs in `bootstrap serve` (pass every `autopilot.intervalMs`, 5 s): it also resumes runs after approvals granted with the CLI and after a restart. Without it (`--no-autopilot`, or a server created without the option), web actions still start the run they concern.
+- After a web approval that unblocks a task of a run: the run continues by itself if its autopilot is on, or was never set (it is then turned on). A run a person paused stays paused. The decision answer carries `workflowResumed`: the run id when a chain started, else null.
+- `GET /workflow-runs` items carry `chain` (`{ active: true, startedAt, trigger: "request"|"approval"|"tick"|"chain-end" }` while the autopilot runs a chain in this server, else null) and `autopilot` (`{ enabled, by, since, budgetUsd, pausedReason, pausedAt, spentUsd, uncostedCalls }`, null when never set). `capabilities.workflowRuns` says whether the endpoints exist.
 
 ### Provider configuration
 

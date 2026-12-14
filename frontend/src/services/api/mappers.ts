@@ -6,7 +6,7 @@ import {
   type ActivityEvent, type Agent, type Approval, type ApprovalClass, type AuthStatus, type Availability,
   type EventCategory, type OperatingMode, type Project, type Provider, type RuntimeStatus, type SecurityCapability,
   type AttentionSummary, type CriterionStatus, type TaskComment, type TaskIntervention, CRITERION_STATUSES, type Deliverable, type Mission, type Page, type TaskDetail, type TaskGraph, type TaskHistoryItem, type TaskRef, type SecurityReport, type Session, type WebAuthState, type DecisionBinding, type MissionActionResult, type MissionDetail, type Severity, type Task, type TaskStatus, type VerificationStatus, type WorkflowRun,
-  type WorkflowRunStatus, type WorkflowStage, type WorkflowChain, type WorkflowChainResult,
+  type WorkflowRunStatus, type WorkflowStage, type WorkflowChain, type WorkflowChainResult, type RunAutopilot,
   ATTEMPT_STATUSES, EXECUTION_STATUSES, STARTABILITY_CODES, type ExecutionAttempt, type ExecutionPlan, type TaskExecution, type TaskStartability,
   type UsageGroupBy, type UsageTotals, type UsageReport, type BudgetLevel, type ProviderSettings, type ProviderSettingKind, type ProviderConfigBinding,
 } from '../../types/domain';
@@ -268,6 +268,19 @@ export function mapWorkflowRun(raw: unknown): WorkflowRun {
     validation: list(r.validation).map((v) => ({ rule: str(v.rule), status: toVerification(v.status), detail: typeof v.detail === 'string' ? v.detail : undefined })),
     blockers: strList(r.blockers).map(visibleText), startedAt: strOrNull(r.startedAt), updatedAt: str(r.updatedAt),
     chain: mapChain(r.chain),
+    autopilot: mapRunAutopilot(r.autopilot),
+  };
+}
+
+function mapRunAutopilot(raw: unknown): RunAutopilot | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const a = obj(raw);
+  const money = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null);
+  return {
+    enabled: a.enabled === true, by: strOrNull(a.by) ? visibleText(str(a.by)).slice(0, 80) : null,
+    since: isoOrNull(a.since), budgetUsd: money(a.budgetUsd),
+    pausedReason: strOrNull(a.pausedReason) ? visibleText(str(a.pausedReason)).slice(0, 300) : null, pausedAt: isoOrNull(a.pausedAt),
+    spentUsd: money(a.spentUsd) ?? 0, uncostedCalls: Math.max(0, Math.floor(num(a.uncostedCalls))),
   };
 }
 
@@ -275,13 +288,13 @@ function mapChain(raw: unknown): WorkflowChain | null {
   if (!raw || typeof raw !== 'object') return null;
   const c = obj(raw);
   if (c.active !== true) return null;
-  return { active: true, startedAt: isoOrNull(c.startedAt), trigger: c.trigger === 'approval' ? 'approval' : 'button' };
+  return { active: true, startedAt: isoOrNull(c.startedAt), trigger: c.trigger === 'approval' ? 'approval' : c.trigger === 'request' ? 'button' : 'autopilot' };
 }
 
 export function mapChainResult(raw: unknown): WorkflowChainResult {
   const r = obj(raw);
-  if (r.status !== 'RUNNING' && r.status !== 'STOPPING') throw new Error('not a workflow chain result');
-  return { status: r.status, runId: str(r.runId), startedAt: isoOrNull(r.startedAt), readyTaskIds: strList(r.readyTaskIds).slice(0, 50) };
+  if (r.status !== 'RUNNING' && r.status !== 'WAITING' && r.status !== 'PAUSED') throw new Error('not a workflow chain result');
+  return { status: r.status, runId: str(r.runId), startedAt: isoOrNull(r.startedAt), reason: strOrNull(r.reason) ? visibleText(str(r.reason)).slice(0, 400) : null };
 }
 
 export function mapAgent(raw: unknown): Agent {

@@ -84,13 +84,17 @@ export const coreCommands = {
   },
   plan: {
     group: 'Work', class: 'LOCAL_WRITE', summary: 'Create a workflow run and task plan for an objective', agentRoot: true,
-    usage: 'bootstrap plan "objective" [--workflow ID]',
+    usage: 'bootstrap plan "objective" [--workflow ID] [--no-autopilot]',
+    details: 'New runs advance by themselves (autopilot, on by default: autopilot.enabledByDefault) while "bootstrap serve" or "bootstrap autopilot watch" runs. They stop at every approval, review and failure, and pause at the run budget (autopilot.budgetUsd). --no-autopilot leaves the run to be started by hand.',
     async run(ctx) {
       const objective = requireArg(ctx.args.join(' ').trim(), 'objective', this.usage);
       const rt = runtime(ctx);
-      const { run, tasks } = await rt.orchestrator.plan(objective, { workflowId: typeof ctx.flags.workflow === 'string' ? ctx.flags.workflow : undefined });
-      return { data: { run, tasks: tasks.map((t) => ({ id: t.id, key: t.workflowKey, title: t.title, type: t.type, status: t.status, agent: t.assignedAgent, dependencies: t.dependencies })) },
-        text: `Workflow ${run.workflowId} v${run.version} started: ${run.id}\n\n${table(tasks.map((t) => ({ ...t, agent: t.assignedAgent ?? (t.type === 'gate' ? 'HUMAN' : '-') })), [['id', 'TASK'], ['type', 'TYPE'], ['status', 'STATUS'], ['agent', 'OWNER'], ['title', 'TITLE']])}\n\nNext: bootstrap run --workflow ${run.id}` };
+      const { run, tasks, autopilot } = await rt.orchestrator.plan(objective, { workflowId: typeof ctx.flags.workflow === 'string' ? ctx.flags.workflow : undefined, ...(ctx.flags['no-autopilot'] ? { autopilot: false } : {}) });
+      const next = autopilot?.enabled
+        ? `Autopilot on (budget ${autopilot.budgetUsd === null ? 'none' : `$${autopilot.budgetUsd}`}): the run advances by itself while "bootstrap serve" or "bootstrap autopilot watch" runs, and waits for you at each approval.\nBy hand instead: bootstrap autopilot off ${run.id}, then bootstrap run --workflow ${run.id}`
+        : `Next: bootstrap run --workflow ${run.id}`;
+      return { data: { run, autopilot, tasks: tasks.map((t) => ({ id: t.id, key: t.workflowKey, title: t.title, type: t.type, status: t.status, agent: t.assignedAgent, dependencies: t.dependencies })) },
+        text: `Workflow ${run.workflowId} v${run.version} started: ${run.id}\n\n${table(tasks.map((t) => ({ ...t, agent: t.assignedAgent ?? (t.type === 'gate' ? 'HUMAN' : '-') })), [['id', 'TASK'], ['type', 'TYPE'], ['status', 'STATUS'], ['agent', 'OWNER'], ['title', 'TITLE']])}\n\n${next}` };
     },
   },
   run: {

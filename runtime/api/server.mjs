@@ -6,6 +6,7 @@
 // decision needs its own passkey assertion with user verification bound to that decision. The bearer
 // token never authorizes a write. docs/security.md, "Web authentication and decisions".
 import { createServer } from 'node:http';
+import { autopilotOf } from '../core/orchestrator/autopilot.mjs';
 import { randomBytes, timingSafeEqual, createHash, createHmac } from 'node:crypto';
 import { lstatSync, mkdirSync, chmodSync, unlinkSync, openSync, fstatSync, readSync, closeSync, realpathSync, constants as fsConstants } from 'node:fs';
 import { join, basename, sep, extname } from 'node:path';
@@ -135,6 +136,26 @@ function runStatus(run, list) {
   if (list.some((t) => t.status === 'BLOCKED' && String(t.blockedReason ?? '').startsWith('awaiting approval'))) return 'BLOCKED';
   return RUN_STATUS[run.status] ?? 'PENDING';
 }
+// Spend per task from the usage ledger, read once per runtime (one request).
+function spendOf(rt, taskIds) {
+  if (!rt.__spendByTask) {
+    const m = new Map();
+    try {
+      for (const u of rt.state.list('usage')) {
+        if (typeof u.taskId !== 'string') continue;
+        const e = m.get(u.taskId) ?? { usd: 0, uncosted: 0 };
+        const c = Number.isFinite(u.reportedCostUsd) ? u.reportedCostUsd : Number.isFinite(u.estimatedCostUsd) ? u.estimatedCostUsd : null;
+        if (c === null) e.uncosted++; else e.usd += c;
+        m.set(u.taskId, e);
+      }
+    } catch { /* ledger unreadable: no spend shown */ }
+    rt.__spendByTask = m;
+  }
+  let usd = 0; let uncosted = 0;
+  for (const id of taskIds) { const e = rt.__spendByTask.get(id); if (e) { usd += e.usd; uncosted += e.uncosted; } }
+  return { usd: Math.round(usd * 1e6) / 1e6, uncosted };
+}
+
 function runView(rt, all, run) {
   const list = all.filter((t) => t.workflowRunId === run.id);
   let def = null; try { def = rt.workflows.get(run.workflowId); } catch { /* definition removed */ }
@@ -153,9 +174,16 @@ function runView(rt, all, run) {
     validation: list.filter((t) => t.validation?.status && t.validation.status !== 'UNKNOWN').map((t) => ({ rule: `task ${t.id}`, status: ['PASS', 'FAIL', 'SKIP'].includes(t.validation.status) ? t.validation.status : 'UNKNOWN' })),
     blockers: list.filter((t) => t.status === 'BLOCKED' && !/depend/i.test(String(t.blockedReason ?? ''))).map((t) => `${t.id}: ${t.blockedReason ?? 'blocked'}`),
     startedAt: iso(run.startedAt), updatedAt: run.updatedAt ?? run.startedAt ?? '',
-    // A chain started from the web ("Run the workflow", or resumed after a web approval) and still
-    // running in this server; null otherwise (a CLI "bootstrap run --workflow" is not seen here).
+    // A chain the autopilot runs in this server right now; null otherwise (a CLI "bootstrap run
+    // --workflow" is not seen here).
     chain: (() => { try { return rt.workflowChain?.(run.id) ?? null; } catch { return null; } })(),
+    // The persisted autopilot of the run (null: never set) with what the run has spent so far.
+    autopilot: (() => {
+      const ap = autopilotOf(run);
+      if (!ap) return null;
+      const spent = spendOf(rt, list.map((t) => t.id));
+      return { ...ap, spentUsd: spent.usd, uncostedCalls: spent.uncosted };
+    })(),
   };
 }
 

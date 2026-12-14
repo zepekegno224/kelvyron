@@ -78,6 +78,8 @@ export const demoWorkflowRuns: WorkflowRun[] = [
       { rule: 'tests pass', status: 'UNKNOWN', detail: 'not run yet' },
     ],
     blockers: [], startedAt: at(240), updatedAt: at(4),
+    chain: { active: true, startedAt: at(6), trigger: 'autopilot' },
+    autopilot: { enabled: true, by: 'human', since: at(240), budgetUsd: 5, pausedReason: null, pausedAt: null, spentUsd: 1.27, uncostedCalls: 0 },
   },
   {
     id: 'run-sl-0007', workflowId: 'startup-launch', name: 'Startup creation and launch', projectId: 'launch-lab', status: 'BLOCKED', progress: 0.08, currentStage: 'gate-idea',
@@ -89,6 +91,7 @@ export const demoWorkflowRuns: WorkflowRun[] = [
     ],
     validation: [{ rule: 'evidence level recorded for claims', status: 'PASS' }],
     blockers: ['Decision gate business-idea-validation waits for a human decision.'], startedAt: at(180), updatedAt: at(22),
+    autopilot: { enabled: true, by: 'human', since: at(180), budgetUsd: 5, pausedReason: null, pausedAt: null, spentUsd: 0.42, uncostedCalls: 2 },
   },
   {
     id: 'run-cr-0031', workflowId: 'cross-provider-review', name: 'Cross-provider implementation and review', projectId: 'edge-infra', status: 'FAILED', progress: 0.34, currentStage: 'review',
@@ -100,6 +103,7 @@ export const demoWorkflowRuns: WorkflowRun[] = [
     validation: [{ rule: 'reviewer provider differs from implementer', status: 'FAIL', detail: 'reviewer mission did not start' }],
     blockers: ['Codex execution is not supported in the sandbox on this host. Reassign the review to another execution provider.'],
     startedAt: at(90), updatedAt: at(48),
+    autopilot: { enabled: false, by: 'autopilot', since: at(90), budgetUsd: 5, pausedReason: 'No progress after 3 attempts in a row (3 FAILED). Look at the blocked or failed task, fix the cause, then turn the autopilot on again.', pausedAt: at(50), spentUsd: 2.1, uncostedCalls: 0 },
   },
 ];
 

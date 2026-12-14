@@ -8,6 +8,7 @@ import { now, newId } from '../util/ids.mjs';
 import { atomicWriteJson, readJson } from '../util/fs.mjs';
 import { discover } from '../../discovery/discovery-engine.mjs';
 import { gatesForTask } from '../validation/quality-gates.mjs';
+import { autopilotConfig, setAutopilot } from './autopilot.mjs';
 import { planBatch, runPool } from '../parallelism/scheduler.mjs';
 import { WORK_SCHEMA, EVIDENCE_RULES } from './work-schema.mjs';
 import { checkFindingSources, researchCapability } from '../../adapters/research/research.mjs';
@@ -147,7 +148,7 @@ export class Orchestrator {
     return 'generic-plan';
   }
 
-  async plan(objective, { workflowId, actor = 'human', inputs = {} } = {}) {
+  async plan(objective, { workflowId, actor = 'human', inputs = {}, autopilot } = {}) {
     if (!objective || !String(objective).trim()) throw new BootstrapError('VALIDATION', 'An objective is required');
     this.requireProject();
     const profile = this.profile() ?? await this.discover({ probeTools: false, checkProviders: false });
@@ -155,8 +156,11 @@ export class Orchestrator {
     const run = this.rt.workflows.start(wf, { inputs: { objective, ...inputs }, mode: this.rt.config.mode, profile, objective, startedBy: actor });
     this.rt.state.update('project', 'current', (p) => ({ ...p, objective, activeWorkflowRun: run.id, updatedAt: now() }));
     for (const id of new Set(this.rt.tasks.list({ workflowRunId: run.id }).map((t) => t.assignedAgent).filter(Boolean))) this.rt.agents.activate(id, 'orchestrator');
+    // New runs advance by themselves (autopilot.enabledByDefault) unless asked otherwise.
+    const ap = autopilot ?? autopilotConfig(this.rt).enabledByDefault;
+    const autopilotState = ap ? setAutopilot(this.rt, run.id, { enabled: true, by: actor }) : null;
     this.refreshActive();
-    return { run, tasks: this.rt.tasks.list({ workflowRunId: run.id }) };
+    return { run: autopilotState ? this.rt.workflows.getRun(run.id) : run, tasks: this.rt.tasks.list({ workflowRunId: run.id }), autopilot: autopilotState };
   }
 
   // ---------- execution ----------
@@ -368,14 +372,18 @@ export class Orchestrator {
     return { taskId: task.id, status: 'REVIEW', validation: result.status, note: 'requires human review: bootstrap task review <id> --accept|--reject' };
   }
 
-  async runWorkflow(runId, { maxTasks = 100, actor = 'orchestrator', signal, onProgress } = {}) {
+  async runWorkflow(runId, { maxTasks = 100, actor = 'orchestrator', signal, onProgress, shouldContinue } = {}) {
     const rt = this.rt;
     rt.workflows.getRun(runId);
     const recovery = rt.recovery.recover();
     const outcomes = [];
     let executed = 0;
+    let stoppedBy = null;
     for (;;) {
       if (signal?.aborted) break;
+      // The autopilot re-checks its own conditions (still enabled, budget left) before each batch.
+      const why = shouldContinue?.();
+      if (typeof why === 'string') { stoppedBy = why; rt.audit.record('workflow.stopped', { runId, reason: why.slice(0, 300) }, actor); break; }
       this.unblockApproved(runId);
       const ready = rt.tasks.ready(runId).filter((t) => !(this.executorFor(t) === 'agent' && rt.config.interaction === 'AGENT_FIRST'));
       if (!ready.length || executed >= maxTasks) break;
@@ -395,7 +403,7 @@ export class Orchestrator {
     }
     const run = rt.workflows.refresh(runId);
     this.refreshActive();
-    return { run, outcomes, recovery };
+    return { run, outcomes, recovery, stoppedBy };
   }
 
   // ---------- executors ----------

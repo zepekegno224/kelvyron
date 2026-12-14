@@ -1,7 +1,9 @@
-// "Run the workflow" from the web and its automatic resumption after a web approval: the chain is
-// orchestrator.runWorkflow (the same loop as "bootstrap run --workflow"), started from a signed-in
+// "Run the workflow" from the web (turns the run's autopilot on), Stop (pauses it, persisted) and the
+// automatic resumption after a web approval. The chain is orchestrator.runWorkflow (the loop of
+// "bootstrap run --workflow") run by the autopilot hosted in the server, started from a signed-in
 // session with CSRF and the mission intent, audited, one per run, stopped at a decision gate and
-// resumed by the approval that unblocks it. AI calls use the scripted TEST DOUBLE. No live provider.
+// resumed by the approval that unblocks it. The periodic supervisor is not started here (it is in
+// "bootstrap serve"; see autopilot.test.mjs). AI calls use the scripted TEST DOUBLE. No live provider.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { tempDir, scriptedEnv, makeRuntime } from '../helpers.mjs';
@@ -21,6 +23,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(fn, ms = 20000) { const end = Date.now() + ms; for (;;) { const v = await fn(); if (v) return v; if (Date.now() > end) throw new Error('condition not reached'); await sleep(100); } }
 const runItem = async (id) => (await c.call('/api/v1/workflow-runs')).json.items.find((r) => r.id === id);
 const chainsOf = (type, runId) => rt().audit.read({ type }).filter((e) => e.data.runId === runId);
+const autopilot = (runId) => rt().workflows.getRun(runId).autopilot;
 
 before(async () => {
   t = tempDir('bs-web-chain-');
@@ -49,9 +52,10 @@ test('capability, authentication and validation: bearer token refused, bad or un
   const unknown = await c.post('/api/v1/workflow-runs/run-nope-1/run', {}, 'mission');
   assert.equal(unknown.status, 404); assert.equal(unknown.json.error.code, 'NOT_FOUND');
   assert.equal((await c.call(`/api/v1/workflow-runs/${plan.run.id}/run`)).status, 405, 'POST only');
-  const stop = await c.post(`/api/v1/workflow-runs/${plan.run.id}/stop`, {}, 'mission');
-  assert.equal(stop.status, 409); assert.equal(stop.json.error.code, 'NOT_RUNNING');
-  assert.equal(chainsOf('web.workflow.chain.start', plan.run.id).length, 0);
+  assert.equal((await c.post('/api/v1/workflow-runs/run-nope-1/stop', {}, 'mission')).status, 404);
+  // New runs have their autopilot on by default; nothing runs without a supervisor pass.
+  assert.equal(autopilot(plan.run.id).enabled, true);
+  assert.equal(chainsOf('autopilot.chain.start', plan.run.id).length, 0);
   assert.ok(plan.tasks.every((x) => rt().tasks.get(x.id).status !== 'COMPLETED'));
 });
 
@@ -59,18 +63,22 @@ test('Run the workflow chains the tasks by itself and stops at the decision gate
   const [clarify, planning, gate] = plan.tasks;
   const r = await c.post(`/api/v1/workflow-runs/${plan.run.id}/run`, {}, 'mission');
   assert.equal(r.status, 202, r.text);
-  assert.equal(r.json.status, 'RUNNING'); assert.deepEqual(r.json.readyTaskIds, [clarify.id]);
+  assert.equal(r.json.status, 'RUNNING'); assert.equal(r.json.autopilot.enabled, true); assert.match(r.json.autopilot.by, /^web:/);
   // Clarify, then the plan that depends on it, start without any other request.
   await until(() => rt().tasks.get(planning.id).status === 'COMPLETED');
   await until(() => rt().tasks.get(gate.id).status === 'BLOCKED');
   assert.match(rt().tasks.get(gate.id).blockedReason, /^awaiting approval apr-/);
   await until(async () => (await runItem(plan.run.id))?.chain === null);
-  const ends = chainsOf('web.workflow.chain.end', plan.run.id);
-  assert.equal(ends.length, 1); assert.equal(ends[0].data.trigger, 'button'); assert.equal(ends[0].data.outcomes.COMPLETED, 2);
-  assert.match(chainsOf('web.workflow.chain.start', plan.run.id)[0].actor, /^web:/);
+  const ends = chainsOf('autopilot.chain.end', plan.run.id);
+  assert.equal(ends.length, 1); assert.equal(ends[0].data.trigger, 'request'); assert.equal(ends[0].data.outcomes.COMPLETED, 2);
+  assert.equal(chainsOf('autopilot.chain.start', plan.run.id)[0].actor, 'autopilot');
+  assert.match(rt().audit.read({ type: 'autopilot.on' }).filter((e) => e.data.runId === plan.run.id).at(-1).actor, /^web:/);
+  // Pressing again while it waits: the autopilot stays on and the answer says what it waits for.
   const again = await c.post(`/api/v1/workflow-runs/${plan.run.id}/run`, {}, 'mission');
-  assert.equal(again.status, 409); assert.equal(again.json.error.code, 'NOT_STARTABLE');
-  assert.match(again.json.error.message, /^Waiting for an approval \(apr-[\w-]+\)\. Decide it on the Approvals page: the workflow then continues by itself\.$/);
+  assert.equal(again.status, 200, again.text); assert.equal(again.json.status, 'WAITING');
+  assert.match(again.json.reason, /^Waiting for an approval \(apr-[\w-]+\)\. Decide it on the Approvals page: the workflow then continues by itself\.$/);
+  const listed = await runItem(plan.run.id);
+  assert.equal(listed.autopilot.enabled, true); assert.equal(listed.autopilot.budgetUsd, 5); assert.equal(listed.autopilot.spentUsd, 0);
 });
 
 test('approving the gate from the web resumes the workflow by itself until it is complete', async () => {
@@ -85,27 +93,33 @@ test('approving the gate from the web resumes the workflow by itself until it is
   assert.ok(['APPROVED', 'CONSUMED'].includes(d.json.status), d.json.status); assert.equal(d.json.workflowResumed, plan.run.id);
   await until(() => rt().tasks.get(gate.id).status === 'COMPLETED');
   await until(() => rt().workflows.refresh(plan.run.id).status === 'COMPLETED');
-  const starts = chainsOf('web.workflow.chain.start', plan.run.id);
-  assert.deepEqual(starts.map((e) => e.data.trigger), ['button', 'approval']);
+  const starts = chainsOf('autopilot.chain.start', plan.run.id);
+  assert.deepEqual(starts.map((e) => e.data.trigger), ['request', 'approval']);
   await until(async () => (await runItem(plan.run.id))?.chain === null);
   const done = await c.post(`/api/v1/workflow-runs/${plan.run.id}/run`, {}, 'mission');
   assert.equal(done.status, 409); assert.equal(done.json.error.message, 'Every task of this run is finished.');
 });
 
-test('a running chain is reported on the run, refused twice, and stopped from the web (the running step is cancelled)', async () => {
+test('a running chain is reported on the run, not started twice, and Stop pauses the autopilot (the running step is cancelled)', async () => {
   const [clarify] = slow.tasks;
   const r = await c.post(`/api/v1/workflow-runs/${slow.run.id}/run`, {}, 'mission');
   assert.equal(r.status, 202, r.text);
   const item = await until(async () => { const x = await runItem(slow.run.id); return x?.chain ? x : null; });
-  assert.equal(item.chain.active, true); assert.equal(item.chain.trigger, 'button'); assert.ok(!Number.isNaN(Date.parse(item.chain.startedAt)));
+  assert.equal(item.chain.active, true); assert.equal(item.chain.trigger, 'request'); assert.ok(!Number.isNaN(Date.parse(item.chain.startedAt)));
+  assert.equal(item.autopilot.enabled, true);
   const twice = await c.post(`/api/v1/workflow-runs/${slow.run.id}/run`, {}, 'mission');
-  assert.equal(twice.status, 409); assert.equal(twice.json.error.code, 'ALREADY_RUNNING');
+  assert.equal(twice.status, 202); assert.equal(twice.json.status, 'RUNNING');
+  assert.equal(chainsOf('autopilot.chain.start', slow.run.id).length, 1, 'one chain per run');
   await until(() => rt().tasks.get(clarify.id).status === 'RUNNING');
   const s = await c.post(`/api/v1/workflow-runs/${slow.run.id}/stop`, {}, 'mission');
-  assert.equal(s.status, 200, s.text); assert.equal(s.json.status, 'STOPPING');
+  assert.equal(s.status, 200, s.text); assert.equal(s.json.status, 'PAUSED');
+  assert.equal(autopilot(slow.run.id).enabled, false); assert.equal(autopilot(slow.run.id).pausedReason, 'paused from the web UI');
   await until(async () => (await runItem(slow.run.id))?.chain === null);
   assert.notEqual(rt().tasks.get(clarify.id).status, 'COMPLETED');
   assert.notEqual(rt().tasks.get(slow.tasks[1].id).status, 'RUNNING', 'no further step started');
-  assert.equal(chainsOf('web.workflow.chain.stop', slow.run.id).length, 1);
-  assert.equal(chainsOf('web.workflow.chain.end', slow.run.id)[0].data.stopped, true);
+  assert.match(rt().audit.read({ type: 'autopilot.off' }).filter((e) => e.data.runId === slow.run.id).at(-1).actor, /^web:/);
+  assert.equal(chainsOf('autopilot.chain.end', slow.run.id)[0].data.aborted, true);
+  // A paused run is not resumed by anything but a person.
+  const listed = await runItem(slow.run.id);
+  assert.equal(listed.autopilot.enabled, false); assert.equal(listed.chain, null);
 });

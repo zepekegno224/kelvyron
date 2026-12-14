@@ -1,19 +1,29 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Loader2, PlayCircle, Square } from 'lucide-react';
+import { Loader2, Pause, PlayCircle } from 'lucide-react';
 import { useRuntime } from '../../app/providers';
 import { selectors, useResource } from '../../hooks/useResource';
 import { describeError } from '../../services/api/errors';
-import type { WorkflowRun } from '../../types/domain';
+import type { RunAutopilot, WorkflowRun } from '../../types/domain';
 import { relativeTime } from '../../utils/format';
 
 const LINK = 'font-medium text-primary hover:underline';
+const BUTTON = 'flex h-8 items-center gap-1.5 rounded-md border px-3 text-[13px] font-medium disabled:cursor-not-allowed disabled:opacity-40';
+
+export const money = (v: number) => `$${v < 10 ? v.toFixed(2).replace(/\.00$/, '') : Math.round(v * 100) / 100}`;
+
+/** "Budget $5, spent $0.42" with the calls that had no cost. */
+export function budgetLine(a: RunAutopilot): string {
+  const spent = `spent ${money(a.spentUsd)}${a.uncostedCalls ? ` (+${a.uncostedCalls} call${a.uncostedCalls === 1 ? '' : 's'} without a cost)` : ''}`;
+  return a.budgetUsd === null ? `No budget, ${spent}` : `Budget ${money(a.budgetUsd)}, ${spent}`;
+}
 
 /**
- * "Run the workflow": the same chain as "bootstrap run --workflow RUN_ID". The ready tasks start,
- * and each finished task starts the ones that depend on it, with their assigned agent. The chain
- * stops by itself at an approval or decision gate, a human review, a failure, a budget overrun, or
- * when nothing is ready. A web approval that unblocks the run resumes it by itself.
+ * Autopilot of a run. On, the run advances by itself: each finished task starts the ones that depend
+ * on it with their assigned agent, independent ones in parallel. It waits for a person at each
+ * approval and review, stops at a failure, and is paused at its budget. Pause stops it (the running
+ * step is cancelled); "Turn autopilot on" resumes it. The setting is kept by the runtime, so it
+ * survives restarts and follows approvals given from the CLI too.
  */
 export function RunChain({ run }: { run: WorkflowRun }) {
   const { adapter, refresh } = useRuntime();
@@ -25,6 +35,7 @@ export function RunChain({ run }: { run: WorkflowRun }) {
 
   const finished = run.status === 'COMPLETED' || run.status === 'CANCELLED';
   const chain = run.chain?.active ? run.chain : null;
+  const ap = run.autopilot ?? null;
   if (finished && !chain) return null;
   const caps = status.status === 'success' ? status.data.capabilities : null;
   const offered = adapter.mode === 'live' && Boolean(caps?.workflowRuns);
@@ -33,47 +44,54 @@ export function RunChain({ run }: { run: WorkflowRun }) {
     setBusy(op); setError(null); setNote(null);
     try {
       const r = op === 'run' ? await adapter.runWorkflow(run.id) : await adapter.stopWorkflow(run.id);
-      setNote(op === 'run'
-        ? `Started: ${r.readyTaskIds.length} ready task${r.readyTaskIds.length === 1 ? '' : 's'} now, the next ones as their dependencies finish.`
-        : 'Stopping: the running step is cancelled and no further step starts.');
+      setNote(r.status === 'RUNNING' ? 'Autopilot on: the ready tasks are starting.'
+        : r.status === 'WAITING' ? `Autopilot on. ${r.reason ?? 'It continues as soon as a task is ready.'}`
+          : 'Autopilot paused: the running step is cancelled and nothing else starts.');
     } catch (e) {
       const info = describeError(e);
-      setError((e as { code?: string })?.code === 'NOT_STARTABLE' ? `Cannot run the workflow now: ${info.message}` : `${info.title}: ${info.message}`);
+      setError((e as { code?: string })?.code === 'NOT_STARTABLE' ? `Cannot turn the autopilot on: ${info.message}` : `${info.title}: ${info.message}`);
     } finally { setBusy(null); refresh(); }
   };
   const why = adapter.mode !== 'live' ? 'Demo mode: nothing is started.'
-    : !offered ? 'This runtime does not chain workflows from the web UI; use bootstrap run --workflow in a terminal.' : null;
+    : !offered ? 'This runtime does not run workflows from the web UI; use bootstrap autopilot on in a terminal.' : null;
+  const on = Boolean(chain || ap?.enabled);
+  const canAct = offered && human && busy === null;
+
+  let headline: React.ReactNode;
+  if (chain) {
+    headline = <><span className="font-medium">Autopilot is running this workflow</span>{chain.trigger === 'approval' ? ', resumed after an approval' : ''}{chain.startedAt ? ` (since ${relativeTime(chain.startedAt)})` : ''}. Each finished task starts the next ones.</>;
+  } else if (ap?.enabled) {
+    headline = <><span className="font-medium">Autopilot on.</span> It continues by itself as soon as a task is ready: after your approvals and reviews, or a retry.</>;
+  } else if (ap) {
+    headline = <><span className="font-medium">Autopilot paused</span>{ap.pausedReason ? `: ${ap.pausedReason}` : '.'}</>;
+  } else {
+    headline = <><span className="font-medium">Autopilot off.</span> Turn it on and the run advances by itself, waiting for you at each approval.</>;
+  }
 
   return (
-    <div className="space-y-2" data-testid="run-chain">
-      {chain ? (
-        <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-primary/40 bg-primary/[0.05] p-2.5 text-[13px]">
-          <Loader2 aria-hidden className="size-4 shrink-0 text-primary motion-safe:animate-spin" />
-          <span className="min-w-0 flex-1">
-            <span className="font-medium">Running the workflow</span>
-            {chain.trigger === 'approval' ? ', resumed after an approval' : ''}{chain.startedAt ? ` (started ${relativeTime(chain.startedAt)})` : ''}.
-            {' '}Each finished task starts the next ones. It stops by itself at an approval, a review, a failure, or when nothing is ready.
-          </span>
-          {human && offered && (
-            <button type="button" onClick={() => act('stop')} disabled={busy !== null}
-              className="flex h-8 items-center gap-1.5 rounded-md border border-border bg-surface px-3 text-[13px] font-medium hover:bg-surface-2 disabled:opacity-50">
-              <Square aria-hidden className="size-3.5" />{busy === 'stop' ? 'Stopping...' : 'Stop'}
-            </button>
-          )}
-        </div>
-      ) : (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <button type="button" onClick={() => act('run')} disabled={!offered || !human || busy !== null} aria-describedby={`chain-why-${run.id}`}
-            className="flex h-9 items-center gap-2 rounded-md border border-primary/50 bg-surface px-3.5 text-[13px] font-medium text-primary hover:bg-primary/[0.06] disabled:cursor-not-allowed disabled:opacity-40">
-            <PlayCircle aria-hidden className="size-4" />{busy === 'run' ? 'Starting...' : 'Run the workflow'}
+    <div className="space-y-2" data-testid="run-chain" data-autopilot={chain ? 'running' : ap?.enabled ? 'on' : ap ? 'paused' : 'off'}>
+      <div role="status" className={`flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border p-2.5 text-[13px] ${on ? 'border-primary/40 bg-primary/[0.05]' : 'border-border bg-surface'}`}>
+        {chain ? <Loader2 aria-hidden className="size-4 shrink-0 text-primary motion-safe:animate-spin" /> : <PlayCircle aria-hidden className={`size-4 shrink-0 ${on ? 'text-primary' : 'text-muted'}`} />}
+        <span className="min-w-0 flex-1">
+          {headline}
+          {ap && <span className="mt-0.5 block text-xs text-muted" data-testid="run-budget">{budgetLine(ap)}. It stops by itself at approvals, reviews and failures.</span>}
+        </span>
+        {on ? (
+          <button type="button" onClick={() => act('stop')} disabled={!canAct} className={`${BUTTON} border-border bg-surface hover:bg-surface-2`}>
+            <Pause aria-hidden className="size-3.5" />{busy === 'stop' ? 'Pausing...' : 'Pause autopilot'}
           </button>
-          <span id={`chain-why-${run.id}`} className="text-xs text-muted">
-            {why ?? (!human ? <>Sign in to run the workflow. <Link to={`/login?next=${encodeURIComponent(`/workflows/${encodeURIComponent(run.id)}`)}`} className={LINK}>Sign in</Link></>
-              : 'Starts the ready tasks, then each next one as soon as its dependencies finish, with its assigned agent. Stops at approvals, reviews and failures.')}
-          </span>
-        </div>
+        ) : (
+          <button type="button" onClick={() => act('run')} disabled={!canAct} aria-describedby={`chain-why-${run.id}`} className={`${BUTTON} border-primary/50 bg-surface text-primary hover:bg-primary/[0.06]`}>
+            <PlayCircle aria-hidden className="size-3.5" />{busy === 'run' ? 'Starting...' : 'Turn autopilot on'}
+          </button>
+        )}
+      </div>
+      {(why || !human) && (
+        <p id={`chain-why-${run.id}`} className="text-xs text-muted">
+          {why ?? <>Sign in to change the autopilot. <Link to={`/login?next=${encodeURIComponent(`/workflows/${encodeURIComponent(run.id)}`)}`} className={LINK}>Sign in</Link></>}
+        </p>
       )}
-      {note && <p role="status" className="text-[13px] text-success">{note}</p>}
+      {note && <p role="status" className="text-[13px] text-muted">{note}</p>}
       {error && <p role="alert" className="text-[13px] text-danger">{error}</p>}
     </div>
   );
