@@ -10,8 +10,10 @@ import { NAV_ITEMS } from '../../app/navigation';
 import { selectors, useResource } from '../../hooks/useResource';
 import { matches } from '../../utils/format';
 import { N_, tr } from '../../i18n';
+import { useRuntime } from '../../app/providers';
+import { PROJECT_ID_RE, pageNavigation, workspacePath } from '../../app/workspace';
 
-interface Command { id: string; /** English group name (logic and grouping); shown with tr(). */ group: string; label: string; hint?: string; to: string; icon: LucideIcon }
+interface Command { id: string; /** English group name (logic and grouping); shown with tr(). */ group: string; label: string; hint?: string; to: string; icon: LucideIcon; /** Another project: a page load of its own address, not a route of this one. */ external?: boolean }
 
 const PER_GROUP = 6;
 
@@ -28,6 +30,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
   const layer = useRef<HTMLDivElement>(null);
   useModal(layer, onClose, input);
   const projects = useResource(selectors.projects);
+  const { workspaces } = useRuntime();
   const workflows = useResource(selectors.workflows);
   const tasks = useResource(selectors.tasks);
   const agents = useResource(selectors.agents);
@@ -39,7 +42,8 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
       ...(workflows.data ?? []).map((r) => ({ id: `wf:${r.id}`, group: N_('Workflow runs'), label: r.name, hint: r.id, to: runHref(r.id), icon: GitBranch })),
       ...(tasks.data ?? []).map((t) => ({ id: `task:${t.id}`, group: N_('Tasks'), label: t.title, hint: t.id, to: `/tasks?id=${encodeURIComponent(t.id)}`, icon: ListChecks })),
       ...(approvals.data ?? []).map((a) => ({ id: `apr:${a.id}`, group: N_('Approvals'), label: `${a.action} ${a.target}`, hint: a.status === 'PENDING' ? tr('Pending') : a.id, to: `/approvals?id=${encodeURIComponent(a.id)}`, icon: Stamp })),
-      ...(projects.data ?? []).map((p) => ({ id: `prj:${p.id}`, group: N_('Projects'), label: p.name, hint: p.id, to: `/projects?id=${encodeURIComponent(p.id)}`, icon: FolderKanban })),
+      // Another project opens at its own address (workspaces); there is no projects page inside a project.
+      ...(workspaces ? (projects.data ?? []).filter((p) => !p.current && PROJECT_ID_RE.test(p.id)) : []).map((p) => ({ id: `prj:${p.id}`, group: N_('Projects'), label: p.name, hint: p.id, to: workspacePath(p.id), icon: FolderKanban, external: true })),
       ...(agents.data ?? []).map((a) => ({ id: `agent:${a.id}`, group: N_('Agents'), label: a.name, hint: a.id, to: `/agents?id=${encodeURIComponent(a.id)}`, icon: Bot })),
     ];
     const q = query.trim();
@@ -53,14 +57,14 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
       groups.set(c.group, g);
     }
     return [...out, ...[...groups.values()].flat()];
-  }, [query, projects.data, workflows.data, tasks.data, agents.data, approvals.data]);
+  }, [query, workspaces, projects.data, workflows.data, tasks.data, agents.data, approvals.data]);
 
   useEffect(() => { setActive(0); }, [query]);
   useEffect(() => {
     list.current?.querySelector<HTMLElement>(`[data-index="${active}"]`)?.scrollIntoView?.({ block: 'nearest' });
   }, [active]);
 
-  const go = (c: Command | undefined) => { if (!c) return; onClose(); navigate(c.to); };
+  const go = (c: Command | undefined) => { if (!c) return; onClose(); if (c.external) pageNavigation.assign(c.to); else navigate(c.to); };
   const onKey = (e: React.KeyboardEvent) => {
     if (e.key === 'ArrowDown') { e.preventDefault(); setActive((i) => Math.min(commands.length - 1, i + 1)); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); setActive((i) => Math.max(0, i - 1)); }

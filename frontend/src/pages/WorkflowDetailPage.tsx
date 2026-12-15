@@ -14,6 +14,7 @@ import { RunChain } from '../components/workflows/RunChain';
 import { dateTime, relativeTime } from '../utils/format';
 import { tr } from '../i18n';
 import { runtimeText } from '../i18n/runtime';
+import { ProjectRef } from '../components/shared/ProjectRef';
 
 /**
  * Workflow run page (Manage > Workflows > a run): everything about one run on one page, every
@@ -63,7 +64,7 @@ function RunPage({ runId }: { runId: string }) {
 
             <Card bodyClassName="">
               <dl className="grid grid-cols-2 divide-border md:grid-cols-5 md:divide-x">
-                <div className="px-4 py-3"><Field label={tr('Project')}><Link to={`/projects?id=${encodeURIComponent(run.projectId)}`} className="text-primary hover:underline">{run.projectId}</Link></Field></div>
+                <div className="px-4 py-3"><Field label={tr('Project')}><ProjectRef id={run.projectId} className="text-primary hover:underline" /></Field></div>
                 <div className="px-4 py-3"><Field label={tr('Current stage')}><span>{stage?.title ?? tr('none')}</span>{run.currentStage && <span className="block font-mono text-[11px] text-faint">{run.currentStage}</span>}</Field></div>
                 <div className="px-4 py-3"><Field label={tr('Progress')}><div className="w-full max-w-32"><ProgressBar value={run.progress} label={tr('{name} progress', { name: run.name })} /></div></Field></div>
                 <div className="px-4 py-3"><Field label={tr('Started')}><span className="tabular-nums">{dateTime(run.startedAt)}</span></Field></div>

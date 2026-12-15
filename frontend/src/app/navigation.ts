@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 import {
-  Activity, BookMarked, Bot, Coins, FolderKanban, GitBranch, Home, ListChecks, LogIn, Radar, Scale, ScrollText, Server, Settings, ShieldCheck, Stamp, Target, TerminalSquare,
+  Activity, BookMarked, Bot, Coins, GitBranch, Home, ListChecks, LogIn, Radar, Scale, ScrollText, Server, Settings, ShieldCheck, Stamp, Target, TerminalSquare,
   type LucideIcon,
 } from 'lucide-react';
 import { N_ } from '../i18n';
@@ -18,7 +18,6 @@ export const NAV_ITEMS: NavItem[] = [
   { path: '/', label: N_('Home'), icon: Home, description: N_('What needs you now, where things stand and runtime health'), group: 'Pilot' },
   { path: '/objectives', label: N_('Objectives'), icon: Target, description: N_('What you asked for, where it stands and what it needs from you, step by step'), group: 'Pilot' },
   { path: '/control', label: N_('Control center'), icon: Radar, description: N_('One page from plan to result: process, dependencies, execution and deliverables'), group: 'Pilot', ownTitle: true, layout: 'room' },
-  { path: '/projects', label: N_('Projects'), icon: FolderKanban, description: N_('Workspaces managed by the runtime'), group: 'Manage' },
   { path: '/workflows', label: N_('Workflows'), icon: GitBranch, description: N_('All workflow runs, searchable, each with its full run page'), group: 'Manage' },
   { path: '/tasks', label: N_('Tasks'), icon: ListChecks, description: N_('Every task as tickets: a detailed list or a Kanban board'), group: 'Manage' },
   { path: '/agents', label: N_('Agents'), icon: Bot, description: N_('Agent directory and workload'), group: 'Manage' },

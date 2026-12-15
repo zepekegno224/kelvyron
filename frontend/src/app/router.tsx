@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
+import { useEffect } from 'react';
 import { Navigate, useLocation, type RouteObject } from 'react-router-dom';
+import { useRuntime } from './providers';
+import { PROJECT_ID_RE, pageNavigation, workspacePath } from './workspace';
 import { AppShell } from '../components/layout/AppShell';
 import { HomePage } from '../pages/HomePage';
-import { ProjectsPage } from '../pages/ProjectsPage';
 import { WorkflowsPage } from '../pages/WorkflowsPage';
 import { WorkflowDetailPage } from '../pages/WorkflowDetailPage';
 import { AgentsPage } from '../pages/AgentsPage';
@@ -39,6 +41,21 @@ export function Moved({ to, set }: { to: string; set?: Record<string, string> })
   return <Navigate to={`${to}${s ? `?${s}` : ''}${hash}`} replace />;
 }
 
+/**
+ * The former Projects page. With workspaces, the list of projects is "/" outside any project (and
+ * the project menu of the header): an old link opens it, or the project it named (?id=). In demo
+ * mode it leads to the home page.
+ */
+function ProjectsMoved() {
+  const { workspaces } = useRuntime();
+  const { search } = useLocation();
+  const id = new URLSearchParams(search).get('id');
+  useEffect(() => {
+    if (workspaces) pageNavigation.replace(id && PROJECT_ID_RE.test(id) ? workspacePath(id) : '/');
+  }, [workspaces, id]);
+  return workspaces ? null : <Navigate to="/" replace />;
+}
+
 /** Old addresses and where they now lead. Kept so bookmarks and shared links still work. */
 export const REDIRECTS: { from: string; to: string; set?: Record<string, string> }[] = [
   { from: 'brief', to: '/' },
@@ -60,7 +77,7 @@ export const routes: RouteObject[] = [
       { path: 'objectives', element: <ObjectivesPage /> },
       { path: 'objectives/:runId', element: <RouteErrorBoundary label={N_('Objective')}><ObjectivePage /></RouteErrorBoundary> },
       { path: 'control', element: <RouteErrorBoundary label={N_('Control center')}><ControlCenterPage /></RouteErrorBoundary> },
-      { path: 'projects', element: <ProjectsPage /> },
+      { path: 'projects', element: <ProjectsMoved /> },
       { path: 'workflows', element: <WorkflowsPage /> },
       { path: 'workflows/:runId', element: <WorkflowDetailPage /> },
       { path: 'tasks', element: <TasksPage /> },

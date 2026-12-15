@@ -28,7 +28,8 @@ describe('Workflow run page (restored)', () => {
     expect(within(page).getByRole('link', { name: 'Open in Control center' })).toHaveAttribute('href', '/control?facet=process&run=run-sd-0142');
     // Header fields of the former page.
     for (const f of ['Project', 'Current stage', 'Progress', 'Started', 'Updated']) expect(within(page).getByText(f)).toBeInTheDocument();
-    expect(within(page).getByRole('link', { name: 'billing-api' })).toHaveAttribute('href', '/projects?id=billing-api');
+    expect(within(page).getByText('billing-api')).toBeInTheDocument();
+    expect(within(page).queryByRole('link', { name: 'billing-api' })).toBeNull();
     expect(within(page).getByRole('region', { name: 'Run blockers' })).toBeInTheDocument();
     // The process map is not on this page (user request): it lives in the Control center.
     expect(within(page).queryByRole('heading', { level: 2, name: 'Process map' })).toBeNull();

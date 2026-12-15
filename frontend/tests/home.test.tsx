@@ -323,7 +323,9 @@ describe('Home merges the Brief, Console and Overview', () => {
     expect(await screen.findAllByRole('link', { name: /^Read the full request and decide/ })).toHaveLength(3);
     await user.click(screen.getByRole('tab', { name: 'Agents and resources' }));
     const work = await screen.findByLabelText('Work in numbers');
-    expect(within(work).getByRole('link', { name: 'Projects' })).toHaveAttribute('href', '/projects');
+    // The list of projects is outside any project ("/" with workspaces); the demo has none, so the figure is not a link.
+    expect(within(work).getByText('Projects')).toBeInTheDocument();
+    expect(within(work).queryByRole('link', { name: 'Projects' })).toBeNull();
     expect(within(work).getByRole('link', { name: 'Running tasks' })).toHaveAttribute('href', '/tasks?status=RUNNING');
     await user.click(screen.getByRole('tab', { name: 'Runtime, security and providers' }));
     expect(await screen.findByText('Web approvals')).toBeInTheDocument();
