@@ -190,6 +190,9 @@ describe('control room pan and zoom', () => {
     const user = userEvent.setup();
     renderApp(new DemoRuntimeAdapter(), '/control?facet=dependencies');
     await screen.findByRole('group', { name: 'Task dependency graph' });
+    // The graph can be on screen before its viewport's effects ran (camera fit, wheel listener):
+    // let them run, as they do in a browser before anyone can scroll.
+    await act(async () => {});
     const fit = zoom();
     fireEvent.wheel(canvas(), { deltaY: -200, ctrlKey: true });
     expect(zoom()).toBeGreaterThan(fit);
