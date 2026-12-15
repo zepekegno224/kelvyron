@@ -6,6 +6,7 @@ import type { Approval, Task, TaskStatus, WorkflowRun } from '../../types/domain
 import { relativeTime, dateTime, dueInfo } from '../../utils/format';
 import { COLLAPSED_BY_DEFAULT, GROUP_ORDER, STATUS_META, ticketKey } from './ticket';
 import { N_, tr } from '../../i18n';
+import { runtimeText } from '../../i18n/runtime';
 
 export function StatusIcon({ status, className = 'size-4' }: { status: TaskStatus; className?: string }) {
   const m = STATUS_META[status];
@@ -107,7 +108,7 @@ function TicketRow({ task, run, stageTitle, approvals, selected, tabbable, onFoc
           {task.objective && task.objective !== task.title && <span data-testid="row-description" className="block truncate text-[12.5px] leading-5 text-muted" title={task.objective}>{task.objective}</span>}
           <span className="relative mt-0.5 flex h-[18px] items-center gap-x-2.5 overflow-hidden whitespace-nowrap text-xs leading-[18px] text-muted [mask-image:linear-gradient(to_right,black_calc(100%-1.25rem),transparent)]">
             <span className="font-mono text-[11px] text-faint md:hidden">{ticketKey(task.id)}</span>
-            {task.status === 'BLOCKED' && task.blockedReason && <span className="max-w-[16rem] shrink-0 truncate text-warning" title={task.blockedReason}>{tr('Blocked: {reason}', { reason: task.blockedReason })}</span>}
+            {task.status === 'BLOCKED' && task.blockedReason && <span className="max-w-[16rem] shrink-0 truncate text-warning" title={runtimeText(task.blockedReason)}>{tr('Blocked: {reason}', { reason: runtimeText(task.blockedReason) })}</span>}
             {pendingApproval && <span className="inline-flex shrink-0 items-center gap-1 text-warning"><ShieldAlert aria-hidden className="size-3" />{tr('Approval pending')}</span>}
             {due?.overdue && <span data-testid="due" title={due.title} className="inline-flex shrink-0 items-center gap-1 font-medium text-danger"><CalendarClock aria-hidden className="size-3" />{due.label}</span>}
             {blocks > 0 && <span className="shrink-0 rounded bg-surface-3 px-1">{tr('Blocks {n}', { n: blocks })}</span>}

@@ -13,6 +13,7 @@ import { runHref, validTraceId } from '../components/control/trace';
 import { RunChain } from '../components/workflows/RunChain';
 import { dateTime, relativeTime } from '../utils/format';
 import { tr } from '../i18n';
+import { runtimeText } from '../i18n/runtime';
 
 /**
  * Workflow run page (Manage > Workflows > a run): everything about one run on one page, every
@@ -71,7 +72,7 @@ function RunPage({ runId }: { runId: string }) {
               <section aria-label={tr('Run blockers')} className="border-t border-border px-4 py-3">
                 {run.blockers.length ? (
                   <ul className="space-y-1">
-                    {run.blockers.map((b) => <li key={b} className="flex gap-2 text-[13px] text-warning"><AlertTriangle aria-hidden className="mt-0.5 size-4 shrink-0" />{b}</li>)}
+                    {run.blockers.map((b) => <li key={b} className="flex gap-2 text-[13px] text-warning"><AlertTriangle aria-hidden className="mt-0.5 size-4 shrink-0" />{runtimeText(b)}</li>)}
                   </ul>
                 ) : <p className="text-[13px] text-muted">{tr('No blocker reported for this run.')}</p>}
               </section>

@@ -16,6 +16,7 @@ import { PageIntro } from '../components/shared/PageHeader';
 import { validTraceId } from '../components/control/trace';
 import { humanize, matches, relativeTime } from '../utils/format';
 import { tr, trn } from '../i18n';
+import { runtimeText } from '../i18n/runtime';
 
 const STATUSES: WorkflowRunStatus[] = ['PENDING', 'RUNNING', 'BLOCKED', 'COMPLETED', 'FAILED', 'CANCELLED'];
 /** Status sort: what needs a look first, finished runs last. */
@@ -27,7 +28,7 @@ const WIDE_ONLY = 'hidden 2xl:table-cell';
 export function runStanding(r: WorkflowRun): { text: string; tone: 'warning' | 'danger' | 'muted' | 'text' } {
   const i = r.stages.findIndex((s) => s.key === r.currentStage);
   const at = i >= 0 ? tr('{stage}, step {n} of {total}', { stage: r.stages[i].title, n: i + 1, total: r.stages.length }) : null;
-  if (r.blockers.length) return { text: r.blockers[0], tone: r.status === 'FAILED' ? 'danger' : 'warning' };
+  if (r.blockers.length) return { text: runtimeText(r.blockers[0]), tone: r.status === 'FAILED' ? 'danger' : 'warning' };
   if (r.status === 'COMPLETED') return { text: trn(r.stages.length, 'Finished, {n} stage', 'Finished, {n} stages'), tone: 'muted' };
   if (r.status === 'FAILED') return { text: at ? tr('Failed at {at}', { at }) : tr('Failed'), tone: 'danger' };
   if (r.status === 'CANCELLED') return { text: at ? tr('Cancelled at {at}', { at }) : tr('Cancelled'), tone: 'muted' };

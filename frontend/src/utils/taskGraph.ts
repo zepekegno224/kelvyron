@@ -6,6 +6,7 @@
 import type { Approval, CriterionStatusValue, Deliverable, Mission, Task, TaskComment, TaskDetail, TaskGraph, TaskGraphNode, TaskIntervention, TaskRef } from '../types/domain';
 import { tr } from '../i18n';
 import { statusWord } from './format';
+import { runtimeText } from '../i18n/runtime';
 
 export const GRAPH_MAX_NODES = 500;
 export const MAX_RELATED = 200;
@@ -319,7 +320,7 @@ export function explainTask(d: Pick<TaskDetail, 'task' | 'dependsOn' | 'upstream
     else reasons.push({ kind: 'failed', needsPerson: true, command: `kelvyron task retry ${t.id}`, text: tr('The task failed and can be retried.') });
   }
   if (t.status === 'BLOCKED' && raw && raw !== 'dependencies' && !fromReason && !/^provider unavailable/i.test(raw)) {
-    reasons.push({ kind: 'other', needsPerson: false, text: tr('The runtime recorded: {reason}.', { reason: raw }) });
+    reasons.push({ kind: 'other', needsPerson: false, text: tr('The runtime recorded: {reason}.', { reason: runtimeText(raw) }) });
   }
   if (t.status === 'BLOCKED' && !reasons.length) reasons.push({ kind: 'other', needsPerson: false, text: tr('Blocked, but the runtime recorded no reason and no unmet dependency was found.') });
   if (t.status === 'BLOCKED') for (const r of reasons) if (!r.command && (r.kind === 'other' || r.kind === 'dependencies')) r.command = `kelvyron task unblock ${t.id}`;

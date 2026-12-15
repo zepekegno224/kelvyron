@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 import { ArrowDown, ArrowUp, ChevronDown, ChevronsUpDown } from 'lucide-react';
-import { useId, useMemo, useState, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { tr } from '../../i18n';
 
@@ -35,6 +35,21 @@ export function DataTable<T>({ rows, columns, rowKey, onRowClick, caption, initi
 }) {
   const [sort, setSort] = useState<Sort | null>(initialSort ?? null);
   const wide = useMediaQuery('(min-width: 768px)');
+  // A table that fits its card keeps its header stuck under the page header while the page scrolls.
+  // One whose columns do not fit scrolls sideways inside the card instead (a sideways scroll box
+  // cannot leave its header stuck to the page), never cut at the card edge. Until measured: scrolls.
+  const box = useRef<HTMLDivElement>(null);
+  const [scrolls, setScrolls] = useState(true);
+  useLayoutEffect(() => {
+    const el = box.current;
+    const table = el?.firstElementChild as HTMLElement | null;
+    if (!el || !table || typeof ResizeObserver !== 'function') return undefined;
+    const check = () => setScrolls(table.scrollWidth > el.clientWidth + 1);
+    check();
+    const ro = new ResizeObserver(check);
+    ro.observe(el); ro.observe(table);
+    return () => ro.disconnect();
+  }, [wide]);
   const sorted = useMemo(() => {
     const col = columns.find((c) => c.key === sort?.key);
     if (!sort || !col?.sortValue) return rows;
@@ -52,8 +67,7 @@ export function DataTable<T>({ rows, columns, rowKey, onRowClick, caption, initi
   if (!wide) return <CardList rows={sorted} columns={columns} rowKey={rowKey} onRowClick={onRowClick} caption={caption} selectedKey={selectedKey} sort={sort} setSort={setSort} />;
 
   return (
-    // Columns that do not fit scroll sideways inside the card instead of running out of it.
-    <div className="relative overflow-x-auto">
+    <div ref={box} className={`relative ${scrolls ? 'overflow-x-auto' : 'overflow-x-visible'}`} data-scrolls={scrolls}>
       <table className="w-full border-separate border-spacing-0 text-left text-[13px]">
         <caption className="sr-only">{tr(caption)}</caption>
         <thead>
@@ -67,7 +81,7 @@ export function DataTable<T>({ rows, columns, rowKey, onRowClick, caption, initi
                   key={c.key}
                   scope="col"
                   aria-sort={active ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined}
-                  className={`h-9 whitespace-nowrap border-b border-border bg-surface px-4 font-medium ${right ? 'text-right' : ''} ${c.hideOnMobile ? 'hidden md:table-cell' : ''} ${c.className ?? ''}`}
+                  className={`h-9 whitespace-nowrap border-b border-border bg-surface px-4 font-medium ${scrolls ? '' : 'md:sticky md:top-12 md:z-10'} ${right ? 'text-right' : ''} ${c.hideOnMobile ? 'hidden md:table-cell' : ''} ${c.className ?? ''}`}
                 >
                   {c.sortValue ? (
                     <button type="button" onClick={() => toggle(c.key)} className={`group inline-flex items-center gap-1 transition-colors hover:text-text ${active ? 'text-text' : ''} ${right ? 'flex-row-reverse' : ''}`}>

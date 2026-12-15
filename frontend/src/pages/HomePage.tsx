@@ -15,6 +15,7 @@ import { dateTime, relativeTime } from '../utils/format';
 import { aggregateVerification } from '../utils/status';
 import { LAST_VISIT_KEY, PLAIN_RISK, briefToText, buildBrief, decisionOrder, runSentence, sentence } from '../utils/brief';
 import { N_, tr, trn } from '../i18n';
+import { runtimeText } from '../i18n/runtime';
 
 function useLastVisit(): number | null {
   const [previous] = useState<number | null>(() => {
@@ -135,7 +136,7 @@ const LIST_ROW = 'flex items-start justify-between gap-3 py-2';
 function WaitingList({ tasks, runs }: { tasks: Task[]; runs: WorkflowRun[] }) {
   const items = [
     ...runs.map((r) => ({ key: r.id, to: runHref(r.id), title: r.name, detail: r.blockers[0] ?? tr('Blocked'), status: r.status })),
-    ...tasks.map((t) => ({ key: t.id, to: `/tasks?id=${encodeURIComponent(t.id)}`, title: t.title, detail: t.status === 'REVIEW' ? tr('Waiting for a human review') : t.blockedReason ?? tr('Blocked'), status: t.status })),
+    ...tasks.map((t) => ({ key: t.id, to: `/tasks?id=${encodeURIComponent(t.id)}`, title: t.title, detail: t.status === 'REVIEW' ? tr('Waiting for a human review') : (t.blockedReason ? runtimeText(t.blockedReason) : tr('Blocked')), status: t.status })),
   ];
   if (!items.length) return <Empty>{tr('Nothing is blocked and no task waits for a review.')}</Empty>;
   return (

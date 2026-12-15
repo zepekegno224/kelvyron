@@ -19,6 +19,7 @@ import { useControlNav, useTrace, type Trace } from '../trace';
 import { dateTime, relativeTime } from '../../../utils/format';
 import type { Task, WorkflowRun } from '../../../types/domain';
 import { tr } from '../../../i18n';
+import { runtimeText } from '../../../i18n/runtime';
 
 /** Run progress is a 0 to 1 ratio. */
 export const pct = (ratio: number) => Math.round(Math.min(1, Math.max(0, ratio)) * 100);
@@ -120,7 +121,7 @@ function RunCard({ run }: { run: WorkflowRun }) {
       <div aria-hidden className="mt-2 h-1 overflow-hidden rounded-full bg-white/10"><div className="h-full rounded-full bg-[var(--cr-accent)]" style={{ width: `${pct(run.progress)}%` }} /></div>
       {run.blockers.length > 0 && (
         <ul aria-label={tr('Run blockers')} className="mt-2 space-y-0.5">
-          {run.blockers.map((b) => <li key={b} className="flex gap-1.5 text-[12.5px] text-[var(--cr-hold)]"><AlertTriangle aria-hidden className="mt-0.5 size-3.5 shrink-0" />{b}</li>)}
+          {run.blockers.map((b) => <li key={b} className="flex gap-1.5 text-[12.5px] text-[var(--cr-hold)]"><AlertTriangle aria-hidden className="mt-0.5 size-3.5 shrink-0" />{runtimeText(b)}</li>)}
         </ul>
       )}
       <TemplateGap run={run} />

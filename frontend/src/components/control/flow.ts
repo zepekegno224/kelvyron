@@ -5,6 +5,7 @@
 import type { TaskGraph, TaskGraphNode } from '../../types/domain';
 import { detectCycles, paths } from '../../utils/taskGraph';
 import { tr } from '../../i18n';
+import { runtimeText } from '../../i18n/runtime';
 
 const FINISHED = new Set(['COMPLETED', 'CANCELLED']);
 
@@ -67,7 +68,7 @@ export function rankBlockers(graph: Pick<TaskGraph, 'nodes' | 'edges'>): Blocker
     .map((n) => {
       const down = [...paths(n.id, graph.edges).downstream].filter((id) => { const d = byId.get(id); return d && !FINISHED.has(d.status); });
       // Interface words (tr, called while rendering); a blockedReason from the runtime is shown as written.
-      const reason = n.status === 'FAILED' ? tr('failed') : n.status === 'REVIEW' ? tr('waiting for a review or decision') : n.blockedReason ?? tr('blocked');
+      const reason = n.status === 'FAILED' ? tr('failed') : n.status === 'REVIEW' ? tr('waiting for a review or decision') : (n.blockedReason ? runtimeText(n.blockedReason) : tr('blocked'));
       return { node: n, holds: down.length, reason };
     })
     .sort((a, b) => b.holds - a.holds || a.node.id.localeCompare(b.node.id));

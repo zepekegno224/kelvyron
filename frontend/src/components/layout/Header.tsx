@@ -98,12 +98,13 @@ export function Header({ onMenu, sidebarOpen, onSearch }: { onMenu: () => void; 
               <ProjectSwitcher />
             </li>
           )}
-          <li className="flex min-w-0 items-center gap-1.5">
+          {/* The section name is short and kept whole from sm up; the id after it is shortened first. */}
+          <li className="flex min-w-0 items-center gap-1.5 sm:shrink-0">
             <ChevronRight aria-hidden className="hidden size-3.5 shrink-0 text-faint/70 sm:block" />
             <Link to={item.path} aria-current={subPath.length ? undefined : 'page'} className={`truncate ${subPath.length ? 'text-faint transition-colors hover:text-text' : 'font-medium text-text'}`}>{tr(item.label)}</Link>
           </li>
           {subPath.map((c) => (
-            <li key={c} className="flex min-w-0 shrink-[4] items-center gap-1.5">
+            <li key={c} className="flex min-w-0 items-center gap-1.5">
               <ChevronRight aria-hidden className="size-3.5 shrink-0 text-faint/70" />
               <span aria-current="page" className="truncate font-mono text-[12px] text-text">{c}</span>
             </li>
@@ -112,9 +113,9 @@ export function Header({ onMenu, sidebarOpen, onSearch }: { onMenu: () => void; 
       </nav>
 
       <button type="button" onClick={onSearch} aria-label={tr('Search and jump to')} aria-keyshortcuts="Meta+K Control+K"
-        className="flex h-8 items-center gap-2 rounded-md border border-border bg-surface-2/60 pl-2.5 pr-1.5 text-[13px] text-faint transition-colors hover:border-border-strong hover:text-muted sm:w-64">
+        className="flex h-8 items-center gap-2 rounded-md border border-border bg-surface-2/60 pl-2.5 pr-1.5 text-[13px] text-faint transition-colors hover:border-border-strong hover:text-muted sm:w-56 lg:w-44 xl:w-64">
         <Search aria-hidden className="size-3.5" />
-        <span className="hidden flex-1 text-left sm:block">{tr('Search or jump to')}</span>
+        <span className="hidden min-w-0 flex-1 truncate text-left sm:block">{tr('Search or jump to')}</span>
         <kbd className="hidden rounded border border-border bg-surface px-1.5 font-mono text-[10.5px] leading-[18px] sm:block">{isMac ? '⌘' : 'Ctrl'} K</kbd>
       </button>
 

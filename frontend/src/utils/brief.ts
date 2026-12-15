@@ -3,6 +3,7 @@
 import type { ActivityEvent, Agent, Approval, ApprovalClass, Project, Provider, SecurityCapability, SecurityReport, WorkflowRun } from '../types/domain';
 import { deriveStageStates } from '../components/workflows/stageState';
 import { N_, tr, trn } from '../i18n';
+import { runtimeText } from '../i18n/runtime';
 
 const RISK_ORDER: Record<ApprovalClass, number> = { DESTRUCTIVE: 0, EXTERNAL: 1, SENSITIVE: 2, LOCAL_WRITE: 3, READ_ONLY: 4 };
 
@@ -40,7 +41,7 @@ export function runSentence(run: WorkflowRun): string {
   switch (run.status) {
     case 'COMPLETED': return tr('{name} is finished.', { name });
     case 'FAILED': return stage ? tr('{name} stopped with a problem during "{title}".', { name, title: stage.title }) : tr('{name} stopped with a problem.', { name });
-    case 'BLOCKED': return (run.blockers[0] ? tr('{name} {where} and is waiting: {blocker}', { name, where, blocker: run.blockers[0] }) : tr('{name} {where} and is waiting.', { name, where })).replace(/\.?$/, '.');
+    case 'BLOCKED': return (run.blockers[0] ? tr('{name} {where} and is waiting: {blocker}', { name, where, blocker: runtimeText(run.blockers[0]) }) : tr('{name} {where} and is waiting.', { name, where })).replace(/\.?$/, '.');
     case 'CANCELLED': return tr('{name} was cancelled.', { name });
     default: return tr('{name} {where}.', { name, where });
   }

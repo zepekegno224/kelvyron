@@ -13,6 +13,7 @@ import { StatusIcon } from './TicketList';
 import { TaskDescription, TaskInsight } from './TaskInsight';
 import { STATUS_META, ticketContext, ticketKey, ticketTimeline } from './ticket';
 import { tr } from '../../i18n';
+import { runtimeText } from '../../i18n/runtime';
 
 const LINK = 'text-primary hover:underline';
 
@@ -48,10 +49,12 @@ export function TicketDetail({ task, all, runs, approvals, events, previous = nu
   const timeline = ticketTimeline(task, events);
   const due = dueInfo(task.dueAt, task.status === 'COMPLETED' || task.status === 'CANCELLED');
   const depRow = (id: string, t: Task | null) => (
-    <li key={id} className="flex items-center gap-2 py-1">
-      {t ? <StatusIcon status={t.status} className="size-3.5" /> : <span className="size-3.5" />}
-      <span className="font-mono text-[11px] text-faint">{ticketKey(id)}</span>
-      <button type="button" onClick={() => onSelect(id)} className={`min-w-0 truncate text-left text-[13px] ${LINK}`}>{t?.title ?? id}</button>
+    <li key={id} className="flex items-start gap-2 py-1">
+      <span className="mt-[3px] shrink-0">{t ? <StatusIcon status={t.status} className="size-3.5" /> : <span className="block size-3.5" />}</span>
+      <span className="min-w-0 flex-1 break-words">
+        <span className="mr-2 whitespace-nowrap font-mono text-[11px] text-faint">{ticketKey(id)}</span>
+        <button type="button" onClick={() => onSelect(id)} className={`text-left text-[13px] ${LINK}`}>{t?.title ?? id}</button>
+      </span>
     </li>
   );
 
@@ -141,7 +144,7 @@ export function TicketDetail({ task, all, runs, approvals, events, previous = nu
                 <li key={i} className="relative text-[13px]">
                   <span aria-hidden className="absolute -left-[21px] top-1.5 size-2 rounded-full border border-border-strong bg-surface" />
                   {e.kind === 'transition'
-                    ? <p><span className="font-medium">{e.by}</span> {e.from ? <>{tr('moved it from {from} to', { from: humanize(e.from) })}</> : <>{tr('created it as')}</>} <span className="font-medium">{tr(humanize(e.to))}</span>{e.reason ? <span className="text-muted">: {e.reason}</span> : null}</p>
+                    ? <p><span className="font-medium">{e.by}</span> {e.from ? <>{tr('moved it from {from} to', { from: humanize(e.from) })}</> : <>{tr('created it as')}</>} <span className="font-medium">{tr(humanize(e.to))}</span>{e.reason ? <span className="text-muted">: {runtimeText(e.reason)}</span> : null}</p>
                     : <p className="break-words">{e.event.message} <span className="font-mono text-[11px] text-faint">{e.event.type}</span></p>}
                   <time dateTime={e.at} title={dateTime(e.at)} className="text-xs text-faint">{relativeTime(e.at)}</time>
                 </li>

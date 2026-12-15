@@ -6,6 +6,7 @@ import type { Approval, Task } from '../../types/domain';
 import { COLLAPSED_BY_DEFAULT, GROUP_ORDER, STATUS_META, ticketKey } from './ticket';
 import { StatusIcon, TaskBadges, priorityTier, tierPhrase } from './TicketList';
 import { tr } from '../../i18n';
+import { runtimeText } from '../../i18n/runtime';
 
 /**
  * Kanban of the loaded tasks: one column per status, display only (statuses change in the runtime,
@@ -88,7 +89,7 @@ function Card({ t, blocks, pending, selected, onOpen }: { t: Task; blocks: numbe
         <span className="flex items-center justify-between gap-2 font-mono text-[11px] text-faint"><span className="truncate">{ticketKey(t.id)}</span><span className="tabular-nums">P{t.priority}</span></span>
         <span className="mt-0.5 line-clamp-2 font-medium" title={t.title}>{t.title}</span>
         {t.objective && t.objective !== t.title && <span data-testid="card-description" className="mt-0.5 line-clamp-2 text-xs text-muted" title={t.objective}>{t.objective}</span>}
-        {t.status === 'BLOCKED' && t.blockedReason && <span className="mt-1 block truncate text-xs text-warning" title={t.blockedReason}>{tr('Blocked: {reason}', { reason: t.blockedReason })}</span>}
+        {t.status === 'BLOCKED' && t.blockedReason && <span className="mt-1 block truncate text-xs text-warning" title={runtimeText(t.blockedReason)}>{tr('Blocked: {reason}', { reason: runtimeText(t.blockedReason) })}</span>}
         <span className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
           {t.assignedAgent ? <span className="truncate">{t.assignedAgent}</span> : <span className="inline-flex items-center gap-1 italic text-faint"><UserX aria-hidden className="size-3" />{tr('Unassigned')}</span>}
           {t.dependencies.length > 0 && <span className="inline-flex items-center gap-1"><Link2 aria-hidden className="size-3" />{t.dependencies.length}</span>}

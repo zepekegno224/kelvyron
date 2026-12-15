@@ -5,6 +5,7 @@
 import type { Approval, Task, WorkflowRun, WorkflowStage } from '../types/domain';
 import { gateInfo } from '../components/workflows/stageState';
 import { N_, tr } from '../i18n';
+import { runtimeText } from '../i18n/runtime';
 
 export type PhaseKey = 'understand' | 'plan' | 'breakdown' | 'work' | 'accept' | string;
 /** done; active: KELVYRON works on it; you: waits for a person; failed; waiting: not started yet. */
@@ -100,7 +101,7 @@ export function redoable(phases: Phase[]): { key: string; title: string }[] {
   const out: { key: string; title: string }[] = [];
   for (const [key, st] of latest) {
     const t = work.tasks.find((x) => st.taskIds.includes(x.id));
-    if ((t?.status ?? st.status) === 'COMPLETED') out.push({ key, title: (t?.title ?? st.title).replace(/ \(rework \d+\)$/, '') });
+    if ((t?.status ?? st.status) === 'COMPLETED') out.push({ key, title: (t?.title ?? st.title).replace(/ \((?:rework|reprise) \d+\)$/, '') });
   }
   return out;
 }
@@ -140,7 +141,7 @@ export function nextStep(run: WorkflowRun, phases: Phase[], tasks: Task[], appro
   const review = own.filter((t) => t.status === 'REVIEW');
   if (review.length) return { ...base, kind: 'review', title: review.length === 1 ? tr('Review the result of "{title}"', { title: review[0].title }) : tr('Review {n} results', { n: review.length }), tasks: review, command: `kelvyron task review ${review[0].id} --accept|--reject` };
   const failed = own.filter((t) => t.status === 'FAILED');
-  if (failed.length) return { ...base, kind: 'failed', title: failed.length === 1 ? tr('"{title}" failed', { title: failed[0].title }) : tr('{n} tasks failed', { n: failed.length }), detail: failed[0].blockedReason ?? null, tasks: failed, command: `kelvyron task retry ${failed[0].id}` };
+  if (failed.length) return { ...base, kind: 'failed', title: failed.length === 1 ? tr('"{title}" failed', { title: failed[0].title }) : tr('{n} tasks failed', { n: failed.length }), detail: failed[0].blockedReason ? runtimeText(failed[0].blockedReason) : null, tasks: failed, command: `kelvyron task retry ${failed[0].id}` };
   const ap = run.autopilot;
   if (ap && !ap.enabled && ap.pausedReason && run.status !== 'COMPLETED') return { ...base, kind: 'paused', title: tr('The autopilot is paused'), detail: ap.pausedReason, command: `kelvyron autopilot on ${run.id}` };
   const running = own.filter((t) => t.status === 'RUNNING');
@@ -158,7 +159,7 @@ export function nextStep(run: WorkflowRun, phases: Phase[], tasks: Task[], appro
   const ready = own.filter((t) => t.status === 'READY');
   if (ready.length && !ap?.enabled) return { ...base, kind: 'start', title: tr('Ready to go on: turn the autopilot on, or run the next step'), tasks: ready, command: `kelvyron autopilot on ${run.id}` };
   if (ready.length) return { ...base, kind: 'working', title: tr('Starting "{title}"', { title: ready[0].title }), tasks: ready };
-  return { ...base, kind: 'waiting', title: tr('Waiting'), detail: run.blockers[0] ?? tr('Nothing can start now: the next steps wait for earlier ones.') };
+  return { ...base, kind: 'waiting', title: tr('Waiting'), detail: run.blockers[0] ? runtimeText(run.blockers[0]) : tr('Nothing can start now: the next steps wait for earlier ones.') };
 }
 
 /** Whether a run is over (nothing more will happen in it). */

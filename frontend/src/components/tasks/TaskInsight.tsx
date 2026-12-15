@@ -16,6 +16,7 @@ import { visibleText } from '../../utils/visible';
 import { TaskRunControl } from './TaskRun';
 import { DeliverableReader, latestDeliverable } from '../shared/DeliverableReader';
 import { N_, tr, trn } from '../../i18n';
+import { runtimeText } from '../../i18n/runtime';
 
 const LINK = 'text-primary hover:underline';
 // Only shown when connected to an older runtime that still reports these gaps. English (N_), shown with tr().
@@ -67,12 +68,15 @@ export function TaskDescription({ objective, expectedOutputs, files = [] }: { ob
 
 function RefRow({ r, onSelect }: { r: TaskRef; onSelect: (id: string) => void }) {
   return (
-    <li className="flex items-center gap-2 py-0.5 text-[13px]">
-      {r.status ? <StatusIcon status={r.status} className="size-3.5" /> : <AlertTriangle aria-hidden className="size-3.5 text-danger" />}
-      <span className="font-mono text-[11px] text-faint">{ticketKey(r.id)}</span>
-      {r.missing ? <span className="text-danger">{tr('missing task {id}', { id: r.id })}</span>
-        : <button type="button" onClick={() => onSelect(r.id)} className={`min-w-0 truncate text-left ${LINK}`}>{r.title}</button>}
-      {r.status && <span className="ml-auto shrink-0 text-xs text-muted">{tr(humanize(r.status))}</span>}
+    // The key stays on one line and the title wraps after it, so a narrow panel shows the whole title.
+    <li className="flex items-start gap-2 py-0.5 text-[13px]">
+      <span className="mt-[3px] shrink-0">{r.status ? <StatusIcon status={r.status} className="size-3.5" /> : <AlertTriangle aria-hidden className="size-3.5 text-danger" />}</span>
+      <span className="min-w-0 flex-1 break-words">
+        <span className="mr-2 whitespace-nowrap font-mono text-[11px] text-faint">{ticketKey(r.id)}</span>
+        {r.missing ? <span className="text-danger">{tr('missing task {id}', { id: r.id })}</span>
+          : <button type="button" onClick={() => onSelect(r.id)} className={`text-left ${LINK}`}>{r.title}</button>}
+      </span>
+      {r.status && <span className="shrink-0 text-xs text-muted">{tr(humanize(r.status))}</span>}
     </li>
   );
 }
@@ -124,7 +128,7 @@ function History({ id }: { id: string }) {
             {h.kind === 'comment'
               ? <p className="whitespace-pre-line break-words"><span className="font-medium">{h.by}</span> {h.type === 'decision' ? tr('recorded a decision') : tr('commented')}: <span className="text-muted">{h.message}</span></p>
               : h.kind === 'transition'
-              ? <p><span className="font-medium">{h.by}</span> {h.from ? <>{tr('moved it from {from} to', { from: humanize(h.from) })}</> : <>{tr('created it as')}</>} <span className="font-medium">{h.to ? humanize(h.to) : tr('unknown')}</span>{h.reason && <span className="text-muted">: {h.reason}</span>}</p>
+              ? <p><span className="font-medium">{h.by}</span> {h.from ? <>{tr('moved it from {from} to', { from: humanize(h.from) })}</> : <>{tr('created it as')}</>} <span className="font-medium">{h.to ? humanize(h.to) : tr('unknown')}</span>{h.reason && <span className="text-muted">: {runtimeText(h.reason)}</span>}</p>
               : <p className="break-words">{h.message} <span className="font-mono text-[11px] text-faint">{h.type}</span></p>}
             <time dateTime={h.at} title={dateTime(h.at)} className="text-xs text-faint">{relativeTime(h.at)}</time>
           </li>

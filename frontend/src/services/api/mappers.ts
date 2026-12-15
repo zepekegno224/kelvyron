@@ -15,6 +15,7 @@ import {
 import type {
   DeliverableContent, DeliverableRecord, DeliverableVersion, ExecutionLog, WorkflowDefinition } from '../../types/control';
 import { visibleText } from '../../utils/visible';
+import { runtimeText } from '../../i18n/runtime';
 
 type Json = Record<string, unknown>;
 
@@ -25,6 +26,11 @@ const isoOrNull = (v: unknown): string | null => (typeof v === 'string' && v.len
 /** Display text: invisible and reordering characters become visible markers (see utils/visible). */
 const shown = (v: unknown, fallback = ''): string => visibleText(str(v, fallback));
 const shownOrNull = (v: unknown): string | null => { const x = strOrNull(v); return x == null ? null : visibleText(x); };
+// A text written by the runtime, in the interface language (i18n/runtime.ts): only known runtime texts
+// change. Not for texts the interface parses (blockedReason, run blockers): those are translated
+// where they are shown.
+const said = (v: unknown, fallback = ''): string => runtimeText(shown(v, fallback));
+const saidOrNull = (v: unknown): string | null => { const x = shownOrNull(v); return x == null ? null : runtimeText(x); };
 const num = (v: unknown, fallback = 0): number => (typeof v === 'number' && Number.isFinite(v) ? v : fallback);
 const numOrNull = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const strList = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
@@ -200,12 +206,12 @@ export function mapTask(raw: unknown): Task {
   const r = obj(raw);
   const priority = obj(r.priority);
   return {
-    id: str(r.id), title: shown(r.title), objective: shown(r.objective), projectId: str(r.projectId),
+    id: str(r.id), title: said(r.title), objective: said(r.objective), projectId: str(r.projectId),
     type: str(r.type), mode: oneOf(MODES, r.mode, 'GENERIC_MODE'), status: toTaskStatus(r.status),
     priority: num(priority.score, num(r.priority)),
     assignedAgent: strOrNull(r.assignedAgent), provider: strOrNull(r.provider),
-    dependencies: strList(r.dependencies), expectedOutputs: strList(r.expectedOutputs),
-    acceptanceCriteria: strList(r.acceptanceCriteria), workflowRunId: strOrNull(r.workflowRunId),
+    dependencies: strList(r.dependencies), expectedOutputs: strList(r.expectedOutputs).map(runtimeText),
+    acceptanceCriteria: strList(r.acceptanceCriteria).map(runtimeText), workflowRunId: strOrNull(r.workflowRunId),
     attempts: num(r.attempts),
     history: list(r.history).map((h) => ({
       at: str(h.at), from: h.from == null ? null : toTaskStatus(h.from), to: toTaskStatus(h.to),
@@ -266,7 +272,7 @@ function mapIntervention(v: unknown): TaskIntervention | null {
 
 function mapStage(raw: Json): WorkflowStage {
   return {
-    key: str(raw.key), title: shown(raw.title, str(raw.key)),
+    key: str(raw.key), title: said(raw.title, str(raw.key)),
     kind: raw.kind === 'PARALLEL' ? 'PARALLEL' : 'SEQUENTIAL',
     status: toTaskStatus(raw.status), taskIds: strList(raw.taskIds), agents: strList(raw.agents),
     dependsOn: strList(raw.dependsOn), gate: strOrNull(raw.gate),
@@ -276,7 +282,7 @@ function mapStage(raw: Json): WorkflowStage {
 export function mapWorkflowRun(raw: unknown): WorkflowRun {
   const r = obj(raw);
   return {
-    id: str(r.id), workflowId: str(r.workflowId), name: shown(r.name, str(r.workflowId)), projectId: str(r.projectId),
+    id: str(r.id), workflowId: str(r.workflowId), name: said(r.name, str(r.workflowId)), projectId: str(r.projectId),
     status: oneOf(RUN_STATUS, r.status, 'PENDING'),
     progress: Math.min(1, Math.max(0, num(r.progress))),
     currentStage: strOrNull(r.currentStage), stages: list(r.stages).map(mapStage),
@@ -342,7 +348,7 @@ function mapRunAutopilot(raw: unknown): RunAutopilot | null {
   return {
     enabled: a.enabled === true, by: strOrNull(a.by) ? visibleText(str(a.by)).slice(0, 80) : null,
     since: isoOrNull(a.since), budgetUsd: money(a.budgetUsd),
-    pausedReason: strOrNull(a.pausedReason) ? visibleText(str(a.pausedReason)).slice(0, 300) : null, pausedAt: isoOrNull(a.pausedAt),
+    pausedReason: strOrNull(a.pausedReason) ? runtimeText(visibleText(str(a.pausedReason)).slice(0, 300)) : null, pausedAt: isoOrNull(a.pausedAt),
     spentUsd: money(a.spentUsd) ?? 0, uncostedCalls: Math.max(0, Math.floor(num(a.uncostedCalls))),
   };
 }
@@ -406,7 +412,7 @@ export function mapApproval(raw: unknown): Approval {
     id: str(r.id), status: oneOf(APPROVAL_STATUSES, r.status, 'PENDING'), action: shown(r.action),
     class: toApprovalClass(r.class), target: shown(r.target), environment: shown(r.environment), scope: shown(r.scope),
     requestedBy: shown(r.requestedBy, 'unknown'), requestedAt: str(r.requestedAt), expiresAt: strOrNull(r.expiresAt),
-    taskId: strOrNull(r.taskId), context: shownOrNull(r.context), auditRef: strOrNull(r.auditRef), decidedBy: strOrNull(r.decidedBy),
+    taskId: strOrNull(r.taskId), context: saidOrNull(r.context), auditRef: strOrNull(r.auditRef), decidedBy: strOrNull(r.decidedBy),
     integrity: oneOf(['VALID', 'TAMPERED', 'UNKNOWN'] as const, r.integrity, 'UNKNOWN'),
     derivedFrom: /^apr-[\w-]{1,80}$/.test(str(r.derivedFrom)) ? str(r.derivedFrom) : null, decidedByAgents: r.decidedByAgents === true,
     subject: mapApprovalSubject(r.subject),
@@ -415,8 +421,8 @@ export function mapApproval(raw: unknown): Approval {
 
 function mapCapability(raw: Json): SecurityCapability {
   return {
-    id: str(raw.id), name: str(raw.name, str(raw.id)), area: str(raw.area, 'general'),
-    status: toVerification(raw.status), detail: str(raw.detail), verifiedAt: strOrNull(raw.verifiedAt),
+    id: str(raw.id), name: runtimeText(str(raw.name, str(raw.id))), area: str(raw.area, 'general'),
+    status: toVerification(raw.status), detail: runtimeText(str(raw.detail)), verifiedAt: strOrNull(raw.verifiedAt),
   };
 }
 
@@ -424,7 +430,7 @@ export function mapSecurityReport(raw: unknown): SecurityReport {
   const r = obj(raw);
   return {
     capabilities: list(r.capabilities).map(mapCapability),
-    knownVulnerabilities: strList(r.knownVulnerabilities), residualRisks: strList(r.residualRisks),
+    knownVulnerabilities: strList(r.knownVulnerabilities), residualRisks: strList(r.residualRisks).map(runtimeText),
     selfTestAt: strOrNull(r.selfTestAt),
   };
 }
@@ -474,7 +480,7 @@ export function mapPolicies(raw: unknown): PolicySet {
   const action = (v: unknown) => (typeof v === 'string' && /^[a-z][a-z0-9._-]{0,80}$/.test(v) ? v : null);
   return {
     unknownClass: toApprovalClass(r.unknownClass), neverPreauthorizable: strList(r.neverPreauthorizable).map(toApprovalClass),
-    classes: list(r.classes).map((c) => ({ class: toApprovalClass(c.class), requiresApproval: c.requiresApproval !== false, description: shown(c.description).slice(0, 400), operations: count(c.operations) })),
+    classes: list(r.classes).map((c) => ({ class: toApprovalClass(c.class), requiresApproval: c.requiresApproval !== false, description: runtimeText(shown(c.description).slice(0, 400)), operations: count(c.operations) })),
     operations: list(r.operations).flatMap((o) => { const a = action(o.action); return a ? [{ action: a, class: toApprovalClass(o.class), requiresApproval: o.requiresApproval !== false, preAuthorized: o.preAuthorized === true }] : []; }),
     preAuthorized: strList(r.preAuthorized).map((x) => action(x)).filter((x): x is string => x !== null),
   };
@@ -486,7 +492,7 @@ export function mapActivity(raw: unknown): ActivityEvent {
   return {
     id: str(r.id), type: str(r.type), category, severity: oneOf(SEVERITY, r.severity, 'info'),
     securityCritical: r.securityCritical === true || category === 'security',
-    message: shown(r.message), subject: strOrNull(r.subject), at: str(r.at),
+    message: said(r.message), subject: strOrNull(r.subject), at: str(r.at),
   };
 }
 
@@ -546,7 +552,7 @@ export function mapWorkItem(raw: Json): AttentionWorkItem | null {
   const spent = numOrNull(raw.runSpentUsd);
   return {
     kind: raw.kind as AttentionWorkItem['kind'], needsYou: raw.kind === 'retry-scheduled' ? false : raw.needsYou !== false,
-    runId, taskId, title: shownOrNull(raw.title), reason: shown(raw.reason).slice(0, 600),
+    runId, taskId, title: saidOrNull(raw.title), reason: runtimeText(shown(raw.reason).slice(0, 600)),
     since: isoOrNull(raw.since), until: isoOrNull(raw.until), command: commandOrNull(raw.command), runSpentUsd: spent !== null && spent >= 0 ? spent : null,
   };
 }
@@ -561,7 +567,7 @@ export const TASK_ID_RE = /^task-[A-Za-z0-9-]{1,80}$/;
 
 function mapTaskRef(raw: Json): TaskRef {
   return {
-    id: str(raw.id), title: shownOrNull(raw.title), status: raw.status == null ? null : toTaskStatus(raw.status),
+    id: str(raw.id), title: saidOrNull(raw.title), status: raw.status == null ? null : toTaskStatus(raw.status),
     assignedAgent: strOrNull(raw.assignedAgent), blockedReason: shownOrNull(raw.blockedReason), dependencies: strList(raw.dependencies),
     missing: raw.missing === true, depth: numOrNull(raw.depth),
   };
@@ -630,11 +636,11 @@ export function mapWorkflowDefinition(raw: unknown): WorkflowDefinition {
   const r = obj(raw);
   if (typeof r.id !== 'string' || !Array.isArray(r.stages)) throw new TypeError('expected a workflow definition');
   return {
-    id: r.id, name: shown(r.name, r.id), version: strOrNull(r.version), description: shown(r.description), source: shownOrNull(r.source),
+    id: r.id, name: said(r.name, r.id), version: strOrNull(r.version), description: said(r.description), source: shownOrNull(r.source),
     stages: list(r.stages).slice(0, 500).map((s) => ({
-      key: str(s.key), title: shown(s.title, str(s.key)), kind: s.kind === 'PARALLEL' ? 'PARALLEL' : 'SEQUENTIAL',
+      key: str(s.key), title: said(s.title, str(s.key)), kind: s.kind === 'PARALLEL' ? 'PARALLEL' : 'SEQUENTIAL',
       dependsOn: strList(s.dependsOn), gate: shownOrNull(s.gate), roles: strList(s.roles),
-      expectedOutputs: strList(s.expectedOutputs).map((x) => visibleText(x)), purpose: shownOrNull(s.purpose),
+      expectedOutputs: strList(s.expectedOutputs).map((x) => runtimeText(visibleText(x))), purpose: saidOrNull(s.purpose),
     })),
   };
 }
