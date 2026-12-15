@@ -505,6 +505,34 @@ export interface Approval {
   derivedFrom?: string | null;
   /** The agents decided it (author and critic agreed) under the person's mandate. */
   decidedByAgents?: boolean;
+  /** What the approval lets happen, read by the runtime from the task or run it targets. */
+  subject?: ApprovalSubject | null;
+}
+
+/** The task or run an approval is about (never taken from the request itself). */
+export interface ApprovalSubject {
+  kind: 'task' | 'run';
+  id: string;
+  /** The task or run is no longer in this project. */
+  missing: boolean;
+  title: string | null;
+  objective: string | null;
+  type: string | null;
+  status: string | null;
+  agent: string | null;
+  /** The agent provider configured for this task (the run may still fall back to another). */
+  plannedProvider: string | null;
+  /** The agent cannot change files (analysis, review, read-only policy). */
+  readOnly: boolean | null;
+  deliverable: string | null;
+  files: string[];
+  acceptanceCriteria: string[];
+  runId: string | null;
+  workflowId: string | null;
+  budgetUsd: number | null;
+  tasks: number | null;
+  /** For a mandate: what the agents may and may not do under it. */
+  mandateScope: string | null;
 }
 
 export type ApprovalIntegrity = 'VALID' | 'TAMPERED' | 'UNKNOWN';

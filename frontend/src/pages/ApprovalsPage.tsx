@@ -16,6 +16,7 @@ import { StatusBadge } from '../components/shared/StatusBadge';
 import { EmptyState } from '../components/shared/states';
 import { PageIntro } from '../components/shared/PageHeader';
 import { ApprovalDecision } from '../components/approvals/ApprovalDecision';
+import { ApprovalSubjectView } from '../components/approvals/ApprovalSubject';
 import { BatchApprove } from '../components/approvals/BatchApprove';
 import { ApprovalCard, CLASS_HELP, IntegrityWarning, RiskTag, expiryOf, isHighRisk } from '../components/approvals/ApprovalCard';
 import { ApproverIdentityNotice } from '../components/security/ApproverIdentityNotice';
@@ -97,6 +98,7 @@ export function ApprovalsPage() {
               {current.taskId && <> · task <Link to={`/tasks?id=${encodeURIComponent(current.taskId)}`} className="font-mono text-primary hover:underline">{current.taskId}</Link></>}
             </p>
           </div>
+          <ApprovalSubjectView subject={current.subject} />
           <div>
             <SectionLabel>Exact request</SectionLabel>
             <dl className="grid grid-cols-[6rem_1fr] gap-x-3 gap-y-2 rounded-lg border border-border bg-surface-2 p-3.5 text-[13px]">

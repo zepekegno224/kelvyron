@@ -480,6 +480,23 @@ export class Orchestrator {
     const asked = task.executionPolicy?.modelRequirements?.complexity;
     return COMPLEXITIES.includes(asked) ? asked : COMPLEXITY[task.type] ?? 'medium';
   }
+  // What this task must produce, and what the other tasks of its run produce. Each task's objective
+  // ends with the run's objective ("(for: ...)"), so without this an agent tends to deliver the
+  // whole objective in one task (seen live: three tasks of one run, three copies of one plan).
+  scopeOf(task) {
+    if (!task.workflowRunId) return null;
+    const base = (k) => String(k ?? '').split('~')[0];
+    const others = this.rt.tasks.list({ workflowRunId: task.workflowRunId })
+      .filter((t) => t.id !== task.id && t.type !== 'gate' && t.status !== 'CANCELLED' && (!task.workflowKey || base(t.workflowKey) !== base(task.workflowKey)));
+    const seen = new Set(); const parts = [];
+    for (const t of others) {
+      const line = `- ${t.title}${t.deliverable ? ` (deliverable "${t.deliverable}")` : ''}${(task.dependencies ?? []).includes(t.id) ? ': done before this task, its result is in the context; build on it, do not repeat it' : ''}`;
+      if (!seen.has(line)) { seen.add(line); parts.push(line); }
+    }
+    const own = task.deliverable ? `the deliverable "${task.deliverable}"` : 'what this task asks';
+    return [`This task is one part of a larger objective (after "for:" in the objective); that objective is context only. Produce only ${own}.`,
+      ...(parts.length ? ['Other tasks of the same run produce these parts; do not produce them here, refer to them if needed:', ...parts.slice(0, 20)] : [])].join('\n');
+  }
   mandateFor(runId) { return mandateFor(this.rt, runId); }
   coverParent(task) { return coverParent(this.rt, task); }
   grantMandate(runId, opts) { const r = grantMandate(this.rt, runId, opts); this.refreshActive(); return r; }
@@ -881,7 +898,8 @@ export class Orchestrator {
       research.available ? `SOURCES are provided in the context as sourceId entries. Only those may be cited.` : 'No research sources are available. You MUST NOT use VERIFIED_FACT or SOURCE_SUPPORTED_FINDING. Provide a researchPlan describing what must be researched and how.',
       'Respond only with the JSON object requested. Write the main deliverable in Markdown in "content".',
     ].join('\n\n');
-    const user = `TASK: ${task.title}\nOBJECTIVE: ${task.objective}\nTYPE: ${task.type}${task.deliverable ? `\nDELIVERABLE: ${task.deliverable}` : ''}\nEXPECTED OUTPUTS: ${task.expectedOutputs.join('; ') || 'see objective'}\nACCEPTANCE CRITERIA:\n${task.acceptanceCriteria.map((c, i) => `${i + 1}. ${c}`).join('\n')}\n\nCONTEXT:\n${ctx.text || '(none)'}`;
+    const scope = this.scopeOf(task);
+    const user = `TASK: ${task.title}\nOBJECTIVE: ${task.objective}${scope ? `\nSCOPE: ${scope}` : ''}\nTYPE: ${task.type}${task.deliverable ? `\nDELIVERABLE: ${task.deliverable}` : ''}\nEXPECTED OUTPUTS: ${task.expectedOutputs.join('; ') || 'see objective'}\nACCEPTANCE CRITERIA:\n${task.acceptanceCriteria.map((c, i) => `${i + 1}. ${c}`).join('\n')}\n\nCONTEXT:\n${ctx.text || '(none)'}`;
     let res;
     try {
       res = await rt.ai.invoke({
@@ -928,7 +946,7 @@ export class Orchestrator {
     const ctx = this.buildContext(task);
     const research = researchCapability({ sources: rt.sources });
     const mission = rt.missions.create(task, { context: ctx, cwd: rt.root, isolation: 'none', kind: 'analysis', readOnly: true, provider: plan.provider, complexity: this.complexityOf(task) });
-    Object.assign(mission, { evidenceRules: task.type === 'breakdown' ? `${EVIDENCE_RULES}\n\n${BREAKDOWN_RULES}` : EVIDENCE_RULES, researchAvailable: research.available, taskType: task.type });
+    Object.assign(mission, { scope: this.scopeOf(task), evidenceRules: task.type === 'breakdown' ? `${EVIDENCE_RULES}\n\n${BREAKDOWN_RULES}` : EVIDENCE_RULES, researchAvailable: research.available, taskType: task.type });
     if (executionId) this.executions.linkMission(executionId, mission.id, actor);
     const attempt = (ev) => { if (executionId) this.executions.attempt(executionId, { attempt: 1, provider: plan.provider, model: 'read-only mission', role: 'primary', ...ev }, actor); };
     // The attempt is shown only once the mission can run: without its agent.execute approval the
@@ -988,6 +1006,7 @@ export class Orchestrator {
     const ctx = this.buildContext(task);
     const review = task.type === 'code-review';
     const mission = rt.missions.create(task, { context: ctx, cwd, isolation, kind: review ? 'review' : 'implementation', readOnly: review || task.executionPolicy?.readOnly === true, complexity: this.complexityOf(task) });
+    mission.scope = this.scopeOf(task);
     const res = await rt.missions.execute(mission, { actor, signal, timeoutMs: task.timeoutMs, task });
     return this.agentOutcome(task, res, { cwd, isolation, review });
   }

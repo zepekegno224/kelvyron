@@ -23,7 +23,8 @@ export const EVIDENCE_RULES = `Evidence rules (mandatory):
 - VERIFIED_FACT and SOURCE_SUPPORTED_FINDING are allowed ONLY when you cite a sourceId from the SOURCES list provided. Never invent sources, URLs, statistics, market sizes, customer numbers, competitor prices, survey results, revenue figures or regulations.
 - Numbers you derive or guess must be labeled ESTIMATE or ASSUMPTION and explain their basis in limitations.
 - If information is missing, say UNKNOWN and add a research step to researchPlan.
-- For each acceptance criterion, report met=true only if your output actually satisfies it, with concrete evidence (which section shows it).`;
+- For each acceptance criterion, report met=true only if your output actually satisfies it, with concrete evidence (which section shows it).
+- Put findings, assumptions, recommendations, open questions and the research plan only in their own fields: KELVYRON adds them to the document, so do not repeat them as sections of content.`;
 
 // Task breakdown (objective-delivery workflow): a "breakdown" task turns the plan into the
 // tasks that do the work. The proposal travels in the usual work output (field "tasks"), is shown

@@ -6,7 +6,7 @@
 // (tests/fixtures/fake-agent-cli.mjs) in the real mission sandbox. No live provider.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tempDir, scriptedEnv, bareEnv, makeRuntime, grantAll, initRepo, REPO, TEST_ENV_PASSTHROUGH } from '../helpers.mjs';
 import { AIService } from '../../runtime/adapters/ai-providers/ai-service.mjs';
@@ -225,6 +225,29 @@ test('agent-backed analysis output is validated like the AI path: invalid output
       if (cls) { assert.equal(exe.errorClass, cls); assert.equal(exe.attempts[0].status, 'invalid-output'); }
       assert.equal(s.rt.orchestrator.startability(task.id).code, 'RETRY');
       assert.ok(!existsSync(join(s.dir, 'analyst-was-here.txt')), 'nothing written in the workspace');
+    } finally { s.cleanup(); }
+  }
+});
+
+test('a read-only mission is not failed by KELVYRON saving files meanwhile (a parallel task), but a change elsewhere still fails it', { skip: noBwrap }, async () => {
+  // Seen live: a parallel task saved its deliverable while a read-only mission ran, and the mission
+  // failed with "read-only mission changed files: .kelvyron/deliverables/...".
+  for (const [what, write, expected] of [
+    ['host-written files', (ws) => { mkdirSync(join(ws, 'deliverables', 'other'), { recursive: true }); writeFileSync(join(ws, 'deliverables', 'other', 'v1.md'), '# other\n'); writeFileSync(join(ws, 'ACTIVE.md'), '# changed\n'); mkdirSync(join(ws, 'logs'), { recursive: true }); appendFileSync(join(ws, 'logs', 'runtime.jsonl'), '{}\n'); }, 'COMPLETED'],
+    ['project config', (ws) => appendFileSync(join(ws, 'config.json'), '\n'), 'FAILED'],
+    ['project file', (_ws, dir) => appendFileSync(join(dir, 'README.md'), 'changed\n'), 'FAILED'],
+  ]) {
+    const s = agentSetup({ fake: { FAKE_MODE: 'analysis-pause' } });
+    try {
+      await s.rt.orchestrator.init({ mode: 'GENERIC_MODE' });
+      const task = s.rt.tasks.create({ title: 'Clarify', objective: 'Clarify scope', type: 'analysis', acceptanceCriteria: ['scope listed'] });
+      s.rt.approvals.request({ action: 'agent.execute', target: `task:${task.id}` }); grantAll(s.rt);
+      const run = s.rt.orchestrator.runTask(task.id);
+      await until(() => s.rt.missions.list().some((m) => m.status === 'RUNNING'));
+      write(join(s.dir, s.rt.paths.workspaceDir), s.dir);
+      const o = await run;
+      assert.equal(o.status, expected, `${what}: ${JSON.stringify(o)}`);
+      if (expected === 'FAILED') assert.match(o.reason, /read-only mission changed files/, what);
     } finally { s.cleanup(); }
   }
 });

@@ -5,7 +5,7 @@
 // Only whitelisted fields are copied, so credentials or extra fields are never carried to the UI.
 import {
   APPROVAL_CLASSES, APPROVAL_STATUSES, PROJECT_TYPES, TASK_STATUSES, VERIFICATION_STATUSES,
-  type ActivityEvent, type Agent, type Approval, type ApprovalClass, type AuthStatus, type Availability,
+  type ActivityEvent, type Agent, type Approval, type ApprovalClass, type ApprovalSubject, type AuthStatus, type Availability,
   type EventCategory, type OperatingMode, type Project, type Provider, type RuntimeStatus, type SecurityCapability,
   type AttentionSummary, type AttentionWorkItem, ATTENTION_KINDS, type AuditEntry, type AuditIntegrity, type KnowledgeEntry, KNOWLEDGE_STATUSES, type PolicySet, type CriterionStatus, type TaskComment, type TaskIntervention, type TaskQuestion, CRITERION_STATUSES, type Deliverable, type Mission, type Page, type TaskDetail, type TaskGraph, type TaskHistoryItem, type TaskRef, type SecurityReport, type Session, type WebAuthState, type DecisionBinding, type MissionActionResult, type MissionDetail, type Severity, type Task, type TaskStatus, type VerificationStatus, type WorkflowRun,
   type WorkflowRunStatus, type WorkflowStage, type WorkflowChain, type WorkflowChainResult, type RunAutopilot, type RunAutonomy, type GateDeliberation, type CreatedObjective,
@@ -383,6 +383,22 @@ export function mapProvider(raw: unknown): Provider {
   };
 }
 
+function mapApprovalSubject(raw: unknown): ApprovalSubject | null {
+  const r = obj(raw);
+  if (r.kind !== 'task' && r.kind !== 'run') return null;
+  const id = str(r.id);
+  if (!/^(task|run)-[\w-]{1,80}$/.test(id)) return null;
+  const runId = str(r.runId);
+  return {
+    kind: r.kind, id, missing: r.missing === true,
+    title: shownOrNull(r.title), objective: shownOrNull(r.objective), type: shownOrNull(r.type), status: shownOrNull(r.status),
+    agent: shownOrNull(r.agent), plannedProvider: shownOrNull(r.plannedProvider), readOnly: typeof r.readOnly === 'boolean' ? r.readOnly : null,
+    deliverable: shownOrNull(r.deliverable), files: strList(r.files).map((x) => visibleText(x)), acceptanceCriteria: strList(r.acceptanceCriteria).map((x) => visibleText(x)),
+    runId: /^run-[\w-]{1,80}$/.test(runId) ? runId : null, workflowId: shownOrNull(r.workflowId), budgetUsd: numOrNull(r.budgetUsd), tasks: numOrNull(r.tasks),
+    mandateScope: shownOrNull(r.mandateScope),
+  };
+}
+
 export function mapApproval(raw: unknown): Approval {
   const r = obj(raw);
   return {
@@ -392,6 +408,7 @@ export function mapApproval(raw: unknown): Approval {
     taskId: strOrNull(r.taskId), context: shownOrNull(r.context), auditRef: strOrNull(r.auditRef), decidedBy: strOrNull(r.decidedBy),
     integrity: oneOf(['VALID', 'TAMPERED', 'UNKNOWN'] as const, r.integrity, 'UNKNOWN'),
     derivedFrom: /^apr-[\w-]{1,80}$/.test(str(r.derivedFrom)) ? str(r.derivedFrom) : null, decidedByAgents: r.decidedByAgents === true,
+    subject: mapApprovalSubject(r.subject),
   };
 }
 

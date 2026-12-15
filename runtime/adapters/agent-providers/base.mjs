@@ -22,6 +22,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { createWriteStream, existsSync, readFileSync, readdirSync, chmodSync } from 'node:fs';
 import { join } from 'node:path';
 import { redactString } from '../../security/secret-redaction.mjs';
+import { WRITING_RULES } from '../../core/util/writing.mjs';
 
 export const RESULT_BEGIN = 'KELVYRON_RESULT_BEGIN';
 export const RESULT_END = 'KELVYRON_RESULT_END';
@@ -52,6 +53,7 @@ export function missionPrompt(mission) {
     '- Do NOT commit, push, merge, rebase, delete files, run migrations, deploy or contact external services. These require human approval through KELVYRON and are blocked.',
     '- Do not read secret files (.env, keys, credentials).',
     '- Report honestly. Never claim a test passed unless you ran it.',
+    `- ${WRITING_RULES}`,
     review ? '- This is an independent REVIEW. Do not modify any file. Inspect the work and report findings.' : '',
     analysis ? '- This is a read-only ANALYSIS. Do not modify, create or delete any file and do not run commands that change anything. Read what you need and write the deliverable in the result block only.' : '',
     analysis && mission.evidenceRules ? mission.evidenceRules : '',
@@ -63,6 +65,7 @@ export function missionPrompt(mission) {
     `TASK: ${mission.title}`,
     `OBJECTIVE: ${mission.objective}`,
     mission.description ? `DETAILS: ${mission.description}` : '',
+    mission.scope ? `SCOPE: ${mission.scope}` : '',
     `ACCEPTANCE CRITERIA:\n${mission.acceptanceCriteria.map((c, i) => `${i + 1}. ${c}`).join('\n')}`,
     mission.files?.length ? `FILES IN SCOPE: ${mission.files.join(', ')}` : '',
     mission.context ? `CONTEXT:\n${mission.context}` : '',

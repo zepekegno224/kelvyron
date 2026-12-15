@@ -1,0 +1,38 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
+// The writing rule (no em dash) reaches every model that writes for KELVYRON: the prompt of every
+// agent mission and the system prompt of every AI call, after the caller's own instructions.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { WRITING_RULES } from '../../runtime/core/util/writing.mjs';
+import { missionPrompt } from '../../runtime/adapters/agent-providers/base.mjs';
+import { tempDir, scriptedEnv, makeRuntime } from '../helpers.mjs';
+
+const EM_DASH = '\u2014';
+
+test('the writing rule forbids the em dash and offers replacements', () => {
+  assert.ok(WRITING_RULES.includes(EM_DASH));
+  assert.match(WRITING_RULES, /never use the em dash/);
+});
+
+test('every kind of agent mission is given the writing rule', () => {
+  for (const kind of ['implementation', 'analysis', 'review']) {
+    const prompt = missionPrompt({ id: 'msn-x', kind, title: 'T', objective: 'O', acceptanceCriteria: ['done'] });
+    assert.ok(prompt.includes(WRITING_RULES), kind);
+  }
+});
+
+test('every AI call is given the writing rule after its own system prompt, also without one', async () => {
+  const t = tempDir();
+  try {
+    const rt = makeRuntime(t.dir, scriptedEnv(t.dir, [{ match: '.', text: 'ok' }]));
+    const provider = rt.aiProviders.get('scripted');
+    const seen = [];
+    const generate = provider.generate.bind(provider);
+    provider.generate = (req) => { seen.push(req.system); return generate(req); };
+    await rt.ai.invoke({ purpose: 'test', system: 'Own instructions.', messages: [{ role: 'user', content: 'hi' }] });
+    await rt.ai.invoke({ purpose: 'test', messages: [{ role: 'user', content: 'hi' }] });
+    assert.equal(seen[0], `Own instructions.\n\n${WRITING_RULES}`);
+    assert.equal(seen[1], WRITING_RULES);
+  } finally { t.cleanup(); }
+});

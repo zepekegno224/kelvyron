@@ -59,6 +59,13 @@ export function budgetCheck(provider, raw) {
 
 const ACTIVE = ['CREATED', 'VALIDATED', 'AUTHORIZED', 'RUNNING'];
 
+// KELVYRON's own files in the project's workspace folder that the host writes while missions run:
+// deliverables, reports and knowledge of other tasks, logs, ACTIVE.md. A parallel task saving its
+// deliverable must not fail a read-only mission (only excluded when the agent cannot write there:
+// sandboxed and read-only). config.json and everything else stay checked.
+const HOST_WRITTEN = Object.freeze(['deliverables', 'reports', 'knowledge', 'logs', 'ACTIVE.md']);
+export const hostWritten = (paths) => HOST_WRITTEN.map((n) => `${paths.workspaceDir}/${n}`);
+
 export class MissionService {
   constructor({ state, paths, providers, guard, audit, git, config, resources }) {
     Object.assign(this, { state, paths, providers, guard, audit, git, config, resources });
@@ -242,7 +249,10 @@ export class MissionService {
     // Integrity manifest (content hashes, ignored and hidden files included) before the run.
     // The writer lock file of a non-git workspace is KELVYRON's own and read-only in the sandbox; it
     // is released before the second manifest, so its removal is not a change made by the agent.
-    const manifestExclude = [...(realOf(mission.cwd) === realOf(this.paths.root) ? [`${this.paths.workspaceDir}/worktrees`] : []), ...(lease?.kind === 'workspace' ? [WRITER_LOCK_FILE, WRITER_LOCK_TRANSIENT] : [])];
+    // In a sandboxed read-only mission the whole workspace is read-only (agent-sandbox.mjs), so
+    // KELVYRON's own files written meanwhile by the host (hostWritten) are not changes by the agent.
+    const atRoot = realOf(mission.cwd) === realOf(this.paths.root);
+    const manifestExclude = [...(atRoot ? [`${this.paths.workspaceDir}/worktrees`] : []), ...(atRoot && mission.readOnly && boundary.sandboxed ? hostWritten(this.paths) : []), ...(lease?.kind === 'workspace' ? [WRITER_LOCK_FILE, WRITER_LOCK_TRANSIENT] : [])];
     const manifestBefore = takeManifest(mission.cwd, { exclude: manifestExclude });
     this.setStatus(mission.id, 'RUNNING', { startedAt: now() });
     this.audit?.record('mission.started', { id: mission.id, taskId: mission.taskId, provider: provider.id, selection, resume: Boolean(mission.resumeSessionId), readOnly: mission.readOnly, complexity: mission.complexity ?? null, model: tuning?.model ?? null, effort: tuning?.effort ?? null }, actor);
@@ -367,7 +377,9 @@ export class MissionService {
       .catch((e) => { this.setStatus(mission.id, 'FAILED', { reason: e.message.slice(0, 300), errorClass: 'PERMISSION_DENIED' }); throw e; });
     if (!boundary.sandboxed) { await boundary.close(); this.setStatus(mission.id, 'FAILED', { reason: 'interactive sessions require the agent sandbox', errorClass: 'PERMISSION_DENIED' }); throw new KelvyronError('UNAUTHORIZED', 'Interactive sessions run only inside the agent sandbox'); }
     let lease = null; let child = null; let supervisor = null; let failure = null;
-    const manifestExclude = realOf(mission.cwd) === realOf(this.paths.root) ? [`${this.paths.workspaceDir}/worktrees`] : [];
+    const atRoot = realOf(mission.cwd) === realOf(this.paths.root);
+    // Sandboxed (checked above): in a read-only session the host's own writes are not the agent's.
+    const manifestExclude = atRoot ? [`${this.paths.workspaceDir}/worktrees`, ...(mission.readOnly ? hostWritten(this.paths) : [])] : [];
     try {
       lease = mission.readOnly ? null : await this.acquireWorkspace(mission, { signal, timeoutMs: this.config.resources?.workspaceWaitMs ?? 900000 });
       if (lease?.kind === 'workspace') manifestExclude.push(WRITER_LOCK_FILE, WRITER_LOCK_TRANSIENT);

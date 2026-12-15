@@ -44,6 +44,9 @@ export interface HttpAdapterOptions {
  * stores or sends credentials itself. Write requests carry the session's CSRF token (kept in memory
  * only, read from the session response) and the X-Bootstrap-Intent header.
  */
+/** Longest wait between two attempts to open the event stream. */
+const STREAM_RETRY_MAX_MS = 30_000;
+
 export class HttpRuntimeAdapter implements RuntimeAdapter {
   readonly mode = 'live' as const;
   private readonly fetchImpl: typeof fetch;
@@ -564,16 +567,28 @@ export class HttpRuntimeAdapter implements RuntimeAdapter {
   private stream(query: string, onEvent: (event: RuntimeEvent) => void, onState: (state: ConnectionState) => void): EventSubscription {
     let inner: EventSubscription | null = null;
     let closed = false;
-    this.getRuntimeStatus()
-      .then((status) => {
-        if (closed) return;
-        if (!status.capabilities.events) return onState('unsupported');
-        // A browser opens an event stream without headers: the project goes in the query.
-        const withProject = this.project ? `${query}${query ? '&' : '?'}project=${encodeURIComponent(this.project)}` : query;
-        inner = connectEventStream(this.url(`/events${withProject}`), onEvent, onState, this.options.eventSourceFactory);
-      })
-      .catch(() => !closed && onState('unsupported'));
-    return { close: () => { closed = true; inner?.close(); onState('closed'); } };
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let attempt = 0;
+    const start = () => {
+      this.getRuntimeStatus()
+        .then((status) => {
+          if (closed) return;
+          if (!status.capabilities.events) return onState('unsupported');
+          // A browser opens an event stream without headers: the project goes in the query.
+          const withProject = this.project ? `${query}${query ? '&' : '?'}project=${encodeURIComponent(this.project)}` : query;
+          inner = connectEventStream(this.url(`/events${withProject}`), onEvent, onState, this.options.eventSourceFactory);
+        })
+        .catch(() => {
+          if (closed) return;
+          // Not signed in yet (the page opened before the sign-in) or the runtime is restarting: try
+          // again, so live updates start by themselves. Giving up here left a page frozen until reloaded.
+          attempt += 1;
+          onState('reconnecting');
+          timer = setTimeout(start, Math.min(STREAM_RETRY_MAX_MS, 1000 * 2 ** Math.min(attempt, 5)));
+        });
+    };
+    start();
+    return { close: () => { closed = true; if (timer) clearTimeout(timer); inner?.close(); onState('closed'); } };
   }
 }
 

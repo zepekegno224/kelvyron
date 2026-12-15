@@ -11,6 +11,7 @@ import { knownProjects, resolveProject } from '../core/projects-registry.mjs';
 import { createServer } from 'node:http';
 import { attentionItems } from '../core/orchestrator/retry-policy.mjs';
 import { autopilotOf } from '../core/orchestrator/autopilot.mjs';
+import { MANDATE_SCOPE } from '../core/orchestrator/autonomy.mjs';
 import { randomBytes, timingSafeEqual, createHash, createHmac } from 'node:crypto';
 import { lstatSync, statSync, mkdirSync, chmodSync, unlinkSync, openSync, fstatSync, readSync, closeSync, realpathSync, constants as fsConstants } from 'node:fs';
 import { join, basename, sep, extname } from 'node:path';
@@ -340,10 +341,46 @@ function approvalAuditRefs(rt) {
   try { for (const e of rt.audit.read({ type: 'approval.requested' })) if (e.data?.id) auditRefs.set(e.data.id, e.id); } catch { /* audit unreadable */ }
   return auditRefs;
 }
-function approvalView(auditRefs, a) {
+// The task an approval is about: its context, else a target task:<id> (agent.execute names the task
+// only in its target).
+const approvalTaskId = (a) => a.context?.taskId ?? (/^task:(task-[A-Za-z0-9-]{1,80})$/.exec(String(a.target ?? ''))?.[1] ?? null);
+const AGENT_WRITE_TYPES = new Set(['implementation', 'code-change', 'test-fix', 'refactor', 'operation']);
+const clipText = (v, n) => (typeof v === 'string' && v ? terminalText(v).slice(0, n) : null);
+const textList = (v, n, len) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string' && x).slice(0, n).map((x) => terminalText(x).slice(0, len)) : []);
+/** Looks tasks and runs up once per response (an approval list can be long). */
+export function approvalSubjects(rt) {
+  let tasks = null; let runs = null;
+  const task = (id) => { if (!tasks) { tasks = new Map(); try { for (const t of rt.tasks.list()) tasks.set(t.id, t); } catch { /* unreadable */ } } return tasks.get(id) ?? null; };
+  const run = (id) => { if (!runs) runs = new Map(); if (!runs.has(id)) { let r = null; try { r = rt.workflows.getRun(id); } catch { /* unknown */ } runs.set(id, r); } return runs.get(id); };
+  const agents = rt.config?.providers?.agents ?? {};
+  // What the approval lets happen, read from the task or run it targets (never from the request).
+  return (a) => {
+    const taskId = approvalTaskId(a);
+    if (taskId) {
+      const t = task(taskId);
+      if (!t) return { kind: 'task', id: taskId, missing: true };
+      const readOnly = !AGENT_WRITE_TYPES.has(t.type) || t.executionPolicy?.readOnly === true;
+      const provider = t.executionPolicy?.provider ?? (t.assignedAgent ? agents.assignments?.[t.assignedAgent] : null) ?? agents.default ?? null;
+      return { kind: 'task', id: t.id, title: clipText(t.title, 200), objective: clipText(t.objective, 1500), type: t.type ?? null, status: t.status ?? null,
+        agent: t.assignedAgent ?? null, plannedProvider: typeof provider === 'string' ? provider : null, readOnly,
+        deliverable: clipText(t.deliverable, 200), files: textList(t.files, 20, 300), acceptanceCriteria: textList(t.acceptanceCriteria, 8, 400), runId: t.workflowRunId ?? null };
+    }
+    const runId = /^run:(run-[A-Za-z0-9-]{1,80})$/.exec(String(a.target ?? ''))?.[1];
+    if (runId) {
+      const r = run(runId);
+      if (!r) return { kind: 'run', id: runId, missing: true };
+      return { kind: 'run', id: r.id, workflowId: r.workflowId ?? null, objective: clipText(r.objective, 1500), status: r.status ?? null,
+        budgetUsd: typeof autopilotOf(r)?.budgetUsd === 'number' ? autopilotOf(r).budgetUsd : null, tasks: Object.keys(r.taskMap ?? {}).length,
+        mandateScope: a.action === 'run.autonomy' ? MANDATE_SCOPE : null };
+    }
+    return null;
+  };
+}
+function approvalView(auditRefs, a, subjectOf = null) {
   return {
     id: a.id, status: a.status, action: a.action, class: a.class, target: a.target, environment: a.environment, scope: a.scope,
-    requestedBy: a.requestedBy, requestedAt: a.requestedAt, expiresAt: a.expiresAt ?? null, taskId: a.context?.taskId ?? null,
+    requestedBy: a.requestedBy, requestedAt: a.requestedAt, expiresAt: a.expiresAt ?? null, taskId: approvalTaskId(a),
+    subject: subjectOf ? subjectOf(a) : null,
     context: a.reason ? `Requester reason (unverified): ${a.reason}` : null, auditRef: auditRefs.get(a.id) ?? null,
     decidedBy: a.approver?.name ?? null, integrity: a.integrity ?? 'UNKNOWN',
     // A grant derived from a person's approval or mandate (never a decision of its own), and
@@ -459,7 +496,7 @@ export const LISTS = {
     // PENDING first, then newest requested first, then id descending.
     tag: 'a', dirs: [1, -1, -1], statuses: APPROVAL_STATUSES, status: (a) => a.status,
     key: (a) => [a.status === 'PENDING' ? 0 : 1, str0(a.requestedAt), str0(a.id)],
-    load: (rt) => { const refs = approvalAuditRefs(rt); return { rows: rt.approvals.list(), view: (a) => approvalView(refs, a) }; },
+    load: (rt) => { const refs = approvalAuditRefs(rt); const subj = approvalSubjects(rt); return { rows: rt.approvals.list(), view: (a) => approvalView(refs, a, subj) }; },
   },
   '/missions': {
     // Newest created first, then id descending.
@@ -678,7 +715,7 @@ export function pageOf(spec, loaded, query, codec) {
  * most PAGING.maxAttention, with the exact total and truncated:true beyond) and every failed check.
  */
 function attention(rt) {
-  const refs = approvalAuditRefs(rt);
+  const refs = approvalAuditRefs(rt); const subjects = approvalSubjects(rt);
   const pending = rt.approvals.list().filter((a) => a.status === 'PENDING');
   const cmp = tupleCmp([-1, -1]);
   pending.sort((x, y) => cmp([str0(x.requestedAt), str0(x.id)], [str0(y.requestedAt), str0(y.id)]));
@@ -692,7 +729,7 @@ function attention(rt) {
   const spent = new Map();
   const spendFor = (runId) => { if (!runId) return null; if (!spent.has(runId)) spent.set(runId, spendOf(rt, idsOf.get(runId) ?? []).usd); return spent.get(runId); };
   return {
-    pendingApprovals: pending.slice(0, PAGING.maxAttention).map((a) => approvalView(refs, a)), pendingTotal: pending.length,
+    pendingApprovals: pending.slice(0, PAGING.maxAttention).map((a) => approvalView(refs, a, subjects)), pendingTotal: pending.length,
     work: work.slice(0, PAGING.maxAttention).map((i) => ({ ...i, runSpentUsd: spendFor(i.runId) })), workTotal: work.length,
     needsYouTotal: work.filter((i) => i.needsYou).length,
     failedChecks: failed, failedTotal: failed.length, truncated: pending.length > PAGING.maxAttention,
@@ -743,9 +780,9 @@ function taskDetail(rt, id) {
   const up = walk([id], ix.up, 50, GRAPH.maxRelated);
   const down = walk([id], ix.down, 50, GRAPH.maxRelated);
   const refs = approvalAuditRefs(rt);
-  const approvals = rt.approvals.list().filter((a) => a.context?.taskId === id)
+  const approvals = rt.approvals.list().filter((a) => approvalTaskId(a) === id)
     .sort((x, y) => tupleCmp([1, -1])([x.status === 'PENDING' ? 0 : 1, str0(x.requestedAt)], [y.status === 'PENDING' ? 0 : 1, str0(y.requestedAt)]))
-    .slice(0, GRAPH.maxRelated).map((a) => approvalView(refs, a));
+    .slice(0, GRAPH.maxRelated).map((a) => approvalView(refs, a, approvalSubjects(rt)));
   let missions = [];
   try { missions = rt.missions.list().filter((m) => m.taskId === id); } catch { /* missions unreadable */ }
   let deliverables = [];
@@ -1204,7 +1241,7 @@ export function createApiServer({ root: served = null, env = process.env, token,
   let servedReal = root; try { servedReal = realpathSync(root); } catch { /* not created yet */ }
   const web = webOptions.enabled === false ? null : createWebLayer({
     root, served, env, overrides, clock, log, logLine, safeMessage, options: webOptions,
-    approvalView: (a, rt) => redact(approvalView(approvalAuditRefs(rt ?? viewRuntime()), a), { env }),
+    approvalView: (a, rt) => { const r = rt ?? viewRuntime(); return redact(approvalView(approvalAuditRefs(r), a, approvalSubjects(r)), { env }); },
     missionView: (m) => redact(missionView(m), { env }),
   });
   const ui = uiDir ? createStaticUi(uiDir) : null;

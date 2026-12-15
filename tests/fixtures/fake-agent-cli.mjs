@@ -42,6 +42,8 @@ async function work() {
   if (mode === 'slow') await sleep(30000);
   if (analysis) {
     if (mode === 'analysis-writes') writeFileSync('analyst-was-here.txt', 'x\n');
+    // analysis-pause: the host writes meanwhile (a parallel task saving its deliverable).
+    if (mode === 'analysis-pause') await sleep(Number(process.env.FAKE_PAUSE_MS) || 2500);
     if (mode === 'analysis-invalid') return { summary: 'Looked at it', criteria: [], filesChanged: [] };
     return { summary: `Analysis of: ${objective}`, content: `## Scope\n${objective}\n\n## Constraints\nNone found in the workspace.\n\n## Open questions\n- Who decides the budget?`,
       findings: [{ statement: 'The budget is not stated', level: 'UNKNOWN' }, { statement: 'Assume one delivery team', level: 'ASSUMPTION', limitations: 'not confirmed' }],

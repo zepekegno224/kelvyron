@@ -19,10 +19,13 @@ export function renderMarkdown(d) {
     for (const f of c.findings) lines.push(`| ${String(f.statement).replace(/\|/g, '/')} | ${LEVEL_LABEL[f.level] ?? f.level} | ${f.sourceId ? `${f.source ?? ''} ${f.reference ?? ''} (${f.retrievedAt ?? 'n/a'})` : 'none'} | ${f.confidence ?? 'n/a'} | ${f.limitations ?? ''} |`);
     lines.push('');
   }
-  if (c.assumptions?.length) lines.push('## Assumptions', '', ...c.assumptions.map((a) => `- ${a}`), '');
-  if (c.recommendations?.length) lines.push('## Recommendations', '', ...c.recommendations.map((a) => `- ${a}`), '');
-  if (c.openQuestions?.length) lines.push('## Open questions', '', ...c.openQuestions.map((a) => `- ${a}`), '');
-  if (c.researchPlan?.length) lines.push('## Research plan (research not yet performed)', '', ...c.researchPlan.map((a) => `- ${a}`), '');
+  // A list the author already wrote as a section of the content is not added a second time (the
+  // JSON keeps every field). The findings table is always added: it is the evidence record.
+  const has = (re) => typeof c.content === 'string' && new RegExp(`^#{1,6}[^\\n]*\\b${re}\\b`, 'im').test(c.content);
+  if (c.assumptions?.length && !has('assumptions')) lines.push('## Assumptions', '', ...c.assumptions.map((a) => `- ${a}`), '');
+  if (c.recommendations?.length && !has('recommendations')) lines.push('## Recommendations', '', ...c.recommendations.map((a) => `- ${a}`), '');
+  if (c.openQuestions?.length && !has('open questions')) lines.push('## Open questions', '', ...c.openQuestions.map((a) => `- ${a}`), '');
+  if (c.researchPlan?.length && !has('research plan')) lines.push('## Research plan (research not yet performed)', '', ...c.researchPlan.map((a) => `- ${a}`), '');
   lines.push('_Generated content. Statements are not established company facts until verified by a human._', '');
   return lines.join('\n');
 }
