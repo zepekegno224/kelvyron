@@ -5,6 +5,8 @@ import { CalendarClock, ChevronRight, Link2, ListChecks, MessageSquare, ShieldAl
 import type { Approval, Task, TaskStatus, WorkflowRun } from '../../types/domain';
 import { relativeTime, dateTime, dueInfo } from '../../utils/format';
 import { COLLAPSED_BY_DEFAULT, GROUP_ORDER, STATUS_META, ticketKey } from './ticket';
+import { N_, tr } from '../../i18n';
+import { runtimeText } from '../../i18n/runtime';
 
 export function StatusIcon({ status, className = 'size-4' }: { status: TaskStatus; className?: string }) {
   const m = STATUS_META[status];
@@ -56,26 +58,31 @@ export function TaskBadges({ task }: { task: Pick<Task, 'dueAt' | 'status' | 'co
   return (
     <>
       {due && <span data-testid="due" title={due.title} className={`inline-flex items-center gap-1 ${due.overdue ? 'font-medium text-danger' : ''}`}><CalendarClock aria-hidden className="size-3" />{due.label}</span>}
-      {(task.commentCount ?? 0) > 0 && <span className="inline-flex items-center gap-1" title="Comments and decisions"><MessageSquare aria-hidden className="size-3" />{task.commentCount}<span className="sr-only"> comments</span></span>}
-      {c && c.total > 0 && (c.met > 0 || c.notMet > 0) && <span className="inline-flex items-center gap-1" title="Acceptance criteria met"><ListChecks aria-hidden className="size-3" />{c.met}/{c.total}<span className="sr-only"> criteria met</span></span>}
+      {(task.commentCount ?? 0) > 0 && <span className="inline-flex items-center gap-1" title={tr('Comments and decisions')}><MessageSquare aria-hidden className="size-3" />{task.commentCount}<span className="sr-only"> {tr('comments')}</span></span>}
+      {c && c.total > 0 && (c.met > 0 || c.notMet > 0) && <span className="inline-flex items-center gap-1" title={tr('Acceptance criteria met')}><ListChecks aria-hidden className="size-3" />{c.met}/{c.total}<span className="sr-only"> {tr('criteria met')}</span></span>}
     </>
   );
 }
 
+/** The tier label is English (a filter value too): show it with tr(label), or tierPhrase(label). */
 export function priorityTier(p: number): { label: string; bars: number; tone: string } {
-  if (p >= 80) return { label: 'High', bars: 3, tone: 'bg-danger' };
-  if (p >= 50) return { label: 'Medium', bars: 2, tone: 'bg-warning' };
-  return { label: 'Low', bars: 1, tone: 'bg-faint' };
+  if (p >= 80) return { label: N_('High'), bars: 3, tone: 'bg-danger' };
+  if (p >= 50) return { label: N_('Medium'), bars: 2, tone: 'bg-warning' };
+  return { label: N_('Low'), bars: 1, tone: 'bg-faint' };
 }
+
+const TIER_PHRASE: Record<string, string> = { High: N_('High priority'), Medium: N_('Medium priority'), Low: N_('Low priority') };
+/** "High priority" for the tier label "High", in the interface language. */
+export const tierPhrase = (label: string): string => tr(TIER_PHRASE[label] ?? label);
 
 function Priority({ value }: { value: number }) {
   const t = priorityTier(value);
   return (
-    <span className="inline-flex items-center gap-1.5 tabular-nums" title={`${t.label} priority (${value}); higher runs first`}>
+    <span className="inline-flex items-center gap-1.5 tabular-nums" title={tr('{priority} ({n}); higher runs first', { priority: tierPhrase(t.label), n: value })}>
       <span aria-hidden className="inline-flex h-3 items-end gap-px">
         {[1, 2, 3].map((b) => <span key={b} className={`w-[3px] rounded-[1px] ${b <= t.bars ? t.tone : 'bg-surface-3'}`} style={{ height: `${b * 4}px` }} />)}
       </span>
-      P{value}<span className="sr-only"> {t.label} priority</span>
+      P{value}<span className="sr-only"> {tierPhrase(t.label)}</span>
     </span>
   );
 }
@@ -92,7 +99,7 @@ function TicketRow({ task, run, stageTitle, approvals, selected, tabbable, onFoc
   return (
     <li>
       <button type="button" data-ticket-row={task.id} tabIndex={tabbable ? 0 : -1} onFocus={onFocus} onClick={onOpen} aria-current={selected ? 'true' : undefined}
-        aria-label={`${ticketKey(task.id)} ${task.title}, ${STATUS_META[task.status].label}`}
+        aria-label={`${ticketKey(task.id)} ${task.title}, ${tr(STATUS_META[task.status].label)}`}
         className={`group grid w-full grid-cols-[1rem_minmax(0,1fr)_auto] items-center gap-x-3 px-4 py-2 text-left transition-colors hover:bg-surface-2 focus-visible:bg-surface-2 focus-visible:outline-offset-[-2px] md:grid-cols-[1rem_6.5rem_minmax(0,1fr)_auto] ${selected ? 'bg-primary/[0.06]' : ''}`}>
         <StatusIcon status={task.status} />
         <span className="hidden truncate font-mono text-[11.5px] text-faint md:block" title={task.id}>{ticketKey(task.id)}</span>
@@ -101,22 +108,22 @@ function TicketRow({ task, run, stageTitle, approvals, selected, tabbable, onFoc
           {task.objective && task.objective !== task.title && <span data-testid="row-description" className="block truncate text-[12.5px] leading-5 text-muted" title={task.objective}>{task.objective}</span>}
           <span className="relative mt-0.5 flex h-[18px] items-center gap-x-2.5 overflow-hidden whitespace-nowrap text-xs leading-[18px] text-muted [mask-image:linear-gradient(to_right,black_calc(100%-1.25rem),transparent)]">
             <span className="font-mono text-[11px] text-faint md:hidden">{ticketKey(task.id)}</span>
-            {task.status === 'BLOCKED' && task.blockedReason && <span className="max-w-[16rem] shrink-0 truncate text-warning" title={task.blockedReason}>Blocked: {task.blockedReason}</span>}
-            {pendingApproval && <span className="inline-flex shrink-0 items-center gap-1 text-warning"><ShieldAlert aria-hidden className="size-3" />Approval pending</span>}
+            {task.status === 'BLOCKED' && task.blockedReason && <span className="max-w-[16rem] shrink-0 truncate text-warning" title={runtimeText(task.blockedReason)}>{tr('Blocked: {reason}', { reason: runtimeText(task.blockedReason) })}</span>}
+            {pendingApproval && <span className="inline-flex shrink-0 items-center gap-1 text-warning"><ShieldAlert aria-hidden className="size-3" />{tr('Approval pending')}</span>}
             {due?.overdue && <span data-testid="due" title={due.title} className="inline-flex shrink-0 items-center gap-1 font-medium text-danger"><CalendarClock aria-hidden className="size-3" />{due.label}</span>}
-            {blocks > 0 && <span className="shrink-0 rounded bg-surface-3 px-1">Blocks {blocks}</span>}
+            {blocks > 0 && <span className="shrink-0 rounded bg-surface-3 px-1">{tr('Blocks {n}', { n: blocks })}</span>}
             <span className="shrink-0 rounded border border-border px-1.5 leading-4">{task.type}</span>
             {where && <span className="min-w-[4rem] max-w-[20rem] shrink truncate" title={where}>{where}</span>}
-            {task.dependencies.length > 0 && <span className="inline-flex shrink-0 items-center gap-1" title="Dependencies"><Link2 aria-hidden className="size-3" />{task.dependencies.length}<span className="sr-only"> dependencies</span></span>}
+            {task.dependencies.length > 0 && <span className="inline-flex shrink-0 items-center gap-1" title={tr('Dependencies')}><Link2 aria-hidden className="size-3" />{task.dependencies.length}<span className="sr-only"> {tr('dependencies')}</span></span>}
             {due && !due.overdue && <span data-testid="due" title={due.title} className="inline-flex shrink-0 items-center gap-1"><CalendarClock aria-hidden className="size-3" />{due.label}</span>}
-            {(task.commentCount ?? 0) > 0 && <span className="inline-flex shrink-0 items-center gap-1" title="Comments and decisions"><MessageSquare aria-hidden className="size-3" />{task.commentCount}<span className="sr-only"> comments</span></span>}
-            {c && c.total > 0 && (c.met > 0 || c.notMet > 0) && <span className="inline-flex shrink-0 items-center gap-1" title="Acceptance criteria met"><ListChecks aria-hidden className="size-3" />{c.met}/{c.total}<span className="sr-only"> criteria met</span></span>}
+            {(task.commentCount ?? 0) > 0 && <span className="inline-flex shrink-0 items-center gap-1" title={tr('Comments and decisions')}><MessageSquare aria-hidden className="size-3" />{task.commentCount}<span className="sr-only"> {tr('comments')}</span></span>}
+            {c && c.total > 0 && (c.met > 0 || c.notMet > 0) && <span className="inline-flex shrink-0 items-center gap-1" title={tr('Acceptance criteria met')}><ListChecks aria-hidden className="size-3" />{c.met}/{c.total}<span className="sr-only"> {tr('criteria met')}</span></span>}
           </span>
         </span>
         <span className="flex items-center gap-3 text-xs text-muted">
           <span className="w-12"><Priority value={task.priority} /></span>
-          <span className="hidden min-w-0 items-center gap-1.5 sm:inline-flex lg:w-36" title={task.assignedAgent ?? 'Unassigned'}>
-            {task.assignedAgent ? <><Initials name={task.assignedAgent} /><span className="hidden truncate lg:inline">{task.assignedAgent}</span></> : <><UserX aria-hidden className="size-4 shrink-0 text-faint" /><span className="hidden italic text-faint lg:inline">Unassigned</span></>}
+          <span className="hidden min-w-0 items-center gap-1.5 sm:inline-flex lg:w-36" title={task.assignedAgent ?? tr('Unassigned')}>
+            {task.assignedAgent ? <><Initials name={task.assignedAgent} /><span className="hidden truncate lg:inline">{task.assignedAgent}</span></> : <><UserX aria-hidden className="size-4 shrink-0 text-faint" /><span className="hidden italic text-faint lg:inline">{tr('Unassigned')}</span></>}
           </span>
           <time dateTime={task.updatedAt} title={dateTime(task.updatedAt)} className="hidden w-16 whitespace-nowrap text-right tabular-nums text-faint md:block">{relativeTime(task.updatedAt)}</time>
         </span>
@@ -145,8 +152,8 @@ export function TicketList({ tasks, runs, approvals, selected, onOpen, collapseF
   const tabbable = [focused, selected].find((id) => id && visible.includes(id)) ?? visible[0] ?? null;
 
   return (
-    <div onKeyDown={onListKey} aria-label="Tasks" aria-describedby="ticket-list-help" role="region">
-      <p id="ticket-list-help" className="sr-only">Arrow keys move between tickets, Home and End jump to the first and last, Enter opens a ticket.</p>
+    <div onKeyDown={onListKey} aria-label={tr('Tasks')} aria-describedby="ticket-list-help" role="region">
+      <p id="ticket-list-help" className="sr-only">{tr('Arrow keys move between tickets, Home and End jump to the first and last, Enter opens a ticket.')}</p>
       {groups.map(([status, list]) => {
         const open = !collapsed.has(status);
         const id = `ticket-group-${status}`;
@@ -157,12 +164,12 @@ export function TicketList({ tasks, runs, approvals, selected, onOpen, collapseF
                 className="flex h-9 w-full items-center gap-2 px-4 text-left text-[12.5px] font-semibold text-text hover:bg-surface-3">
                 <ChevronRight aria-hidden className={`size-3.5 text-faint transition-transform ${open ? 'rotate-90' : ''}`} />
                 <StatusIcon status={status} className="size-3.5" />
-                {STATUS_META[status].label}
+                {tr(STATUS_META[status].label)}
                 <span className="font-normal tabular-nums text-faint">{list.length}</span>
               </button>
             </h3>
             {open && (
-              <ul id={id} aria-label={`${STATUS_META[status].label} tasks`} className="divide-y divide-border">
+              <ul id={id} aria-label={tr('{status} tasks', { status: tr(STATUS_META[status].label) })} className="divide-y divide-border">
                 {list.map((t) => {
                   const run = t.workflowRunId ? runById.get(t.workflowRunId) ?? null : null;
                   return <TicketRow key={t.id} task={t} run={run} stageTitle={run?.stages.find((s) => s.taskIds.includes(t.id))?.title ?? null}

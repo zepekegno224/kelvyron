@@ -8,13 +8,18 @@ import { visibleText } from '../../utils/visible';
 import { RouteErrorBoundary } from '../shared/ErrorBoundary';
 import { BrandLogo } from './BrandLogo';
 import { SessionGate } from '../../app/SessionGate';
+import { LanguageSelect } from './LanguageSelect';
+import { N_, tr } from '../../i18n';
 
 const NEXT_THEME: Record<ThemePreference, ThemePreference> = { system: 'light', light: 'dark', dark: 'system' };
 const THEME_ICON = { system: Monitor, light: Sun, dark: Moon };
+const THEME_NAME: Record<ThemePreference, string> = { system: N_('system'), light: N_('light'), dark: N_('dark') };
+const TITLES: Record<string, string> = { '/login': N_('Sign in'), '/server/audit': N_('Server log'), '/usage': N_('Usage, all projects') };
 
 /**
  * The pages outside any project (workspaces, app/workspace.ts): the list of projects and the
  * sign-in page. No sidebar: every other page belongs to a project and lives under its address.
+ * The header carries the language choice, so it can be changed before signing in.
  */
 export function RootShell() {
   const { pathname } = useLocation();
@@ -22,35 +27,36 @@ export function RootShell() {
   const theme = useTheme();
   const ThemeIcon = THEME_ICON[theme.preference];
   const human = session.status === 'success' && session.data.authenticated && session.data.kind === 'human' ? session.data : null;
-  const title = { '/login': 'Sign in', '/server/audit': 'Server log', '/usage': 'Usage, all projects' }[pathname] ?? 'Projects';
+  const title = tr(Object.hasOwn(TITLES, pathname) ? TITLES[pathname] : N_('Projects'));
 
   return (
     <div className="flex h-full flex-col overflow-y-auto">
-      <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-2 focus:top-2 focus:z-[70] focus:rounded-md focus:bg-primary-strong focus:px-3 focus:py-1.5 focus:text-on-primary">Skip to content</a>
+      <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-2 focus:top-2 focus:z-[70] focus:rounded-md focus:bg-primary-strong focus:px-3 focus:py-1.5 focus:text-on-primary">{tr('Skip to content')}</a>
       <header className="sticky top-0 z-30 flex h-12 shrink-0 items-center gap-3 border-b border-border bg-bg/85 px-4 backdrop-blur-md lg:px-8">
-        <Link to="/" aria-label="All projects" className="flex items-center"><BrandLogo className="-ml-1.5 block h-9 w-36" /></Link>
+        <Link to="/" aria-label={tr('All projects')} className="flex items-center"><BrandLogo className="-ml-1.5 block h-9 w-36" /></Link>
         <span className="flex-1" />
         {human && (
           <Link to="/usage" data-testid="all-usage" className="flex items-center gap-1.5 rounded-md px-2 py-1 text-[13px] text-muted hover:bg-surface-2 hover:text-text">
-            <Coins aria-hidden className="size-4" />Usage
+            <Coins aria-hidden className="size-4" />{tr('Usage')}
           </Link>
         )}
         {human && (
           <Link to="/server/audit" data-testid="server-log" className="flex items-center gap-1.5 rounded-md px-2 py-1 text-[13px] text-muted hover:bg-surface-2 hover:text-text">
-            <ScrollText aria-hidden className="size-4" />Server log
+            <ScrollText aria-hidden className="size-4" />{tr('Server log')}
           </Link>
         )}
-        <button type="button" onClick={() => theme.setPreference(NEXT_THEME[theme.preference])} aria-label={`Theme: ${theme.preference}. Change theme`}
+        <LanguageSelect />
+        <button type="button" onClick={() => theme.setPreference(NEXT_THEME[theme.preference])} aria-label={tr('Theme: {theme}. Change theme', { theme: tr(THEME_NAME[theme.preference]) })}
           className="grid size-8 place-items-center rounded-md text-muted transition-colors hover:bg-surface-2 hover:text-text">
           <ThemeIcon aria-hidden className="size-4" />
         </button>
         {human ? (
           <Link to="/login" className="flex items-center gap-1.5 rounded-md px-2 py-1 text-[13px] text-muted hover:bg-surface-2 hover:text-text">
-            <UserCircle2 aria-hidden className="size-4" />{visibleText(human.principal ?? 'Signed in')}
+            <UserCircle2 aria-hidden className="size-4" />{human.principal != null ? visibleText(human.principal) : tr('Signed in')}
           </Link>
         ) : pathname !== '/login' && (
           <Link to="/login" className="flex items-center gap-1.5 rounded-md px-2 py-1 text-[13px] font-medium text-primary hover:bg-surface-2">
-            <LogIn aria-hidden className="size-4" />Sign in
+            <LogIn aria-hidden className="size-4" />{tr('Sign in')}
           </Link>
         )}
       </header>

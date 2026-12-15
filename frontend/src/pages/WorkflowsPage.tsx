@@ -15,6 +15,8 @@ import { EmptyState } from '../components/shared/states';
 import { PageIntro } from '../components/shared/PageHeader';
 import { validTraceId } from '../components/control/trace';
 import { humanize, matches, relativeTime } from '../utils/format';
+import { tr, trn } from '../i18n';
+import { runtimeText } from '../i18n/runtime';
 
 const STATUSES: WorkflowRunStatus[] = ['PENDING', 'RUNNING', 'BLOCKED', 'COMPLETED', 'FAILED', 'CANCELLED'];
 /** Status sort: what needs a look first, finished runs last. */
@@ -25,13 +27,13 @@ const WIDE_ONLY = 'hidden 2xl:table-cell';
 /** Where a run stands, in one line: its blocker first, else the current stage and its step. */
 export function runStanding(r: WorkflowRun): { text: string; tone: 'warning' | 'danger' | 'muted' | 'text' } {
   const i = r.stages.findIndex((s) => s.key === r.currentStage);
-  const at = i >= 0 ? `${r.stages[i].title}, step ${i + 1} of ${r.stages.length}` : null;
-  if (r.blockers.length) return { text: r.blockers[0], tone: r.status === 'FAILED' ? 'danger' : 'warning' };
-  if (r.status === 'COMPLETED') return { text: `Finished, ${r.stages.length} stage${r.stages.length === 1 ? '' : 's'}`, tone: 'muted' };
-  if (r.status === 'FAILED') return { text: at ? `Failed at ${at}` : 'Failed', tone: 'danger' };
-  if (r.status === 'CANCELLED') return { text: at ? `Cancelled at ${at}` : 'Cancelled', tone: 'muted' };
-  if (r.status === 'PENDING') return { text: at ? `Not started, ${r.stages.length} stages` : 'Not started', tone: 'muted' };
-  return { text: at ?? 'No current stage', tone: at ? 'text' : 'muted' };
+  const at = i >= 0 ? tr('{stage}, step {n} of {total}', { stage: r.stages[i].title, n: i + 1, total: r.stages.length }) : null;
+  if (r.blockers.length) return { text: runtimeText(r.blockers[0]), tone: r.status === 'FAILED' ? 'danger' : 'warning' };
+  if (r.status === 'COMPLETED') return { text: trn(r.stages.length, 'Finished, {n} stage', 'Finished, {n} stages'), tone: 'muted' };
+  if (r.status === 'FAILED') return { text: at ? tr('Failed at {at}', { at }) : tr('Failed'), tone: 'danger' };
+  if (r.status === 'CANCELLED') return { text: at ? tr('Cancelled at {at}', { at }) : tr('Cancelled'), tone: 'muted' };
+  if (r.status === 'PENDING') return { text: at ? tr('Not started, {n} stages', { n: r.stages.length }) : tr('Not started'), tone: 'muted' };
+  return { text: at ?? tr('No current stage'), tone: at ? 'text' : 'muted' };
 }
 const TONE = { warning: 'text-warning', danger: 'text-danger', muted: 'text-muted', text: 'text-text' } as const;
 
@@ -41,7 +43,7 @@ export function AutopilotMark({ run }: { run: WorkflowRun }) {
   const running = Boolean(run.chain?.active);
   const ap = run.autopilot;
   if (!running && !ap) return null;
-  const label = running ? 'Autopilot running' : ap?.enabled ? 'Autopilot on' : 'Autopilot paused';
+  const label = running ? tr('Autopilot running') : ap?.enabled ? tr('Autopilot on') : tr('Autopilot paused');
   const Icon = running ? Loader2 : ap?.enabled ? PlayCircle : Pause;
   return (
     <span data-testid="autopilot-mark" title={ap?.pausedReason && !ap.enabled ? `${label}: ${ap.pausedReason}` : label}
@@ -52,9 +54,10 @@ export function AutopilotMark({ run }: { run: WorkflowRun }) {
   );
 }
 
-const columns: Column<WorkflowRun>[] = [
+/** Table columns, built while rendering so that the headers are in the interface language. */
+const runColumns = (): Column<WorkflowRun>[] => [
   {
-    key: 'name', header: 'Workflow run', sortValue: (r) => r.name,
+    key: 'name', header: tr('Workflow run'), sortValue: (r) => r.name,
     render: (r) => (
       <div className="min-w-0 max-w-[13rem] xl:max-w-[20rem]">
         <p className="truncate font-medium" title={r.name}>{r.name}</p>
@@ -62,18 +65,18 @@ const columns: Column<WorkflowRun>[] = [
       </div>
     ),
   },
-  { key: 'status', header: 'Status', sortValue: (r) => STATUS_ORDER[r.status], render: (r) => <span className="inline-flex items-center gap-1.5"><StatusBadge status={r.status} /><AutopilotMark run={r} /></span>, className: 'w-px whitespace-nowrap' },
-  { key: 'progress', header: 'Progress', sortValue: (r) => r.progress, render: (r) => <div className="w-24 xl:w-28"><ProgressBar value={r.progress} label={`${r.name} progress`} /></div>, hideOnMobile: true, className: 'w-px' },
+  { key: 'status', header: tr('Status'), sortValue: (r) => STATUS_ORDER[r.status], render: (r) => <span className="inline-flex items-center gap-1.5"><StatusBadge status={r.status} /><AutopilotMark run={r} /></span>, className: 'w-px whitespace-nowrap' },
+  { key: 'progress', header: tr('Progress'), sortValue: (r) => r.progress, render: (r) => <div className="w-24 xl:w-28"><ProgressBar value={r.progress} label={tr('{name} progress', { name: r.name })} /></div>, hideOnMobile: true, className: 'w-px' },
   {
-    key: 'stage', header: 'Where it stands', sortValue: (r) => r.currentStage ?? '', className: 'w-full',
+    key: 'stage', header: tr('Where it stands'), sortValue: (r) => r.currentStage ?? '', className: 'w-full',
     // The text sits in an absolute layer: it never widens the table, it takes the room left and truncates.
     render: (r) => { const s = runStanding(r); return <span className="relative block h-5 min-w-[10rem]"><span className={`absolute inset-0 truncate ${TONE[s.tone]}`} title={s.text}>{s.text}</span></span>; },
   },
   {
-    key: 'agents', header: 'Agents', className: WIDE_ONLY,
-    render: (r) => { const a = [...new Set(r.stages.flatMap((s) => s.agents))]; return <span className="block max-w-[14rem] truncate text-xs text-muted" title={a.join(', ')}>{a.join(', ') || 'none'}</span>; },
+    key: 'agents', header: tr('Agents'), className: WIDE_ONLY,
+    render: (r) => { const a = [...new Set(r.stages.flatMap((s) => s.agents))]; return <span className="block max-w-[14rem] truncate text-xs text-muted" title={a.join(', ')}>{a.join(', ') || tr('none')}</span>; },
   },
-  { key: 'updated', header: 'Updated', sortValue: (r) => r.updatedAt, render: (r) => <span className="whitespace-nowrap text-muted">{relativeTime(r.updatedAt)}</span>, hideOnMobile: true, align: 'right', className: 'w-px whitespace-nowrap' },
+  { key: 'updated', header: tr('Updated'), sortValue: (r) => r.updatedAt, render: (r) => <span className="whitespace-nowrap text-muted">{relativeTime(r.updatedAt)}</span>, hideOnMobile: true, align: 'right', className: 'w-px whitespace-nowrap' },
 ];
 
 /**
@@ -97,6 +100,7 @@ function RunList() {
   // Newest started first, paged; search and status filter run on the loaded runs and say so.
   const runs = usePaged(pagedSelectors.workflows);
   const navigate = useNavigate();
+  const columns = useMemo(runColumns, []);
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState<WorkflowRunStatus | 'ALL'>('ALL');
   const filtered = useMemo(() => runs.items.filter((r) =>
@@ -112,30 +116,30 @@ function RunList() {
     return c;
   }, [runs.items, runs.statusCounts]);
   const summary = [
-    counts.RUNNING && `${counts.RUNNING} running`, counts.BLOCKED && `${counts.BLOCKED} blocked`, counts.FAILED && `${counts.FAILED} failed`,
-    counts.PENDING && `${counts.PENDING} not started`, counts.COMPLETED && `${counts.COMPLETED} finished`, counts.CANCELLED && `${counts.CANCELLED} cancelled`,
+    counts.RUNNING && tr('{n} running', { n: counts.RUNNING }), counts.BLOCKED && tr('{n} blocked', { n: counts.BLOCKED }), counts.FAILED && tr('{n} failed', { n: counts.FAILED }),
+    counts.PENDING && tr('{n} not started', { n: counts.PENDING }), counts.COMPLETED && tr('{n} finished', { n: counts.COMPLETED }), counts.CANCELLED && tr('{n} cancelled', { n: counts.CANCELLED }),
   ].filter(Boolean).join(', ');
 
   return (
     <>
-      <PageIntro>Workflow runs across projects. Runs are started and cancelled through the runtime (<Mono>kelvyron workflow</Mono>). Open a run to see everything about it: process map, stages, agents, validation, events, template and tasks. Each run page links to the Control center for live supervision.</PageIntro>
+      <PageIntro>{tr('Workflow runs across projects. Runs are started and cancelled through the runtime (')}<Mono>kelvyron workflow</Mono>{tr('). Open a run to see everything about it: process map, stages, agents, validation, events, template and tasks. Each run page links to the Control center for live supervision.')}</PageIntro>
       <Card bodyClassName="">
         <Toolbar>
-          <SearchInput value={query} onChange={setQuery} label="Search workflow runs" />
-          <SelectFilter label="Status" value={status} onChange={setStatus} options={STATUSES.map((s) => ({ value: s, label: humanize(s) }))} />
+          <SearchInput value={query} onChange={setQuery} label={tr('Search workflow runs')} />
+          <SelectFilter label={tr('Status')} value={status} onChange={setStatus} options={STATUSES.map((s) => ({ value: s, label: humanize(s) }))} />
         </Toolbar>
         {runs.status === 'success' && runs.items.length > 0 && (
           <p data-testid="runs-summary" className="border-b border-border px-4 py-2 text-xs text-muted">
-            {exact ? '' : `Among the ${runs.items.length} loaded runs: `}<span className="text-text">{summary}</span>.
+            {exact ? '' : `${tr('Among the {n} loaded runs:', { n: runs.items.length })} `}<span className="text-text">{summary}</span>.
           </p>
         )}
-        <SearchScope paged={runs} noun="workflow runs" active={filtering} />
-        <Resource state={runs} label="Loading workflow runs">
-          {(list) => list.length === 0 ? <EmptyState title="No workflow runs">Start a workflow with the CLI to see its process here.</EmptyState>
-            : filtered.length === 0 ? <EmptyState title="No loaded workflow run matches these filters" />
-            : <DataTable caption="Workflow runs" rows={filtered} columns={columns} rowKey={(r) => r.id} onRowClick={open} initialSort={{ key: 'updated', dir: 'desc' }} />}
+        <SearchScope paged={runs} noun={tr('workflow runs')} active={filtering} />
+        <Resource state={runs} label={tr('Loading workflow runs')}>
+          {(list) => list.length === 0 ? <EmptyState title={tr('No workflow runs')}>{tr('Start a workflow with the CLI to see its process here.')}</EmptyState>
+            : filtered.length === 0 ? <EmptyState title={tr('No loaded workflow run matches these filters')} />
+            : <DataTable caption={tr('Workflow runs')} rows={filtered} columns={columns} rowKey={(r) => r.id} onRowClick={open} initialSort={{ key: 'updated', dir: 'desc' }} />}
         </Resource>
-        <PageFooter paged={runs} noun="workflow runs" shown={filtering ? filtered.length : undefined} />
+        <PageFooter paged={runs} noun={tr('workflow runs')} shown={filtering ? filtered.length : undefined} />
       </Card>
     </>
   );

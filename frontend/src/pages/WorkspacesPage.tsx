@@ -16,6 +16,7 @@ import { EmptyState, ErrorState, Loading } from '../components/shared/states';
 import { relativeTime } from '../utils/format';
 import { visibleText } from '../utils/visible';
 import type { Project } from '../types/domain';
+import { tr, trc } from '../i18n';
 
 const BADGE = 'shrink-0 rounded border px-1 text-[10.5px] font-normal';
 
@@ -34,24 +35,24 @@ export function WorkspacesPage() {
   const last = rememberedProject();
   return (
     <>
-      <PageIntro>Every project on this runtime. Open one to see its objectives, tasks, runs and approvals: each project has its own address, so two tabs can show two projects. Add a project with <Mono>kelvyron init</Mono> in its folder; hide one with <Mono>kelvyron projects forget</Mono> (nothing is deleted).</PageIntro>
+      <PageIntro>{tr('Every project on this runtime. Open one to see its objectives, tasks, runs and approvals: each project has its own address, so two tabs can show two projects. Add a project with')} <Mono>kelvyron init</Mono> {tr('in its folder; hide one with')} <Mono>kelvyron projects forget</Mono> {tr('(nothing is deleted).')}</PageIntro>
       {params.get('lost') === '1' && (
-        <p role="status" className="mb-4 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-[13px] text-text">The project you were looking at is no longer known to this runtime. Choose another one.</p>
+        <p role="status" className="mb-4 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-[13px] text-text">{tr('The project you were looking at is no longer known to this runtime. Choose another one.')}</p>
       )}
-      <Resource state={projects} label="Loading projects">
+      <Resource state={projects} label={tr('Loading projects')}>
         {(list) => list.length === 0 ? (
-          <EmptyState title="No project yet">Run <Mono>kelvyron init</Mono> in a project folder: it appears here.</EmptyState>
+          <EmptyState title={tr('No project yet')}>{trc('verb', 'Run')} <Mono>kelvyron init</Mono> {tr('in a project folder: it appears here.')}</EmptyState>
         ) : (
-          <ul aria-label="Projects" className="grid gap-3 md:grid-cols-2">
+          <ul aria-label={tr('Projects')} className="grid gap-3 md:grid-cols-2">
             {[...list].sort(order).map((p) => (
               <li key={p.id}>
-                <a href={workspacePath(p.id)} data-testid="workspace" aria-label={`Open ${visibleText(p.name)}`}
+                <a href={workspacePath(p.id)} data-testid="workspace" aria-label={tr('Open {name}', { name: visibleText(p.name) })}
                   className="group flex h-full flex-col gap-2 rounded-lg border border-border bg-surface p-4 transition-colors hover:border-border-strong hover:bg-surface-2">
                   <span className="flex items-center gap-2">
                     <FolderGit2 aria-hidden className="size-4 shrink-0 text-muted" />
                     <span className="truncate text-[15px] font-semibold text-text">{visibleText(p.name)}</span>
-                    {p.id === last && <span className={`${BADGE} border-primary/40 text-primary`}>last opened</span>}
-                    {p.served && <span className={`${BADGE} border-border text-faint`}>served here</span>}
+                    {p.id === last && <span className={`${BADGE} border-primary/40 text-primary`}>{tr('last opened')}</span>}
+                    {p.served && <span className={`${BADGE} border-border text-faint`}>{tr('served here')}</span>}
                     <ArrowRight aria-hidden className="ml-auto size-4 shrink-0 text-faint transition-colors group-hover:text-text" />
                   </span>
                   <span className="truncate font-mono text-[11.5px] text-faint">{visibleText(p.root)}</span>
@@ -59,9 +60,9 @@ export function WorkspacesPage() {
                   <span className="mt-auto flex flex-wrap items-center gap-2 pt-1 text-xs text-muted">
                     <StatusBadge status={p.status} />
                     {p.waiting === null ? null : p.waiting > 0
-                      ? <span data-testid="waiting" className="rounded bg-warning/15 px-1.5 py-0.5 font-medium text-warning">{p.waiting} waiting for you</span>
-                      : <span data-testid="waiting">Nothing waits for you</span>}
-                    <span className="ml-auto">{p.lastActivityAt ? `active ${relativeTime(p.lastActivityAt)}` : 'no activity yet'}</span>
+                      ? <span data-testid="waiting" className="rounded bg-warning/15 px-1.5 py-0.5 font-medium text-warning">{tr('{n} waiting for you', { n: p.waiting })}</span>
+                      : <span data-testid="waiting">{tr('Nothing waits for you')}</span>}
+                    <span className="ml-auto">{p.lastActivityAt ? tr('active {time}', { time: relativeTime(p.lastActivityAt) }) : tr('no activity yet')}</span>
                   </span>
                 </a>
               </li>
@@ -92,5 +93,5 @@ export function OpenWorkspace() {
     return <ErrorState error={projects.error} onRetry={projects.reload} />;
   }
   if (projects.status === 'success' && !target) return <Navigate to="/" replace />;
-  return <Loading label="Opening the project" />;
+  return <Loading label={tr('Opening the project')} />;
 }

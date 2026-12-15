@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 import { useCallback, useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { N_ } from '../../i18n';
 
 /**
  * Shared selection of the Control center, carried in the URL so every facet reads the same
@@ -17,14 +18,15 @@ export const validTraceId = (v: string | null | undefined): v is string => !!v &
 
 /** The four facets of the Control center, in the order work flows through them. */
 export type FacetKey = 'process' | 'dependencies' | 'execution' | 'deliverables';
+/** label, step and question are English (N_): show them with tr(). */
 export interface Facet { key: FacetKey; label: string; step: string; question: string }
 
 export const CONTROL_PATH = '/control';
 export const FACETS: Facet[] = [
-  { key: 'process', label: 'Process', step: 'Plan', question: 'How the workflow is built, stage by stage' },
-  { key: 'dependencies', label: 'Dependencies', step: 'Organize', question: 'What depends on what, what blocks, what runs in parallel' },
-  { key: 'execution', label: 'Execution', step: 'Execute', question: 'What agents are doing: missions, events, logs' },
-  { key: 'deliverables', label: 'Deliverables', step: 'Deliver', question: 'What was produced, its versions and its origin' },
+  { key: 'process', label: N_('Process'), step: N_('Plan'), question: N_('How the workflow is built, stage by stage') },
+  { key: 'dependencies', label: N_('Dependencies'), step: N_('Organize'), question: N_('What depends on what, what blocks, what runs in parallel') },
+  { key: 'execution', label: N_('Execution'), step: N_('Execute'), question: N_('What agents are doing: missions, events, logs') },
+  { key: 'deliverables', label: N_('Deliverables'), step: N_('Deliver'), question: N_('What was produced, its versions and its origin') },
 ];
 /** Names used by earlier links (the four separate pages), still understood. */
 // Map lookups (never plain-object indexing): a URL value such as "constructor" or "__proto__"

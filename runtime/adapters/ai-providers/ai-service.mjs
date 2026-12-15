@@ -3,12 +3,14 @@
 // AI Service: the only path from the orchestrator to AI providers. Selects models, enforces
 // authorization and budgets, redacts prompts, applies retry/fallback/escalation policy, validates
 // output and records usage and audit events.
+import { costPolicyOf, effortFor } from '../tuning.mjs';
 import { ProviderError } from './base.mjs';
 import { selectModels } from './model-selection.mjs';
 import { redactString } from '../../security/secret-redaction.mjs';
 import { validate as schemaValidate } from '../../core/util/schema.mjs';
 import { KelvyronError } from '../../core/util/errors.mjs';
 import { envValue } from '../../core/util/env.mjs';
+import { languageOf, writingRules } from '../../core/util/writing.mjs';
 
 // Waits between retries; a cancellation ends the wait at once (the loop then stops).
 const sleep = (ms, signal) => new Promise((r) => {
@@ -26,7 +28,7 @@ export class AIService {
 
   plan(requirements = {}) {
     return selectModels(this.registry.entries(), requirements, {
-      order: this.config.providers?.ai?.order, preferredModel: this.config.providers?.ai?.preferredModel,
+      order: this.config.providers?.ai?.order, preferredModel: this.config.providers?.ai?.preferredModel, costPolicy: costPolicyOf(this.config),
       allowTestDouble: envValue(this.env, 'ENABLE_SCRIPTED_PROVIDER') === '1',
     });
   }
@@ -53,7 +55,9 @@ export class AIService {
     // providers about to be called are fetched now so that a prompt can never carry one of them.
     const redactEnv = this.redactionEnv(chain);
     const safeMessages = messages.map((m) => ({ role: m.role, content: redactString(m.content, { env: redactEnv }) }));
-    const safeSystem = system ? redactString(system, { env: redactEnv }) : undefined;
+    // Every AI call gets the writing rule (core/util/writing.mjs) after its own instructions.
+    const rules = writingRules(languageOf(this.config));
+    const safeSystem = redactString(system ? `${system}\n\n${rules}` : rules, { env: redactEnv });
     const attempts = [];
     const maxAttempts = chain.length * (maxRetries + 1);
     const notify = (ev) => { try { onAttempt?.({ maxAttempts, ...ev }); } catch { /* progress reporting never breaks the call */ } };
@@ -61,6 +65,8 @@ export class AIService {
     for (const model of chain) {
       if (signal?.aborted) throw cancelled(model.provider);
       const provider = this.providers.get(model.provider);
+      // Effort for this task's complexity, when the provider has such a setting (runtime/adapters/tuning.mjs).
+      const effort = effortFor(this.config.providers?.ai?.[model.provider], requirements.complexity, { id: model.provider, path: `providers.ai.${model.provider}` });
       this.resources?.checkBudget();
       // The task the call is for: an approval bound to that task (derived from the plan and
       // tasks approval, or the autonomy mandate of its run) is usable for it and nothing else.
@@ -74,7 +80,7 @@ export class AIService {
         const release = await limit?.acquire();
         let res; let error;
         try {
-          res = await provider.generate({ model: model.id, system: safeSystem, messages: safeMessages, schema, maxTokens, temperature, timeoutMs: timeoutMs ?? this.config.resources?.taskTimeoutMs, signal });
+          res = await provider.generate({ model: model.id, system: safeSystem, messages: safeMessages, schema, maxTokens, temperature, timeoutMs: timeoutMs ?? this.config.resources?.taskTimeoutMs, signal, ...(effort ? { effort } : {}) });
         } catch (e) { error = e instanceof ProviderError ? e : new ProviderError('UNKNOWN', e.message, { provider: model.provider }); } finally { release?.(); }
         let validation = null;
         if (res) {
@@ -85,7 +91,7 @@ export class AIService {
         }
         const outcome = error ? `error:${error.kind}` : validation.status === 'PASS' ? 'success' : 'invalid-output';
         this.resources?.record({ provider: model.provider, model: model.id, taskId, purpose, usage: res?.usage, pricing: model.cost, durationMs: Date.now() - started, outcome });
-        this.audit?.record('provider.call', { provider: model.provider, model: model.id, taskId, purpose, outcome, attempt: attempts.length + 1, role: model.role }, actor);
+        this.audit?.record('provider.call', { provider: model.provider, model: model.id, taskId, purpose, outcome, attempt: attempts.length + 1, role: model.role, ...(effort ? { effort } : {}) }, actor);
         attempts.push({ provider: model.provider, model: model.id, role: model.role, outcome, error: error?.message, validation });
         notify({ phase: 'end', attempt: attemptNo, provider: model.provider, model: model.id, role: model.role, outcome, errorKind: error?.kind ?? (validation?.status === 'FAIL' ? 'INVALID_OUTPUT' : null), error: error?.message ?? null, issues: validation?.issues ?? [], durationMs: Date.now() - started });
         if (res && validation.status === 'PASS') return { ...res, attempts, escalated: model.role === 'escalation', fellBack: model.role === 'fallback', selection: { primary: `${sel.primary.provider}/${sel.primary.id}` } };

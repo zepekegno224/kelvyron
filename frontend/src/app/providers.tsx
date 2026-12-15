@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { ConnectionState, RuntimeAdapter } from '../services/api/adapter';
 import type { RuntimeEvent } from '../types/events';
 import { pageNavigation, rememberProject } from './workspace';
+
+/** Refresh interval of the pages while no live event stream is open. */
+export const FALLBACK_REFRESH_MS = 30_000;
 
 interface RuntimeContextValue {
   adapter: RuntimeAdapter;
@@ -61,6 +64,18 @@ export function RuntimeProvider({ adapter, project = null, children }: { adapter
     );
     return () => sub.close();
   }, [adapter]);
+
+  // Without a live stream (not open yet, reconnecting, or not offered by the runtime) the pages are
+  // refreshed every 30 seconds, so they never stay stale; when the stream comes back after a break,
+  // one refresh catches up with what happened meanwhile.
+  const previous = useRef<ConnectionState>(connection);
+  useEffect(() => {
+    if (connection === 'open' && previous.current === 'reconnecting') setRevision((r) => r + 1);
+    previous.current = connection;
+    if (adapter.mode !== 'live' || connection === 'open' || connection === 'closed') return undefined;
+    const id = setInterval(() => setRevision((r) => r + 1), FALLBACK_REFRESH_MS);
+    return () => clearInterval(id);
+  }, [adapter, connection]);
 
   const refresh = useCallback(() => setRevision((r) => r + 1), []);
   const value = useMemo(() => ({ adapter, connection, revision, lastEvent, refresh, workspaces, project, projectsRevision, authCheck }), [adapter, connection, revision, lastEvent, refresh, workspaces, project, projectsRevision, authCheck]);

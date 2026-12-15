@@ -12,6 +12,8 @@ import { AgentMatrix, DefinitionPanel, RunEventsPanel, RunTasks, ValidationList 
 import { runHref, validTraceId } from '../components/control/trace';
 import { RunChain } from '../components/workflows/RunChain';
 import { dateTime, relativeTime } from '../utils/format';
+import { tr } from '../i18n';
+import { runtimeText } from '../i18n/runtime';
 
 /**
  * Workflow run page (Manage > Workflows > a run): everything about one run on one page, every
@@ -31,29 +33,29 @@ function RunPage({ runId }: { runId: string }) {
   const tasks = useResource(selectors.tasks);
   const approvals = useResource(selectors.approvals);
   return (
-    <Resource state={runs} label="Loading workflow run">
+    <Resource state={runs} label={tr('Loading workflow run')}>
       {(list) => {
         const run = list.find((r) => r.id === runId);
-        if (!run) return <Card><EmptyState title="Workflow run not found">No run with id <code className="font-mono">{runId}</code> was returned by the runtime. <Link to="/workflows" className="text-primary hover:underline">Back to workflows</Link></EmptyState></Card>;
+        if (!run) return <Card><EmptyState title={tr('Workflow run not found')}>{tr('No run with id')} <code className="font-mono">{runId}</code> {tr('was returned by the runtime.')} <Link to="/workflows" className="text-primary hover:underline">{tr('Back to workflows')}</Link></EmptyState></Card>;
         const runTasks = (tasks.data ?? []).filter((t) => t.workflowRunId === run.id);
         const stage = run.stages.find((s) => s.key === run.currentStage);
         return (
           <div className="space-y-5" data-testid="workflow-detail">
-            <Link to="/workflows" className="inline-flex items-center gap-1 text-xs text-muted transition-colors hover:text-text"><ArrowLeft aria-hidden className="size-3" />All workflow runs</Link>
+            <Link to="/workflows" className="inline-flex items-center gap-1 text-xs text-muted transition-colors hover:text-text"><ArrowLeft aria-hidden className="size-3" />{tr('All workflow runs')}</Link>
             <header className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2.5">
                   <h2 className="text-[22px] font-semibold leading-tight tracking-[-0.02em]">{run.name}</h2>
                   <StatusBadge status={run.status} />
                 </div>
-                <p className="mt-1 font-mono text-[11.5px] text-faint">{run.id}<span className="mx-1.5 text-border-strong">/</span>definition {run.workflowId}</p>
+                <p className="mt-1 font-mono text-[11.5px] text-faint">{run.id}<span className="mx-1.5 text-border-strong">/</span>{tr('definition {id}', { id: run.workflowId })}</p>
               </div>
               <div className="flex flex-wrap gap-2">
               <Link to={`/objectives/${encodeURIComponent(run.id)}`} className="inline-flex h-9 items-center gap-2 rounded-md border border-border-strong bg-surface-2 px-3.5 text-[13px] font-medium hover:bg-surface-3">
-                <Target aria-hidden className="size-4" />Objective view
+                <Target aria-hidden className="size-4" />{tr('Objective view')}
               </Link>
               <Link to={runHref(run.id)} className="inline-flex h-9 items-center gap-2 rounded-md bg-primary-strong px-3.5 text-[13px] font-medium text-on-primary hover:opacity-90">
-                <Radar aria-hidden className="size-4" />Open in Control center
+                <Radar aria-hidden className="size-4" />{tr('Open in Control center')}
               </Link>
               </div>
             </header>
@@ -61,39 +63,39 @@ function RunPage({ runId }: { runId: string }) {
 
             <Card bodyClassName="">
               <dl className="grid grid-cols-2 divide-border md:grid-cols-5 md:divide-x">
-                <div className="px-4 py-3"><Field label="Project"><Link to={`/projects?id=${encodeURIComponent(run.projectId)}`} className="text-primary hover:underline">{run.projectId}</Link></Field></div>
-                <div className="px-4 py-3"><Field label="Current stage"><span>{stage?.title ?? 'none'}</span>{run.currentStage && <span className="block font-mono text-[11px] text-faint">{run.currentStage}</span>}</Field></div>
-                <div className="px-4 py-3"><Field label="Progress"><div className="w-32"><ProgressBar value={run.progress} label={`${run.name} progress`} /></div></Field></div>
-                <div className="px-4 py-3"><Field label="Started"><span className="tabular-nums">{dateTime(run.startedAt)}</span></Field></div>
-                <div className="px-4 py-3"><Field label="Updated"><span className="tabular-nums" title={dateTime(run.updatedAt)}>{relativeTime(run.updatedAt)}</span></Field></div>
+                <div className="px-4 py-3"><Field label={tr('Project')}><Link to={`/projects?id=${encodeURIComponent(run.projectId)}`} className="text-primary hover:underline">{run.projectId}</Link></Field></div>
+                <div className="px-4 py-3"><Field label={tr('Current stage')}><span>{stage?.title ?? tr('none')}</span>{run.currentStage && <span className="block font-mono text-[11px] text-faint">{run.currentStage}</span>}</Field></div>
+                <div className="px-4 py-3"><Field label={tr('Progress')}><div className="w-full max-w-32"><ProgressBar value={run.progress} label={tr('{name} progress', { name: run.name })} /></div></Field></div>
+                <div className="px-4 py-3"><Field label={tr('Started')}><span className="tabular-nums">{dateTime(run.startedAt)}</span></Field></div>
+                <div className="px-4 py-3"><Field label={tr('Updated')}><span className="tabular-nums" title={dateTime(run.updatedAt)}>{relativeTime(run.updatedAt)}</span></Field></div>
               </dl>
-              <section aria-label="Run blockers" className="border-t border-border px-4 py-3">
+              <section aria-label={tr('Run blockers')} className="border-t border-border px-4 py-3">
                 {run.blockers.length ? (
                   <ul className="space-y-1">
-                    {run.blockers.map((b) => <li key={b} className="flex gap-2 text-[13px] text-warning"><AlertTriangle aria-hidden className="mt-0.5 size-4 shrink-0" />{b}</li>)}
+                    {run.blockers.map((b) => <li key={b} className="flex gap-2 text-[13px] text-warning"><AlertTriangle aria-hidden className="mt-0.5 size-4 shrink-0" />{runtimeText(b)}</li>)}
                   </ul>
-                ) : <p className="text-[13px] text-muted">No blocker reported for this run.</p>}
+                ) : <p className="text-[13px] text-muted">{tr('No blocker reported for this run.')}</p>}
               </section>
             </Card>
 
-            <Card title="Stages and dependencies" bodyClassName="">
-              {run.stages.length ? <StageGraph stages={run.stages} tasks={runTasks} current={run.currentStage} approvals={approvals.data ?? []} blockers={run.blockers} runId={run.id} expandAll /> : <EmptyState title="No stages reported" />}
+            <Card title={tr('Stages and dependencies')} bodyClassName="">
+              {run.stages.length ? <StageGraph stages={run.stages} tasks={runTasks} current={run.currentStage} approvals={approvals.data ?? []} blockers={run.blockers} runId={run.id} expandAll /> : <EmptyState title={tr('No stages reported')} />}
             </Card>
 
-            <Card title="Agents per stage">
+            <Card title={tr('Agents per stage')}>
               <AgentMatrix run={run} tasks={runTasks} selectedAgent={null} onSelectAgent={(a) => navigate(`/agents?id=${encodeURIComponent(a)}`)} />
             </Card>
 
             <div className="grid items-start gap-5 xl:grid-cols-2">
-              <Card title="Validation results"><ValidationList run={run} /></Card>
-              <Card title="Process template"><DefinitionPanel run={run} /></Card>
+              <Card title={tr('Validation results')}><ValidationList run={run} /></Card>
+              <Card title={tr('Process template')}><DefinitionPanel run={run} /></Card>
             </div>
 
             <div className="grid items-start gap-5 xl:grid-cols-2">
-              <Card title={`Tasks of this run (${runTasks.length})`}>
-                {tasks.status === 'error' ? <p className="text-[13px] text-muted">Tasks unavailable.</p> : <RunTasks run={run} tasks={tasks.data ?? []} />}
+              <Card title={tr('Tasks of this run ({n})', { n: runTasks.length })}>
+                {tasks.status === 'error' ? <p className="text-[13px] text-muted">{tr('Tasks unavailable.')}</p> : <RunTasks run={run} tasks={tasks.data ?? []} />}
               </Card>
-              <Card title="Execution events" bodyClassName="">
+              <Card title={tr('Execution events')} bodyClassName="">
                 <RunEventsPanel run={run} />
               </Card>
             </div>

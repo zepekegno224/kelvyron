@@ -40,6 +40,7 @@ import { takeManifest, diffManifests } from '../../security/workspace-manifest.m
 import { realpathSync } from 'node:fs';
 import { outOfScope as outOfScopeOf } from '../validation/scope.mjs';
 import { envNames } from '../util/env.mjs';
+import { languageOf } from '../util/writing.mjs';
 
 const realOf = (p) => { try { return realpathSync(p); } catch { return p; } };
 // Writable workspaces held by missions of this process (H5): two writing missions never share one.
@@ -58,6 +59,13 @@ export function budgetCheck(provider, raw) {
 }
 
 const ACTIVE = ['CREATED', 'VALIDATED', 'AUTHORIZED', 'RUNNING'];
+
+// KELVYRON's own files in the project's workspace folder that the host writes while missions run:
+// deliverables, their exports, reports and knowledge of other tasks, logs, ACTIVE.md. A parallel task saving its
+// deliverable must not fail a read-only mission (only excluded when the agent cannot write there:
+// sandboxed and read-only). config.json and everything else stay checked.
+const HOST_WRITTEN = Object.freeze(['deliverables', 'exports', 'reports', 'knowledge', 'logs', 'ACTIVE.md']);
+export const hostWritten = (paths) => HOST_WRITTEN.map((n) => `${paths.workspaceDir}/${n}`);
 
 export class MissionService {
   constructor({ state, paths, providers, guard, audit, git, config, resources }) {
@@ -153,11 +161,11 @@ export class MissionService {
     if (provider.id === 'codex' && CODEX_BYPASS_SANDBOXES.has(c.sandbox)) throw new KelvyronError('UNAUTHORIZED', `Codex sandbox "${c.sandbox}" disables sandboxing; refused (global security.allowAgentPermissionBypass is false)`);
   }
 
-  create(task, { provider, context, cwd, isolation, kind = 'implementation', readOnly = false, parentMissionId = null, resumeSessionId = null, message = null } = {}) {
+  create(task, { provider, context, cwd, isolation, kind = 'implementation', readOnly = false, parentMissionId = null, resumeSessionId = null, message = null, complexity = null } = {}) {
     if (!task.acceptanceCriteria?.length) throw new KelvyronError('VALIDATION', 'A mission requires acceptance criteria');
     const m = { id: newId('msn'), ownerPid: process.pid, taskId: task.id, kind, readOnly, title: task.title, objective: message ?? task.objective, description: task.description ?? '', acceptanceCriteria: task.acceptanceCriteria,
       files: task.files ?? [], agentRole: task.assignedAgent, provider: provider ?? null, status: 'CREATED', cwd: cwd ?? this.paths.root, isolation: isolation ?? 'none',
-      parentMissionId, resumeSessionId, contextId: context?.id ?? null, createdAt: now(), updatedAt: now(), history: [{ at: now(), status: 'CREATED' }] };
+      parentMissionId, resumeSessionId, contextId: context?.id ?? null, complexity: complexity ?? null, createdAt: now(), updatedAt: now(), history: [{ at: now(), status: 'CREATED' }] };
     this.state.put('missions', m);
     return { ...m, context: context?.text };
   }
@@ -207,7 +215,13 @@ export class MissionService {
       this.setStatus(mission.id, 'FAILED', { reason: `${provider.id} does not support session continuation` });
       throw new KelvyronError('PROVIDER', `${provider.id} does not support session continuation`);
     }
-    this.setStatus(mission.id, 'VALIDATED', { provider: provider.id, selection, providerVersion: this.health(provider.id).version ?? null });
+    // Model and effort from the task complexity (runtime/adapters/tuning.mjs). A wrong setting fails
+    // the mission here, before anything runs.
+    let tuning = null;
+    try { tuning = provider.tuning?.(mission) ?? null; } catch (e) { this.setStatus(mission.id, 'FAILED', { reason: e.message.slice(0, 300), errorClass: 'NOT_CONFIGURED' }); throw e; }
+    // The project language (config "language"), given to the agent with the writing rules.
+    try { const language = languageOf(this.config); if (language && !mission.language) mission.language = language; } catch (e) { this.setStatus(mission.id, 'FAILED', { reason: e.message.slice(0, 300), errorClass: 'NOT_CONFIGURED' }); throw e; }
+    this.setStatus(mission.id, 'VALIDATED', { provider: provider.id, selection, providerVersion: this.health(provider.id).version ?? null, ...(tuning ? { model: tuning.model ?? null, effort: tuning.effort ?? null } : {}) });
     try {
       this.guard.authorize({ action: 'agent.execute', target: `task:${mission.taskId}` }, actor);
     } catch (e) { this.setStatus(mission.id, 'FAILED', { reason: 'not authorized', errorClass: 'PERMISSION_DENIED' }); throw e; }
@@ -238,10 +252,13 @@ export class MissionService {
     // Integrity manifest (content hashes, ignored and hidden files included) before the run.
     // The writer lock file of a non-git workspace is KELVYRON's own and read-only in the sandbox; it
     // is released before the second manifest, so its removal is not a change made by the agent.
-    const manifestExclude = [...(realOf(mission.cwd) === realOf(this.paths.root) ? [`${this.paths.workspaceDir}/worktrees`] : []), ...(lease?.kind === 'workspace' ? [WRITER_LOCK_FILE, WRITER_LOCK_TRANSIENT] : [])];
+    // In a sandboxed read-only mission the whole workspace is read-only (agent-sandbox.mjs), so
+    // KELVYRON's own files written meanwhile by the host (hostWritten) are not changes by the agent.
+    const atRoot = realOf(mission.cwd) === realOf(this.paths.root);
+    const manifestExclude = [...(atRoot ? [`${this.paths.workspaceDir}/worktrees`] : []), ...(atRoot && mission.readOnly && boundary.sandboxed ? hostWritten(this.paths) : []), ...(lease?.kind === 'workspace' ? [WRITER_LOCK_FILE, WRITER_LOCK_TRANSIENT] : [])];
     const manifestBefore = takeManifest(mission.cwd, { exclude: manifestExclude });
     this.setStatus(mission.id, 'RUNNING', { startedAt: now() });
-    this.audit?.record('mission.started', { id: mission.id, taskId: mission.taskId, provider: provider.id, selection, resume: Boolean(mission.resumeSessionId), readOnly: mission.readOnly }, actor);
+    this.audit?.record('mission.started', { id: mission.id, taskId: mission.taskId, provider: provider.id, selection, resume: Boolean(mission.resumeSessionId), readOnly: mission.readOnly, complexity: mission.complexity ?? null, model: tuning?.model ?? null, effort: tuning?.effort ?? null }, actor);
     const started = Date.now();
     // Live monitoring: progress is persisted at most once per second so status commands can follow it.
     const progress = { events: 0, lastEvent: null, tools: 0, filesChanged: [], sessionId: null };
@@ -276,7 +293,7 @@ export class MissionService {
     save(true);
     const current = this.state.get('missions', mission.id);
     if (current.status === 'CANCELLED') return { mission: current, status: 'CANCELLED', raw };
-    this.resources?.record({ kind: 'agent', provider: provider.id, model: provider.config.model ?? 'provider-default', taskId: mission.taskId, missionId: mission.id, purpose: mission.kind, usage: raw.usage, pricing: null, durationMs: Date.now() - started, outcome: raw.error || raw.exitCode !== 0 ? 'error' : 'success' });
+    this.resources?.record({ kind: 'agent', provider: provider.id, model: tuning?.model ?? provider.config.model ?? 'provider-default', taskId: mission.taskId, missionId: mission.id, purpose: mission.kind, usage: raw.usage, pricing: null, durationMs: Date.now() - started, outcome: raw.error || raw.exitCode !== 0 ? 'error' : 'success' });
     const errorInfo = raw.errorInfo ?? null;
     if (raw.cancelled) { this.setStatus(mission.id, 'CANCELLED', { reason: 'cancelled', sessionId: raw.sessionId, errorClass: 'CANCELLED' }); return { mission: this.state.get('missions', mission.id), status: 'CANCELLED', raw }; }
     if (raw.timedOut) {
@@ -340,7 +357,7 @@ export class MissionService {
     if (cap && spent >= cap) throw new KelvyronError('CONFLICT', `Session chain of mission ${missionId} already reported ${spent.toFixed(4)} USD, at or over the ${cap} USD per-mission cap; continuation refused`);
     if (!existsSync(prev.cwd)) throw new KelvyronError('CONFLICT', `The working directory of mission ${missionId} no longer exists; continuation refused`);
     if (task.validation) this.state.update('tasks', task.id, (t) => { t.validation = { ...t.validation, stale: true, staleReason: `continued by mission after ${missionId}` }; return t; });
-    const m = this.create(task, { provider: prev.provider, cwd: prev.cwd, isolation: prev.isolation, kind: prev.kind, readOnly: prev.readOnly, parentMissionId: prev.id, resumeSessionId: prev.sessionId, message });
+    const m = this.create(task, { provider: prev.provider, cwd: prev.cwd, isolation: prev.isolation, kind: prev.kind, readOnly: prev.readOnly, parentMissionId: prev.id, resumeSessionId: prev.sessionId, message, complexity: prev.complexity ?? null });
     return this.execute(m, { actor, preferredProvider: prev.provider, timeoutMs, signal, task: { ...task, executionPolicy: { ...(task.executionPolicy ?? {}), provider: prev.provider } }, onEvent });
   }
 
@@ -363,7 +380,9 @@ export class MissionService {
       .catch((e) => { this.setStatus(mission.id, 'FAILED', { reason: e.message.slice(0, 300), errorClass: 'PERMISSION_DENIED' }); throw e; });
     if (!boundary.sandboxed) { await boundary.close(); this.setStatus(mission.id, 'FAILED', { reason: 'interactive sessions require the agent sandbox', errorClass: 'PERMISSION_DENIED' }); throw new KelvyronError('UNAUTHORIZED', 'Interactive sessions run only inside the agent sandbox'); }
     let lease = null; let child = null; let supervisor = null; let failure = null;
-    const manifestExclude = realOf(mission.cwd) === realOf(this.paths.root) ? [`${this.paths.workspaceDir}/worktrees`] : [];
+    const atRoot = realOf(mission.cwd) === realOf(this.paths.root);
+    // Sandboxed (checked above): in a read-only session the host's own writes are not the agent's.
+    const manifestExclude = atRoot ? [`${this.paths.workspaceDir}/worktrees`, ...(mission.readOnly ? hostWritten(this.paths) : [])] : [];
     try {
       lease = mission.readOnly ? null : await this.acquireWorkspace(mission, { signal, timeoutMs: this.config.resources?.workspaceWaitMs ?? 900000 });
       if (lease?.kind === 'workspace') manifestExclude.push(WRITER_LOCK_FILE, WRITER_LOCK_TRANSIENT);

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 import type { Approval, AttentionSummary, AttentionWorkItem, SecurityCapability, SecurityReport } from '../types/domain';
+import { N_, trn } from '../i18n';
 
 export interface Attention {
   pending: Approval[];
@@ -17,8 +18,6 @@ export interface Attention {
   truncated: boolean;
 }
 
-const n = (k: number, one: string, many: string) => `${k} ${k === 1 ? one : many}`;
-
 /** What needs a person: pending approvals and failed safety checks. Shared by the header, sidebar and Home. */
 export function needsAttention(approvals: Approval[] | undefined, security: SecurityReport | undefined): Attention {
   const pending = (approvals ?? []).filter((a) => a.status === 'PENDING');
@@ -27,9 +26,10 @@ export function needsAttention(approvals: Approval[] | undefined, security: Secu
 }
 
 function build(pending: Approval[], pendingTotal: number, failing: SecurityCapability[], failedTotal: number, truncated: boolean, work: AttentionWorkItem[], workTotal: number): Attention {
-  const parts = [n(pendingTotal, 'approval waiting', 'approvals waiting')];
-  if (failedTotal) parts.push(n(failedTotal, 'safety check failed', 'safety checks failed'));
-  if (workTotal) parts.push(n(workTotal, 'other item waiting', 'other items waiting'));
+  // Built while rendering (the header, the sidebar, Home), so the words follow the interface language.
+  const parts = [trn(pendingTotal, '{n} approval waiting', '{n} approvals waiting')];
+  if (failedTotal) parts.push(trn(failedTotal, '{n} safety check failed', '{n} safety checks failed'));
+  if (workTotal) parts.push(trn(workTotal, '{n} other item waiting', '{n} other items waiting'));
   return { pending, failing, work, approvalsCount: pendingTotal, count: pendingTotal + failedTotal + workTotal, label: parts.join(', '), truncated };
 }
 
@@ -45,9 +45,9 @@ export function attentionFromSummary(summary: AttentionSummary | undefined): Att
   return build(pending, Math.max(summary.pendingTotal, pending.length), failing, Math.max(summary.failedTotal, failing.length), summary.truncated, work, Math.max(summary.needsYouTotal ?? 0, work.length));
 }
 
-/** Plain label of each kind of work item. */
+/** Plain label of each kind of work item (English, shown with tr()). */
 export const WORK_KIND_LABEL: Record<AttentionWorkItem['kind'], string> = {
-  stalled: 'Stalled execution', question: 'Agent question', failed: 'Failed task', paused: 'Autopilot paused', 'stale-approval': 'Approval waiting for long', review: 'Review needed', 'retry-scheduled': 'Retry scheduled',
+  stalled: N_('Stalled execution'), question: N_('Agent question'), failed: N_('Failed task'), paused: N_('Autopilot paused'), 'stale-approval': N_('Approval waiting for long'), review: N_('Review needed'), 'retry-scheduled': N_('Retry scheduled'),
 };
 
 /** Where a work item is handled in the interface: its ticket, else its run page. */

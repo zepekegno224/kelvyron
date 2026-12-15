@@ -10,6 +10,7 @@ import {
   DISPLAY_LABEL, deriveStageStates, duration, gateInfo, notableDependencies, stageColumns, stageTiming,
   type GateState, type StageDisplay,
 } from './stageState';
+import { N_, tr } from '../../i18n';
 
 const TEXT_TONE: Record<StageDisplay, string> = {
   done: 'text-success', running: 'text-primary', review: 'text-warning', waiting: 'text-faint', ready: 'text-muted',
@@ -41,7 +42,7 @@ function Node({ state, gate, size = 'md' }: { state: StageDisplay; gate?: boolea
 }
 
 function StateText({ state, className = '' }: { state: StageDisplay; className?: string }) {
-  return <span data-state={state} className={`text-xs font-medium ${TEXT_TONE[state]} ${className}`}>{DISPLAY_LABEL[state]}</span>;
+  return <span data-state={state} className={`text-xs font-medium ${TEXT_TONE[state]} ${className}`}>{tr(DISPLAY_LABEL[state])}</span>;
 }
 
 /** Horizontal overview (lg and up): one column per dependency level, parallel stages stacked. */
@@ -49,7 +50,7 @@ function Stepper({ stages, states, currentKey }: { stages: WorkflowStage[]; stat
   const cols = stageColumns(stages);
   const ROW = 52;
   return (
-    <ol aria-label="Workflow stages" className="flex min-w-0 flex-1">
+    <ol aria-label={tr('Workflow stages')} className="flex min-w-0 flex-1">
       {cols.map((col, ci) => {
         const prevDone = ci > 0 && cols[ci - 1].every((s) => states.get(s.key) === 'done');
         const selfDone = col.every((s) => states.get(s.key) === 'done');
@@ -68,7 +69,7 @@ function Stepper({ stages, states, currentKey }: { stages: WorkflowStage[]; stat
               </div>
               <span title={s.title}
                 className={`mt-1 max-w-full truncate px-1 text-xs ${isCurrent ? 'font-semibold text-text' : st === 'waiting' || st === 'ready' ? 'text-faint' : 'text-muted'}`}>
-                {s.title}<span className="sr-only">, {DISPLAY_LABEL[st]}{isCurrent ? ', current stage' : ''}</span>
+                {s.title}<span className="sr-only">, {tr(DISPLAY_LABEL[st])}{isCurrent ? `, ${tr('current stage')}` : ''}</span>
               </span>
             </li>
           );
@@ -77,7 +78,7 @@ function Stepper({ stages, states, currentKey }: { stages: WorkflowStage[]; stat
         const span = (col.length - 1) * ROW;
         return (
           <li key={ci} className="relative min-w-0 flex-1" data-parallel>
-            <span className="sr-only">In parallel:</span>
+            <span className="sr-only">{tr('In parallel:')}</span>
             {/* fork and join brackets */}
             <span aria-hidden className={`absolute left-0 top-[14px] w-0.5 ${prevDone ? 'bg-success/60' : 'bg-border-strong'}`} style={{ height: span }} />
             <span aria-hidden className={`absolute right-0 top-[14px] w-0.5 ${nextDone ? 'bg-success/60' : 'bg-border-strong'}`} style={{ height: span }} />
@@ -90,10 +91,10 @@ function Stepper({ stages, states, currentKey }: { stages: WorkflowStage[]; stat
 }
 
 const GATE_STYLE: Record<GateState, { icon: typeof Lock; tone: string; label: string; badge: string }> = {
-  approved: { icon: ShieldCheck, tone: 'text-success', label: 'Approved', badge: 'APPROVED' },
-  pending: { icon: Lock, tone: 'text-warning', label: 'Pending decision', badge: 'PENDING' },
-  rejected: { icon: ShieldX, tone: 'text-danger', label: 'Rejected', badge: 'REJECTED' },
-  unknown: { icon: Lock, tone: 'text-muted', label: 'Not reported', badge: 'UNKNOWN' },
+  approved: { icon: ShieldCheck, tone: 'text-success', label: N_('Approved'), badge: 'APPROVED' },
+  pending: { icon: Lock, tone: 'text-warning', label: N_('Pending decision'), badge: 'PENDING' },
+  rejected: { icon: ShieldX, tone: 'text-danger', label: N_('Rejected'), badge: 'REJECTED' },
+  unknown: { icon: Lock, tone: 'text-muted', label: N_('Not reported'), badge: 'UNKNOWN' },
 };
 
 function GateRow({ stage, approvals, runId }: { stage: WorkflowStage; approvals: Approval[]; runId?: string | null }) {
@@ -102,20 +103,20 @@ function GateRow({ stage, approvals, runId }: { stage: WorkflowStage; approvals:
   return (
     <div data-gate={stage.gate} className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 rounded-md border border-border bg-surface-2 px-2.5 py-2 text-xs">
       <g.icon aria-hidden className={`size-3.5 shrink-0 ${g.tone}`} />
-      <span className="text-muted">Human approval gate</span>
+      <span className="text-muted">{tr('Human approval gate')}</span>
       <span className="font-mono text-[11.5px] text-text">{stage.gate}</span>
-      <StatusBadge status={g.badge} label={g.label} />
+      <StatusBadge status={g.badge} label={tr(g.label)} />
       {state === 'pending' && (approval
-        ? <Link to={`/approvals?id=${encodeURIComponent(approval.id)}`} className="ml-auto inline-flex items-center gap-1 font-medium text-primary hover:underline">Review in Approvals<ArrowRight aria-hidden className="size-3" /></Link>
-        : <span className="ml-auto text-faint">No matching approval request</span>)}
+        ? <Link to={`/approvals?id=${encodeURIComponent(approval.id)}`} className="ml-auto inline-flex items-center gap-1 font-medium text-primary hover:underline">{tr('Review in Approvals')}<ArrowRight aria-hidden className="size-3" /></Link>
+        : <span className="ml-auto text-faint">{tr('No matching approval request')}</span>)}
     </div>
   );
 }
 
 function timingText(state: StageDisplay, t: { start: string | null; end: string | null }): { text: string; title?: string } | null {
-  if (state === 'done' && t.start && t.end) return { text: `took ${duration(t.start, t.end)}`, title: t.end };
-  if (state === 'running' && t.start) return { text: `started ${relativeTime(t.start)}`, title: t.start };
-  if (state === 'failed' && t.end) return { text: `failed ${relativeTime(t.end)}`, title: t.end };
+  if (state === 'done' && t.start && t.end) return { text: tr('took {duration}', { duration: duration(t.start, t.end) }), title: t.end };
+  if (state === 'running' && t.start) return { text: tr('started {time}', { time: relativeTime(t.start) }), title: t.start };
+  if (state === 'failed' && t.end) return { text: tr('failed {time}', { time: relativeTime(t.end) }), title: t.end };
   return null;
 }
 
@@ -157,8 +158,8 @@ export function StageGraph({ stages, tasks, current, approvals = [], blockers = 
       <div className="hidden items-start gap-6 border-b border-border px-4 pb-4 pt-5 lg:flex">
         <Stepper stages={stages} states={states} currentKey={currentKey} />
         <p className="shrink-0 pt-1 text-right text-xs text-muted">
-          <span className="block text-[13px] font-semibold tabular-nums text-text">{doneCount} of {stages.length} stages</span>
-          <span className="tabular-nums">{pct}% of the stages</span>
+          <span className="block text-[13px] font-semibold tabular-nums text-text">{tr('{done} of {total} stages', { done: doneCount, total: stages.length })}</span>
+          <span className="tabular-nums">{tr('{pct}% of the stages', { pct })}</span>
         </p>
       </div>
       {/* below lg: compact progress */}
@@ -166,12 +167,12 @@ export function StageGraph({ stages, tasks, current, approvals = [], blockers = 
         <div className="flex items-baseline justify-between gap-3 text-[13px]">
           <p className="min-w-0 truncate">
             {currentStage
-              ? <>Stage {currentIndex + 1} of {stages.length}: <span className="font-semibold">{currentStage.title}</span></>
-              : <>All {stages.length} stages done</>}
+              ? <>{tr('Stage {n} of {total}:', { n: currentIndex + 1, total: stages.length })} <span className="font-semibold">{currentStage.title}</span></>
+              : <>{tr('All {n} stages done', { n: stages.length })}</>}
           </p>
           <span className="shrink-0 text-xs tabular-nums text-muted">{pct}%</span>
         </div>
-        <div role="progressbar" aria-label="Stages completed" aria-valuemin={0} aria-valuemax={stages.length} aria-valuenow={doneCount}
+        <div role="progressbar" aria-label={tr('Stages completed')} aria-valuemin={0} aria-valuemax={stages.length} aria-valuenow={doneCount}
           className="mt-2 flex h-1.5 gap-0.5 overflow-hidden rounded-full">
           {stages.map((s) => {
             const st = states.get(s.key)!;
@@ -181,7 +182,7 @@ export function StageGraph({ stages, tasks, current, approvals = [], blockers = 
         </div>
       </div>
 
-      <ol aria-label="Stage details" className="px-4 py-3">
+      <ol aria-label={tr('Stage details')} className="px-4 py-3">
         {stages.map((s, i) => {
           const st = states.get(s.key)!;
           const isCurrent = s.key === currentKey;
@@ -192,7 +193,7 @@ export function StageGraph({ stages, tasks, current, approvals = [], blockers = 
           const stageTasks = s.taskIds.map((id) => ({ id, task: tasks.find((t) => t.id === id) ?? null }));
           const timing = timingText(st, stageTiming(s, tasks));
           const bodyId = `stage-body-${s.key}`;
-          const agents = s.agents.length ? s.agents.join(', ') : s.gate ? 'human decision' : null;
+          const agents = s.agents.length ? s.agents.join(', ') : s.gate ? tr('human decision') : null;
           const rail = isCurrent && st !== 'failed' ? 'bg-primary' : st === 'done' ? 'bg-success/50' : 'bg-border-strong';
           return (
             <li key={s.key} data-row={s.key} data-state={st} className="grid grid-cols-[1.25rem_minmax(0,1fr)] gap-x-3">
@@ -210,8 +211,8 @@ export function StageGraph({ stages, tasks, current, approvals = [], blockers = 
                     </button>
                   </h3>
                   <StateText state={st} />
-                  {isCurrent && <span className="text-xs text-primary">Current</span>}
-                  {s.kind === 'PARALLEL' && <span className="inline-flex items-center gap-1 text-xs text-muted"><GitFork aria-hidden className="size-3" />{s.taskIds.length} in parallel</span>}
+                  {isCurrent && <span className="text-xs text-primary">{tr('Current')}</span>}
+                  {s.kind === 'PARALLEL' && <span className="inline-flex items-center gap-1 text-xs text-muted"><GitFork aria-hidden className="size-3" />{tr('{n} in parallel', { n: s.taskIds.length })}</span>}
                   <span className="flex min-w-0 basis-full items-center gap-3 pl-5 text-xs text-faint sm:ml-auto sm:basis-auto sm:pl-0">
                     {timing && <time dateTime={timing.title} title={timing.title} className="tabular-nums">{timing.text}</time>}
                     {agents && <span className="truncate font-mono text-[11.5px]" title={agents}>{agents}</span>}
@@ -219,7 +220,7 @@ export function StageGraph({ stages, tasks, current, approvals = [], blockers = 
                 </div>
                 {!isCollapsed && (
                   <div id={bodyId} className={`space-y-2 pb-1 pl-5 ${stageTasks.length || s.gate || deps.length ? 'pt-1.5' : ''}`}>
-                    {deps.length > 0 && <p className="text-xs text-faint">Depends on {deps.map((k) => stages.find((x) => x.key === k)?.title ?? k).join(', ')}</p>}
+                    {deps.length > 0 && <p className="text-xs text-faint">{tr('Depends on {stages}', { stages: deps.map((k) => stages.find((x) => x.key === k)?.title ?? k).join(', ') })}</p>}
                     {s.gate && <GateRow stage={s} approvals={approvals} runId={runId} />}
                     {stageTasks.length > 0 && (
                       <ul className={`space-y-px ${s.kind === 'PARALLEL' ? 'border-l-2 border-border-strong pl-2' : ''}`}>
@@ -230,7 +231,7 @@ export function StageGraph({ stages, tasks, current, approvals = [], blockers = 
                                 className="line-clamp-2 text-[13px] leading-snug text-text after:absolute after:inset-0 after:rounded-md hover:text-primary">
                                 {task?.title ?? id}
                               </Link>
-                              <p className="mt-0.5 font-mono text-[11.5px] text-faint">{task?.assignedAgent ?? 'unassigned'}</p>
+                              <p className="mt-0.5 font-mono text-[11.5px] text-faint">{task?.assignedAgent ?? tr('unassigned')}</p>
                             </div>
                             {task && task.status !== s.status && <StatusBadge status={task.status} />}
                           </li>

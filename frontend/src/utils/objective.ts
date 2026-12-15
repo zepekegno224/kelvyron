@@ -4,6 +4,8 @@
 // functions over the run, its tasks and approvals, so the page and its tests share one reading.
 import type { Approval, Task, WorkflowRun, WorkflowStage } from '../types/domain';
 import { gateInfo } from '../components/workflows/stageState';
+import { N_, tr } from '../i18n';
+import { runtimeText } from '../i18n/runtime';
 
 export type PhaseKey = 'understand' | 'plan' | 'breakdown' | 'work' | 'accept' | string;
 /** done; active: KELVYRON works on it; you: waits for a person; failed; waiting: not started yet. */
@@ -26,28 +28,29 @@ export interface Phase {
 export const OBJECTIVE_WORKFLOW = 'objective-delivery';
 
 const GROUPS: { key: PhaseKey; title: string; explain: string; match: (k: string) => boolean }[] = [
-  { key: 'understand', title: 'Understand', explain: 'The AI restates your objective and lists the scope, constraints and open questions.', match: (k) => k === 'clarify' },
-  { key: 'plan', title: 'Plan', explain: 'The AI writes a plan. You read it and approve it (or reject it).', match: (k) => k === 'plan' || k === 'plan-approval' },
-  { key: 'breakdown', title: 'Tasks', explain: 'The AI turns the approved plan into at most 12 tasks. You approve the list, then KELVYRON creates them.', match: (k) => k === 'breakdown' || k === 'breakdown-approval' || k === 'create-tasks' },
-  { key: 'work', title: 'Work', explain: 'The created tasks run by themselves, in the order of their dependencies, independent ones in parallel.', match: (k) => k.startsWith('work:') },
-  { key: 'accept', title: 'Acceptance', explain: 'You accept the delivered work, or send it back.', match: (k) => k === 'delivery-acceptance' || k.startsWith('delivery-acceptance~') },
+  { key: 'understand', title: N_('Understand'), explain: N_('The AI restates your objective and lists the scope, constraints and open questions.'), match: (k) => k === 'clarify' },
+  { key: 'plan', title: N_('Plan'), explain: N_('The AI writes a plan. You read it and approve it (or reject it).'), match: (k) => k === 'plan' || k === 'plan-approval' },
+  { key: 'breakdown', title: N_('Tasks'), explain: N_('The AI turns the approved plan into at most 12 tasks. You approve the list, then KELVYRON creates them.'), match: (k) => k === 'breakdown' || k === 'breakdown-approval' || k === 'create-tasks' },
+  { key: 'work', title: N_('Work'), explain: N_('The created tasks run by themselves, in the order of their dependencies, independent ones in parallel.'), match: (k) => k.startsWith('work:') },
+  { key: 'accept', title: N_('Acceptance'), explain: N_('You accept the delivered work, or send it back.'), match: (k) => k === 'delivery-acceptance' || k.startsWith('delivery-acceptance~') },
 ];
 
 // Objective delivery 2.0.0: one decision covers the plan and its tasks, so the run reads
 // as four phases. Runs of 1.0.0 keep the five phases above.
 const GROUPS_V2: typeof GROUPS = [
   GROUPS[0],
-  { key: 'plan', title: 'Plan and tasks', explain: 'The AI writes a plan and turns it into at most 12 tasks. You read both and approve them in one decision: the tasks are then created and run by themselves.', match: (k) => k === 'plan' || k === 'breakdown' || k === 'plan-and-tasks-approval' || k === 'create-tasks' },
+  { key: 'plan', title: N_('Plan and tasks'), explain: N_('The AI writes a plan and turns it into at most 12 tasks. You read both and approve them in one decision: the tasks are then created and run by themselves.'), match: (k) => k === 'plan' || k === 'breakdown' || k === 'plan-and-tasks-approval' || k === 'create-tasks' },
   GROUPS[3],
   GROUPS[4],
 ];
 export const ONE_DECISION_GATE = 'plan-and-tasks-approval';
 
+/** The decision of each gate, as a request to the person (English, shown with tr()). */
 export const GATE_ACTION: Record<string, string> = {
-  'plan-and-tasks-approval': 'Approve the plan and its tasks',
-  'plan-approval': 'Approve the plan',
-  'breakdown-approval': 'Approve the task list',
-  'delivery-acceptance': 'Accept the delivered work',
+  'plan-and-tasks-approval': N_('Approve the plan and its tasks'),
+  'plan-approval': N_('Approve the plan'),
+  'breakdown-approval': N_('Approve the task list'),
+  'delivery-acceptance': N_('Accept the delivered work'),
 };
 
 const finished = (s: string) => s === 'COMPLETED' || s === 'CANCELLED';
@@ -74,10 +77,10 @@ function phaseOf(key: PhaseKey, title: string, explain: string, stages: Workflow
 export function journey(run: WorkflowRun, tasks: Task[], approvals: Approval[]): Phase[] {
   const byId = new Map(tasks.map((t) => [t.id, t]));
   if (run.workflowId !== OBJECTIVE_WORKFLOW) {
-    return run.stages.map((s) => phaseOf(s.key, s.title, s.gate ? 'A person decides before the run goes on.' : 'KELVYRON runs this step with its assigned agent.', [s], byId, approvals, run.id));
+    return run.stages.map((s) => phaseOf(s.key, s.title, s.gate ? tr('A person decides before the run goes on.') : tr('KELVYRON runs this step with its assigned agent.'), [s], byId, approvals, run.id));
   }
   const groups = run.stages.some((s) => s.key === ONE_DECISION_GATE) ? GROUPS_V2 : GROUPS;
-  return groups.map((g) => phaseOf(g.key, g.title, g.explain, run.stages.filter((s) => g.match(s.key)), byId, approvals, run.id));
+  return groups.map((g) => phaseOf(g.key, tr(g.title), tr(g.explain), run.stages.filter((s) => g.match(s.key)), byId, approvals, run.id));
 }
 
 /**
@@ -98,7 +101,7 @@ export function redoable(phases: Phase[]): { key: string; title: string }[] {
   const out: { key: string; title: string }[] = [];
   for (const [key, st] of latest) {
     const t = work.tasks.find((x) => st.taskIds.includes(x.id));
-    if ((t?.status ?? st.status) === 'COMPLETED') out.push({ key, title: (t?.title ?? st.title).replace(/ \(rework \d+\)$/, '') });
+    if ((t?.status ?? st.status) === 'COMPLETED') out.push({ key, title: (t?.title ?? st.title).replace(/ \((?:rework|reprise) \d+\)$/, '') });
   }
   return out;
 }
@@ -122,25 +125,25 @@ export function nextStep(run: WorkflowRun, phases: Phase[], tasks: Task[], appro
   const own = tasks.filter((t) => t.workflowRunId === run.id);
   const ids = new Set(own.map((t) => t.id));
   const base = { detail: null, approval: null, phase: null, tasks: [] as Task[], command: null };
-  if (run.status === 'CANCELLED') return { ...base, kind: 'cancelled', title: 'Cancelled', detail: 'This run was stopped; nothing more will run in it. Give the objective again to start over.' };
+  if (run.status === 'CANCELLED') return { ...base, kind: 'cancelled', title: tr('Cancelled'), detail: tr('This run was stopped; nothing more will run in it. Give the objective again to start over.') };
   const gatePhase = phases.find((p) => p.approval?.status === 'PENDING');
   if (gatePhase?.approval) {
     const gate = gatePhase.stages.find((s) => s.gate)?.gate ?? '';
     const disagreed = run.deliberation?.[gate]?.escalated === true;
-    const action = GATE_ACTION[gate] ?? `Decide: ${gatePhase.title}`;
-    return { ...base, kind: 'decide', title: disagreed ? `The agents did not agree. ${action}` : action, detail: gatePhase.approval.context || null, approval: gatePhase.approval, phase: gatePhase, command: `kelvyron approval grant ${gatePhase.approval.id}` };
+    const action = Object.hasOwn(GATE_ACTION, gate) ? tr(GATE_ACTION[gate]) : tr('Decide: {phase}', { phase: gatePhase.title });
+    return { ...base, kind: 'decide', title: disagreed ? tr('The agents did not agree. {action}', { action }) : action, detail: gatePhase.approval.context || null, approval: gatePhase.approval, phase: gatePhase, command: `kelvyron approval grant ${gatePhase.approval.id}` };
   }
   const other = approvals.find((a) => a.status === 'PENDING' && a.taskId && ids.has(a.taskId));
   if (other) {
     const t = own.find((x) => x.id === other.taskId)!;
-    return { ...base, kind: 'decide', title: `Approve ${other.action} for "${t.title}"`, detail: other.context || other.scope, approval: other, tasks: [t], command: `kelvyron approval grant ${other.id}` };
+    return { ...base, kind: 'decide', title: tr('Approve {action} for "{title}"', { action: other.action, title: t.title }), detail: other.context || other.scope, approval: other, tasks: [t], command: `kelvyron approval grant ${other.id}` };
   }
   const review = own.filter((t) => t.status === 'REVIEW');
-  if (review.length) return { ...base, kind: 'review', title: review.length === 1 ? `Review the result of "${review[0].title}"` : `Review ${review.length} results`, tasks: review, command: `kelvyron task review ${review[0].id} --accept|--reject` };
+  if (review.length) return { ...base, kind: 'review', title: review.length === 1 ? tr('Review the result of "{title}"', { title: review[0].title }) : tr('Review {n} results', { n: review.length }), tasks: review, command: `kelvyron task review ${review[0].id} --accept|--reject` };
   const failed = own.filter((t) => t.status === 'FAILED');
-  if (failed.length) return { ...base, kind: 'failed', title: failed.length === 1 ? `"${failed[0].title}" failed` : `${failed.length} tasks failed`, detail: failed[0].blockedReason ?? null, tasks: failed, command: `kelvyron task retry ${failed[0].id}` };
+  if (failed.length) return { ...base, kind: 'failed', title: failed.length === 1 ? tr('"{title}" failed', { title: failed[0].title }) : tr('{n} tasks failed', { n: failed.length }), detail: failed[0].blockedReason ? runtimeText(failed[0].blockedReason) : null, tasks: failed, command: `kelvyron task retry ${failed[0].id}` };
   const ap = run.autopilot;
-  if (ap && !ap.enabled && ap.pausedReason && run.status !== 'COMPLETED') return { ...base, kind: 'paused', title: 'The autopilot is paused', detail: ap.pausedReason, command: `kelvyron autopilot on ${run.id}` };
+  if (ap && !ap.enabled && ap.pausedReason && run.status !== 'COMPLETED') return { ...base, kind: 'paused', title: tr('The autopilot is paused'), detail: ap.pausedReason, command: `kelvyron autopilot on ${run.id}` };
   const running = own.filter((t) => t.status === 'RUNNING');
   // Under a mandate a running gate is the agents deliberating.
   const deliberating = running.find((t) => t.type === 'gate');
@@ -148,15 +151,15 @@ export function nextStep(run: WorkflowRun, phases: Phase[], tasks: Task[], appro
     const g = run.stages.find((s) => s.taskIds.includes(deliberating.id))?.gate ?? '';
     const phase = phases.find((p) => p.tasks.some((t) => t.id === deliberating.id)) ?? null;
     return { ...base, kind: 'working', phase, tasks: [deliberating],
-      title: g === 'delivery-acceptance' ? 'The agents are checking the delivered work against the objective' : 'The agents are reviewing the plan and the task list',
-      detail: 'A critic reviews; the author revises when needed (at most twice). You are asked only if they do not agree.' };
+      title: g === 'delivery-acceptance' ? tr('The agents are checking the delivered work against the objective') : tr('The agents are reviewing the plan and the task list'),
+      detail: tr('A critic reviews; the author revises when needed (at most twice). You are asked only if they do not agree.') };
   }
-  if (running.length) return { ...base, kind: 'working', title: running.length === 1 ? `KELVYRON is working on "${running[0].title}"` : `KELVYRON is working on ${running.length} tasks`, tasks: running };
-  if (run.status === 'COMPLETED' || (own.length > 0 && own.every((t) => finished(t.status)))) return { ...base, kind: 'done', title: 'Delivered and accepted' };
+  if (running.length) return { ...base, kind: 'working', title: running.length === 1 ? tr('KELVYRON is working on "{title}"', { title: running[0].title }) : tr('KELVYRON is working on {n} tasks', { n: running.length }), tasks: running };
+  if (run.status === 'COMPLETED' || (own.length > 0 && own.every((t) => finished(t.status)))) return { ...base, kind: 'done', title: tr('Delivered and accepted') };
   const ready = own.filter((t) => t.status === 'READY');
-  if (ready.length && !ap?.enabled) return { ...base, kind: 'start', title: 'Ready to go on: turn the autopilot on, or run the next step', tasks: ready, command: `kelvyron autopilot on ${run.id}` };
-  if (ready.length) return { ...base, kind: 'working', title: `Starting "${ready[0].title}"`, tasks: ready };
-  return { ...base, kind: 'waiting', title: 'Waiting', detail: run.blockers[0] ?? 'Nothing can start now: the next steps wait for earlier ones.' };
+  if (ready.length && !ap?.enabled) return { ...base, kind: 'start', title: tr('Ready to go on: turn the autopilot on, or run the next step'), tasks: ready, command: `kelvyron autopilot on ${run.id}` };
+  if (ready.length) return { ...base, kind: 'working', title: tr('Starting "{title}"', { title: ready[0].title }), tasks: ready };
+  return { ...base, kind: 'waiting', title: tr('Waiting'), detail: run.blockers[0] ? runtimeText(run.blockers[0]) : tr('Nothing can start now: the next steps wait for earlier ones.') };
 }
 
 /** Whether a run is over (nothing more will happen in it). */

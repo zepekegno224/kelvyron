@@ -12,6 +12,7 @@ import { DeliverableDetail } from './facets/DeliverablesFacet';
 import { SlideOver } from './room/RoomUi';
 import { LINK } from './ui';
 import type { FacetKey, Trace, TraceKey } from './trace';
+import { tr, trn } from '../../i18n';
 
 /** What the inspector is about: the most specific selected entity. */
 export function inspectorSubject(trace: Trace): TraceKey | null {
@@ -42,7 +43,7 @@ export function Inspector({ trace, facet, update, open, onClose }: {
 
   if (!subject || !open) return null;
   return (
-    <SlideOver side="right" label="Inspector" title={ENTITY_META[subject].label} closeLabel="Close the inspector" onClose={onClose} testId="inspector">
+    <SlideOver side="right" label={tr('Inspector')} title={tr(ENTITY_META[subject].label)} closeLabel={tr('Close the inspector')} onClose={onClose} testId="inspector">
       <div className="space-y-5">
         {subject === 'task' && trace.task && (() => {
           const t = tasks.data?.find((x) => x.id === trace.task);
@@ -51,12 +52,12 @@ export function Inspector({ trace, facet, update, open, onClose }: {
               <div>
                 <p className="font-mono text-[11px] text-faint">{ticketKey(trace.task)}</p>
                 <p className="text-[17px] font-semibold leading-snug">{t?.title ?? trace.task}</p>
-                {t && <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-muted"><StatusBadge status={t.status} /><span>{t.assignedAgent ?? 'unassigned'}</span></div>}
+                {t && <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-muted"><StatusBadge status={t.status} /><span>{t.assignedAgent ?? tr('unassigned')}</span></div>}
               </div>
               <FacetJumps trace={trace} exclude={facet} />
               {facet === 'deliverables' && trace.deliverable && <DeliverableDetail id={trace.deliverable} />}
               {facet === 'execution' && <ExecutionDetail taskId={trace.task} missionId={trace.mission ?? null} onMission={(m) => update({ mission: m })} onSelectTask={selectTask} />}
-              <p className="text-xs"><Link className={LINK} to={`/tasks?id=${encodeURIComponent(trace.task)}`}>Open its ticket in Tasks</Link></p>
+              <p className="text-xs"><Link className={LINK} to={`/tasks?id=${encodeURIComponent(trace.task)}`}>{tr('Open its ticket in Tasks')}</Link></p>
               <TaskInsight taskId={trace.task} onSelect={selectTask} hideRun={facet === 'execution'} showDescription />
             </>
           );
@@ -73,13 +74,13 @@ export function Inspector({ trace, facet, update, open, onClose }: {
             <>
               <div>
                 <p className="text-[15px] font-semibold">{name('agent', trace.agent) ?? trace.agent}</p>
-                {a ? <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted"><StatusBadge status={a.status} /><span>{a.domain}</span><span>{a.provider ?? 'no provider'}</span></div>
-                  : <p className="text-xs text-muted">Not in the agent directory the runtime returned.</p>}
+                {a ? <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted"><StatusBadge status={a.status} /><span>{a.domain}</span><span>{a.provider ?? tr('no provider')}</span></div>
+                  : <p className="text-xs text-muted">{tr('Not in the agent directory the runtime returned.')}</p>}
               </div>
               {a && <p className="text-[13px] text-muted">{a.mission}</p>}
-              {a && <p className="text-xs text-muted">{a.assignedTaskIds.length} assigned task{a.assignedTaskIds.length === 1 ? '' : 's'}. The Execution facet lists its queue.</p>}
+              {a && <p className="text-xs text-muted">{trn(a.assignedTaskIds.length, '{n} assigned task. The Execution facet lists its queue.', '{n} assigned tasks. The Execution facet lists its queue.')}</p>}
               <FacetJumps trace={trace} exclude={facet} />
-              <p className="text-xs"><Link className={LINK} to={`/agents?id=${encodeURIComponent(trace.agent)}`}>Open in the agent directory</Link></p>
+              <p className="text-xs"><Link className={LINK} to={`/agents?id=${encodeURIComponent(trace.agent)}`}>{tr('Open in the agent directory')}</Link></p>
             </>
           );
         })()}

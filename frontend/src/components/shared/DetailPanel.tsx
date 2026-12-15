@@ -4,6 +4,7 @@ import { X } from 'lucide-react';
 import { useId, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useModal } from '../../hooks/useModal';
+import { tr } from '../../i18n';
 
 /**
  * Modal detail drawer sliding in from the right, rendered in a portal on <body>. While open the
@@ -25,7 +26,7 @@ export function DetailPanel({ title, subtitle, onClose, children, wide = false }
             <h2 id={titleId} className="break-words text-[15px] font-semibold leading-snug">{title}</h2>
             {subtitle && <div className="mt-1 text-xs text-faint">{subtitle}</div>}
           </div>
-          <button type="button" onClick={onClose} aria-label="Close details" className="-mr-1 rounded-md p-1.5 text-muted transition-colors hover:bg-surface-3 hover:text-text">
+          <button type="button" onClick={onClose} aria-label={tr('Close details')} className="-mr-1 rounded-md p-1.5 text-muted transition-colors hover:bg-surface-3 hover:text-text">
             <X aria-hidden className="size-4" />
           </button>
         </header>

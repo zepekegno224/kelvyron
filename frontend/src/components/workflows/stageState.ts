@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 import type { Approval, Task, WorkflowStage } from '../../types/domain';
+import { N_ } from '../../i18n';
 
 /**
  * Display state of a stage. The runtime reports one TaskStatus per stage and uses BLOCKED both for
@@ -13,9 +14,10 @@ import type { Approval, Task, WorkflowStage } from '../../types/domain';
  */
 export type StageDisplay = 'done' | 'running' | 'review' | 'waiting' | 'ready' | 'blocked' | 'failed' | 'cancelled' | 'unknown';
 
+/** English labels (N_): show them with tr(DISPLAY_LABEL[d]). */
 export const DISPLAY_LABEL: Record<StageDisplay, string> = {
-  done: 'Done', running: 'Running', review: 'In review', waiting: 'Waiting', ready: 'Ready',
-  blocked: 'Blocked', failed: 'Failed', cancelled: 'Cancelled', unknown: 'Unknown',
+  done: N_('Done'), running: N_('Running'), review: N_('In review'), waiting: N_('Waiting'), ready: N_('Ready'),
+  blocked: N_('Blocked'), failed: N_('Failed'), cancelled: N_('Cancelled'), unknown: N_('Unknown'),
 };
 
 export function deriveStageStates(stages: WorkflowStage[], blockers: string[] = []): Map<string, StageDisplay> {

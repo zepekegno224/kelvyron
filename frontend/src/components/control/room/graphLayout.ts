@@ -3,6 +3,7 @@
 import type { TaskGraph, TaskGraphNode } from '../../../types/domain';
 import { detectCycles } from '../../../utils/taskGraph';
 import { layeredLayout, type Point } from '../../../utils/layered';
+import { tr } from '../../../i18n';
 
 export const NODE_W = 216; export const NODE_H = 56;
 const GAP_X = 88; const GAP_Y = 16;
@@ -107,7 +108,7 @@ export function layoutTaskGraph(graph: Pick<TaskGraph, 'nodes' | 'edges'>, opt: 
       oy += rows * NODE_H + (rows - 1) * GAP_Y; w = Math.max(w, cols * NODE_W + (cols - 1) * (GAP_X / 2));
     }
     const h = oy - top + (framed ? PAD : 0);
-    const label = !opt.groupByRun ? '' : g === '' ? 'Not in a workflow run' : opt.runNames?.get(g) ?? g;
+    const label = !opt.groupByRun ? '' : g === '' ? tr('Not in a workflow run') : opt.runNames?.get(g) ?? g;
     out.push({ key: g || '(none)', label, x: 0, y: top, w: w + (framed ? PAD * 2 : 0), h, count: nodes.length, folded: fold ? alone.length : 0, foldedSummary: fold ? summary(alone) : '', cluster, framed, foldable: !fold && alone.length > FOLD_AT });
     width = Math.max(width, w + (framed ? PAD * 2 : 0));
     top += h + GROUP_GAP;

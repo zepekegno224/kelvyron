@@ -11,6 +11,7 @@ import { knownProjects, resolveProject } from '../core/projects-registry.mjs';
 import { createServer } from 'node:http';
 import { attentionItems } from '../core/orchestrator/retry-policy.mjs';
 import { autopilotOf } from '../core/orchestrator/autopilot.mjs';
+import { MANDATE_SCOPE } from '../core/orchestrator/autonomy.mjs';
 import { randomBytes, timingSafeEqual, createHash, createHmac } from 'node:crypto';
 import { lstatSync, statSync, mkdirSync, chmodSync, unlinkSync, openSync, fstatSync, readSync, closeSync, realpathSync, constants as fsConstants } from 'node:fs';
 import { join, basename, sep, extname } from 'node:path';
@@ -24,6 +25,7 @@ import { redact, redactString } from '../security/secret-redaction.mjs';
 import { isApproverConfigured } from '../security/approver-secret.mjs';
 import { criteriaStatus, storedComments, interventionApprovalId } from '../core/task-engine/task-annotations.mjs';
 import { createWebLayer } from './web-layer.mjs';
+import { EXPORT_NAME } from '../../company/deliverables/deliverable-store.mjs';
 import { parseUsageQuery, usageReport, UsageQueryError } from './usage.mjs';
 import { providerSettingsView } from './provider-settings.mjs';
 import { EXECUTION_ID, EXECUTION_STATUSES, executionView } from '../core/execution/execution-tracker.mjs';
@@ -93,6 +95,8 @@ function status(rt, capabilities = CAPABILITIES) {
   return {
     version: VERSION, available: true, storage: rt.state.storage.kind === 'sqlite' ? 'sqlite' : 'file',
     interactionModel: rt.config.interaction === 'AGENT_FIRST' ? 'AGENT_FIRST' : rt.config.interaction === 'CLI_FIRST' ? 'CLI_FIRST' : null,
+    // Project language (config "language"): the default language of the web interface.
+    language: rt.config.language === 'en' || rt.config.language === 'fr' ? rt.config.language : null,
     capabilities: { ...capabilities }, warnings, checkedAt: new Date().toISOString(),
   };
 }
@@ -340,10 +344,46 @@ function approvalAuditRefs(rt) {
   try { for (const e of rt.audit.read({ type: 'approval.requested' })) if (e.data?.id) auditRefs.set(e.data.id, e.id); } catch { /* audit unreadable */ }
   return auditRefs;
 }
-function approvalView(auditRefs, a) {
+// The task an approval is about: its context, else a target task:<id> (agent.execute names the task
+// only in its target).
+const approvalTaskId = (a) => a.context?.taskId ?? (/^task:(task-[A-Za-z0-9-]{1,80})$/.exec(String(a.target ?? ''))?.[1] ?? null);
+const AGENT_WRITE_TYPES = new Set(['implementation', 'code-change', 'test-fix', 'refactor', 'operation']);
+const clipText = (v, n) => (typeof v === 'string' && v ? terminalText(v).slice(0, n) : null);
+const textList = (v, n, len) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string' && x).slice(0, n).map((x) => terminalText(x).slice(0, len)) : []);
+/** Looks tasks and runs up once per response (an approval list can be long). */
+export function approvalSubjects(rt) {
+  let tasks = null; let runs = null;
+  const task = (id) => { if (!tasks) { tasks = new Map(); try { for (const t of rt.tasks.list()) tasks.set(t.id, t); } catch { /* unreadable */ } } return tasks.get(id) ?? null; };
+  const run = (id) => { if (!runs) runs = new Map(); if (!runs.has(id)) { let r = null; try { r = rt.workflows.getRun(id); } catch { /* unknown */ } runs.set(id, r); } return runs.get(id); };
+  const agents = rt.config?.providers?.agents ?? {};
+  // What the approval lets happen, read from the task or run it targets (never from the request).
+  return (a) => {
+    const taskId = approvalTaskId(a);
+    if (taskId) {
+      const t = task(taskId);
+      if (!t) return { kind: 'task', id: taskId, missing: true };
+      const readOnly = !AGENT_WRITE_TYPES.has(t.type) || t.executionPolicy?.readOnly === true;
+      const provider = t.executionPolicy?.provider ?? (t.assignedAgent ? agents.assignments?.[t.assignedAgent] : null) ?? agents.default ?? null;
+      return { kind: 'task', id: t.id, title: clipText(t.title, 200), objective: clipText(t.objective, 1500), type: t.type ?? null, status: t.status ?? null,
+        agent: t.assignedAgent ?? null, plannedProvider: typeof provider === 'string' ? provider : null, readOnly,
+        deliverable: clipText(t.deliverable, 200), files: textList(t.files, 20, 300), acceptanceCriteria: textList(t.acceptanceCriteria, 8, 400), runId: t.workflowRunId ?? null };
+    }
+    const runId = /^run:(run-[A-Za-z0-9-]{1,80})$/.exec(String(a.target ?? ''))?.[1];
+    if (runId) {
+      const r = run(runId);
+      if (!r) return { kind: 'run', id: runId, missing: true };
+      return { kind: 'run', id: r.id, workflowId: r.workflowId ?? null, objective: clipText(r.objective, 1500), status: r.status ?? null,
+        budgetUsd: typeof autopilotOf(r)?.budgetUsd === 'number' ? autopilotOf(r).budgetUsd : null, tasks: Object.keys(r.taskMap ?? {}).length,
+        mandateScope: a.action === 'run.autonomy' ? MANDATE_SCOPE : null };
+    }
+    return null;
+  };
+}
+function approvalView(auditRefs, a, subjectOf = null) {
   return {
     id: a.id, status: a.status, action: a.action, class: a.class, target: a.target, environment: a.environment, scope: a.scope,
-    requestedBy: a.requestedBy, requestedAt: a.requestedAt, expiresAt: a.expiresAt ?? null, taskId: a.context?.taskId ?? null,
+    requestedBy: a.requestedBy, requestedAt: a.requestedAt, expiresAt: a.expiresAt ?? null, taskId: approvalTaskId(a),
+    subject: subjectOf ? subjectOf(a) : null,
     context: a.reason ? `Requester reason (unverified): ${a.reason}` : null, auditRef: auditRefs.get(a.id) ?? null,
     decidedBy: a.approver?.name ?? null, integrity: a.integrity ?? 'UNKNOWN',
     // A grant derived from a person's approval or mandate (never a decision of its own), and
@@ -459,7 +499,7 @@ export const LISTS = {
     // PENDING first, then newest requested first, then id descending.
     tag: 'a', dirs: [1, -1, -1], statuses: APPROVAL_STATUSES, status: (a) => a.status,
     key: (a) => [a.status === 'PENDING' ? 0 : 1, str0(a.requestedAt), str0(a.id)],
-    load: (rt) => { const refs = approvalAuditRefs(rt); return { rows: rt.approvals.list(), view: (a) => approvalView(refs, a) }; },
+    load: (rt) => { const refs = approvalAuditRefs(rt); const subj = approvalSubjects(rt); return { rows: rt.approvals.list(), view: (a) => approvalView(refs, a, subj) }; },
   },
   '/missions': {
     // Newest created first, then id descending.
@@ -678,7 +718,7 @@ export function pageOf(spec, loaded, query, codec) {
  * most PAGING.maxAttention, with the exact total and truncated:true beyond) and every failed check.
  */
 function attention(rt) {
-  const refs = approvalAuditRefs(rt);
+  const refs = approvalAuditRefs(rt); const subjects = approvalSubjects(rt);
   const pending = rt.approvals.list().filter((a) => a.status === 'PENDING');
   const cmp = tupleCmp([-1, -1]);
   pending.sort((x, y) => cmp([str0(x.requestedAt), str0(x.id)], [str0(y.requestedAt), str0(y.id)]));
@@ -692,7 +732,7 @@ function attention(rt) {
   const spent = new Map();
   const spendFor = (runId) => { if (!runId) return null; if (!spent.has(runId)) spent.set(runId, spendOf(rt, idsOf.get(runId) ?? []).usd); return spent.get(runId); };
   return {
-    pendingApprovals: pending.slice(0, PAGING.maxAttention).map((a) => approvalView(refs, a)), pendingTotal: pending.length,
+    pendingApprovals: pending.slice(0, PAGING.maxAttention).map((a) => approvalView(refs, a, subjects)), pendingTotal: pending.length,
     work: work.slice(0, PAGING.maxAttention).map((i) => ({ ...i, runSpentUsd: spendFor(i.runId) })), workTotal: work.length,
     needsYouTotal: work.filter((i) => i.needsYou).length,
     failedChecks: failed, failedTotal: failed.length, truncated: pending.length > PAGING.maxAttention,
@@ -743,9 +783,9 @@ function taskDetail(rt, id) {
   const up = walk([id], ix.up, 50, GRAPH.maxRelated);
   const down = walk([id], ix.down, 50, GRAPH.maxRelated);
   const refs = approvalAuditRefs(rt);
-  const approvals = rt.approvals.list().filter((a) => a.context?.taskId === id)
+  const approvals = rt.approvals.list().filter((a) => approvalTaskId(a) === id)
     .sort((x, y) => tupleCmp([1, -1])([x.status === 'PENDING' ? 0 : 1, str0(x.requestedAt)], [y.status === 'PENDING' ? 0 : 1, str0(y.requestedAt)]))
-    .slice(0, GRAPH.maxRelated).map((a) => approvalView(refs, a));
+    .slice(0, GRAPH.maxRelated).map((a) => approvalView(refs, a, approvalSubjects(rt)));
   let missions = [];
   try { missions = rt.missions.list().filter((m) => m.taskId === id); } catch { /* missions unreadable */ }
   let deliverables = [];
@@ -906,7 +946,7 @@ const SLUG = /^[a-z0-9](?:[a-z0-9-]{0,58}[a-z0-9])?$/;
 export const CONTROL = Object.freeze({
   maxStages: 500, maxText: 2000, maxVersions: 100,
   logDefaultLines: 500, logMaxLines: 2000, logWindowBytes: 256 * 1024, maxLogLineChars: 2000,
-  maxContentBytes: 512 * 1024,
+  maxContentBytes: 512 * 1024, maxExportBytes: 64 * 1024 * 1024,
 });
 const safeText = (v, max = CONTROL.maxText) => (typeof v === 'string' ? terminalText(v).slice(0, max) : null);
 
@@ -1091,6 +1131,7 @@ function deliverableView(ctx, group) {
     version: Number.isInteger(d.version) ? d.version : 0, status: String(d.status ?? 'UNKNOWN'), createdAt: iso(d.createdAt),
     producedBy: typeof d.producedBy === 'string' ? d.producedBy : null, missionId: missionOf(d), summary: null,
     contentType: 'text/markdown', sizeBytes: null, sha256: typeof d.contentHash === 'string' && /^[0-9a-f]{64}$/.test(d.contentHash) ? d.contentHash : null,
+    exports: exportsOf(d),
   }));
   const taskId = typeof last.taskId === 'string' ? last.taskId : '';
   return {
@@ -1102,6 +1143,13 @@ function deliverableView(ctx, group) {
   };
 }
 
+/** Publication exports recorded for a version (kelvyron deliverable export), newest first. */
+function exportsOf(d) {
+  return (Array.isArray(d.exports) ? d.exports : []).filter((e) => e && EXPORT_NAME.test(String(e.name)) && /^[0-9a-f]{64}$/.test(String(e.sha256)))
+    .slice(-8).reverse().map((e) => ({ name: e.name, format: e.format === 'html' ? 'html' : 'pdf', draft: e.draft === true,
+      sizeBytes: Number.isInteger(e.bytes) && e.bytes >= 0 ? e.bytes : null, sha256: e.sha256, exportedAt: iso(e.at) }));
+}
+
 function findGroup(rt, id) {
   const group = deliverableGroups(rt).find((g) => g.some((d) => d.id === id));
   if (!group) throw new NotFoundError('Deliverable not found.');
@@ -1110,6 +1158,38 @@ function findGroup(rt, id) {
 
 function deliverableDetail(rt, id) { return deliverableView(deliverableContext(rt), findGroup(rt, id)); }
 
+// The store is the workspace folder (<root>/.kelvyron or <root>/.bootstrap): a plain directory inside the project, not a link.
+function workspaceBase(rt) {
+  try {
+    const st = lstatSync(rt.paths.base);
+    if (st.isSymbolicLink() || !st.isDirectory()) throw new Error('not a directory');
+    const base = realpathSync(rt.paths.base);
+    if (!WORKSPACE_DIRS.includes(rt.paths.workspaceDir) || base !== join(realpathSync(rt.paths.root), rt.paths.workspaceDir)) throw new Error('outside');
+    return base;
+  } catch { throw Object.assign(new Error('The deliverable store is not a plain directory in the project.'), { code: 'INTEGRITY' }); }
+}
+
+/**
+ * A recorded publication export of a version, as bytes: only a file name the protected state
+ * recorded for that version, read from <workspace>/exports without following a link, bounded, and
+ * served only while its sha256 still matches the one recorded when it was written.
+ */
+function deliverableExport(rt, id, version, name) {
+  const group = findGroup(rt, id);
+  const rec = group.find((d) => d.version === version);
+  if (!rec) throw new NotFoundError('Deliverable version not found.');
+  const entry = (Array.isArray(rec.exports) ? rec.exports : []).find((e) => e?.name === name);
+  if (!entry || !EXPORT_NAME.test(name) || !/^[0-9a-f]{64}$/.test(String(entry.sha256))) throw new NotFoundError('Export not found.');
+  let file;
+  try { file = confinedPath(workspaceBase(rt), join('exports', name)); } catch (e) { if (e?.code === 'INTEGRITY') throw e; throw Object.assign(new Error('The export path is refused.'), { code: 'INTEGRITY' }); }
+  const r = readRange(file, 0, CONTROL.maxExportBytes + 1);
+  if (r.missing) throw new NotFoundError('The export file is missing; export it again.');
+  if (r.unreadable) throw Object.assign(new Error('The export file could not be read.'), { code: 'INTEGRITY' });
+  if (r.size > CONTROL.maxExportBytes) throw Object.assign(new Error('The export file is too large to be served.'), { code: 'TOO_LARGE' });
+  if (createHash('sha256').update(r.buf).digest('hex') !== entry.sha256) throw Object.assign(new Error('The export file changed after it was written; export it again.'), { code: 'INTEGRITY' });
+  return { buf: r.buf, name, format: name.endsWith('.pdf') ? 'pdf' : 'html' };
+}
+
 function deliverableContent(rt, id, version, env) {
   const group = findGroup(rt, id);
   const rec = group.find((d) => d.version === version);
@@ -1117,14 +1197,7 @@ function deliverableContent(rt, id, version, env) {
   if (!SLUG.test(String(rec.slug))) throw Object.assign(new Error('The deliverable record has an invalid slug.'), { code: 'INTEGRITY' });
   const rel = join('deliverables', rec.slug, `v${version}.md`);
   if (rec.files?.markdown !== undefined && rec.files.markdown !== rel) throw Object.assign(new Error('The deliverable record names an unexpected file.'), { code: 'INTEGRITY' });
-  // The store is the workspace folder (<root>/.kelvyron or <root>/.bootstrap): a plain directory inside the project, not a link.
-  let base;
-  try {
-    const st = lstatSync(rt.paths.base);
-    if (st.isSymbolicLink() || !st.isDirectory()) throw new Error('not a directory');
-    base = realpathSync(rt.paths.base);
-    if (!WORKSPACE_DIRS.includes(rt.paths.workspaceDir) || base !== join(realpathSync(rt.paths.root), rt.paths.workspaceDir)) throw new Error('outside');
-  } catch { throw Object.assign(new Error('The deliverable store is not a plain directory in the project.'), { code: 'INTEGRITY' }); }
+  const base = workspaceBase(rt);
   let file;
   try { file = confinedPath(base, rel); } catch { throw Object.assign(new Error('The deliverable path is refused.'), { code: 'INTEGRITY' }); }
   const r = readRange(file, 0, CONTROL.maxContentBytes);
@@ -1204,7 +1277,7 @@ export function createApiServer({ root: served = null, env = process.env, token,
   let servedReal = root; try { servedReal = realpathSync(root); } catch { /* not created yet */ }
   const web = webOptions.enabled === false ? null : createWebLayer({
     root, served, env, overrides, clock, log, logLine, safeMessage, options: webOptions,
-    approvalView: (a, rt) => redact(approvalView(approvalAuditRefs(rt ?? viewRuntime()), a), { env }),
+    approvalView: (a, rt) => { const r = rt ?? viewRuntime(); return redact(approvalView(approvalAuditRefs(r), a, approvalSubjects(r)), { env }); },
     missionView: (m) => redact(missionView(m), { env }),
   });
   const ui = uiDir ? createStaticUi(uiDir) : null;
@@ -1233,6 +1306,15 @@ export function createApiServer({ root: served = null, env = process.env, token,
     const close = sockets.get(res.req.socket)?.authed ? {} : { Connection: 'close' };
     res.writeHead(code, { ...SECURITY_HEADERS, 'Content-Length': Buffer.byteLength(payload), ...close, ...extra });
     res.end(res.req.method === 'HEAD' ? undefined : payload);
+  };
+  // A file to save: same protective headers as the JSON answers, plus a sandbox (an HTML export is
+  // never run as a page of this origin) and Content-Disposition: attachment.
+  const sendFile = (res, { buf, name, format }) => {
+    const close = sockets.get(res.req.socket)?.authed ? {} : { Connection: 'close' };
+    res.writeHead(200, { ...SECURITY_HEADERS, 'Content-Type': format === 'pdf' ? 'application/pdf' : 'text/html; charset=utf-8',
+      'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'; sandbox", 'Content-Disposition': `attachment; filename="${name}"`,
+      'Content-Length': buf.length, ...close });
+    res.end(res.req.method === 'HEAD' ? undefined : buf);
   };
   const fail = (res, code, errCode, message, extra) => send(res, code, { error: { code: errCode, message } }, extra);
 
@@ -1327,8 +1409,21 @@ export function createApiServer({ root: served = null, env = process.env, token,
         else route = (rt) => taskDetail(rt, id);
       }
     }
+    // A recorded publication export of a deliverable version, served as a file to save (not shown).
+    const exp = /^\/deliverables\/([^/]+)\/versions\/([^/]+)\/exports\/([^/]+)$/.exec(path);
+    let download = null;
+    if (exp) {
+      let id = null; let name = null; try { id = decodeURIComponent(exp[1]); name = decodeURIComponent(exp[3]); } catch { /* invalid escape */ }
+      if (!id || !DELIVERABLE_ID.test(id)) return fail(res, 400, 'VALIDATION', 'Invalid deliverable id.');
+      if (!/^[1-9][0-9]{0,5}$/.test(exp[2])) return fail(res, 400, 'VALIDATION', 'Invalid version number.');
+      if (!name || !EXPORT_NAME.test(name)) return fail(res, 400, 'VALIDATION', 'Invalid export name.');
+      if ([...url.searchParams.keys()].length) return fail(res, 400, 'VALIDATION', 'This endpoint takes no query parameters.');
+      const version = Number(exp[2]);
+      download = (rt) => deliverableExport(rt, id, version, name);
+      route = download;
+    }
     // Control center read models. Ids are validated (after one URL decoding) before anything is read.
-    const ctl = taskPath ? null : /^\/(workflows|missions|deliverables|executions)\/([^/]+)(?:\/(definition|log|versions)(?:\/([^/]+)\/(content))?)?$/.exec(path);
+    const ctl = taskPath || exp ? null : /^\/(workflows|missions|deliverables|executions)\/([^/]+)(?:\/(definition|log|versions)(?:\/([^/]+)\/(content))?)?$/.exec(path);
     let logQuery = null;
     if (ctl) {
       const [, kind, rawId, sub, rawVersion, content] = ctl;
@@ -1377,6 +1472,7 @@ export function createApiServer({ root: served = null, env = process.env, token,
       if (path === '/runtime/status') route = (r) => status(r, web?.capabilities() ?? { ...CAPABILITIES, events: false, approvalDecisions: false, missions: false, webAuth: false, providerConfig: false, taskRuns: false, executionCancel: false, workflowRuns: false });
       if (path === '/security/report') route = (r) => securityReport(r, web);
       if (usageQuery) return send(res, 200, route(rt));
+      if (download) return sendFile(res, download(rt));
       // Untrusted workspace content is returned as data; values that look like secrets are redacted as the CLI does.
       if (logQuery) {
         let body;
@@ -1393,7 +1489,7 @@ export function createApiServer({ root: served = null, env = process.env, token,
     } catch (e) {
       if (e instanceof NotFoundError) return fail(res, 404, 'NOT_FOUND', e.message);
       if (e?.code === 'UNSUPPORTED_MEDIA_TYPE') return fail(res, 415, 'UNSUPPORTED_MEDIA_TYPE', 'The content is not text.');
-      log(`request ${taskPath ? '/tasks/{id}' : ctl ? `/${ctl[1]}/{id}` : path} failed: ${e?.code ?? 'ERROR'}`);
+      log(`request ${taskPath ? '/tasks/{id}' : exp ? '/deliverables/{id}/versions/{n}/exports/{name}' : ctl ? `/${ctl[1]}/{id}` : path} failed: ${e?.code ?? 'ERROR'}`);
       return fail(res, 500, e?.code && /^[A-Z_]+$/.test(e.code) ? e.code : 'ERROR', safeMessage(e, env));
     } finally { inFlight--; }
   }

@@ -5,6 +5,7 @@ import { useAdapterQuery } from '../control/useQuery';
 import { QueryView } from '../control/ui';
 import { DeliverableReader } from '../shared/DeliverableReader';
 import type { Deliverable } from '../../types/domain';
+import { tr } from '../../i18n';
 
 /**
  * What a mission delivered, laid out for reading: the deliverable its task saved from this mission's
@@ -14,10 +15,10 @@ import type { Deliverable } from '../../types/domain';
 export function MissionResult({ missionId, taskId }: { missionId: string; taskId: string }) {
   const q = useAdapterQuery(`mission-result:${missionId}:${taskId}`, (a) => a.getTask(taskId));
   return (
-    <QueryView q={q} label="Reading the result">
+    <QueryView q={q} label={tr('Reading the result')}>
       {(d) => {
         const dl = ofMission(d.deliverables, missionId);
-        if (!dl) return <p className="text-[13px] text-muted" data-testid="mission-result-none">This mission saved no deliverable. <Link to={`/tasks?id=${encodeURIComponent(taskId)}`} className="font-medium text-primary hover:underline">Open the task</Link> to see its result.</p>;
+        if (!dl) return <p className="text-[13px] text-muted" data-testid="mission-result-none">{tr('This mission saved no deliverable.')} <Link to={`/tasks?id=${encodeURIComponent(taskId)}`} className="font-medium text-primary hover:underline">{tr('Open the task')}</Link> {tr('to see its result.')}</p>;
         return <DeliverableReader id={dl.id} version={dl.version} name={dl.name} testId="mission-result" maxHeight="max-h-[70vh]" />;
       }}
     </QueryView>

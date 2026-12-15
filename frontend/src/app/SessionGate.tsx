@@ -5,6 +5,7 @@ import { Navigate, useLocation } from 'react-router-dom';
 import { Loader2 } from 'lucide-react';
 import { ApiAuthError } from '../services/api/errors';
 import { useRuntime } from './providers';
+import { tr } from '../i18n';
 
 /** How often a signed-in page checks that its session still holds, while the tab is visible. */
 export const SESSION_CHECK_MS = 60_000;
@@ -60,7 +61,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
   if (state === 'checking') {
     return (
       <p role="status" data-testid="session-check" className="flex items-center gap-2 p-6 text-[13px] text-muted">
-        <Loader2 aria-hidden className="size-4 motion-safe:animate-spin" />Checking your session...
+        <Loader2 aria-hidden className="size-4 motion-safe:animate-spin" />{tr('Checking your session...')}
       </p>
     );
   }

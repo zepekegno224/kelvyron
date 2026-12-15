@@ -41,6 +41,39 @@ describe('event stream', () => {
     expect(events).toEqual(['workflow.started']);
   });
 
+  it('a page opened before the sign-in starts its live updates once signed in (it used to give up)', async () => {
+    vi.useFakeTimers();
+    let signedIn = false;
+    const fetchImpl = (async () => (signedIn ? jsonResponse({ available: true, capabilities: { events: true } })
+      : jsonResponse({ error: { code: 'UNAUTHORIZED', message: 'A valid bearer token or a signed-in session is required.' } }, 401))) as typeof fetch;
+    const adapter = new HttpRuntimeAdapter({ baseUrl: '/api/v1', eventSourceFactory: factory, fetchImpl });
+    const states: string[] = [];
+    const sub = adapter.subscribe(() => undefined, (s) => states.push(s));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(FakeSource.instances).toHaveLength(0);
+    expect(states).toContain('reconnecting');
+    expect(states).not.toContain('unsupported');
+    signedIn = true;
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(FakeSource.instances).toHaveLength(1);
+    expect(FakeSource.instances[0].url).toContain('/events?projects=all');
+    sub.close();
+    expect(FakeSource.instances[0].closed).toBe(true);
+  });
+
+  it('closing while it waits to try again stops the attempts', async () => {
+    vi.useFakeTimers();
+    const fetchImpl = vi.fn(async () => jsonResponse({ error: { code: 'UNAVAILABLE', message: 'down' } }, 503));
+    const adapter = new HttpRuntimeAdapter({ baseUrl: '/api/v1', eventSourceFactory: factory, fetchImpl: fetchImpl as unknown as typeof fetch });
+    const sub = adapter.subscribe(() => undefined, () => undefined);
+    await vi.advanceTimersByTimeAsync(0);
+    const calls = fetchImpl.mock.calls.length;
+    sub.close();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(fetchImpl.mock.calls.length).toBe(calls);
+    expect(FakeSource.instances).toHaveLength(0);
+  });
+
   it('does not open a stream when the runtime does not advertise events', async () => {
     const adapter = new HttpRuntimeAdapter({ baseUrl: '/api/v1', eventSourceFactory: factory, fetchImpl: (async () => jsonResponse({ available: true, capabilities: { events: false } })) as typeof fetch });
     const state = await new Promise((resolve) => adapter.subscribe(() => undefined, resolve));

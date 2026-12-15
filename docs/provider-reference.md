@@ -4,13 +4,15 @@
 
 | Provider | Configured when | Structured output | Streaming | Tools | Usage reporting | Verified |
 |---|---|---|---|---|---|---|
-| anthropic | `ANTHROPIC_API_KEY` set, or a key stored from the web UI | forced tool call | SSE | yes | yes | Not run (no key in the test environment) |
+| anthropic | `ANTHROPIC_API_KEY` set, or a key stored from the web UI | JSON outputs (`output_config.format`) on Claude 4.5 and later; forced tool call on older models | SSE | yes | yes | Not run (no key in the test environment) |
 | openai | `OPENAI_API_KEY` set, or a stored key | `response_format` json_schema | SSE | yes | yes | Not run |
 | gemini | `GEMINI_API_KEY` set, or a stored key | `responseJsonSchema` | SSE | yes | yes | Not run |
 | xai | `XAI_API_KEY` set, or a stored key | `response_format` json_schema | SSE | yes | yes (reasoning tokens counted as output) | Fake server tests (`tests/unit/xai-provider.test.mjs`); live test `tests/live/xai.live.mjs` |
 | ollama | server reachable (`OLLAMA_HOST` or `providers.ai.ollama.baseUrl`) | `format` schema | NDJSON | model-dependent | yes | Live test with qwen3:8b |
 
 A key provider is configured when its environment variable is set or when a key was stored from the web UI (Providers page, confirmed with a passkey; `hasCredential` in `base.mjs`). The environment variable wins when both exist; a stored key is read only at call time. Key variable names can be changed with `providers.ai.<id>.apiKeyEnv`. Base URLs with `baseUrl`.
+
+anthropic: the recent Claude models (Opus 5.5, Sonnet 5.5, Fable 5.1 and later) answer HTTP 400 to a forced `tool_choice`, so a structured result is asked with JSON outputs (`output_config.format`, type `json_schema`) for Claude 4.5 and later, and with a forced call to an `emit_result` tool for Claude 3, 4.0 and 4.1. JSON outputs accept a subset of JSON Schema: KELVYRON sends the schema with every object closed (`additionalProperties: false`), `oneOf` as `anyOf`, and without the constraints the API does not accept (lengths, bounds, patterns, item counts); the full schema is still checked on every result before it is used. A refusal or a response cut at `max_tokens` is an invalid output, never a partial result.
 
 xai (Grok models, `https://api.x.ai`) uses the OpenAI compatible chat completions API: same request, tool calls and json_schema structured output, so it shares the OpenAI adapter with its own id, key variable and destination (`runtime/adapters/ai-providers/xai.mjs`). Model discovery lists `/v1/models` and leaves out models that do not generate text (image, video, embedding, audio). No xAI model is declared in the catalog: models come from discovery with tier `unknown`, and `providers.ai.preferredModel` or `providers.ai.xai.models` (with `tier` and `pricing`) choose and price them. The live test runs only when `XAI_API_KEY` is set: `XAI_API_KEY=... node --test tests/live/xai.live.mjs` (`BOOTSTRAP_LIVE_XAI_MODEL` picks the model).
 
@@ -44,6 +46,8 @@ Tasks of type analysis, planning, review, document and deliverable normally go t
 
 Research tasks are excluded (they gather sources through web research first and stay on the AI path). The agent provider is chosen with the usual rules (see "Selection and fallback" below), plus the `readOnlyMode` capability.
 
+Every task of a run gets a scope note (`SCOPE:` in the prompt of the AI call and of the agent mission, `Orchestrator.scopeOf`): the run's objective at the end of the task's objective is context only, the task produces only its own deliverable, and the other tasks of the run and what they produce are listed, those it depends on marked as done with their result in the context. Without it, three tasks of one run delivered three copies of the same plan. Models are also told not to repeat in `content` the lists KELVYRON adds to the document (findings, assumptions, recommendations, open questions, research plan), and a list already written as a section of the content is not added again. Every AI call and every agent mission prompt carries the writing rule of `runtime/core/util/writing.mjs`: no em dash in any text.
+
 The mission reuses the read-only mission path: workspace mounted read-only, Claude Code in `plan` permission mode, Codex with `--sandbox read-only`, the same sandbox boundary, guard hook and workspace manifest. The prompt asks for an analysis (no file change) and for the result block to hold the same JSON as the AI path (`summary`, `content`, `claims`, `sources`, `confidence`, `openQuestions`, `risks`), which is validated against the same schema and evidence rules. A missing or invalid result, or any file change, fails the task with errorClass `INVALID_OUTPUT`. The deliverable is saved as for an AI run, noted "via <provider> (read-only mission <id>)".
 
 Governance does not change: the mission needs its `agent.execute` approval on `task:<id>` (the first run asks for it and blocks the task, exactly like an agent task), counts against `resources.maxAgentSessions` and the per-provider concurrency, and every guard rule applies. The executor, the provider and the reason are recorded on the task (`provider.selectionReason`), on the execution record, in the audit (`task.executor.selected`) and shown in the web UI. Settable from the web UI provider settings (`providers.ai.useAgentsForAnalysis`, passkey step-up) or the config file:
@@ -51,6 +55,35 @@ Governance does not change: the mission needs its `agent.execute` approval on `t
 ```json
 { "providers": { "ai": { "useAgentsForAnalysis": "auto" } } }
 ```
+
+## Cost: models, effort and cost policy
+
+Every task has a complexity, `low`, `medium` or `high`, from its type: planning, breakdown and implementation are `high`; document is `low`; the other types are `medium`. A task's `executionPolicy.modelRequirements.complexity` (from its workflow step) overrides it. The complexity chooses three things, all set in the global config or the web UI provider settings (passkey step-up); the config of an untrusted project cannot set them.
+
+Model of an AI call (direct API). Selection picks the cheapest available model of the tier that matches the complexity. `providers.ai.costPolicy` moves that target:
+
+| `costPolicy` | low task | medium task | high task |
+|---|---|---|---|
+| `cheapest` | low tier | low tier | medium tier |
+| `balanced` (default) | low tier | medium tier | high tier |
+| `best` | medium tier | high tier | high tier |
+
+Escalation to a stronger model when an output fails validation is unchanged, so `cheapest` still has the stronger models to fall back on. `providers.ai.preferredModel` still comes first when it is eligible.
+
+Effort of an AI call. `providers.ai.<id>.efforts.<complexity>`, else `providers.ai.<id>.effort`; unset, nothing is sent and the API default applies. Anthropic receives it as `output_config.effort` (`low`, `medium`, `high`, `xhigh`, `max`; check that your model accepts the level you set), OpenAI as `reasoning_effort` (`minimal`, `low`, `medium`, `high`; reasoning models only). Other AI providers have no effort setting: setting one is an error.
+
+Model and effort of an agent mission (Claude Code, Codex). `providers.agents.<id>.models.<complexity>`, else `providers.agents.<id>.model`; `providers.agents.<id>.efforts.<complexity>`, else `providers.agents.<id>.effort`. Unset, the CLI uses its own default. Claude Code receives `--model` and `--effort` (`low`, `medium`, `high`, `xhigh`, `max`); Codex receives `-m` and `-c model_reasoning_effort="..."` (`none`, `minimal`, `low`, `medium`, `high`, `xhigh`), also when a session is continued. A continued mission keeps the complexity of the mission it continues. Model names start with a letter or digit and contain only letters, digits and `. _ : / @ [ ] -` (at most 100 characters), so they can never be read as a command-line option.
+
+A wrong value (an effort the provider does not accept, an invalid model name, an unknown cost policy) is an error, never ignored: an AI call fails with VALIDATION, a mission fails before it runs with errorClass `NOT_CONFIGURED`. The mission record, the `mission.started` audit event and the usage record name the complexity, model and effort used; an AI call's `provider.call` audit event names the effort.
+
+```json
+{ "providers": {
+  "ai": { "costPolicy": "cheapest", "anthropic": { "efforts": { "low": "low", "high": "high" } } },
+  "agents": { "claude-code": { "models": { "low": "haiku", "medium": "sonnet", "high": "opus" }, "efforts": { "low": "low", "high": "xhigh" }, "maxBudgetUsd": 2 } }
+} }
+```
+
+Budgets still apply on top: `providers.agents.<id>.maxBudgetUsd` per mission, `resources.budgetUsd` per project and `autopilot.budgetUsd` per autopilot run.
 
 ## Agent execution providers (`runtime/adapters/agent-providers`)
 

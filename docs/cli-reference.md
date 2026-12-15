@@ -596,10 +596,11 @@ List company knowledge entries with status and provenance
 
 ### kelvyron knowledge add
 
-Add a knowledge entry stated by you (human provenance)
+Add a knowledge entry, UNVERIFIED until "kelvyron knowledge verify"
 
 - Usage: `kelvyron knowledge add KIND "statement"`
 - Security class: LOCAL_WRITE
+- The entry is UNVERIFIED whoever adds it: nothing here proves a person typed it. A person makes it VERIFIED with "kelvyron knowledge verify ID" (interactive terminal, approver passphrase). The source recorded ("human", or "ai" inside an agent session) is a label from environment markers, not a proof.
 
 ### kelvyron knowledge verify
 
@@ -614,6 +615,22 @@ List versioned deliverables and their evidence levels
 
 - Usage: `kelvyron deliverable list [--all]`
 - Security class: READ_ONLY
+
+### kelvyron deliverable approve
+
+Approve a deliverable version for publication (human, interactive terminal only)
+
+- Usage: `kelvyron deliverable approve SLUG [--version N] [--note "text"]`
+- Security class: SENSITIVE
+- Approves the latest version, or --version N. The content is first checked against the hash recorded when it was saved: a file changed since is refused. Only an APPROVED version is exported without --draft while deliverables.export.requireApproval is true (the default). A new version of the deliverable starts as DRAFT again.
+
+### kelvyron deliverable export
+
+Export a deliverable as a publication PDF or HTML (no internal ids, agents or draft notes)
+
+- Usage: `kelvyron deliverable export SLUG [--version N] [--format pdf|html] [--draft]`
+- Security class: LOCAL_WRITE
+- Writes <workspace>/exports/SLUG-vN.pdf (or .html): a title page (deliverables.export.organization, logo, accentColor), the content in the project language (deliverables.export.language, else "language"), and the evidence levels in an annex (deliverables.export.evidence: annex, inline or none). The PDF is printed by Chrome or Chromium in headless mode (KELVYRON_CHROME, else found on PATH); without one, the HTML is written instead. A version that is not APPROVED is refused unless --draft, which marks the copy as a working draft. The content must still match the hash recorded when it was saved.
 
 ## Providers
 

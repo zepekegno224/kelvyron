@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 import { Fragment, type ReactNode } from 'react';
+import { locale, tr } from '../../i18n';
 
 /**
  * Readable rendering of what an agent or the AI wrote: Markdown (headings, paragraphs, lists, tables,
@@ -12,7 +13,7 @@ export function RichText({ text, className = '' }: { text: string; className?: s
   return (
     <div data-testid="rich-text" className={`min-w-0 space-y-2.5 break-words text-[13.5px] leading-relaxed text-text ${className}`}>
       {json !== undefined ? <JsonValue value={json} depth={0} /> : renderBlocks(parseBlocks(text.length > MAX_CHARS ? text.slice(0, MAX_CHARS) : text))}
-      {text.length > MAX_CHARS && <p className="text-xs text-warning">Only the first {MAX_CHARS.toLocaleString('en')} characters are shown.</p>}
+      {text.length > MAX_CHARS && <p className="text-xs text-warning">{tr('Only the first {n} characters are shown.', { n: MAX_CHARS.toLocaleString(locale()) })}</p>}
     </div>
   );
 }
@@ -154,12 +155,12 @@ export function Inline({ text }: { text: string }) {
 const label = (k: string) => k.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').toLowerCase().replace(/^\w/, (c) => c.toUpperCase());
 
 function JsonValue({ value, depth }: { value: unknown; depth: number }): ReactNode {
-  if (value === null || value === undefined) return <span className="text-faint">none</span>;
+  if (value === null || value === undefined) return <span className="text-faint">{tr('none')}</span>;
   if (typeof value === 'string') return value.includes('\n') || value.length > 120 ? <div className="space-y-2">{renderBlocks(parseBlocks(value))}</div> : <Inline text={value} />;
-  if (typeof value === 'number' || typeof value === 'boolean') return <span className="tabular-nums">{value === true ? 'yes' : value === false ? 'no' : String(value)}</span>;
+  if (typeof value === 'number' || typeof value === 'boolean') return <span className="tabular-nums">{value === true ? tr('yes') : value === false ? tr('no') : String(value)}</span>;
   if (depth > 4) return <code className="font-mono text-xs">{JSON.stringify(value).slice(0, 300)}</code>;
   if (Array.isArray(value)) {
-    if (!value.length) return <span className="text-faint">none</span>;
+    if (!value.length) return <span className="text-faint">{tr('none')}</span>;
     return <ul className="list-disc space-y-1.5 pl-5">{value.slice(0, 200).map((v, i) => <li key={i}><JsonValue value={v} depth={depth + 1} /></li>)}</ul>;
   }
   const entries = Object.entries(value as Record<string, unknown>).slice(0, 100);

@@ -2,21 +2,23 @@
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 import { CircleCheck, CircleDashed, CircleDot, Circle, CircleMinus, CircleSlash, CircleX, Eye, type LucideIcon } from 'lucide-react';
 import type { ActivityEvent, Approval, Task, TaskStatus, WorkflowRun, WorkflowStage } from '../../types/domain';
+import { N_ } from '../../i18n';
 
 /** Short ticket key derived from the task id: "task-sd-implement" reads "SD-IMPLEMENT". */
 export function ticketKey(id: string): string {
   return id.replace(/^task[-_]/i, '').toUpperCase();
 }
 
+/** Labels are English (N_): show them with tr(STATUS_META[s].label). */
 export const STATUS_META: Record<TaskStatus, { icon: LucideIcon; tone: string; label: string }> = {
-  REVIEW: { icon: Eye, tone: 'text-warning', label: 'In review' },
-  BLOCKED: { icon: CircleSlash, tone: 'text-warning', label: 'Blocked' },
-  RUNNING: { icon: CircleDot, tone: 'text-primary', label: 'Running' },
-  READY: { icon: Circle, tone: 'text-muted', label: 'Ready' },
-  DRAFT: { icon: CircleDashed, tone: 'text-faint', label: 'Draft' },
-  FAILED: { icon: CircleX, tone: 'text-danger', label: 'Failed' },
-  COMPLETED: { icon: CircleCheck, tone: 'text-success', label: 'Completed' },
-  CANCELLED: { icon: CircleMinus, tone: 'text-faint', label: 'Cancelled' },
+  REVIEW: { icon: Eye, tone: 'text-warning', label: N_('In review') },
+  BLOCKED: { icon: CircleSlash, tone: 'text-warning', label: N_('Blocked') },
+  RUNNING: { icon: CircleDot, tone: 'text-primary', label: N_('Running') },
+  READY: { icon: Circle, tone: 'text-muted', label: N_('Ready') },
+  DRAFT: { icon: CircleDashed, tone: 'text-faint', label: N_('Draft') },
+  FAILED: { icon: CircleX, tone: 'text-danger', label: N_('Failed') },
+  COMPLETED: { icon: CircleCheck, tone: 'text-success', label: N_('Completed') },
+  CANCELLED: { icon: CircleMinus, tone: 'text-faint', label: N_('Cancelled') },
 };
 
 /** Group order: what needs attention first, finished work last. */

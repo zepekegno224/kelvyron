@@ -2,13 +2,13 @@
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { runtime, requireArg, table, humanApprover, agentContext } from './util.mjs';
+import { runtime, requireArg, table, humanApprover, agentContext, sessionLabel } from './util.mjs';
 import { criteriaStatus, storedComments, interventionApprovalId } from '../../core/task-engine/task-annotations.mjs';
 import { KelvyronError } from '../../core/util/errors.mjs';
 import { terminalText } from '../../core/util/terminal.mjs';
 
 // Who is writing an annotation: an agent session (by its environment markers) or the human at the CLI.
-const annotationActor = (ctx) => (ctx.env.CLAUDECODE ? 'claude-code-session' : ctx.env.CODEX_THREAD_ID ? 'codex-session' : agentContext(ctx.env) ? 'agent-session' : 'human');
+const annotationActor = (ctx) => sessionLabel(ctx.env) ?? 'human';
 // Annotations are task.update operations (LOCAL_WRITE): authorized and audited by the execution guard.
 function authorizeTaskUpdate(rt, id, actor) {
   rt.tasks.get(id);
@@ -60,13 +60,13 @@ export const workCommands = {
   },
   'task start': {
     group: 'Tasks', class: 'LOCAL_WRITE', summary: 'AGENT_FIRST: claim a task for the current agent session and print its mission brief', agentRoot: true, usage: 'kelvyron task start TASK_ID',
-    async run(ctx) { const rt = runtime(ctx); const r = rt.orchestrator.startTask(requireArg(ctx.args[0], 'TASK_ID', this.usage), { by: ctx.env.CLAUDECODE ? 'claude-code-session' : ctx.env.CODEX_THREAD_ID ? 'codex-session' : 'agent-session' }); return { data: r, text: r.brief }; },
+    async run(ctx) { const rt = runtime(ctx); const r = rt.orchestrator.startTask(requireArg(ctx.args[0], 'TASK_ID', this.usage), { by: sessionLabel(ctx.env) ?? 'agent-session' }); return { data: r, text: r.brief }; },
   },
   'task submit': {
     group: 'Tasks', class: 'LOCAL_WRITE', summary: 'AGENT_FIRST: submit the result of a started task for validation', agentRoot: true, usage: 'kelvyron task submit TASK_ID --result FILE|-',
     async run(ctx) {
       const rt = runtime(ctx); const id = requireArg(ctx.args[0], 'TASK_ID', this.usage);
-      const r = await rt.orchestrator.submitResult(id, readJsonArg(ctx, ctx.flags.result), { by: ctx.env.CLAUDECODE ? 'claude-code-session' : 'agent-session' });
+      const r = await rt.orchestrator.submitResult(id, readJsonArg(ctx, ctx.flags.result), { by: sessionLabel(ctx.env) ?? 'agent-session' });
       return { data: r, text: `${id}: ${r.status} (validation ${r.validation})${r.failures ? `\n  ${r.failures.join('\n  ')}` : ''}${r.note ? `\n${r.note}` : ''}`, exitCode: r.status === 'FAILED' ? 1 : 0 };
     },
   },
@@ -226,7 +226,7 @@ export const workCommands = {
     group: 'Work', class: 'SENSITIVE', summary: 'Continue a finished mission\'s agent session with a follow-up message (needs agent.execute approval for the task)', usage: 'kelvyron mission continue MISSION_ID "message"',
     async run(ctx) {
       const rt = runtime(ctx); const id = requireArg(ctx.args[0], 'MISSION_ID', this.usage);
-      const r = await rt.missions.continue(id, ctx.args.slice(1).join(' '), { actor: ctx.env.CLAUDECODE ? 'agent' : 'human' });
+      const r = await rt.missions.continue(id, ctx.args.slice(1).join(' '), { actor: sessionLabel(ctx.env) ? 'agent' : 'human' });
       return { data: { mission: r.mission, status: r.status, verification: r.verification ?? null }, text: `${r.mission.id} ${r.status} (continued ${id}, session ${r.mission.sessionId ?? 'none'})`, exitCode: r.status === 'COLLECTED' ? 0 : 1 };
     },
   },

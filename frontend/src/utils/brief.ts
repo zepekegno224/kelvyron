@@ -2,6 +2,8 @@
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 import type { ActivityEvent, Agent, Approval, ApprovalClass, Project, Provider, SecurityCapability, SecurityReport, WorkflowRun } from '../types/domain';
 import { deriveStageStates } from '../components/workflows/stageState';
+import { N_, tr, trn } from '../i18n';
+import { runtimeText } from '../i18n/runtime';
 
 const RISK_ORDER: Record<ApprovalClass, number> = { DESTRUCTIVE: 0, EXTERNAL: 1, SENSITIVE: 2, LOCAL_WRITE: 3, READ_ONLY: 4 };
 
@@ -14,13 +16,13 @@ export function decisionOrder(a: Approval, b: Approval): number {
   return ea - eb;
 }
 
-/** Plain-language wording for each risk class: no jargon, says what could happen. */
+/** Plain-language wording for each risk class: no jargon, says what could happen (English, shown with tr()). */
 export const PLAIN_RISK: Record<ApprovalClass, string> = {
-  READ_ONLY: 'only reads information',
-  LOCAL_WRITE: 'changes files on this computer',
-  SENSITIVE: 'touches protected settings or a decision',
-  DESTRUCTIVE: 'deletes data and usually cannot be undone',
-  EXTERNAL: 'sends something outside this computer',
+  READ_ONLY: N_('only reads information'),
+  LOCAL_WRITE: N_('changes files on this computer'),
+  SENSITIVE: N_('touches protected settings or a decision'),
+  DESTRUCTIVE: N_('deletes data and usually cannot be undone'),
+  EXTERNAL: N_('sends something outside this computer'),
 };
 
 /** Only a timestamp is stored: when this page was last opened in this browser. Not sensitive. */
@@ -29,18 +31,19 @@ export const DAY = 24 * 60 * 60 * 1000;
 
 export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-/** One sentence describing where a workflow run stands. */
+/** One sentence describing where a workflow run stands (in the interface language; names and titles as written). */
 export function runSentence(run: WorkflowRun): string {
   const total = run.stages.length;
   const idx = run.stages.findIndex((s) => s.key === run.currentStage);
   const stage = idx >= 0 ? run.stages[idx] : null;
-  const where = stage ? `is at step ${idx + 1} of ${total}, "${stage.title}"` : `is ${Math.round(run.progress * 100)}% done`;
+  const name = run.name;
+  const where = stage ? tr('is at step {n} of {total}, "{title}"', { n: idx + 1, total, title: stage.title }) : tr('is {pct}% done', { pct: Math.round(run.progress * 100) });
   switch (run.status) {
-    case 'COMPLETED': return `${run.name} is finished.`;
-    case 'FAILED': return `${run.name} stopped with a problem${stage ? ` during "${stage.title}"` : ''}.`;
-    case 'BLOCKED': return `${run.name} ${where} and is waiting${run.blockers[0] ? `: ${run.blockers[0]}` : '.'}`.replace(/\.?$/, '.');
-    case 'CANCELLED': return `${run.name} was cancelled.`;
-    default: return `${run.name} ${where}.`;
+    case 'COMPLETED': return tr('{name} is finished.', { name });
+    case 'FAILED': return stage ? tr('{name} stopped with a problem during "{title}".', { name, title: stage.title }) : tr('{name} stopped with a problem.', { name });
+    case 'BLOCKED': return (run.blockers[0] ? tr('{name} {where} and is waiting: {blocker}', { name, where, blocker: runtimeText(run.blockers[0]) }) : tr('{name} {where} and is waiting.', { name, where })).replace(/\.?$/, '.');
+    case 'CANCELLED': return tr('{name} was cancelled.', { name });
+    default: return tr('{name} {where}.', { name, where });
   }
 }
 
@@ -50,9 +53,9 @@ export function nextSteps(run: WorkflowRun, max = 2): string[] {
   const states = deriveStageStates(run.stages, run.blockers);
   const idx = run.stages.findIndex((s) => s.key === run.currentStage);
   return run.stages.slice(idx + 1).filter((s) => states.get(s.key) !== 'done').slice(0, max).map((s) => {
-    if (s.gate) return `"${s.title}" will need a human decision before work continues.`;
-    if (s.agents.length) return `"${s.title}" will be handled by ${s.agents.join(' and ')}; no human step is planned.`;
-    return `"${s.title}" has no assigned agent yet.`;
+    if (s.gate) return tr('"{title}" will need a human decision before work continues.', { title: s.title });
+    if (s.agents.length) return tr('"{title}" will be handled by {agents}; no human step is planned.', { title: s.title, agents: s.agents.join(tr(' and ')) });
+    return tr('"{title}" has no assigned agent yet.', { title: s.title });
   });
 }
 
@@ -133,17 +136,17 @@ export function buildBrief(input: BriefInput): BriefModel {
     const busy = agents.filter((a) => a.status === 'ACTIVE').length;
     const missions = providers.reduce((n, p) => n + (p.activeMissions ?? 0), 0);
     const usable = providers.filter((p) => p.availability === 'AVAILABLE').length;
-    resources = `${plural(busy, 'agent')} of ${agents.length} ${busy === 1 ? 'is' : 'are'} working, with ${plural(missions, 'mission')} running. `
-      + `${usable} of ${plural(providers.length, 'provider')} can take work right now.`;
+    resources = `${trn(busy, '{n} agent of {total} is working', '{n} agents of {total} are working', { total: agents.length })}, ${trn(missions, 'with {n} mission running', 'with {n} missions running')}. `
+      + trn(providers.length, '{usable} of {n} provider can take work right now.', '{usable} of {n} providers can take work right now.', { usable });
   }
 
   const summary = [
-    !pending ? 'Requests waiting for a decision could not be read'
-      : pendingTotal ? `${plural(pendingTotal, 'request')} ${pendingTotal === 1 ? 'needs' : 'need'} your decision` : 'Nothing needs your decision',
-    !runs ? 'workflow progress could not be read'
-      : `${plural(active.length, 'workflow')} ${active.length === 1 ? 'is' : 'are'} in progress${troubled.length ? `, ${troubled.length} of them stuck` : ''}`,
-    !security ? 'safety checks could not be read'
-      : failing.length ? `${plural(failing.length, 'safety check')} failed` : 'all safety checks that ran passed',
+    !pending ? tr('Requests waiting for a decision could not be read')
+      : pendingTotal ? trn(pendingTotal, '{n} request needs your decision', '{n} requests need your decision') : tr('Nothing needs your decision'),
+    !runs ? tr('workflow progress could not be read')
+      : `${trn(active.length, '{n} workflow is in progress', '{n} workflows are in progress')}${troubled.length ? tr(', {n} of them stuck', { n: troubled.length }) : ''}`,
+    !security ? tr('safety checks could not be read')
+      : failing.length ? trn(failing.length, '{n} safety check failed', '{n} safety checks failed') : tr('all safety checks that ran passed'),
   ].join('; ') + '.';
 
   return {
@@ -157,39 +160,42 @@ export function buildBrief(input: BriefInput): BriefModel {
   };
 }
 
-const COST_NOTE = 'The runtime does not report cost or budget, so spending is not shown here.';
+const COST_NOTE = N_('The runtime does not report cost or budget, so spending is not shown here.');
 
 /** Plain-text version of the whole Brief, built from data (not the DOM): complete lists, no button labels. */
 export function briefToText(m: BriefModel, printedAt: string): string {
-  const out: string[] = ['Brief', `Generated ${printedAt}.`, '', m.summary];
+  const out: string[] = [tr('Brief'), tr('Generated {date}.', { date: printedAt }), '', m.summary];
   const section = (title: string, lines: string[]) => { out.push('', title, ...lines); };
   const bullet = (s: string) => `- ${s}`;
 
   const needs: string[] = [];
-  if (!m.pending) needs.push('Requests waiting for a decision could not be read.');
-  else m.pending.forEach((a) => needs.push(bullet(`${a.requestedBy} asks to run ${a.action} on ${a.target}. This ${PLAIN_RISK[a.class]}.`)));
-  if (m.pending && m.pendingTotal > m.pending.length) needs.push(`${m.pendingTotal - m.pending.length} more requests are waiting; see the Approvals page.`);
-  if (m.failing.length) needs.push(bullet(`Safety: ${m.failing.length === 1 ? 'one check failed' : `${m.failing.length} checks failed`} (${m.failing.map((c) => c.name).join(', ')}).`));
-  if (!needs.length) needs.push('Nothing needs you right now.');
-  if (m.unknown.length) needs.push(`Not verified yet: ${m.unknown.map((c) => c.name).join(', ')}.`);
-  section('Needs you now', needs);
+  if (!m.pending) needs.push(tr('Requests waiting for a decision could not be read.'));
+  else m.pending.forEach((a) => needs.push(bullet(tr('{who} asks to run {action} on {target}. This {risk}.', { who: a.requestedBy, action: a.action, target: a.target, risk: tr(PLAIN_RISK[a.class]) }))));
+  if (m.pending && m.pendingTotal > m.pending.length) needs.push(tr('{n} more requests are waiting; see the Approvals page.', { n: m.pendingTotal - m.pending.length }));
+  if (m.failing.length) {
+    const names = m.failing.map((c) => c.name).join(', ');
+    needs.push(bullet(m.failing.length === 1 ? tr('Safety: one check failed ({names}).', { names }) : tr('Safety: {n} checks failed ({names}).', { n: m.failing.length, names })));
+  }
+  if (!needs.length) needs.push(tr('Nothing needs you right now.'));
+  if (m.unknown.length) needs.push(tr('Not verified yet: {names}.', { names: m.unknown.map((c) => c.name).join(', ') }));
+  section(tr('Needs you now'), needs);
 
   const proj: string[] = [];
-  if (!m.projects) proj.push('Projects could not be read.');
-  else if (!m.projects.length) proj.push('No project is registered yet.');
+  if (!m.projects) proj.push(tr('Projects could not be read.'));
+  else if (!m.projects.length) proj.push(tr('No project is registered yet.'));
   else {
-    m.running.forEach(({ p, run }) => proj.push(bullet(`${p.name}: ${runSentence(run)}${p.objective ? ` Goal: ${p.objective}.` : ''}`)));
-    if (m.idle.length) proj.push(`Nothing running in ${m.idle.map((p) => p.name).join(', ')}.`);
+    m.running.forEach(({ p, run }) => proj.push(bullet(`${p.name}: ${runSentence(run)}${p.objective ? ` ${tr('Goal: {objective}.', { objective: p.objective })}` : ''}`)));
+    if (m.idle.length) proj.push(tr('Nothing running in {names}.', { names: m.idle.map((p) => p.name).join(', ') }));
   }
-  section('Where projects stand', proj);
+  section(tr('Where projects stand'), proj);
 
-  section('What changed', !m.changes ? ['Recent activity could not be read.']
-    : m.changes.length ? m.changes.map((e) => bullet(sentence(e.message))) : ['Nothing has changed since then.']);
+  section(tr('What changed'), !m.changes ? [tr('Recent activity could not be read.')]
+    : m.changes.length ? m.changes.map((e) => bullet(sentence(e.message))) : [tr('Nothing has changed since then.')]);
 
-  section('Coming up', m.upcoming.length ? m.upcoming.flatMap(({ p, next }) => [`${p.name}:`, ...next.map(bullet)]) : ['No next step is planned in the running workflows.']);
+  section(tr('Coming up'), m.upcoming.length ? m.upcoming.flatMap(({ p, next }) => [`${p.name}:`, ...next.map(bullet)]) : [tr('No next step is planned in the running workflows.')]);
 
-  const agentLines = [m.resources ? `${m.resources} ${COST_NOTE}` : 'Agent and provider information is not available right now.'];
+  const agentLines = [m.resources ? `${m.resources} ${tr(COST_NOTE)}` : tr('Agent and provider information is not available right now.')];
   if (m.agentEvents?.length) agentLines.push(...m.agentEvents.map((e) => bullet(sentence(e.message))));
-  section('Agents and resources', agentLines);
+  section(tr('Agents and resources'), agentLines);
   return out.join('\n');
 }

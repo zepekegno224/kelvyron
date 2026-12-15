@@ -4,6 +4,7 @@ import { useEffect, useRef } from 'react';
 import type { AttentionSummary, Project } from '../types/domain';
 import { WORK_KIND_LABEL } from '../utils/attention';
 import { visibleText } from '../utils/visible';
+import { tr } from '../i18n';
 
 /** Browser preference (no credential): "on" when the person turned desktop notifications on. */
 export const NOTIFICATIONS_KEY = 'bootstrap.notifications';
@@ -19,8 +20,8 @@ interface Note { key: string; title: string; body: string }
 /** What a notification would announce: approvals waiting and other work that needs a person. */
 export function attentionNotes(summary: AttentionSummary): Note[] {
   return [
-    ...summary.pendingApprovals.filter((a) => a.status === 'PENDING').map((a) => ({ key: `apr:${a.id}`, title: 'Approval waiting for you', body: `${a.action} on ${a.target}` })),
-    ...(summary.work ?? []).filter((w) => w.needsYou).map((w) => ({ key: `${w.kind}:${w.taskId ?? w.runId ?? w.reason}`, title: WORK_KIND_LABEL[w.kind], body: `${w.title ? `${w.title}: ` : ''}${w.reason}` })),
+    ...summary.pendingApprovals.filter((a) => a.status === 'PENDING').map((a) => ({ key: `apr:${a.id}`, title: tr('Approval waiting for you'), body: tr('{action} on {target}', { action: a.action, target: a.target }) })),
+    ...(summary.work ?? []).filter((w) => w.needsYou).map((w) => ({ key: `${w.kind}:${w.taskId ?? w.runId ?? w.reason}`, title: tr(WORK_KIND_LABEL[w.kind]), body: `${w.title ? `${w.title}: ` : ''}${w.reason}` })),
   ];
 }
 
@@ -62,7 +63,7 @@ export function useProjectNotifications(projects: Project[] | undefined): void {
     seen.current = counts;
     if (before === null || !canNotify()) return;
     for (const p of others.filter((x) => (x.waiting ?? 0) > (before.get(x.id) ?? 0)).slice(0, 3)) {
-      try { new Notification(`KELVYRON: ${visibleText(p.name).slice(0, 80)}`, { body: `${p.waiting} waiting for you in this project`, tag: `project:${p.id}` }); } catch { /* refused by the browser */ }
+      try { new Notification(`KELVYRON: ${visibleText(p.name).slice(0, 80)}`, { body: tr('{n} waiting for you in this project', { n: p.waiting ?? 0 }), tag: `project:${p.id}` }); } catch { /* refused by the browser */ }
     }
   }, [projects]);
 }

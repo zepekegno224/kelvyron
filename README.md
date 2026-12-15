@@ -31,7 +31,7 @@ cd my-workspace
 kelvyron init                # read-only detection, creates .kelvyron/, registers the project and creates its protected directory under the KELVYRON home
 kelvyron discover            # classify the workspace, detect the stack, verify capabilities
 kelvyron provider check      # which AI and agent providers actually work here
-kelvyron plan "Launch a SaaS for agricultural producers"
+kelvyron plan "Launch a SaaS for agricultural producers"   # add --agents-decide to let the agents decide this run (one approval, docs/autopilot.md)
 kelvyron run --workflow      # executes ready tasks; protected steps wait for approval
 kelvyron approval list       # pending human decisions
 kelvyron approval grant APPROVAL_ID   # in your own interactive terminal

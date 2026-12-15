@@ -24,7 +24,7 @@ Only a human on a trusted channel can decide. There are two trusted channels:
 - an interactive terminal outside any agent session, where every decision asks for the approver passphrase (with the separate approver identity, `security.approver.mode = "daemon"`, the passphrase that the approval daemon verifies);
 - a signed-in web session (`kelvyron serve`) that confirms each decision with a passkey (docs/security.md, "Web authentication and decisions").
 
-Agents can request approvals; the Claude Code hook blocks them from running grant commands; the CLI refuses grants when agent environment markers are present or input is not a TTY. Under a mandate that a person granted for one run, the agents may decide some of that run's gates themselves (docs/objective-delivery.md, "The agents decide between themselves").
+Agents can request approvals; the Claude Code hook blocks them from running grant commands; the CLI refuses grants when agent environment markers are present or input is not a TTY. Under a mandate that a person granted for one run, the agents may decide some of that run's gates themselves (docs/objective-delivery.md, "The agents decide between themselves"). How to combine a mandate, budgets and pre-authorization so that the agents work without a person watching: docs/autopilot.md, "Working without watching the screen".
 
 What this does not prove: an approval record shows which trusted channel the decision went through (terminal passphrase, web passkey, or the approval daemon in daemon mode). It proves possession of the passphrase or of an enrolled passkey, not the identity of the person who used it.
 

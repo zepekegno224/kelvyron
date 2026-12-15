@@ -7,6 +7,7 @@
 //
 // Security-relevant settings (sandbox, approver mode, bwrapPath, trusted channels, any command,
 // apiKeyEnv, remote base URLs) are not in the list and cannot be changed from the UI.
+import { COMPLEXITIES, COST_POLICIES, EFFORT_LEVELS, MODEL_NAME } from '../adapters/tuning.mjs';
 import { join } from 'node:path';
 import { chmodSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -18,13 +19,14 @@ import { CONFIG_VERSION, LEGACY_CONFIG_VERSIONS } from '../core/config/config.mj
 import { KelvyronError } from '../core/util/errors.mjs';
 import { SECRET_SLOTS, describeSecrets, checkSecretValue, last4Of, credentialVariable } from '../security/provider-secrets.mjs';
 
-const MODEL = /^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,99}$/;
+const MODEL = MODEL_NAME;
 const ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const SHA256_HEX = /^[0-9a-f]{64}$/;
 export const SETTINGS_LIMITS = Object.freeze({ maxChangesPerRequest: 12, maxBudgetUsd: 100_000, maxMissionBudgetUsd: 1_000, warnRatio: 0.8 });
 
 const aiIds = (rt) => [...rt.aiProviders.keys()].filter((id) => id !== 'scripted');
 const agentIds = (rt) => [...rt.agentProviders.keys()].filter((id) => ID.test(id));
+const tuningSupport = (rt, id) => { try { return rt.agentProviders.get(id)?.tuningSupport?.() ?? null; } catch { return null; } };
 const reportsCost = (rt, id) => { try { return Boolean(rt.agentProviders.get(id)?.capabilities?.().costReporting?.supported); } catch { return false; } };
 
 /** The settings the UI may change, with their validation. Built from the providers present. */
@@ -39,9 +41,18 @@ export function settingSpecs(rt) {
     { path: 'providers.ai.ollama.baseUrl', label: 'Ollama host', kind: 'loopbackUrl', nullable: true },
     // Analysis and planning tasks as read-only agent missions (approval still required).
     { path: 'providers.ai.useAgentsForAnalysis', label: 'Use agent providers for analysis and planning tasks', kind: 'choice', options: ['auto', 'always', 'never'] },
+    // Cost: model choice of AI calls, and effort by task complexity (runtime/adapters/tuning.mjs).
+    { path: 'providers.ai.costPolicy', label: 'AI model choice (cost policy)', kind: 'choice', options: [...COST_POLICIES] },
   ];
+  for (const id of aiIds(rt)) {
+    if (!EFFORT_LEVELS[id]) continue;
+    for (const c of COMPLEXITIES) specs.push({ path: `providers.ai.${id}.efforts.${c}`, label: `${id} effort for ${c} complexity tasks`, kind: 'choice', options: [...EFFORT_LEVELS[id]], nullable: true });
+  }
   for (const id of agentIds(rt)) {
     specs.push({ path: `providers.agents.${id}.model`, label: `${id} model`, kind: 'model', nullable: true });
+    const tuning = tuningSupport(rt, id);
+    if (tuning?.models) for (const c of COMPLEXITIES) specs.push({ path: `providers.agents.${id}.models.${c}`, label: `${id} model for ${c} complexity tasks`, kind: 'model', nullable: true });
+    if (tuning?.efforts) for (const c of COMPLEXITIES) specs.push({ path: `providers.agents.${id}.efforts.${c}`, label: `${id} effort for ${c} complexity tasks`, kind: 'choice', options: [...tuning.efforts], nullable: true });
     if (reportsCost(rt, id)) specs.push({ path: `providers.agents.${id}.maxBudgetUsd`, label: `${id} per-mission budget (USD, reported by the CLI)`, kind: 'usd', min: 0.01, max: SETTINGS_LIMITS.maxMissionBudgetUsd, nullable: true });
   }
   return specs;
@@ -80,7 +91,7 @@ export function checkSetting(spec, value) {
     case 'choice': if (!spec.options.includes(value)) bad(`must be one of ${spec.options.join(', ')}.`); return value;
     case 'int': if (!Number.isInteger(value) || value < spec.min || value > spec.max) bad(`an integer from ${spec.min} to ${spec.max}.`); return value;
     case 'usd': if (typeof value !== 'number' || !Number.isFinite(value) || value < spec.min || value > spec.max) bad(`a number from ${spec.min} to ${spec.max}.`); return Math.round(value * 100) / 100;
-    case 'model': if (typeof value !== 'string' || !MODEL.test(value)) bad('letters, digits and . _ : / @ - only, at most 100 characters.'); return value;
+    case 'model': if (typeof value !== 'string' || !MODEL.test(value)) bad('a letter or digit, then letters, digits and . _ : / @ [ ] - only, at most 100 characters.'); return value;
     case 'loopbackUrl': if (typeof value !== 'string') bad('must be text.'); return checkUrl(value);
     default: return bad('not editable.');
   }

@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { runtime, requireArg, intFlag, table, humanApprover } from './util.mjs';
+import { runtime, requireArg, intFlag, table, humanApprover, agentContext, sessionLabel } from './util.mjs';
 import { isApproverConfigured, verifyApproverPassphrase, setApproverPassphrase, readSecretFromTty, MIN_LENGTH } from '../../security/approver-secret.mjs';
 import { grantRefusal } from '../../security/decision-policy.mjs';
 import { resealWebStore } from '../../security/web-credentials.mjs';
@@ -10,6 +10,7 @@ import { KelvyronError } from '../../core/util/errors.mjs';
 import { classify, OPERATIONS, REQUIRES_APPROVAL } from '../../security/classification.mjs';
 import { checkCommitMessage } from '../../adapters/git/git-guard.mjs';
 import { researchCapability } from '../../adapters/research/research.mjs';
+import { exportDeliverable } from '../../../company/deliverables/export.mjs';
 import { mandateTerms } from '../../core/orchestrator/autonomy.mjs';
 import { startAfterMandate } from '../../core/orchestrator/autopilot.mjs';
 import { approverInstallation } from '../../security/approver-names.mjs';
@@ -52,7 +53,7 @@ export const governanceCommands = {
     async run(ctx) {
       const action = requireArg(ctx.args[0], 'ACTION', this.usage); const target = requireArg(ctx.args[1], 'TARGET', this.usage);
       const context = ctx.flags.task ? { taskId: String(ctx.flags.task), ...(ctx.flags.mission ? { missionId: String(ctx.flags.mission) } : {}) } : null;
-      const r = runtime(ctx).approvals.request({ action, target, environment: ctx.flags.env ?? 'local', reason: ctx.flags.reason ?? '', requestedBy: ctx.env.CLAUDECODE ? 'claude-code-session' : 'cli', context });
+      const r = runtime(ctx).approvals.request({ action, target, environment: ctx.flags.env ?? 'local', reason: ctx.flags.reason ?? '', requestedBy: sessionLabel(ctx.env) ?? 'cli', context });
       return { data: r, text: `${r.id} PENDING: ${action} (${classify(action)}) on ${target} [${r.environment}]\nA human must run: kelvyron approval grant ${r.id}` };
     },
   },
@@ -182,7 +183,7 @@ export const governanceCommands = {
     group: 'Company', class: 'EXTERNAL', summary: 'Search the web with the configured provider (needs approval for the provider host)', usage: 'kelvyron research search "query" [--limit N]',
     async run(ctx) {
       const rt = runtime(ctx); const q = requireArg(ctx.args.join(' '), 'query', this.usage);
-      const r = await rt.webResearch.search(q, { limit: Number(ctx.flags.limit ?? 8), actor: ctx.env.CLAUDECODE ? 'agent' : 'human' });
+      const r = await rt.webResearch.search(q, { limit: Number(ctx.flags.limit ?? 8), actor: sessionLabel(ctx.env) ? 'agent' : 'human' });
       return { data: r, text: r.results.map((x, i) => `${i + 1}. ${x.title}\n   ${x.url}\n   ${x.snippet.slice(0, 200)}`).join('\n') || 'No results' };
     },
   },
@@ -190,7 +191,7 @@ export const governanceCommands = {
     group: 'Company', class: 'EXTERNAL', summary: 'Fetch a web page and record it as a source (needs approval for the host)', usage: 'kelvyron research fetch URL [--query "terms for the excerpt"]',
     async run(ctx) {
       const rt = runtime(ctx); const url = requireArg(ctx.args[0], 'URL', this.usage);
-      const s = await rt.webResearch.fetchSource(url, { query: ctx.flags.query, actor: ctx.env.CLAUDECODE ? 'agent' : 'human' });
+      const s = await rt.webResearch.fetchSource(url, { query: ctx.flags.query, actor: sessionLabel(ctx.env) ? 'agent' : 'human' });
       return { data: s, text: `Source ${s.id} recorded: ${s.title}\n${s.excerpt.slice(0, 400)}` };
     },
   },
@@ -199,8 +200,13 @@ export const governanceCommands = {
     async run(ctx) { const l = runtime(ctx).knowledge.list({ status: ctx.flags.status }); return { data: l, text: table(l.map((k) => ({ ...k, src: k.provenance.source })), [['id', 'ID'], ['kind', 'KIND'], ['status', 'STATUS'], ['src', 'SOURCE'], ['statement', 'STATEMENT']]) }; },
   },
   'knowledge add': {
-    group: 'Company', class: 'LOCAL_WRITE', summary: 'Add a knowledge entry stated by you (human provenance)', usage: 'kelvyron knowledge add KIND "statement"',
-    async run(ctx) { const k = runtime(ctx).knowledge.add({ kind: requireArg(ctx.args[0], 'KIND', this.usage), statement: requireArg(ctx.args.slice(1).join(' '), 'statement', this.usage), provenance: { source: ctx.env.CLAUDECODE ? 'ai' : 'human', by: 'cli' } }); return { data: k, text: `${k.id} ${k.status}` }; },
+    group: 'Company', class: 'LOCAL_WRITE', summary: 'Add a knowledge entry, UNVERIFIED until "kelvyron knowledge verify"', usage: 'kelvyron knowledge add KIND "statement"',
+    details: 'The entry is UNVERIFIED whoever adds it: nothing here proves a person typed it. A person makes it VERIFIED with "kelvyron knowledge verify ID" (interactive terminal, approver passphrase). The source recorded ("human", or "ai" inside an agent session) is a label from environment markers, not a proof.',
+    async run(ctx) {
+      const agent = agentContext(ctx.env);
+      const k = runtime(ctx).knowledge.add({ kind: requireArg(ctx.args[0], 'KIND', this.usage), statement: requireArg(ctx.args.slice(1).join(' '), 'statement', this.usage), provenance: { source: agent ? 'ai' : 'human', by: agent ? 'agent-session' : 'cli' } });
+      return { data: k, text: `${k.id} ${k.status}${k.status === 'UNVERIFIED' ? ` (to verify it: kelvyron knowledge verify ${k.id})` : ''}` };
+    },
   },
   'knowledge verify': {
     group: 'Company', class: 'SENSITIVE', summary: 'Mark a knowledge entry VERIFIED (human, interactive terminal only)', usage: 'kelvyron knowledge verify ID',
@@ -208,6 +214,33 @@ export const governanceCommands = {
   },
   'deliverable list': {
     group: 'Company', class: 'READ_ONLY', summary: 'List versioned deliverables and their evidence levels', agentRoot: true, usage: 'kelvyron deliverable list [--all]',
-    async run(ctx) { const rt = runtime(ctx); const l = ctx.flags.all ? rt.deliverables.list() : rt.deliverables.latest(); return { data: l, text: table(l.map((d) => ({ ...d, ev: JSON.stringify(d.evidence.levels), f: `${runtime(ctx).paths.workspaceDir}/${d.files.markdown}` })), [['name', 'DELIVERABLE'], ['version', 'V'], ['taskId', 'TASK'], ['ev', 'EVIDENCE'], ['f', 'FILE']]) }; },
+    async run(ctx) { const rt = runtime(ctx); const l = ctx.flags.all ? rt.deliverables.list() : rt.deliverables.latest(); return { data: l, text: table(l.map((d) => ({ ...d, ev: JSON.stringify(d.evidence.levels), f: `${runtime(ctx).paths.workspaceDir}/${d.files.markdown}` })), [['name', 'DELIVERABLE'], ['slug', 'SLUG'], ['version', 'V'], ['status', 'STATUS'], ['ev', 'EVIDENCE'], ['f', 'FILE']]) }; },
+  },
+  'deliverable approve': {
+    group: 'Company', class: 'SENSITIVE', summary: 'Approve a deliverable version for publication (human, interactive terminal only)', usage: 'kelvyron deliverable approve SLUG [--version N] [--note "text"]',
+    details: 'Approves the latest version, or --version N. The content is first checked against the hash recorded when it was saved: a file changed since is refused. Only an APPROVED version is exported without --draft while deliverables.export.requireApproval is true (the default). A new version of the deliverable starts as DRAFT again.',
+    async run(ctx) {
+      const rt = runtime(ctx); const slug = requireArg(ctx.args[0], 'SLUG', this.usage);
+      const rec = rt.deliverables.find(slug, intFlag(ctx.flags.version, 'version'));
+      if (rec.status === 'APPROVED') return { data: rec, text: `${rec.name} v${rec.version} is already APPROVED (by ${rec.approvedBy}).` };
+      const approver = await humanApprover(ctx, rec.id.slice(-6), `Approve "${rec.name}" v${rec.version} for publication (content sha256 ${String(rec.contentHash).slice(0, 12)}).\nRead it first: ${rt.paths.workspaceDir}/${rec.files.markdown}`);
+      const r = rt.deliverables.approve(rec.id, approver, { note: ctx.flags.note ?? '' });
+      return { data: r, text: `${r.name} v${r.version} APPROVED. Export it: kelvyron deliverable export ${r.slug}` };
+    },
+  },
+  'deliverable export': {
+    group: 'Company', class: 'LOCAL_WRITE', summary: 'Export a deliverable as a publication PDF or HTML (no internal ids, agents or draft notes)', usage: 'kelvyron deliverable export SLUG [--version N] [--format pdf|html] [--draft]',
+    details: 'Writes <workspace>/exports/SLUG-vN.pdf (or .html): a title page (deliverables.export.organization, logo, accentColor), the content in the project language (deliverables.export.language, else "language"), and the evidence levels in an annex (deliverables.export.evidence: annex, inline or none). The PDF is printed by Chrome or Chromium in headless mode (KELVYRON_CHROME, else found on PATH); without one, the HTML is written instead. A version that is not APPROVED is refused unless --draft, which marks the copy as a working draft. The content must still match the hash recorded when it was saved.',
+    async run(ctx) {
+      const rt = runtime(ctx); const slug = requireArg(ctx.args[0], 'SLUG', this.usage);
+      const format = ctx.flags.format ?? 'pdf';
+      if (!['pdf', 'html'].includes(format)) throw new KelvyronError('USAGE', '--format must be pdf or html');
+      const rec = rt.deliverables.find(slug, intFlag(ctx.flags.version, 'version'));
+      const r = await exportDeliverable({ paths: rt.paths, config: rt.config, rec, format, draft: ctx.flags.draft === true, env: ctx.env });
+      const by = sessionLabel(ctx.env) ?? 'human';
+      rt.deliverables.recordExport(rec.id, r, by);
+      rt.audit.record('deliverable.exported', { id: rec.id, slug: rec.slug, version: rec.version, format: r.format, draft: r.draft, file: r.relative, sha256: r.sha256 }, by);
+      return { data: r, text: `${r.fallback ? `${r.fallback}\n` : ''}${r.draft ? 'Working draft ' : ''}${r.format.toUpperCase()} written: ${r.file}` };
+    },
   },
 };

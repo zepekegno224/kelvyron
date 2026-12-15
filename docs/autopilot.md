@@ -38,6 +38,16 @@ Within one attempt the AI layer already retries a passing error and falls back t
 
 `kelvyron attention` lists what waits for you: approvals, failed tasks (and why they are not retried), reviews, paused runs with the reason, stalled executions, old approvals, then the retries scheduled. The web Home page ("Needs you now") and the header bell show the same list. In Settings, "Turn on desktop notifications" shows a browser notification for each new item while the interface is open (nothing leaves the computer).
 
+## Working without watching the screen
+
+The autopilot starts the work; approvals decide how often it stops for you. Three settings give the agents more room, from the narrowest to the widest.
+
+1. A mandate for one run (recommended). Start the objective with `kelvyron plan "objective" --agents-decide` (any workflow, also `--workflow ID`), or keep "Let the agents decide between themselves" checked on the web form. You confirm once, with the approver passphrase or your passkey; the mandate covers that run for 7 days. Every agent run and remote model call of its tasks is then granted from the mandate, a critic decides the plan and the acceptance gates, and you are asked only when the agents do not agree, when an agent asks a question, and for destructive, push, deploy and other external operations. Revoke it at any time (`kelvyron approval revoke ID`, or "Take back the decisions" on the web). A mandate cannot be added to a run that has started: cancel the run (`kelvyron workflow cancel RUN_ID`, and reject its pending approvals) and start the objective again with the mandate. Details: docs/objective-delivery.md, "The agents decide between themselves".
+2. Budgets as the safety net. The run budget (`autopilot.budgetUsd`, or `kelvyron autopilot on RUN_ID --budget USD`) pauses the run when it is spent; `providers.agents.<id>.maxBudgetUsd` caps one mission and `resources.budgetUsd` the project. The model and effort used per task complexity lower the spend itself (docs/provider-reference.md, "Cost: models, effort and cost policy").
+3. Global pre-authorization (`security.preAuthorized` in the global config): an action listed there needs no approval in any project, for example `ai.invoke.remote`. It applies everywhere and has no expiry, so prefer a mandate for agent runs (`agent.execute`). DESTRUCTIVE actions can never be listed.
+
+To come back only when needed: `kelvyron attention` (or the web Home page, "Needs you now") lists what waits for a person, and Settings, "Turn on desktop notifications", shows each new item while the interface is open. The runs advance only while `kelvyron serve` (the `kelvyron-web` service) or `kelvyron autopilot watch` runs.
+
 ## Commands
 
 ```

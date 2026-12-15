@@ -11,6 +11,7 @@ import type { Highlight } from '../flow';
 import { useReveal, type MiniItem } from './Viewport';
 import { CLUSTER_H, CLUSTER_W, NODE_H, NODE_W, type GraphLayout } from './graphLayout';
 import { TASK_TONE, TONE_COLOR, clip, dashedTask, initials } from './tone';
+import { tr, trn } from '../../../i18n';
 
 export { layoutTaskGraph } from './graphLayout';
 export type GraphMode = 'dependencies' | 'execution' | 'deliverables';
@@ -92,35 +93,35 @@ export const GraphScene = memo(function GraphScene({ graph, layout, mode, select
   const activePos = active ? layout.pos.get(active) : null;
 
   return (
-    <g ref={ref} role="group" aria-label="Task dependency graph" data-mode={mode} data-highlight={highlight && highlight.nodes.size ? 'on' : undefined}>
+    <g ref={ref} role="group" aria-label={tr('Task dependency graph')} data-mode={mode} data-highlight={highlight && highlight.nodes.size ? 'on' : undefined}>
       <SceneDefs />
       {layout.groups.map((gr) => (
         <g key={gr.key} data-group={gr.key}>
           {gr.framed && (
             <g aria-hidden>
               <rect x={gr.x} y={gr.y} width={gr.w} height={gr.h} rx={16} fill="var(--cr-lane)" stroke="var(--cr-line)" />
-              <text className="cr-detail" x={gr.x + 24} y={gr.y + 26} fontSize={13} fontWeight={600} fill="var(--cr-text)">{clip(gr.label, 48)}<tspan fill="var(--cr-muted)" fontWeight={400}>{`  ${gr.count} task${gr.count === 1 ? '' : 's'}`}</tspan></text>
+              <text className="cr-detail" x={gr.x + 24} y={gr.y + 26} fontSize={13} fontWeight={600} fill="var(--cr-text)">{clip(gr.label, 48)}<tspan fill="var(--cr-muted)" fontWeight={400}>{`  ${trn(gr.count, '{n} task', '{n} tasks')}`}</tspan></text>
               <text className="cr-far" x={gr.x + 24} y={gr.y + 48} fontSize={40} fontWeight={600} fill="var(--cr-text)">{clip(gr.label, 28)}</text>
             </g>
           )}
           {gr.cluster && (
             <g className="cr-node" role="button" tabIndex={0} aria-expanded={false} data-cluster={gr.key} transform={`translate(${gr.cluster.x},${gr.cluster.y})`}
-              aria-label={`${gr.folded} unlinked tasks${gr.label ? ` in ${gr.label}` : ''}: ${gr.foldedSummary}. Show them`}
+              aria-label={gr.label ? tr('{n} unlinked tasks in {group}: {summary}. Show them', { n: gr.folded, group: gr.label, summary: gr.foldedSummary }) : tr('{n} unlinked tasks: {summary}. Show them', { n: gr.folded, summary: gr.foldedSummary })}
               onClick={() => onToggleGroup?.(gr.key)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onToggleGroup?.(gr.key); } }}>
               <rect x={8} y={-6} width={CLUSTER_W - 16} height={CLUSTER_H} rx={10} fill="var(--cr-node)" stroke="var(--cr-line)" opacity={0.5} />
               <rect width={CLUSTER_W} height={CLUSTER_H} rx={10} fill="var(--cr-node)" stroke="var(--cr-line)" />
               <rect className="cr-focus" x={-3} y={-3} width={CLUSTER_W + 6} height={CLUSTER_H + 6} rx={12} />
               <Layers aria-hidden x={14} y={14} width={16} height={16} color="var(--cr-muted)" />
-              <text aria-hidden x={38} y={27} fontSize={13} fontWeight={600} fill="var(--cr-text)">{gr.folded} unlinked tasks</text>
-              <text aria-hidden x={14} y={52} fontSize={11.5} fill="var(--cr-muted)">{clip(gr.foldedSummary, 40)}, show</text>
+              <text aria-hidden x={38} y={27} fontSize={13} fontWeight={600} fill="var(--cr-text)">{tr('{n} unlinked tasks', { n: gr.folded })}</text>
+              <text aria-hidden x={14} y={52} fontSize={11.5} fill="var(--cr-muted)">{clip(gr.foldedSummary, 40)}{tr(', show')}</text>
             </g>
           )}
           {gr.foldable && (
             <g className="cr-node cr-detail" role="button" tabIndex={0} aria-expanded data-fold={gr.key} transform={`translate(${gr.x + gr.w - 132},${gr.y + 10})`}
-              aria-label={`Fold the unlinked tasks${gr.label ? ` of ${gr.label}` : ''}`} onClick={() => onToggleGroup?.(gr.key)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onToggleGroup?.(gr.key); } }}>
+              aria-label={gr.label ? tr('Fold the unlinked tasks of {group}', { group: gr.label }) : tr('Fold the unlinked tasks')} onClick={() => onToggleGroup?.(gr.key)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onToggleGroup?.(gr.key); } }}>
               <rect width={116} height={24} rx={12} fill="var(--cr-node-hi)" stroke="var(--cr-line)" />
               <rect className="cr-focus" x={-2} y={-2} width={120} height={28} rx={14} />
-              <text aria-hidden x={58} y={16} fontSize={11.5} textAnchor="middle" fill="var(--cr-muted)">Fold unlinked</text>
+              <text aria-hidden x={58} y={16} fontSize={11.5} textAnchor="middle" fill="var(--cr-muted)">{tr('Fold unlinked')}</text>
             </g>
           )}
         </g>
@@ -134,7 +135,7 @@ export const GraphScene = memo(function GraphScene({ graph, layout, mode, select
             tab={n.id === tabStop} selected={selected === n.id}
             dim={p ? n.id !== hl && !p.upstream.has(n.id) && !p.downstream.has(n.id) : !!highlight && highlight.nodes.size > 0 && !inHl}
             lit={!p && inHl} cycle={inCycle.has(n.id)} missing={missingFor.get(n.id) ?? 0} wave={marks.waves?.get(n.id)} holds={marks.holds?.get(n.id)}
-            pathNote={n.id === hl && p ? `${p.upstream.size} upstream, ${p.downstream.size} downstream` : null}
+            pathNote={n.id === hl && p ? tr('{up} upstream, {down} downstream', { up: p.upstream.size, down: p.downstream.size }) : null}
             dlv={mode === 'deliverables' ? marks.deliverables?.get(n.id) : undefined} selectedDeliverable={selectedDeliverable ?? null}
             onOpen={onOpen} onKey={onKey} onEnter={onEnter} onLeave={onLeave} onSelectDeliverable={onSelectDeliverable} />
         );
@@ -159,8 +160,8 @@ const GraphNode = memo(function GraphNode({ n, x, y, mode, tab, selected, dim, l
   const tone = cycle ? 'var(--cr-fail)' : TONE_COLOR[TASK_TONE[n.status]];
   const blocker = mode === 'dependencies' && holds !== undefined;
   const faded = dim || (mode === 'execution' && !ACTIVE.has(n.status));
-  const tag = blocker ? (holds ? `holds ${holds}` : 'blocker') : mode === 'dependencies' && wave !== undefined ? (wave === 0 ? 'can start now' : `wave ${wave + 1}`) : null;
-  const label = `${ticketKey(n.id)} ${n.title}, ${meta.label}${n.assignedAgent ? `, ${n.assignedAgent}` : ''}${n.interventionApprovalId ? `, waiting for approval ${n.interventionApprovalId}` : ''}${cycle ? ', in a dependency cycle' : ''}${missing ? `, ${missing} missing dependenc${missing === 1 ? 'y' : 'ies'}` : ''}${tag ? `, ${tag}` : ''}${lit ? ', highlighted' : ''}${pathNote ? `, ${pathNote}` : ''}`;
+  const tag = blocker ? (holds ? tr('holds {n}', { n: holds }) : tr('blocker')) : mode === 'dependencies' && wave !== undefined ? (wave === 0 ? tr('can start now') : tr('wave {n}', { n: wave + 1 })) : null;
+  const label = `${ticketKey(n.id)} ${n.title}, ${tr(meta.label)}${n.assignedAgent ? `, ${n.assignedAgent}` : ''}${n.interventionApprovalId ? tr(', waiting for approval {id}', { id: n.interventionApprovalId }) : ''}${cycle ? tr(', in a dependency cycle') : ''}${missing ? trn(missing, ', {n} missing dependency', ', {n} missing dependencies') : ''}${tag ? `, ${tag}` : ''}${lit ? tr(', highlighted') : ''}${pathNote ? `, ${pathNote}` : ''}`;
   const Icon = meta.icon;
   const tagW = tag ? tag.length * 6.2 + 14 : 0;
   return (
@@ -178,7 +179,7 @@ const GraphNode = memo(function GraphNode({ n, x, y, mode, tab, selected, dim, l
           <rect x={0} y={10} width={3} height={NODE_H - 20} rx={1.5} fill={tone} />
           {n.status === 'REVIEW' && <rect x={3} y={3} width={NODE_W - 6} height={NODE_H - 6} rx={8} fill="none" stroke={tone} strokeOpacity={0.45} />}
           <Icon aria-hidden x={14} y={10} width={14} height={14} color={tone} strokeWidth={2.2} />
-          <text aria-hidden x={34} y={21.5} fontSize={11} fill="var(--cr-faint)" className="cr-mono">{clip(`${ticketKey(n.id)}  ${meta.label}${missing ? ', missing dep' : ''}`, n.assignedAgent ? 24 : 28)}</text>
+          <text aria-hidden x={34} y={21.5} fontSize={11} fill="var(--cr-faint)" className="cr-mono">{clip(`${ticketKey(n.id)}  ${tr(meta.label)}${missing ? tr(', missing dep') : ''}`, n.assignedAgent ? 24 : 28)}</text>
           <text aria-hidden x={14} y={43} fontSize={13} fontWeight={500} fill="var(--cr-text)">{clip(n.title, 27)}</text>
           {n.assignedAgent && (
             <g aria-hidden transform={`translate(${NODE_W - 22},16)`}>
@@ -197,7 +198,7 @@ const GraphNode = memo(function GraphNode({ n, x, y, mode, tab, selected, dim, l
       </g>
       {dlv && dlv.length > 0 && (
         <g className="cr-node cr-detail" role="button" tabIndex={0} data-deliverable-mark={n.id} transform={`translate(${NODE_W - 46},${NODE_H - 14})`}
-          aria-pressed={dlv.some((d) => d.id === selectedDeliverable)} aria-label={`${dlv.length} deliverable${dlv.length === 1 ? '' : 's'} from ${n.title}: ${dlv.map((d) => d.name).join(', ')}`}
+          aria-pressed={dlv.some((d) => d.id === selectedDeliverable)} aria-label={trn(dlv.length, '{n} deliverable from {title}: {names}', '{n} deliverables from {title}: {names}', { title: n.title, names: dlv.map((d) => d.name).join(', ') })}
           onClick={() => onSelectDeliverable?.(n.id, dlv[0].id)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelectDeliverable?.(n.id, dlv[0].id); } }}>
           <rect width={40} height={24} rx={12} fill={dlv.some((d) => d.id === selectedDeliverable) ? '#1d3558' : 'var(--cr-node-hi)'} stroke="var(--cr-accent)" strokeOpacity={0.7} />
           <rect className="cr-focus" x={-2} y={-2} width={44} height={28} rx={14} />
