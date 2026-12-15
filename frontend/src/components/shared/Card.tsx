@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 import type { ReactNode } from 'react';
+import { tr } from '../../i18n';
 
 export function Card({ title, action, children, className = '', bodyClassName = 'p-4', id }: {
   title?: ReactNode; action?: ReactNode; children: ReactNode; className?: string; bodyClassName?: string; id?: string;
@@ -39,7 +40,7 @@ export function ProgressBar({ value, label }: { value: number; label: string }) 
       <div role="progressbar" aria-label={label} aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} className="h-1 w-full overflow-hidden rounded-full bg-surface-3">
         <div className="h-full rounded-full bg-primary" style={{ width: `${pct}%` }} />
       </div>
-      <span className="w-8 shrink-0 text-right text-xs tabular-nums text-muted">{pct}%</span>
+      <span className="w-8 shrink-0 text-right text-xs tabular-nums text-muted">{tr('{n}%', { n: pct })}</span>
     </div>
   );
 }

@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import type { AttentionWorkItem } from '../../types/domain';
 import { WORK_KIND_LABEL, workHref } from '../../utils/attention';
 import { dateTime, relativeTime } from '../../utils/format';
+import { tr } from '../../i18n';
 
 const EDGE: Record<AttentionWorkItem['kind'], string> = {
   stalled: 'border-danger', question: 'border-primary', failed: 'border-danger', paused: 'border-warning', 'stale-approval': 'border-warning', review: 'border-border-strong', 'retry-scheduled': 'border-border',
@@ -23,14 +24,14 @@ export function WorkItemList({ items, label }: { items: AttentionWorkItem[]; lab
         return (
           <li key={`${w.kind}:${w.taskId ?? w.runId ?? w.reason}`} data-kind={w.kind} className={`border-l-[3px] pl-4 ${EDGE[w.kind]}`}>
             <p>
-              <strong className="font-semibold">{WORK_KIND_LABEL[w.kind]}:</strong>{' '}
-              {href ? <Link to={href} className={LINK}>{w.title ?? w.taskId ?? w.runId ?? 'open'}</Link> : <span>{w.title ?? 'untitled'}</span>}
+              <strong className="font-semibold">{tr(WORK_KIND_LABEL[w.kind])}:</strong>{' '}
+              {href ? <Link to={href} className={LINK}>{w.title ?? w.taskId ?? w.runId ?? tr('open')}</Link> : <span>{w.title ?? tr('untitled')}</span>}
             </p>
             <p className="mt-0.5 text-[14.5px] text-muted">{w.reason}</p>
             <p className="mt-0.5 flex flex-wrap gap-x-3 text-[13px] text-faint">
-              {w.kind === 'retry-scheduled' && w.until && <span title={dateTime(w.until)}>Next attempt {relativeTime(w.until)}</span>}
-              {w.kind !== 'retry-scheduled' && w.since && <span title={dateTime(w.since)}>Since {relativeTime(w.since).replace(/^in /, '')}</span>}
-              {w.runSpentUsd !== null && <span>Run spend {usd(w.runSpentUsd)}</span>}
+              {w.kind === 'retry-scheduled' && w.until && <span title={dateTime(w.until)}>{tr('Next attempt {time}', { time: relativeTime(w.until) })}</span>}
+              {w.kind !== 'retry-scheduled' && w.since && <span title={dateTime(w.since)}>{tr('Since {time}', { time: relativeTime(w.since).replace(/^(in|dans) /, '') })}</span>}
+              {w.runSpentUsd !== null && <span>{tr('Run spend {amount}', { amount: usd(w.runSpentUsd) })}</span>}
               {w.command && <code className="break-all font-mono text-[12px]">{w.command}</code>}
             </p>
           </li>

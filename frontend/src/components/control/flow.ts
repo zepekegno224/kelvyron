@@ -4,6 +4,7 @@
 // unfinished tasks can progress together) and blockers ranked by how much work they hold back.
 import type { TaskGraph, TaskGraphNode } from '../../types/domain';
 import { detectCycles, paths } from '../../utils/taskGraph';
+import { tr } from '../../i18n';
 
 const FINISHED = new Set(['COMPLETED', 'CANCELLED']);
 
@@ -65,7 +66,8 @@ export function rankBlockers(graph: Pick<TaskGraph, 'nodes' | 'edges'>): Blocker
     .filter((n) => n.status === 'BLOCKED' || n.status === 'FAILED' || n.status === 'REVIEW')
     .map((n) => {
       const down = [...paths(n.id, graph.edges).downstream].filter((id) => { const d = byId.get(id); return d && !FINISHED.has(d.status); });
-      const reason = n.status === 'FAILED' ? 'failed' : n.status === 'REVIEW' ? 'waiting for a review or decision' : n.blockedReason ?? 'blocked';
+      // Interface words (tr, called while rendering); a blockedReason from the runtime is shown as written.
+      const reason = n.status === 'FAILED' ? tr('failed') : n.status === 'REVIEW' ? tr('waiting for a review or decision') : n.blockedReason ?? tr('blocked');
       return { node: n, holds: down.length, reason };
     })
     .sort((a, b) => b.holds - a.holds || a.node.id.localeCompare(b.node.id));

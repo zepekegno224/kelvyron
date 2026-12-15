@@ -20,11 +20,14 @@ import { Resource } from '../components/shared/Resource';
 import { EmptyState } from '../components/shared/states';
 import { PageIntro } from '../components/shared/PageHeader';
 import { TicketList } from '../components/tasks/TicketList';
+import { N_, tr, trn } from '../i18n';
 
-export const VIEWS = [['list', 'Detailed list'], ['kanban', 'Kanban']] as const;
+/** View labels are English (N_), shown with tr(). */
+export const VIEWS = [['list', N_('Detailed list')], ['kanban', N_('Kanban')]] as const;
 type View = (typeof VIEWS)[number][0];
 /** Views that moved to the Dependencies facet of the Control center (current and earlier names). */
 const MOVED_VIEWS = new Set(['dependencies', 'graph']);
+/** Filter values, the English tier labels of priorityTier (shown with tr()). */
 const PRIORITIES = ['High', 'Medium', 'Low'] as const;
 
 import { TicketDetail } from '../components/tasks/TicketDetail';
@@ -124,46 +127,46 @@ function TasksBody() {
 
   return (
     <>
-      <PageIntro>Every task as a ticket, grouped by status with what needs attention first. Changes happen in the runtime (<Mono>kelvyron task start</Mono>, <Mono>task review</Mono>, <Mono>task cancel</Mono>); this view is read only.</PageIntro>
+      <PageIntro>{tr('Every task as a ticket, grouped by status with what needs attention first. Changes happen in the runtime (')}<Mono>kelvyron task start</Mono>, <Mono>task review</Mono>, <Mono>task cancel</Mono>{tr('); this view is read only.')}</PageIntro>
       <div className="mb-3 flex flex-wrap items-center gap-2">
-        <div role="group" aria-label="View" className="inline-flex rounded-md border border-border p-0.5">
-          {VIEWS.map(([v, label]) => <Chip key={v} active={view === v} onClick={() => switchView(v)}>{label}</Chip>)}
+        <div role="group" aria-label={tr('View')} className="inline-flex rounded-md border border-border p-0.5">
+          {VIEWS.map(([v, label]) => <Chip key={v} active={view === v} onClick={() => switchView(v)}>{tr(label)}</Chip>)}
         </div>
         <Link to={traceHref('dependencies', { task: selected ?? undefined, agent: agent ?? undefined })} className="inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-xs text-primary underline-offset-2 hover:underline">
-          <Network aria-hidden className="size-3.5" />Dependency map in the Control center
+          <Network aria-hidden className="size-3.5" />{tr('Dependency map in the Control center')}
         </Link>
         {attention.status === 'success' && (
           <p data-testid="intervention-count" className="ml-auto text-xs text-muted">
             <span className={need.count ? 'font-medium text-warning' : ''}>{need.label}</span>
-            {inReview !== null && <>, {inReview} {inReview === 1 ? 'task' : 'tasks'} waiting for a human review</>}
+            {inReview !== null && <>, {trn(inReview, '{n} task waiting for a human review', '{n} tasks waiting for a human review')}</>}
           </p>
         )}
       </div>
-      <div className="relative -mx-1 mb-3 flex gap-1 overflow-x-auto px-1 pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0" role="group" aria-label="Filter by status">
-        <Chip active={status === 'ALL'} onClick={() => setStatus('ALL')}>All{countFor('ALL') !== null && <> <span className="tabular-nums text-faint">{countFor('ALL')}</span></>}</Chip>
+      <div className="relative -mx-1 mb-3 flex gap-1 overflow-x-auto px-1 pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0" role="group" aria-label={tr('Filter by status')}>
+        <Chip active={status === 'ALL'} onClick={() => setStatus('ALL')}>{tr('All')}{countFor('ALL') !== null && <> <span className="tabular-nums text-faint">{countFor('ALL')}</span></>}</Chip>
         {GROUP_ORDER.map((s) => (
-          <Chip key={s} active={status === s} onClick={() => setStatus(s)}>{STATUS_META[s].label}{countFor(s) !== null && <> <span className="tabular-nums text-faint">{countFor(s)}</span></>}</Chip>
+          <Chip key={s} active={status === s} onClick={() => setStatus(s)}>{tr(STATUS_META[s].label)}{countFor(s) !== null && <> <span className="tabular-nums text-faint">{countFor(s)}</span></>}</Chip>
         ))}
       </div>
       <Card bodyClassName="">
         <Toolbar>
-          <SearchInput value={query} onChange={setQuery} label="Search tasks" placeholder="Search by key, title, agent, type" />
-          <SelectFilter label="Agent" value={agent ?? 'ALL'} onChange={(v) => setParam('agent', v === 'ALL' ? null : v)} options={agents.map((a) => ({ value: a, label: a }))} />
-          <SelectFilter label="Priority" value={priority ?? 'ALL'} onChange={(v) => setParam('priority', v === 'ALL' ? null : v.toLowerCase())} options={PRIORITIES.map((p) => ({ value: p, label: p }))} />
+          <SearchInput value={query} onChange={setQuery} label={tr('Search tasks')} placeholder={tr('Search by key, title, agent, type')} />
+          <SelectFilter label={tr('Agent')} value={agent ?? 'ALL'} onChange={(v) => setParam('agent', v === 'ALL' ? null : v)} options={agents.map((a) => ({ value: a, label: a }))} />
+          <SelectFilter label={tr('Priority')} value={priority ?? 'ALL'} onChange={(v) => setParam('priority', v === 'ALL' ? null : v.toLowerCase())} options={PRIORITIES.map((p) => ({ value: p, label: tr(p) }))} />
           <label className="flex items-center gap-1.5 text-xs text-muted">
             <input type="checkbox" checked={blockedOnly} onChange={(e) => setParam('blocked', e.target.checked ? '1' : null)} className="accent-[var(--color-primary)]" />
-            Blocked only
+            {tr('Blocked only')}
           </label>
-          {(query || clientFiltering) && <p className="ml-auto text-xs text-faint" aria-live="polite">{filtered.length} of {tasks.items.length} loaded match</p>}
+          {(query || clientFiltering) && <p className="ml-auto text-xs text-faint" aria-live="polite">{tr('{n} of {total} loaded match', { n: filtered.length, total: tasks.items.length })}</p>}
         </Toolbar>
-        <SearchScope paged={tasks} noun="tasks" active={!!query || clientFiltering} />
-        <Resource state={tasks} label="Loading tasks">
-          {(list) => list.length === 0 ? (status === 'ALL' ? <EmptyState title="No tasks yet">Create one with <code>kelvyron task create</code>.</EmptyState> : <EmptyState title="No task has this status" />)
-            : filtered.length === 0 ? <EmptyState title="No loaded task matches these filters" />
+        <SearchScope paged={tasks} noun={tr('tasks')} active={!!query || clientFiltering} />
+        <Resource state={tasks} label={tr('Loading tasks')}>
+          {(list) => list.length === 0 ? (status === 'ALL' ? <EmptyState title={tr('No tasks yet')}>{tr('Create one with')} <code>kelvyron task create</code>.</EmptyState> : <EmptyState title={tr('No task has this status')} />)
+            : filtered.length === 0 ? <EmptyState title={tr('No loaded task matches these filters')} />
             : view === 'kanban' ? <KanbanBoard tasks={filtered} approvals={approvals.data ?? []} blocksCount={blocksCount} selected={selected} statuses={status === 'ALL' ? GROUP_ORDER : [status]} onOpen={(id) => { setTrail([]); select(id); }} />
             : <TicketList blocksCount={blocksCount} key={`${status}-${query || clientFiltering ? 'q' : ''}`} collapseFinished={status === 'ALL' && !query && !clientFiltering} tasks={filtered} runs={runs.data ?? []} approvals={approvals.data ?? []} selected={selected} onOpen={(id) => { setTrail([]); select(id); }} />}
         </Resource>
-        <PageFooter paged={tasks} noun="tasks" shown={query || clientFiltering ? filtered.length : undefined} />
+        <PageFooter paged={tasks} noun={tr('tasks')} shown={query || clientFiltering ? filtered.length : undefined} />
       </Card>
       {current && (
         <TicketDetail task={current} all={all} runs={runs.data ?? []} approvals={approvals.data ?? []} events={activity.data ?? []}

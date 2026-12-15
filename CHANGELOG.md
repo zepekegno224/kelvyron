@@ -4,6 +4,7 @@ The version numbering restarts at 0.1.0 for the first public release. Earlier in
 
 ## Unreleased
 
+- Added: the web interface in French. A Language choice in the session menu (Automatic, English, Français); Automatic follows the project `language`, then the browser. `GET /runtime/status` returns `language`. Data from the runtime is shown as written (docs/frontend.md, "Interface language").
 - Added: publication export of deliverables (docs/startup-mode.md, "Exporting a deliverable"). `kelvyron deliverable approve SLUG` lets a person approve one version (approver passphrase, content checked against the hash recorded when it was saved); `kelvyron deliverable export SLUG [--format pdf|html] [--draft]` writes `.kelvyron/exports/SLUG-vN.pdf`: a title page with the organization and logo, the content without task, run or agent ids, the evidence levels in an annex (or inline, or left out), printed by a local Chrome or Chromium in headless mode (HTML when none is found). Only an approved version is exported without `--draft` unless `deliverables.export.requireApproval` is false, a key an untrusted project file cannot set. `deliverable list` shows the slug and status.
 - Added: project language (`"language": "en"` or `"fr"`). Every AI call and agent mission is asked to write in it, and exports use its labels; a wrong value fails the call or the mission before it runs. Not set: nothing changes.
 - Changed: models are told to write deliverables for their readers, without describing how they were produced (agents, tasks, runs, prompts).

@@ -2,10 +2,11 @@
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { useLocation } from 'react-router-dom';
+import { tr } from '../../i18n';
 
 interface Props {
   children: ReactNode;
-  /** What failed, for the panel title (for example "Control center"). */
+  /** What failed, for the panel title (for example "Control center"): English (translated here with tr()) or already translated. */
   label?: string;
   /** When this value changes the boundary resets (for example the current URL). */
   resetKey?: string;
@@ -38,10 +39,10 @@ export class ErrorBoundary extends Component<Props, State> {
     if (!error) return this.props.children;
     return (
       <div role="alert" data-testid="error-boundary" className="m-4 max-w-2xl rounded-lg border border-border-strong bg-surface p-4 text-text">
-        <h2 className="text-[15px] font-semibold">{this.props.label ?? 'This view'} could not be displayed</h2>
-        <p className="mt-1 text-[13px] text-muted">Something went wrong while drawing it. The rest of the application still works.</p>
+        <h2 className="text-[15px] font-semibold">{tr('{label} could not be displayed', { label: this.props.label != null ? tr(this.props.label) : tr('This view') })}</h2>
+        <p className="mt-1 text-[13px] text-muted">{tr('Something went wrong while drawing it. The rest of the application still works.')}</p>
         <p className="mt-2 break-words font-mono text-xs text-faint">{error.message}</p>
-        <button type="button" onClick={this.retry} className="mt-3 rounded-md border border-border-strong px-3 py-1.5 text-[13px] font-medium hover:bg-surface-2">Try again</button>
+        <button type="button" onClick={this.retry} className="mt-3 rounded-md border border-border-strong px-3 py-1.5 text-[13px] font-medium hover:bg-surface-2">{tr('Try again')}</button>
       </div>
     );
   }

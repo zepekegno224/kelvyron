@@ -9,8 +9,9 @@ import { useModal } from '../../hooks/useModal';
 import { NAV_ITEMS } from '../../app/navigation';
 import { selectors, useResource } from '../../hooks/useResource';
 import { matches } from '../../utils/format';
+import { N_, tr } from '../../i18n';
 
-interface Command { id: string; group: string; label: string; hint?: string; to: string; icon: LucideIcon }
+interface Command { id: string; /** English group name (logic and grouping); shown with tr(). */ group: string; label: string; hint?: string; to: string; icon: LucideIcon }
 
 const PER_GROUP = 6;
 
@@ -33,13 +34,13 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
   const approvals = useResource(selectors.approvals);
 
   const commands = useMemo(() => {
-    const pages: Command[] = NAV_ITEMS.filter((n) => !n.parameterized).map((n) => ({ id: `page:${n.path}`, group: 'Pages', label: n.label, hint: n.description, to: n.path, icon: n.icon }));
+    const pages: Command[] = NAV_ITEMS.filter((n) => !n.parameterized).map((n) => ({ id: `page:${n.path}`, group: N_('Pages'), label: tr(n.label), hint: tr(n.description), to: n.path, icon: n.icon }));
     const entities: Command[] = [
-      ...(workflows.data ?? []).map((r) => ({ id: `wf:${r.id}`, group: 'Workflow runs', label: r.name, hint: r.id, to: runHref(r.id), icon: GitBranch })),
-      ...(tasks.data ?? []).map((t) => ({ id: `task:${t.id}`, group: 'Tasks', label: t.title, hint: t.id, to: `/tasks?id=${encodeURIComponent(t.id)}`, icon: ListChecks })),
-      ...(approvals.data ?? []).map((a) => ({ id: `apr:${a.id}`, group: 'Approvals', label: `${a.action} ${a.target}`, hint: a.status === 'PENDING' ? 'Pending' : a.id, to: `/approvals?id=${encodeURIComponent(a.id)}`, icon: Stamp })),
-      ...(projects.data ?? []).map((p) => ({ id: `prj:${p.id}`, group: 'Projects', label: p.name, hint: p.id, to: `/projects?id=${encodeURIComponent(p.id)}`, icon: FolderKanban })),
-      ...(agents.data ?? []).map((a) => ({ id: `agent:${a.id}`, group: 'Agents', label: a.name, hint: a.id, to: `/agents?id=${encodeURIComponent(a.id)}`, icon: Bot })),
+      ...(workflows.data ?? []).map((r) => ({ id: `wf:${r.id}`, group: N_('Workflow runs'), label: r.name, hint: r.id, to: runHref(r.id), icon: GitBranch })),
+      ...(tasks.data ?? []).map((t) => ({ id: `task:${t.id}`, group: N_('Tasks'), label: t.title, hint: t.id, to: `/tasks?id=${encodeURIComponent(t.id)}`, icon: ListChecks })),
+      ...(approvals.data ?? []).map((a) => ({ id: `apr:${a.id}`, group: N_('Approvals'), label: `${a.action} ${a.target}`, hint: a.status === 'PENDING' ? tr('Pending') : a.id, to: `/approvals?id=${encodeURIComponent(a.id)}`, icon: Stamp })),
+      ...(projects.data ?? []).map((p) => ({ id: `prj:${p.id}`, group: N_('Projects'), label: p.name, hint: p.id, to: `/projects?id=${encodeURIComponent(p.id)}`, icon: FolderKanban })),
+      ...(agents.data ?? []).map((a) => ({ id: `agent:${a.id}`, group: N_('Agents'), label: a.name, hint: a.id, to: `/agents?id=${encodeURIComponent(a.id)}`, icon: Bot })),
     ];
     const q = query.trim();
     const hit = (c: Command) => matches(q, c.label, c.hint);
@@ -70,25 +71,25 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
   return createPortal(
     <div ref={layer} data-command-palette data-modal-layer className="fixed inset-0 z-[60] flex items-start justify-center px-4 pt-[12vh]">
       <div aria-hidden className="anim-fade absolute inset-0 bg-black/40" onClick={onClose} />
-      <div role="dialog" aria-modal="true" aria-label="Command palette" onKeyDown={onKey}
+      <div role="dialog" aria-modal="true" aria-label={tr('Command palette')} onKeyDown={onKey}
         className="anim-pop relative w-full max-w-xl overflow-hidden rounded-xl border border-border-strong bg-surface shadow-[var(--shadow-pop)]">
         <div className="flex items-center gap-2.5 border-b border-border px-4">
           <Search aria-hidden className="size-4 text-faint" />
           <input ref={input} value={query} onChange={(e) => setQuery(e.target.value)} maxLength={200}
-            role="combobox" aria-expanded="true" aria-controls="command-list" aria-label="Search pages and records"
+            role="combobox" aria-expanded="true" aria-controls="command-list" aria-label={tr('Search pages and records')}
             aria-activedescendant={commands[active] ? `cmd-${active}` : undefined}
-            placeholder="Search pages, runs, tasks, approvals"
+            placeholder={tr('Search pages, runs, tasks, approvals')}
             className="h-12 flex-1 bg-transparent text-[14px] text-text placeholder:text-faint focus:outline-none" />
           <kbd className="rounded border border-border px-1.5 py-0.5 font-mono text-[10.5px] text-faint">Esc</kbd>
         </div>
-        <ul ref={list} id="command-list" role="listbox" aria-label="Results" className="max-h-[min(60vh,420px)] overflow-y-auto p-1.5">
-          {commands.length === 0 && <li className="px-3 py-8 text-center text-[13px] text-muted">Nothing matches "{query}" in the loaded data.</li>}
+        <ul ref={list} id="command-list" role="listbox" aria-label={tr('Results')} className="max-h-[min(60vh,420px)] overflow-y-auto p-1.5">
+          {commands.length === 0 && <li className="px-3 py-8 text-center text-[13px] text-muted">{tr('Nothing matches "{query}" in the loaded data.', { query })}</li>}
           {commands.map((c, i) => {
             const header = c.group !== lastGroup ? c.group : null;
             lastGroup = c.group;
             return (
               <li key={c.id} role="presentation">
-                {header && <p role="presentation" className="px-2.5 pb-1 pt-2.5 text-[11.5px] font-medium text-faint">{header}</p>}
+                {header && <p role="presentation" className="px-2.5 pb-1 pt-2.5 text-[11.5px] font-medium text-faint">{tr(header)}</p>}
                 <div id={`cmd-${i}`} data-index={i} role="option" aria-selected={i === active}
                   onMouseMove={() => setActive(i)} onClick={() => go(c)}
                   className={`flex h-9 cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-[13px] ${i === active ? 'bg-surface-3 text-text' : 'text-muted'}`}>
@@ -102,8 +103,8 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
           })}
         </ul>
         <div className="flex items-center gap-4 border-t border-border px-4 py-2 text-[11.5px] text-faint">
-          <span><kbd className="font-mono">Up</kbd> <kbd className="font-mono">Down</kbd> to move</span>
-          <span><kbd className="font-mono">Enter</kbd> to open</span>
+          <span><kbd className="font-mono">{tr('Up')}</kbd> <kbd className="font-mono">{tr('Down')}</kbd> {tr('to move')}</span>
+          <span><kbd className="font-mono">{tr('Enter')}</kbd> {tr('to open')}</span>
         </div>
       </div>
     </div>,

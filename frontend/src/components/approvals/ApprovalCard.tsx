@@ -3,13 +3,15 @@
 import { Eye, FilePen, Globe, KeyRound, Trash2, type LucideIcon } from 'lucide-react';
 import type { Approval, ApprovalClass } from '../../types/domain';
 import { humanize, relativeTime } from '../../utils/format';
+import { N_, tr, trc } from '../../i18n';
 
+/** What each class lets happen, in English: show it with tr(CLASS_HELP[cls]). */
 export const CLASS_HELP: Record<ApprovalClass, string> = {
-  READ_ONLY: 'Reads data only.',
-  LOCAL_WRITE: 'Writes inside the local workspace.',
-  SENSITIVE: 'Touches protected configuration, secrets or decisions.',
-  DESTRUCTIVE: 'Deletes or overwrites data. Usually irreversible.',
-  EXTERNAL: 'Leaves this machine: network, remote repositories or third parties.',
+  READ_ONLY: N_('Reads data only.'),
+  LOCAL_WRITE: N_('Writes inside the local workspace.'),
+  SENSITIVE: N_('Touches protected configuration, secrets or decisions.'),
+  DESTRUCTIVE: N_('Deletes or overwrites data. Usually irreversible.'),
+  EXTERNAL: N_('Leaves this machine: network, remote repositories or third parties.'),
 };
 
 const RISK: Record<ApprovalClass, { icon: LucideIcon; rail: string; tag: string; high: boolean }> = {
@@ -28,7 +30,7 @@ export function RiskTag({ cls, size = 'sm' }: { cls: ApprovalClass; size?: 'sm' 
   return (
     <span data-risk={cls} className={`inline-flex items-center gap-1 whitespace-nowrap rounded-md font-semibold ${r.tag} ${size === 'md' ? 'h-6 px-2 text-[12px]' : 'h-5 px-1.5 text-[11.5px]'}`}>
       <r.icon aria-hidden className={size === 'md' ? 'size-3.5' : 'size-3'} strokeWidth={2.25} />
-      {humanize(cls)}
+      {tr(humanize(cls))}
     </span>
   );
 }
@@ -41,16 +43,16 @@ function RiskRail({ cls }: { cls: ApprovalClass }) {
 export function IntegrityWarning({ className = 'mx-4 mb-2 ml-5' }: { className?: string }) {
   return (
     <p role="alert" data-integrity="TAMPERED" className={`${className} rounded-md bg-danger/12 px-2 py-1 text-xs font-semibold text-danger`}>
-      Integrity check failed: this record was modified outside the approval broker. Do not grant it; inspect it with kelvyron approval list in a terminal.
+      {tr('Integrity check failed: this record was modified outside the approval broker. Do not grant it; inspect it with kelvyron approval list in a terminal.')}
     </p>
   );
 }
 
 /** Expiry text, urgent (danger) under 30 minutes. */
 export function expiryOf(expiresAt: string | null, now = Date.now()): { text: string; urgent: boolean } {
-  if (!expiresAt) return { text: 'no expiry', urgent: false };
+  if (!expiresAt) return { text: tr('no expiry'), urgent: false };
   const left = Date.parse(expiresAt) - now;
-  return { text: left <= 0 ? 'expired' : `expires ${relativeTime(expiresAt)}`, urgent: left < 30 * 60 * 1000 };
+  return { text: left <= 0 ? tr('expired') : tr('expires {when}', { when: relativeTime(expiresAt) }), urgent: left < 30 * 60 * 1000 };
 }
 
 /**
@@ -70,15 +72,15 @@ export function ApprovalCard({ approval: a, selected, onOpen }: { approval: Appr
           <span className="shrink-0 font-mono text-[13px] font-semibold">{a.action}</span>
           <span className="min-w-0 truncate font-mono text-[12px] text-muted" title={a.target}>{a.target}</span>
         </p>
-        <p className="mt-0.5 truncate text-xs text-muted" title={a.context ?? a.scope}>{a.context || a.scope || 'No context provided by the requester.'}</p>
+        <p className="mt-0.5 truncate text-xs text-muted" title={a.context ?? a.scope}>{a.context || a.scope || tr('No context provided by the requester.')}</p>
         {a.integrity === 'TAMPERED' && <IntegrityWarning className="mt-1.5" />}
       </div>
       <div className="flex items-center gap-4 text-xs">
-        <span className="hidden w-44 truncate text-faint xl:block" title={`${a.requestedBy} in ${a.environment}`}>{a.requestedBy} · {relativeTime(a.requestedAt)}</span>
+        <span className="hidden w-44 truncate text-faint xl:block" title={tr('{by} in {environment}', { by: a.requestedBy, environment: a.environment })}>{a.requestedBy} · {relativeTime(a.requestedAt)}</span>
         <span className={`hidden w-28 whitespace-nowrap text-right tabular-nums md:block ${exp.urgent ? 'font-medium text-danger' : 'text-faint'}`}>{exp.text}</span>
-        <button type="button" onClick={onOpen} aria-current={selected} aria-label={`Review ${a.action} on ${a.target}`}
+        <button type="button" onClick={onOpen} aria-current={selected} aria-label={tr('Review {action} on {target}', { action: a.action, target: a.target })}
           className="h-8 shrink-0 rounded-md border border-border-strong bg-surface px-3 text-[13px] font-medium text-text hover:bg-surface-3 after:absolute after:inset-0 after:content-['']">
-          Review
+          {trc('verb', 'Review')}
         </button>
       </div>
     </article>

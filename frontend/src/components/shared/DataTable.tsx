@@ -3,9 +3,11 @@
 import { ArrowDown, ArrowUp, ChevronDown, ChevronsUpDown } from 'lucide-react';
 import { useId, useMemo, useState, type ReactNode } from 'react';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
+import { tr } from '../../i18n';
 
 export interface Column<T> {
   key: string;
+  /** Column title: English marked N_() (translated here with tr()) or already translated. */
   header: string;
   render: (row: T) => ReactNode;
   sortValue?: (row: T) => string | number;
@@ -52,7 +54,7 @@ export function DataTable<T>({ rows, columns, rowKey, onRowClick, caption, initi
   return (
     <div className="relative overflow-x-auto md:overflow-x-visible">
       <table className="w-full border-separate border-spacing-0 text-left text-[13px]">
-        <caption className="sr-only">{caption}</caption>
+        <caption className="sr-only">{tr(caption)}</caption>
         <thead>
           <tr className="text-xs text-faint">
             {columns.map((c) => {
@@ -68,9 +70,9 @@ export function DataTable<T>({ rows, columns, rowKey, onRowClick, caption, initi
                 >
                   {c.sortValue ? (
                     <button type="button" onClick={() => toggle(c.key)} className={`group inline-flex items-center gap-1 transition-colors hover:text-text ${active ? 'text-text' : ''} ${right ? 'flex-row-reverse' : ''}`}>
-                      {c.header} <Icon aria-hidden className={`size-3 ${active ? '' : 'opacity-0 group-hover:opacity-100'}`} />
+                      {tr(c.header)} <Icon aria-hidden className={`size-3 ${active ? '' : 'opacity-0 group-hover:opacity-100'}`} />
                     </button>
-                  ) : c.header}
+                  ) : tr(c.header)}
                 </th>
               );
             })}
@@ -119,23 +121,23 @@ function CardList<T>({ rows, columns, rowKey, onRowClick, caption, selectedKey, 
     <div>
       {sortable.length > 0 && (
         <div className="flex items-center justify-end gap-2 border-b border-border px-4 py-2 text-xs text-muted">
-          <label htmlFor={id}>Sort by</label>
+          <label htmlFor={id}>{tr('Sort by')}</label>
           <span className="relative flex items-center">
             <select id={id} value={sort?.key ?? ''} onChange={(e) => setSort(e.target.value ? { key: e.target.value, dir: sort?.dir ?? 'asc' } : null)}
               className="h-8 appearance-none rounded-md border border-border bg-surface-2 pl-2.5 pr-7 text-[13px] text-text focus:border-primary focus:outline-none">
-              {!sort && <option value="">Default</option>}
-              {sortable.map((c) => <option key={c.key} value={c.key}>{c.header}</option>)}
+              {!sort && <option value="">{tr('Default')}</option>}
+              {sortable.map((c) => <option key={c.key} value={c.key}>{tr(c.header)}</option>)}
             </select>
             <ChevronDown aria-hidden className="pointer-events-none absolute right-2 size-3.5 text-faint" />
           </span>
           <button type="button" disabled={!sort} onClick={() => sort && setSort({ key: sort.key, dir: sort.dir === 'asc' ? 'desc' : 'asc' })}
-            aria-label={sort?.dir === 'desc' ? 'Sorted descending, switch to ascending' : 'Sorted ascending, switch to descending'}
+            aria-label={sort?.dir === 'desc' ? tr('Sorted descending, switch to ascending') : tr('Sorted ascending, switch to descending')}
             className="grid size-8 place-items-center rounded-md border border-border bg-surface-2 text-text disabled:opacity-50">
             {sort?.dir === 'desc' ? <ArrowDown aria-hidden className="size-3.5" /> : <ArrowUp aria-hidden className="size-3.5" />}
           </button>
         </div>
       )}
-      <ul aria-label={caption} className="divide-y divide-border">
+      <ul aria-label={tr(caption)} className="divide-y divide-border">
         {rows.map((row) => {
           const key = rowKey(row);
           const selected = selectedKey === key;
@@ -149,7 +151,7 @@ function CardList<T>({ rows, columns, rowKey, onRowClick, caption, selectedKey, 
                 <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1.5 text-[12.5px]">
                   {meta.map((c) => (
                     <div key={c.key} className="min-w-0">
-                      <dt className="text-[11.5px] text-faint">{c.header}</dt>
+                      <dt className="text-[11.5px] text-faint">{tr(c.header)}</dt>
                       <dd className="min-w-0 break-words">{c.render(row)}</dd>
                     </div>
                   ))}

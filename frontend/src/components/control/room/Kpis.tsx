@@ -6,6 +6,7 @@ import { CircleDot, CircleSlash, CircleX, ShieldQuestion, type LucideIcon } from
 import { selectors, useResource } from '../../../hooks/useResource';
 import { TONE_COLOR, type Tone } from './tone';
 import type { Trace } from '../trace';
+import { tr } from '../../../i18n';
 
 interface Kpi { key: string; label: string; icon: LucideIcon; tone: Tone; value: number | null; to?: string }
 
@@ -23,15 +24,15 @@ export function KpiChips({ trace }: { trace: Trace }) {
     const pending = approvals.data && (!trace.run || ids)
       ? approvals.data.filter((a) => a.status === 'PENDING' && (!trace.run || (!!a.taskId && ids!.has(a.taskId)))).length : null;
     return [
-      { key: 'running', label: 'running', icon: CircleDot, tone: 'run', value: count('RUNNING') },
-      { key: 'blocked', label: 'blocked', icon: CircleSlash, tone: 'block', value: count('BLOCKED') },
-      { key: 'approval', label: 'awaiting approval', icon: ShieldQuestion, tone: 'hold', value: pending, to: '/approvals' },
-      { key: 'failed', label: 'failed', icon: CircleX, tone: 'fail', value: count('FAILED') },
+      { key: 'running', label: tr('running'), icon: CircleDot, tone: 'run', value: count('RUNNING') },
+      { key: 'blocked', label: tr('blocked'), icon: CircleSlash, tone: 'block', value: count('BLOCKED') },
+      { key: 'approval', label: tr('awaiting approval'), icon: ShieldQuestion, tone: 'hold', value: pending, to: '/approvals' },
+      { key: 'failed', label: tr('failed'), icon: CircleX, tone: 'fail', value: count('FAILED') },
     ];
   }, [tasks.data, approvals.data, trace.run]);
   const failed = tasks.status === 'error';
   return (
-    <ul aria-label={`Key figures, ${trace.run ? 'this run' : 'all work'}`} className="flex flex-wrap items-center gap-1" data-testid="kpi-chips">
+    <ul aria-label={tr('Key figures, {scope}', { scope: trace.run ? tr('this run') : tr('all work') })} className="flex flex-wrap items-center gap-1" data-testid="kpi-chips">
       {kpis.map((k) => {
         const body = (
           <>
@@ -44,7 +45,7 @@ export function KpiChips({ trace }: { trace: Trace }) {
         const style = k.value ? { borderColor: `color-mix(in srgb, ${TONE_COLOR[k.tone]} 50%, transparent)` } : undefined;
         return (
           <li key={k.key} data-kpi={k.key}>
-            {k.to ? <Link to={k.to} style={style} className={`${cls} transition-colors hover:bg-white/[0.07]`} title={`${k.value ?? ""} awaiting approval: decide on the Approvals page`}>{body}</Link> : <span style={style} className={cls} title={`${k.value ?? ''} ${k.label}`}>{body}</span>}
+            {k.to ? <Link to={k.to} style={style} className={`${cls} transition-colors hover:bg-white/[0.07]`} title={tr('{n} awaiting approval: decide on the Approvals page', { n: k.value ?? '' })}>{body}</Link> : <span style={style} className={cls} title={`${k.value ?? ''} ${k.label}`}>{body}</span>}
           </li>
         );
       })}

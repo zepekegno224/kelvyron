@@ -25,6 +25,7 @@ import { PoliciesPage } from '../pages/PoliciesPage';
 import { RouteErrorBoundary } from '../components/shared/ErrorBoundary';
 import { RootShell } from '../components/layout/RootShell';
 import { OpenWorkspace, WorkspacesPage } from '../pages/WorkspacesPage';
+import { N_, tr } from '../i18n';
 
 /**
  * Redirect for an address that moved: same query parameters (and hash), plus `set` (for example
@@ -57,8 +58,8 @@ export const routes: RouteObject[] = [
     children: [
       { index: true, element: <HomePage /> },
       { path: 'objectives', element: <ObjectivesPage /> },
-      { path: 'objectives/:runId', element: <RouteErrorBoundary label="Objective"><ObjectivePage /></RouteErrorBoundary> },
-      { path: 'control', element: <RouteErrorBoundary label="Control center"><ControlCenterPage /></RouteErrorBoundary> },
+      { path: 'objectives/:runId', element: <RouteErrorBoundary label={N_('Objective')}><ObjectivePage /></RouteErrorBoundary> },
+      { path: 'control', element: <RouteErrorBoundary label={N_('Control center')}><ControlCenterPage /></RouteErrorBoundary> },
       { path: 'projects', element: <ProjectsPage /> },
       { path: 'workflows', element: <WorkflowsPage /> },
       { path: 'workflows/:runId', element: <WorkflowDetailPage /> },
@@ -74,7 +75,7 @@ export const routes: RouteObject[] = [
       { path: 'settings', element: <SettingsPage /> },
       { path: 'usage', element: <UsagePage /> },
       { path: 'login', element: <LoginPage /> },
-      { path: 'missions/:missionId', element: <RouteErrorBoundary label="Mission"><MissionConsolePage /></RouteErrorBoundary> },
+      { path: 'missions/:missionId', element: <RouteErrorBoundary label={N_('Mission')}><MissionConsolePage /></RouteErrorBoundary> },
       ...REDIRECTS.map(({ from, to, set }) => ({ path: from, element: <Moved to={to} set={set} /> })),
       { path: '*', element: <NotFoundPage /> },
     ],
@@ -86,7 +87,10 @@ export const routes: RouteObject[] = [
  * page, and any other address (an old link without a project) opened in the project it most likely
  * meant. The project pages above (`routes`) run under /p/<project id>/.
  */
-const SERVER_LOG_INTRO = 'What this server recorded outside any project, newest first: sign-ins, sign-outs, sessions and passkey use from the list of projects. Each project keeps its own log, on its Audit page. Read only; chained and signed like a project log.';
+const SERVER_LOG_INTRO = N_('What this server recorded outside any project, newest first: sign-ins, sign-outs, sessions and passkey use from the list of projects. Each project keeps its own log, on its Audit page. Read only; chained and signed like a project log.');
+
+/** The server log page, its introduction in the interface language. */
+function ServerAuditPage() { return <AuditPage intro={tr(SERVER_LOG_INTRO)} />; }
 
 export const rootRoutes: RouteObject[] = [
   {
@@ -94,7 +98,7 @@ export const rootRoutes: RouteObject[] = [
     children: [
       { index: true, element: <WorkspacesPage /> },
       { path: 'login', element: <LoginPage /> },
-      { path: 'server/audit', element: <AuditPage intro={SERVER_LOG_INTRO} /> },
+      { path: 'server/audit', element: <ServerAuditPage /> },
       { path: 'usage', element: <UsagePage everyProject /> },
       { path: '*', element: <OpenWorkspace /> },
     ],

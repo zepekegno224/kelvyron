@@ -10,6 +10,7 @@ import { RouteErrorBoundary } from '../shared/ErrorBoundary';
 import { Header } from './Header';
 import { Sidebar } from './Sidebar';
 import { SessionGate } from '../../app/SessionGate';
+import { tr } from '../../i18n';
 
 export function AppShell() {
   const [open, setOpen] = useState(false);
@@ -29,7 +30,7 @@ export function AppShell() {
 
   return (
     <div className="flex h-full flex-col print:block print:h-auto">
-      <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-2 focus:top-2 focus:z-[70] focus:rounded-md focus:bg-primary-strong focus:px-3 focus:py-1.5 focus:text-on-primary">Skip to content</a>
+      <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-2 focus:top-2 focus:z-[70] focus:rounded-md focus:bg-primary-strong focus:px-3 focus:py-1.5 focus:text-on-primary">{tr('Skip to content')}</a>
       {adapter.mode === 'demo' && <DemoBanner />}
       <div className="flex min-h-0 flex-1 print:block">
         <Sidebar open={open} onNavigate={() => setOpen(false)} compact={room} />
@@ -37,7 +38,7 @@ export function AppShell() {
         <div className={`flex min-w-0 flex-1 flex-col print:block print:overflow-visible ${room ? 'overflow-hidden' : 'overflow-y-auto'}`}>
           <Header onMenu={() => setOpen((o) => !o)} sidebarOpen={open} onSearch={() => setPalette(true)} />
           <main id="main" key={pathname} className={room ? 'relative min-h-0 w-full flex-1' : `w-full ${pathname === '/' ? '' : 'max-w-[1680px] '}flex-1 px-4 pb-10 pt-6 lg:px-8 print:p-0`}>
-            {!item.ownTitle && <h1 className={isDetail ? 'sr-only' : 'mb-1.5 text-[22px] font-semibold leading-tight tracking-[-0.02em]'}>{item.label}</h1>}
+            {!item.ownTitle && <h1 className={isDetail ? 'sr-only' : 'mb-1.5 text-[22px] font-semibold leading-tight tracking-[-0.02em]'}>{tr(item.label)}</h1>}
             <RouteErrorBoundary label={item.label}><SessionGate><Outlet /></SessionGate></RouteErrorBoundary>
           </main>
         </div>

@@ -3,12 +3,13 @@
 import { AlertOctagon, CloudOff, Inbox, Lock, RefreshCw } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { describeError } from '../../services/api/errors';
+import { tr } from '../../i18n';
 
 /** Skeleton placeholder. The label stays available to assistive technology. */
-export function Loading({ label = 'Loading', rows = 4 }: { label?: string; rows?: number }) {
+export function Loading({ label, rows = 4 }: { label?: string; rows?: number }) {
   return (
     <div role="status" aria-live="polite" className="space-y-3 p-4">
-      <span className="sr-only">{label}...</span>
+      <span className="sr-only">{label ?? tr('Loading')}...</span>
       {Array.from({ length: rows }, (_, i) => (
         <div key={i} aria-hidden className="flex items-center gap-3">
           <div className="skeleton h-3" style={{ width: `${[38, 52, 30, 44, 36][i % 5]}%` }} />
@@ -41,11 +42,11 @@ export function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () =>
         <p className="text-[13px] font-semibold text-text">{info.title}</p>
         <p className="text-[13px] text-muted">{info.message}</p>
         {info.kind === 'unavailable' && (
-          <p className="text-xs text-faint">No data is shown, because none was received. The CLI (<code className="font-mono">kelvyron</code>) remains fully functional.</p>
+          <p className="text-xs text-faint">{tr('No data is shown, because none was received. The CLI')} (<code className="font-mono">kelvyron</code>) {tr('remains fully functional.')}</p>
         )}
         {onRetry && (
           <button type="button" onClick={onRetry} className="mt-1.5 inline-flex h-7 items-center gap-1.5 rounded-md border border-border-strong bg-surface-2 px-2.5 text-xs font-medium text-text transition-colors hover:bg-surface-3">
-            <RefreshCw aria-hidden className="size-3" /> Retry
+            <RefreshCw aria-hidden className="size-3" /> {tr('Retry')}
           </button>
         )}
       </div>

@@ -4,6 +4,7 @@ import { AlertTriangle, CheckCircle2, CircleDashed, CircleHelp, Info, Loader, Mi
 import { toneFor, type Tone } from '../../utils/status';
 import { humanize } from '../../utils/format';
 import { VERIFICATION_STATUSES } from '../../types/domain';
+import { tr } from '../../i18n';
 
 const VERBATIM = new Set<string>(VERIFICATION_STATUSES);
 
@@ -30,7 +31,7 @@ export function StatusBadge({ status, label, tone }: { status: string; label?: s
   return (
     <span data-tone={t} data-status={status} className={`inline-flex h-5 items-center gap-1 whitespace-nowrap rounded-full pl-1.5 pr-2 text-[11.5px] font-medium leading-none ${STYLES[t]}`}>
       <Icon aria-hidden className="size-3 shrink-0" strokeWidth={2.25} />
-      {label ?? (VERBATIM.has(status) || !/^[A-Z_]+$/.test(status) ? status : humanize(status))}
+      {label ?? (VERBATIM.has(status) || !/^[A-Z_]+$/.test(status) ? status : tr(humanize(status)))}
     </span>
   );
 }

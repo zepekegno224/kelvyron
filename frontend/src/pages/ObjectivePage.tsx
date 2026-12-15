@@ -25,6 +25,7 @@ import { STATUS_META } from '../components/tasks/ticket';
 import { runHref, validTraceId } from '../components/control/trace';
 import { isFinished, journey, nextStep, objectiveOrder, redoable, type NextStep, type Phase, type PhaseState } from '../utils/objective';
 import { dateTime, relativeTime } from '../utils/format';
+import { N_, tr } from '../i18n';
 
 const LINK = 'font-medium text-primary hover:underline';
 const ticket = (id: string) => `/tasks?id=${encodeURIComponent(id)}`;
@@ -38,12 +39,13 @@ function TaskLink({ id, className = LINK, children }: { id: string; className?: 
   return <button type="button" onClick={() => open(id)} data-testid="open-task" className={`text-left ${className}`}>{children}</button>;
 }
 
+/** Labels are English (N_), shown with tr(). */
 const PHASE_STYLE: Record<PhaseState, { icon: ReactNode; ring: string; label: string }> = {
-  done: { icon: <Check aria-hidden className="size-3.5" strokeWidth={3} />, ring: 'bg-success text-on-primary', label: 'Done' },
-  active: { icon: <Loader2 aria-hidden className="size-3.5 animate-spin" />, ring: 'bg-primary/15 text-primary ring-1 ring-primary/40', label: 'In progress' },
-  you: { icon: <Hand aria-hidden className="size-3.5" />, ring: 'bg-warning text-on-primary', label: 'Waiting for you' },
-  failed: { icon: <XCircle aria-hidden className="size-3.5" />, ring: 'bg-danger text-on-primary', label: 'Failed' },
-  waiting: { icon: <CircleDashed aria-hidden className="size-3.5" />, ring: 'bg-surface-3 text-faint', label: 'Not started' },
+  done: { icon: <Check aria-hidden className="size-3.5" strokeWidth={3} />, ring: 'bg-success text-on-primary', label: N_('Done') },
+  active: { icon: <Loader2 aria-hidden className="size-3.5 animate-spin" />, ring: 'bg-primary/15 text-primary ring-1 ring-primary/40', label: N_('In progress') },
+  you: { icon: <Hand aria-hidden className="size-3.5" />, ring: 'bg-warning text-on-primary', label: N_('Waiting for you') },
+  failed: { icon: <XCircle aria-hidden className="size-3.5" />, ring: 'bg-danger text-on-primary', label: N_('Failed') },
+  waiting: { icon: <CircleDashed aria-hidden className="size-3.5" />, ring: 'bg-surface-3 text-faint', label: N_('Not started') },
 };
 
 /** Whether a run waits for a person: a pending gate or approval, a review, a failure. */
@@ -64,13 +66,13 @@ export function ObjectivesPage() {
   return (
     <>
       <PageIntro>
-        Each objective you gave KELVYRON, where it stands and what it needs from you. Give a new one here (or in a terminal with{' '}
-        <code className="font-mono text-xs">kelvyron plan "your objective"</code>): KELVYRON plans it and breaks it into tasks; you approve them, or let the agents decide between themselves and step in only when they do not agree.
+        {tr('Each objective you gave KELVYRON, where it stands and what it needs from you. Give a new one here (or in a terminal with')}{' '}
+        <code className="font-mono text-xs">kelvyron plan "your objective"</code>{tr('): KELVYRON plans it and breaks it into tasks; you approve them, or let the agents decide between themselves and step in only when they do not agree.')}
       </PageIntro>
       <div className="mb-4"><NewObjective /></div>
-      <Resource state={runs} label="Loading objectives">
+      <Resource state={runs} label={tr('Loading objectives')}>
         {(list) => {
-          if (!list.length) return <Card><EmptyState title="No objective yet">Give one with <strong>New objective</strong> above, or <code className="font-mono">kelvyron plan "your objective"</code>.</EmptyState></Card>;
+          if (!list.length) return <Card><EmptyState title={tr('No objective yet')}>{tr('Give one with')} <strong>{tr('New objective')}</strong> {tr('above, or')} <code className="font-mono">kelvyron plan "your objective"</code>.</EmptyState></Card>;
           const t = tasks.data ?? [];
           const a = approvals.data ?? [];
           const ordered = objectiveOrder(list, (r) => needsYou(r, t, a));
@@ -79,14 +81,14 @@ export function ObjectivesPage() {
           return (
             <div className="space-y-5">
               {open.length ? (
-                <ul className="space-y-3" aria-label="Objectives in progress">
+                <ul className="space-y-3" aria-label={tr('Objectives in progress')}>
                   {open.map((r) => <ObjectiveRow key={r.id} run={r} tasks={t} approvals={a} />)}
                 </ul>
-              ) : <Card><EmptyState title="Nothing in progress">Every objective is finished. Give a new one with <strong>New objective</strong> above.</EmptyState></Card>}
+              ) : <Card><EmptyState title={tr('Nothing in progress')}>{tr('Every objective is finished. Give a new one with')} <strong>{tr('New objective')}</strong> {tr('above.')}</EmptyState></Card>}
               {over.length > 0 && (
                 <details className="group" data-testid="objectives-finished">
-                  <summary className="cursor-pointer text-[13px] font-medium text-muted hover:text-text">Finished ({over.length})</summary>
-                  <ul className="mt-3 space-y-3" aria-label="Finished objectives">
+                  <summary className="cursor-pointer text-[13px] font-medium text-muted hover:text-text">{tr('Finished ({n})', { n: over.length })}</summary>
+                  <ul className="mt-3 space-y-3" aria-label={tr('Finished objectives')}>
                     {over.map((r) => <ObjectiveRow key={r.id} run={r} tasks={t} approvals={a} />)}
                   </ul>
                 </details>
@@ -113,8 +115,8 @@ function ObjectiveRow({ run, tasks, approvals }: { run: WorkflowRun; tasks: Task
         </div>
         <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted">
           <PhaseDots phases={phases} />
-          <span className={you ? 'font-medium text-warning' : ''}>{you ? 'Needs you: ' : 'Now: '}{next.title}</span>
-          <span className="ml-auto">{run.name} · started {relativeTime(run.startedAt)}</span>
+          <span className={you ? 'font-medium text-warning' : ''}>{you ? `${tr('Needs you:')} ` : `${tr('Now:')} `}{next.title}</span>
+          <span className="ml-auto">{run.name} · {tr('started {time}', { time: relativeTime(run.startedAt) })}</span>
         </div>
       </Link>
     </li>
@@ -123,8 +125,8 @@ function ObjectiveRow({ run, tasks, approvals }: { run: WorkflowRun; tasks: Task
 
 function PhaseDots({ phases }: { phases: Phase[] }) {
   return (
-    <span className="inline-flex items-center gap-1" aria-label={phases.map((p) => `${p.title}: ${PHASE_STYLE[p.state].label}`).join(', ')}>
-      {phases.map((p) => <span key={p.key} title={`${p.title}: ${PHASE_STYLE[p.state].label}`} className={`grid size-4 place-items-center rounded-full [&_svg]:size-2.5 ${PHASE_STYLE[p.state].ring}`}>{PHASE_STYLE[p.state].icon}</span>)}
+    <span className="inline-flex items-center gap-1" aria-label={phases.map((p) => `${p.title}: ${tr(PHASE_STYLE[p.state].label)}`).join(', ')}>
+      {phases.map((p) => <span key={p.key} title={`${p.title}: ${tr(PHASE_STYLE[p.state].label)}`} className={`grid size-4 place-items-center rounded-full [&_svg]:size-2.5 ${PHASE_STYLE[p.state].ring}`}>{PHASE_STYLE[p.state].icon}</span>)}
     </span>
   );
 }
@@ -150,10 +152,10 @@ function ObjectiveView({ runId }: { runId: string }) {
   const open = (id: string) => { setTrail([]); setOpenId(id); };
   return (
     <OpenTask.Provider value={open}>
-    <Resource state={runs} label="Loading the objective">
+    <Resource state={runs} label={tr('Loading the objective')}>
       {(list) => {
         const run = list.find((r) => r.id === runId);
-        if (!run) return <Card><EmptyState title="Objective not found">No run with id <code className="font-mono">{runId}</code>. <Link to="/objectives" className={LINK}>All objectives</Link></EmptyState></Card>;
+        if (!run) return <Card><EmptyState title={tr('Objective not found')}>{tr('No run with id')} <code className="font-mono">{runId}</code>. <Link to="/objectives" className={LINK}>{tr('All objectives')}</Link></EmptyState></Card>;
         const all = tasks.data ?? [];
         const apps = approvals.data ?? [];
         const phases = journey(run, all, apps);
@@ -163,16 +165,16 @@ function ObjectiveView({ runId }: { runId: string }) {
         const current = openId ? all.find((t) => t.id === openId) ?? null : null;
         return (
           <div className="space-y-5" data-testid="objective-page">
-            <Link to="/objectives" className="inline-flex items-center gap-1 text-xs text-muted hover:text-text"><ArrowLeft aria-hidden className="size-3" />All objectives</Link>
+            <Link to="/objectives" className="inline-flex items-center gap-1 text-xs text-muted hover:text-text"><ArrowLeft aria-hidden className="size-3" />{tr('All objectives')}</Link>
             <header className="space-y-2">
-              <p className="inline-flex items-center gap-1.5 text-xs font-medium uppercase tracking-[0.04em] text-faint"><Target aria-hidden className="size-3.5" />Objective</p>
+              <p className="inline-flex items-center gap-1.5 text-xs font-medium uppercase tracking-[0.04em] text-faint"><Target aria-hidden className="size-3.5" />{tr('Objective')}</p>
               <h2 className="max-w-[80ch] text-[20px] font-semibold leading-snug tracking-[-0.01em]" data-testid="objective-text">{run.objective ?? run.name}</h2>
               <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
                 <StatusBadge status={run.status} />
                 <span>{run.name}</span>
-                <span>Started <time dateTime={run.startedAt ?? undefined} title={dateTime(run.startedAt)}>{relativeTime(run.startedAt)}</time></span>
-                <Link to={`/workflows/${encodeURIComponent(run.id)}`} className={LINK}>Run details</Link>
-                <Link to={runHref(run.id)} className={`inline-flex items-center gap-1 ${LINK}`}><Radar aria-hidden className="size-3.5" />Control center</Link>
+                <span>{tr('Started')} <time dateTime={run.startedAt ?? undefined} title={dateTime(run.startedAt)}>{relativeTime(run.startedAt)}</time></span>
+                <Link to={`/workflows/${encodeURIComponent(run.id)}`} className={LINK}>{tr('Run details')}</Link>
+                <Link to={runHref(run.id)} className={`inline-flex items-center gap-1 ${LINK}`}><Radar aria-hidden className="size-3.5" />{tr('Control center')}</Link>
               </p>
             </header>
 
@@ -180,8 +182,8 @@ function ObjectiveView({ runId }: { runId: string }) {
             <NowCard run={run} next={next} phases={phases} />
             <RunChain run={run} />
 
-            <Card title="The journey" bodyClassName="">
-              <ol className="grid gap-px border-b border-border bg-border sm:grid-flow-col sm:auto-cols-fr" aria-label="Phases">
+            <Card title={tr('The journey')} bodyClassName="">
+              <ol className="grid gap-px border-b border-border bg-border sm:grid-flow-col sm:auto-cols-fr" aria-label={tr('Phases')}>
                 {phases.map((p, i) => (
                   <li key={p.key} className="bg-surface">
                     <button type="button" onClick={() => setPicked(p.key)} aria-pressed={p.key === focus.key} data-testid="phase" data-state={p.state}
@@ -189,7 +191,7 @@ function ObjectiveView({ runId }: { runId: string }) {
                       <span className={`mt-0.5 grid size-6 shrink-0 place-items-center rounded-full ${PHASE_STYLE[p.state].ring}`}>{PHASE_STYLE[p.state].icon}</span>
                       <span className="min-w-0">
                         <span className="block text-[13px] font-semibold">{i + 1}. {p.title}</span>
-                        <span className="block text-xs text-muted">{PHASE_STYLE[p.state].label}{p.key === 'work' && p.total ? `, ${p.done} of ${p.total}` : ''}</span>
+                        <span className="block text-xs text-muted">{tr(PHASE_STYLE[p.state].label)}{p.key === 'work' && p.total ? `, ${tr('{done} of {total}', { done: p.done, total: p.total })}` : ''}</span>
                       </span>
                     </button>
                   </li>
@@ -199,13 +201,13 @@ function ObjectiveView({ runId }: { runId: string }) {
             </Card>
 
             {work && (
-              <Card title={work.total ? `The work (${work.done} of ${work.total} done)` : 'The work'} bodyClassName="">
+              <Card title={work.total ? tr('The work ({done} of {total} done)', { done: work.done, total: work.total }) : tr('The work')} bodyClassName="">
                 {work.total ? (
                   <>
-                    <div className="border-b border-border px-4 py-3"><ProgressBar value={work.done / work.total} label="Work done" /></div>
+                    <div className="border-b border-border px-4 py-3"><ProgressBar value={work.done / work.total} label={tr('Work done')} /></div>
                     <WorkList phase={work} />
                   </>
-                ) : <EmptyState title="No task yet">The tasks are created when you approve the task list (phase 3). Each then runs by itself.</EmptyState>}
+                ) : <EmptyState title={tr('No task yet')}>{tr('The tasks are created when you approve the task list (phase 3). Each then runs by itself.')}</EmptyState>}
               </Card>
             )}
             {current && (
@@ -252,7 +254,7 @@ function NowCard({ run, next, phases }: { run: WorkflowRun; next: NextStep; phas
       <div className="flex items-start gap-3">
         <span className="mt-0.5 shrink-0">{s.icon}</span>
         <div className="min-w-0 flex-1 space-y-2">
-          <p className="text-xs font-medium uppercase tracking-[0.04em] text-faint">Now</p>
+          <p className="text-xs font-medium uppercase tracking-[0.04em] text-faint">{tr('Now')}</p>
           <h3 id="now-h" className="text-[16px] font-semibold leading-snug">{next.title}</h3>
           {next.detail && <p className="whitespace-pre-line text-[13px] text-muted">{next.detail}</p>}
           {next.tasks.length > 0 && (
@@ -268,7 +270,7 @@ function NowCard({ run, next, phases }: { run: WorkflowRun; next: NextStep; phas
           )}
           {readTasks.map((rt, i) => (
             <details key={rt.id} open={i === 0} className="rounded-md border border-border bg-surface p-3">
-              <summary className="cursor-pointer text-[13px] font-medium">Read before deciding: {rt.title}</summary>
+              <summary className="cursor-pointer text-[13px] font-medium">{tr('Read before deciding: {title}', { title: rt.title })}</summary>
               <div className="mt-2"><TaskOutput taskId={rt.id} /></div>
             </details>
           ))}
@@ -276,8 +278,8 @@ function NowCard({ run, next, phases }: { run: WorkflowRun; next: NextStep; phas
           {next.kind === 'decide' && next.approval && <ApprovalDecision key={next.approval.id} approval={next.approval} onDecided={refresh} />}
           {next.kind === 'decide' && next.approval && gate === 'plan-and-tasks-approval' && <RequestChanges key={`rc-${next.approval.id}`} runId={run.id} />}
           {next.kind === 'decide' && next.approval && gate === 'delivery-acceptance' && <RequestChanges key={`rc-${next.approval.id}`} runId={run.id} work={redoable(phases)} />}
-          {next.command && <p className="text-xs text-muted">In a terminal: <code className="rounded bg-surface-2 px-1.5 py-0.5 font-mono text-[11.5px] text-text">{next.command}</code></p>}
-          {next.kind === 'done' && <p className="text-[13px]"><Link to={runHref(run.id)} className={LINK}>See every deliverable in the Control center</Link></p>}
+          {next.command && <p className="text-xs text-muted">{tr('In a terminal:')} <code className="rounded bg-surface-2 px-1.5 py-0.5 font-mono text-[11.5px] text-text">{next.command}</code></p>}
+          {next.kind === 'done' && <p className="text-[13px]"><Link to={runHref(run.id)} className={LINK}>{tr('See every deliverable in the Control center')}</Link></p>}
         </div>
       </div>
     </section>
@@ -289,7 +291,7 @@ function PhaseDetail({ phase, run }: { phase: Phase; run: WorkflowRun }) {
   return (
     <div className="space-y-3 p-4" data-testid="phase-detail">
       <p className="text-[13px] text-muted">{phase.explain}</p>
-      {phase.stages.length === 0 ? <p className="text-[13px] text-faint">Nothing here yet.</p> : (
+      {phase.stages.length === 0 ? <p className="text-[13px] text-faint">{tr('Nothing here yet.')}</p> : (
         <ul className="space-y-1.5">
           {phase.stages.map((st) => {
             const t = phase.tasks.find((x) => st.taskIds.includes(x.id));
@@ -298,7 +300,7 @@ function PhaseDetail({ phase, run }: { phase: Phase; run: WorkflowRun }) {
               <li key={st.key} className="flex flex-wrap items-center gap-2 text-[13px]">
                 <StatusIcon status={status} className="size-3.5" />
                 {t ? <TaskLink id={t.id} className="text-text hover:underline">{st.title}</TaskLink> : <span>{st.title}</span>}
-                <span className="text-xs text-muted">{STATUS_META[status].label}{st.gate ? (run.autonomy?.status === 'ACTIVE' ? ', the agents decide' : ', your decision') : t?.assignedAgent ? `, ${t.assignedAgent}` : ''}</span>
+                <span className="text-xs text-muted">{tr(STATUS_META[status].label)}{st.gate ? (run.autonomy?.status === 'ACTIVE' ? `, ${tr('the agents decide')}` : `, ${tr('your decision')}`) : t?.assignedAgent ? `, ${t.assignedAgent}` : ''}</span>
               </li>
             );
           })}
@@ -307,20 +309,22 @@ function PhaseDetail({ phase, run }: { phase: Phase; run: WorkflowRun }) {
       {phase.stages.filter((st) => st.gate && run.deliberation?.[st.gate]).map((st) => <DeliberationLog key={st.key} d={run.deliberation![st.gate!]} gate={st.gate!} />)}
       {phase.approval && (
         <p className="text-xs text-muted" data-testid="phase-approval">
-          {phase.approval.status === 'PENDING' ? 'Waiting for your decision'
-            : phase.approval.status === 'REVOKED' ? 'Sent back for changes'
-              : phase.approval.decidedByAgents ? `Approved by the agents (author and critic agreed)${phase.approval.decidedBy ? `, on ${phase.approval.decidedBy}'s mandate` : ''}`
-                : `${phase.approval.status === 'REJECTED' ? 'Rejected' : 'Approved'}${phase.approval.decidedBy ? ` by ${phase.approval.decidedBy}` : ''}`}
+          {phase.approval.status === 'PENDING' ? tr('Waiting for your decision')
+            : phase.approval.status === 'REVOKED' ? tr('Sent back for changes')
+              : phase.approval.decidedByAgents ? `${tr('Approved by the agents (author and critic agreed)')}${phase.approval.decidedBy ? `, ${tr("on {name}'s mandate", { name: phase.approval.decidedBy })}` : ''}`
+                : phase.approval.status === 'REJECTED'
+                  ? (phase.approval.decidedBy ? tr('Rejected by {name}', { name: phase.approval.decidedBy }) : tr('Rejected'))
+                  : (phase.approval.decidedBy ? tr('Approved by {name}', { name: phase.approval.decidedBy }) : tr('Approved'))}
           {' '}(<Link to={`/approvals?id=${encodeURIComponent(phase.approval.id)}`} className={LINK}>{phase.approval.id}</Link>)
         </p>
       )}
       {phase.key !== 'work' && ai.map((t) => (
         <details key={t.id} className="rounded-md border border-border p-3">
-          <summary className="cursor-pointer text-[13px] font-medium">What the AI wrote: {t.title}</summary>
+          <summary className="cursor-pointer text-[13px] font-medium">{tr('What the AI wrote: {title}', { title: t.title })}</summary>
           <div className="mt-2"><TaskOutput taskId={t.id} /></div>
         </details>
       ))}
-      {phase.key === 'work' && phase.total > 0 && <p className="text-[13px]">The tasks are listed below. <Link to={runHref(run.id)} className={LINK}>See their dependencies in the Control center</Link></p>}
+      {phase.key === 'work' && phase.total > 0 && <p className="text-[13px]">{tr('The tasks are listed below.')} <Link to={runHref(run.id)} className={LINK}>{tr('See their dependencies in the Control center')}</Link></p>}
     </div>
   );
 }
@@ -329,7 +333,7 @@ function PhaseDetail({ phase, run }: { phase: Phase; run: WorkflowRun }) {
 function WorkList({ phase }: { phase: Phase }) {
   const titleOf = new Map(phase.stages.map((s) => [s.key, s.title]));
   return (
-    <ol className="divide-y divide-border" aria-label="Work tasks">
+    <ol className="divide-y divide-border" aria-label={tr('Work tasks')}>
       {phase.stages.map((st) => {
         const t = phase.tasks.find((x) => st.taskIds.includes(x.id));
         if (!t) return null;
@@ -339,13 +343,13 @@ function WorkList({ phase }: { phase: Phase }) {
             <div className="flex flex-wrap items-center gap-2">
               <StatusIcon status={t.status} />
               <TaskLink id={t.id} className="text-[13.5px] font-medium text-text hover:underline">{t.title}</TaskLink>
-              <span className="text-xs text-muted">{STATUS_META[t.status].label}{t.assignedAgent ? `, ${t.assignedAgent}` : ''}</span>
+              <span className="text-xs text-muted">{tr(STATUS_META[t.status].label)}{t.assignedAgent ? `, ${t.assignedAgent}` : ''}</span>
             </div>
             {t.objective && t.objective !== t.title && <p className="mt-1 text-[13px] text-text/85 sm:pl-6">{t.objective}</p>}
-            {after.length > 0 && <p className="mt-0.5 text-xs text-faint sm:pl-6">Starts after: {after.join(', ')}</p>}
+            {after.length > 0 && <p className="mt-0.5 text-xs text-faint sm:pl-6">{tr('Starts after: {tasks}', { tasks: after.join(', ') })}</p>}
             {t.status === 'COMPLETED' && (
               <details className="mt-1.5 sm:pl-6">
-                <summary className="cursor-pointer text-xs font-medium text-primary">Result</summary>
+                <summary className="cursor-pointer text-xs font-medium text-primary">{tr('Result')}</summary>
                 <div className="mt-2"><TaskOutput taskId={t.id} /></div>
               </details>
             )}
@@ -360,10 +364,10 @@ function WorkList({ phase }: { phase: Phase }) {
 function TaskOutput({ taskId }: { taskId: string }) {
   const q = useAdapterQuery(`objective-task:${taskId}`, (a) => a.getTask(taskId));
   return (
-    <QueryView q={q} label="Reading what was written">
+    <QueryView q={q} label={tr('Reading what was written')}>
       {(d) => {
         const dl = latestDeliverable(d.deliverables);
-        if (!dl) return <p className="text-[13px] text-muted">Nothing was written down for this step. <TaskLink id={taskId}>Open the task</TaskLink></p>;
+        if (!dl) return <p className="text-[13px] text-muted">{tr('Nothing was written down for this step.')} <TaskLink id={taskId}>{tr('Open the task')}</TaskLink></p>;
         return <DeliverableReader id={dl.id} version={dl.version} name={dl.name} testId="objective-deliverable" />;
       }}
     </QueryView>

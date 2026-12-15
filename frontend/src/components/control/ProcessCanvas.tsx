@@ -3,11 +3,16 @@
 import { memo, useMemo, type KeyboardEvent } from 'react';
 import { FileText, Flag, GitFork, Play, ShieldCheck, ShieldQuestion, ShieldX } from 'lucide-react';
 import type { Approval, Task, WorkflowRun, WorkflowStage } from '../../types/domain';
-import { DISPLAY_LABEL, deriveStageStates, gateInfo, stageColumns, type StageDisplay } from '../workflows/stageState';
+import { DISPLAY_LABEL, deriveStageStates, gateInfo, stageColumns, type GateState, type StageDisplay } from '../workflows/stageState';
 import { STATUS_META } from '../tasks/ticket';
 import { orthogonalPath } from '../../utils/layered';
 import { useReveal, type MiniItem } from './room/Viewport';
 import { STAGE_TONE, TASK_TONE, TONE_COLOR, clip, dashedStage, initials } from './room/tone';
+import { N_, tr, trc, trn } from '../../i18n';
+
+/** Words for a gate state (English, N_): shown with tr(). */
+const GATE_WORD: Record<GateState, string> = { approved: N_('approved'), pending: N_('pending'), rejected: N_('rejected'), unknown: N_('unknown') };
+const gateWord = (s: GateState | undefined) => tr(GATE_WORD[s ?? 'unknown']);
 
 export const STAGE_W = 248;
 const GAP_X = 72; const GAP_Y = 24; const PAD = 24; const TERM = 48; const LANE_HEAD = 44;
@@ -188,13 +193,13 @@ export const ProcessScene = memo(function ProcessScene({ run, layout, tasks, app
   const endPort: Port = { x: layout.end.x, y: last.mid, row: layout.rows.length - 1, side: layout.end.x - GAP_X / 2 };
 
   return (
-    <g role="group" aria-label={`Process map of ${run.name}, ${run.stages.length} stages from start to end`} data-testid="process-canvas" data-mode={mode}>
+    <g role="group" aria-label={tr('Process map of {name}, {n} stages from start to end', { name: run.name, n: run.stages.length })} data-testid="process-canvas" data-mode={mode}>
       <SceneDefs />
       <g aria-hidden>
         {layout.lanes.map((l, i) => (
           <g key={i} data-lane={i}>
             <rect x={l.x - GAP_X / 2 + 6} y={l.y} width={STAGE_W + GAP_X - 12} height={l.h} rx={14} fill={i % 2 ? 'transparent' : 'var(--cr-lane)'} stroke="var(--cr-line)" strokeOpacity={0.5} />
-            <text x={l.x} y={l.y + 26} fontSize={11.5} fontWeight={500} fill="var(--cr-faint)">Step {i + 1}{l.stages.length > 1 ? `, ${l.stages.length} in parallel` : ''}</text>
+            <text x={l.x} y={l.y + 26} fontSize={11.5} fontWeight={500} fill="var(--cr-faint)">{tr('Step {n}', { n: i + 1 })}{l.stages.length > 1 ? tr(', {n} in parallel', { n: l.stages.length }) : ''}</text>
             {l.stages.length > 1 && (() => {
               const ys = l.stages.map((k) => layout.boxes.get(k)!); const y1 = ys[0].y + 8; const y2 = ys[ys.length - 1].y + ys[ys.length - 1].h - 8;
               return <g><GitFork x={l.x + STAGE_W - 18} y={l.y + 14} width={14} height={14} color="var(--cr-faint)" /><path d={`M${l.x - 12},${y1} h-6 V${y2} h6`} fill="none" stroke="var(--cr-line-strong)" strokeWidth={1.5} /></g>;
@@ -211,8 +216,8 @@ export const ProcessScene = memo(function ProcessScene({ run, layout, tasks, app
             strokeDasharray={flowing ? '8 6' : done ? undefined : '4 4'} markerEnd={`url(#${flowing ? 'cr-arrow-run' : done ? 'cr-arrow-done' : 'cr-arrow'})`} />;
         }))}
         {layout.ends.map((k) => <path key={`e-${k}`} d={handoffPath(out(k), endPort, layout)} fill="none" stroke={doneAll ? 'var(--cr-done)' : 'var(--cr-edge)'} strokeWidth={1.5} strokeDasharray={doneAll ? undefined : '4 4'} markerEnd={`url(#${doneAll ? 'cr-arrow-done' : 'cr-arrow'})`} />)}
-        <Terminal x={layout.start.x} y={layout.start.y} label="Start" reached />
-        <Terminal x={layout.end.x} y={layout.end.y} label="End" reached={doneAll} />
+        <Terminal x={layout.start.x} y={layout.start.y} label={N_('Start')} context="graph start" reached />
+        <Terminal x={layout.end.x} y={layout.end.y} label={N_('End')} reached={doneAll} />
       </g>
       {run.stages.map((s, i) => {
         const b = layout.boxes.get(s.key)!;
@@ -221,7 +226,7 @@ export const ProcessScene = memo(function ProcessScene({ run, layout, tasks, app
         const gate = s.gate ? gateInfo(s, approvals, run.id) : null;
         const current = run.currentStage === s.key;
         const dim = mode === 'execution' && !hot(d) && d !== 'blocked' && d !== 'failed';
-        const stageLabel = `Stage ${i + 1} of ${run.stages.length}: ${s.title}, ${DISPLAY_LABEL[d]}${current ? ', current stage' : ''}${s.kind === 'PARALLEL' ? ', tasks run in parallel' : ''}${gate ? `, human gate ${gate.state}` : ''}`;
+        const stageLabel = `${tr('Stage {n} of {total}: {title}, {state}', { n: i + 1, total: run.stages.length, title: s.title, state: tr(DISPLAY_LABEL[d]) })}${current ? tr(', current stage') : ''}${s.kind === 'PARALLEL' ? tr(', tasks run in parallel') : ''}${gate ? tr(', human gate {state}', { state: gateWord(gate.state) }) : ''}`;
         if (b.gate) {
           const GateIcon = gate?.state === 'approved' ? ShieldCheck : gate?.state === 'rejected' ? ShieldX : ShieldQuestion;
           const gtone = gate?.state === 'approved' ? 'var(--cr-done)' : gate?.state === 'rejected' ? 'var(--cr-fail)' : gate?.state === 'pending' ? 'var(--cr-hold)' : tone;
@@ -233,7 +238,7 @@ export const ProcessScene = memo(function ProcessScene({ run, layout, tasks, app
                 <GateIcon x={-10} y={-10} width={20} height={20} color={gtone} />
               </g>
               <text aria-hidden x={STAGE_W / 2} y={GATE + 22} fontSize={13} fontWeight={600} textAnchor="middle" fill="var(--cr-text)">{clip(s.title, 30)}<title>{s.title}</title></text>
-              <text aria-hidden x={STAGE_W / 2} y={GATE + 40} fontSize={11.5} textAnchor="middle" fill="var(--cr-muted)">Human gate, {gate?.state === 'pending' ? 'waiting for a person' : gate?.state ?? 'unknown'}</text>
+              <text aria-hidden x={STAGE_W / 2} y={GATE + 40} fontSize={11.5} textAnchor="middle" fill="var(--cr-muted)">{tr('Human gate, {state}', { state: gate?.state === 'pending' ? tr('waiting for a person') : gateWord(gate?.state) })}</text>
             </g>
           );
         }
@@ -252,7 +257,7 @@ export const ProcessScene = memo(function ProcessScene({ run, layout, tasks, app
             </g>
             <g aria-hidden>
               <circle cx={20} cy={22} r={4} fill={tone} />
-              <text x={30} y={26} fontSize={11.5} fill="var(--cr-muted)">Stage {i + 1}, <tspan fill="var(--cr-text)">{DISPLAY_LABEL[d]}</tspan>{current ? ', current' : ''}</text>
+              <text x={30} y={26} fontSize={11.5} fill="var(--cr-muted)">{tr('Stage {n},', { n: i + 1 })} <tspan fill="var(--cr-text)">{tr(DISPLAY_LABEL[d])}</tspan>{current ? tr(', current') : ''}</text>
               {s.kind === 'PARALLEL' && <GitFork x={STAGE_W - (s.gate ? 44 : 26)} y={14} width={14} height={14} color="var(--cr-faint)" />}
               {s.gate && <ShieldQuestion x={STAGE_W - 26} y={14} width={14} height={14} color={gate?.state === 'pending' ? 'var(--cr-hold)' : 'var(--cr-faint)'} />}
               <text x={16} y={48} fontSize={14} fontWeight={600} fill="var(--cr-text)">{clip(s.title, 27)}<title>{s.title}</title></text>
@@ -263,7 +268,7 @@ export const ProcessScene = memo(function ProcessScene({ run, layout, tasks, app
               </g>
             </g>
             {s.taskIds.length === 0 && (
-              <text aria-hidden x={16} y={HEAD_H + BAR_H + 20} fontSize={12} fill="var(--cr-muted)">{gate ? `Decision ${gate.state === 'pending' ? 'waiting for a person' : gate.state}` : 'No task reported'}</text>
+              <text aria-hidden x={16} y={HEAD_H + BAR_H + 20} fontSize={12} fill="var(--cr-muted)">{gate ? tr('Decision {state}', { state: gate.state === 'pending' ? tr('waiting for a person') : gateWord(gate.state) }) : tr('No task reported')}</text>
             )}
             {s.taskIds.map((id, ti) => {
               const t = byId.get(id);
@@ -278,7 +283,7 @@ export const ProcessScene = memo(function ProcessScene({ run, layout, tasks, app
               return (
                 <g key={id} transform={`translate(8,${y})`} opacity={tdim ? 0.6 : 1}>
                   <g className="cr-node cr-row" role="button" tabIndex={0} data-task={id} aria-pressed={sel}
-                    aria-label={`${t?.title ?? id}, ${t ? STATUS_META[t.status].label : 'not loaded'}${t?.assignedAgent ? `, ${t.assignedAgent}` : ''}`}
+                    aria-label={`${t?.title ?? id}, ${t ? tr(STATUS_META[t.status].label) : tr('not loaded')}${t?.assignedAgent ? `, ${t.assignedAgent}` : ''}`}
                     onClick={() => onSelectTask(id)} onKeyDown={activate(() => onSelectTask(id))} onFocus={() => reveal(b.x, b.y + y, STAGE_W, ROW_H)}>
                     <title>{t?.title ?? id}</title>
                     <rect className="cr-row-bg" width={rowW} height={ROW_H - 4} y={2} rx={7} fill={sel ? 'rgb(106 168 255 / 0.18)' : 'transparent'} stroke={sel ? 'var(--cr-accent)' : 'none'} />
@@ -292,7 +297,7 @@ export const ProcessScene = memo(function ProcessScene({ run, layout, tasks, app
                   </g>
                   {marks.length > 0 && (
                     <g className="cr-node" role="button" tabIndex={0} data-deliverable-mark={id} aria-pressed={marks.some((m) => m.id === selectedDeliverable)}
-                      aria-label={`${marks.length} deliverable${marks.length === 1 ? '' : 's'} from ${t?.title ?? id}: ${marks.map((m) => m.name).join(', ')}`}
+                      aria-label={trn(marks.length, '{n} deliverable from {title}: {names}', '{n} deliverables from {title}: {names}', { title: t?.title ?? id, names: marks.map((m) => m.name).join(', ') })}
                       onClick={() => onSelectDeliverable?.(id, marks[0].id)} onKeyDown={activate(() => onSelectDeliverable?.(id, marks[0].id))} onFocus={() => reveal(b.x, b.y + y, STAGE_W, ROW_H)}
                       transform={`translate(${rowW + 6},4)`}>
                       <rect width={40} height={ROW_H - 8} rx={12} fill={marks.some((m) => m.id === selectedDeliverable) ? 'rgb(106 168 255 / 0.25)' : 'var(--cr-node-hi)'} stroke="var(--cr-accent)" strokeOpacity={0.6} />
@@ -308,9 +313,9 @@ export const ProcessScene = memo(function ProcessScene({ run, layout, tasks, app
               {s.agents.slice(0, 4).map((a, ai) => (
                 <g key={a} transform={`translate(${10 + ai * 16},0)`}><circle r={10} fill="var(--cr-node-hi)" stroke="var(--cr-node)" strokeWidth={2} /><text y={3.5} fontSize={9} fontWeight={600} textAnchor="middle" fill="var(--cr-muted)">{initials(a)}</text></g>
               ))}
-              <text x={s.agents.length ? 20 + Math.min(4, s.agents.length) * 16 : 0} y={4} fontSize={11} fill="var(--cr-faint)">{clip(s.agents.length ? s.agents.join(', ') : 'No agent assigned', s.agents.length ? 22 : 30)}<title>{s.agents.join(', ')}</title></text>
+              <text x={s.agents.length ? 20 + Math.min(4, s.agents.length) * 16 : 0} y={4} fontSize={11} fill="var(--cr-faint)">{clip(s.agents.length ? s.agents.join(', ') : tr('No agent assigned'), s.agents.length ? 22 : 30)}<title>{s.agents.join(', ')}</title></text>
               {s.taskIds.length > 0 && (
-                <g transform={`translate(${STAGE_W - 32 - 40},-10)`}><rect width={40} height={20} rx={10} fill="var(--cr-node-hi)" stroke="var(--cr-line)" /><text x={20} y={14} fontSize={11} textAnchor="middle" fill="var(--cr-muted)">{s.taskIds.length} task{s.taskIds.length === 1 ? '' : 's'}</text></g>
+                <g transform={`translate(${STAGE_W - 32 - 40},-10)`}><rect width={40} height={20} rx={10} fill="var(--cr-node-hi)" stroke="var(--cr-line)" /><text x={20} y={14} fontSize={11} textAnchor="middle" fill="var(--cr-muted)">{trn(s.taskIds.length, '{n} task', '{n} tasks')}</text></g>
               )}
             </g>
           </g>
@@ -320,13 +325,14 @@ export const ProcessScene = memo(function ProcessScene({ run, layout, tasks, app
   );
 });
 
-function Terminal({ x, y, label, reached }: { x: number; y: number; label: string; reached: boolean }) {
+/** label: 'Start' or 'End' (English, N_), shown with tr(). */
+function Terminal({ x, y, label, context, reached }: { x: number; y: number; label: string; context?: string; reached: boolean }) {
   const I = label === 'End' ? Flag : Play;
   return (
     <g transform={`translate(${x},${y})`}>
       <circle cx={TERM / 2} cy={TERM / 2} r={TERM / 2 - 1} fill="var(--cr-node)" stroke={reached ? 'var(--cr-done)' : 'var(--cr-edge)'} strokeWidth={1.5} strokeDasharray={reached ? undefined : '4 3'} />
       <I x={TERM / 2 - 6} y={9} width={12} height={12} color={reached ? 'var(--cr-done)' : 'var(--cr-faint)'} />
-      <text x={TERM / 2} y={34} fontSize={11} fontWeight={500} textAnchor="middle" fill="var(--cr-text)">{label}</text>
+      <text x={TERM / 2} y={34} fontSize={11} fontWeight={500} textAnchor="middle" fill="var(--cr-text)">{context ? trc(context, label) : tr(label)}</text>
     </g>
   );
 }

@@ -52,6 +52,7 @@ export function mapRuntimeStatus(raw: unknown): RuntimeStatus {
     available: r.available === true,
     storage: oneOf(['sqlite', 'file', 'unknown'] as const, r.storage, 'unknown'),
     interactionModel: r.interactionModel === 'CLI_FIRST' || r.interactionModel === 'AGENT_FIRST' ? r.interactionModel : null,
+    language: r.language === 'en' || r.language === 'fr' ? r.language : null,
     capabilities: {
       events: caps.events === true, approvalDecisions: caps.approvalDecisions === true,
       missions: caps.missions === true, webAuth: caps.webAuth === true, agentQuestions: caps.agentQuestions === true,

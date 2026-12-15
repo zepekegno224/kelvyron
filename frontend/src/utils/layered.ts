@@ -19,6 +19,7 @@
 // arrays). Inputs past MAX_EDGES edges or MAX_DUMMIES dummy nodes switch to a degraded mode: long
 // edges get no dummy chain (drawn as a direct curve), crossing reduction runs a single sweep and
 // crossings are not counted. The result says so in `degraded`, and the canvas shows a notice.
+import { tr } from '../i18n';
 
 /** Above these sizes the layout degrades instead of growing without bound. */
 export const MAX_EDGES = 4000;
@@ -120,13 +121,13 @@ export function layeredLayout(ids: string[], edges: LEdge[], o: LayeredOptions):
   const seen = new Set<string>();
   const unique = inner.filter((e) => { const k = key(e.from, e.to); if (seen.has(k)) return false; seen.add(k); return true; });
   let degraded: string | undefined;
-  if (unique.length > MAX_EDGES) degraded = `${unique.length} dependencies exceed the ${MAX_EDGES} the full layout handles`;
+  if (unique.length > MAX_EDGES) degraded = tr('{n} dependencies exceed the {max} the full layout handles', { n: unique.length, max: MAX_EDGES });
   const { dag, reversed } = breakCycles(ids, unique);
   const layerOf = longestPathLayers(ids, dag);
   if (!degraded) {
     let need = 0;
     for (const e of dag) need += Math.max(0, layerOf.get(e.to)! - layerOf.get(e.from)! - 1);
-    if (need > MAX_DUMMIES) degraded = `long dependencies would need ${need} routing points (limit ${MAX_DUMMIES})`;
+    if (need > MAX_DUMMIES) degraded = tr('long dependencies would need {n} routing points (limit {max})', { n: need, max: MAX_DUMMIES });
   }
 
   // Dummy chains for long edges.

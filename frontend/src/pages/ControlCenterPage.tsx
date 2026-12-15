@@ -17,13 +17,14 @@ import { KpiChips } from '../components/control/room/Kpis';
 import { Legend } from '../components/control/room/Legend';
 import { RoomContext, useReducedMotion, type RoomState } from '../components/control/room/RoomUi';
 import type { Insets } from '../components/control/room/context';
+import { N_, tr } from '../i18n';
 import { FACETS, useControlNav, useFacet, useTrace, type FacetKey, type Trace } from '../components/control/trace';
 
 const BODY: Record<FacetKey, () => React.JSX.Element> = {
   process: ProcessFacet, dependencies: DependenciesFacet, execution: ExecutionFacet, deliverables: DeliverablesFacet,
 };
 /** Name of the lists sheet of each facet (left slide-over). */
-const LISTS: Record<FacetKey, string> = { process: 'Run details', dependencies: 'Waves and blockers', execution: 'Execution queue', deliverables: 'Deliverables index' };
+const LISTS: Record<FacetKey, string> = { process: N_('Run details'), dependencies: N_('Waves and blockers'), execution: N_('Execution queue'), deliverables: N_('Deliverables index') };
 const HUD_BTN = 'inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2 text-[12.5px] text-[var(--cr-muted)] hover:bg-white/5 hover:text-[var(--cr-text)] aria-pressed:bg-[var(--cr-accent)]/15 aria-pressed:text-[var(--cr-text)] aria-expanded:bg-[var(--cr-accent)]/15 aria-expanded:text-[var(--cr-text)]';
 
 /** True when a key press belongs to a field or a widget that handles its own keys. */
@@ -149,7 +150,7 @@ export function ControlCenterPage() {
 
   // facet is already validated by useFacet; the own-property check keeps a bad key from reaching render.
   const Body = Object.hasOwn(BODY, facet) ? BODY[facet] : BODY.process;
-  const listsLabel = facet === 'process' && !trace.run ? 'Workflow runs' : (Object.hasOwn(LISTS, facet) ? LISTS[facet] : LISTS.process);
+  const listsLabel = facet === 'process' && !trace.run ? tr('Workflow runs') : tr(Object.hasOwn(LISTS, facet) ? LISTS[facet] : LISTS.process);
 
   return (
     <RoomContext.Provider value={room}>
@@ -157,7 +158,7 @@ export function ControlCenterPage() {
         className={`cr-room cr-grid absolute inset-0 overflow-hidden ${reduced ? 'cr-reduced-motion' : ''}`}>
         <div ref={hud} data-testid="room-hud" className="cr-hud pointer-events-auto absolute inset-x-3 top-3 z-20">
           <header className="flex flex-wrap items-center gap-x-2 gap-y-1 px-2 py-2">
-            <h1 className="cr-display sr-only shrink-0 px-2 xl:not-sr-only">Control center</h1>
+            <h1 className="cr-display sr-only shrink-0 px-2 xl:not-sr-only">{tr('Control center')}</h1>
             <FacetTrack facet={facet} onFacet={setFacet} trace={trace} />
             <span aria-hidden className="mx-1 hidden h-6 w-px bg-[var(--cr-line)] lg:block" />
             <KpiChips trace={trace} />
@@ -166,12 +167,12 @@ export function ControlCenterPage() {
               <span aria-hidden className="mx-1 h-5 w-px bg-[var(--cr-line)]" />
               {searching
                 ? <ControlSearch ref={search} onPick={({ patch, facet: f }: SearchPick) => go(patch, f)} onDismiss={() => setSearching(false)} />
-                : <button type="button" onClick={() => setSearching(true)} aria-label="Search runs, tasks and agents" aria-keyshortcuts="/" title="Search (/)" className={HUD_BTN}><Search aria-hidden className="size-4" /></button>}
+                : <button type="button" onClick={() => setSearching(true)} aria-label={tr('Search runs, tasks and agents')} aria-keyshortcuts="/" title={tr('Search (/)')} className={HUD_BTN}><Search aria-hidden className="size-4" /></button>}
               <button type="button" onClick={() => setLists((o) => !o)} aria-expanded={lists} aria-label={listsLabel} aria-keyshortcuts="L" title={`${listsLabel} (L)`} className={HUD_BTN}>
                 <List aria-hidden className="size-4" /><span aria-hidden className="hidden 2xl:inline">{listsLabel}</span>
               </button>
-              <button type="button" onClick={() => setTextView((t) => !t)} aria-pressed={textView} aria-label="Text view" aria-keyshortcuts="T" title="Text view (T)" className={HUD_BTN}>
-                <Text aria-hidden className="size-4" /><span aria-hidden className="hidden 2xl:inline">Text view</span>
+              <button type="button" onClick={() => setTextView((t) => !t)} aria-pressed={textView} aria-label={tr('Text view')} aria-keyshortcuts="T" title={tr('Text view (T)')} className={HUD_BTN}>
+                <Text aria-hidden className="size-4" /><span aria-hidden className="hidden 2xl:inline">{tr('Text view')}</span>
               </button>
               <HelpMenu />
             </div>
@@ -182,7 +183,7 @@ export function ControlCenterPage() {
               <div data-sel className="flex min-w-0 max-w-full items-center gap-1">
                 <SelectionThread trace={trace} update={update} />
                 {subject && !drawer && (
-                  <button type="button" onClick={() => setDrawer(true)} className={HUD_BTN}><PanelRightOpen aria-hidden className="size-4" />Show details</button>
+                  <button type="button" onClick={() => setDrawer(true)} className={HUD_BTN}><PanelRightOpen aria-hidden className="size-4" />{tr('Show details')}</button>
                 )}
               </div>
             )}

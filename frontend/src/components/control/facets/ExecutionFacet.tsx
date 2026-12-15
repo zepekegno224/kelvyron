@@ -22,6 +22,7 @@ import { dateTime, relativeTime } from '../../../utils/format';
 import { ExecutionPanel, providerName, TaskRunControl } from '../../tasks/TaskRun';
 import { useRuntime } from '../../../app/providers';
 import type { Page, Task, TaskDetail, TaskExecution, TaskStatus } from '../../../types/domain';
+import { tr, trn } from '../../../i18n';
 
 /** Statuses of work that is moving or should be: what an operator follows. */
 export const EXECUTION_STATUSES: TaskStatus[] = ['RUNNING', 'REVIEW', 'BLOCKED', 'FAILED', 'READY'];
@@ -61,20 +62,20 @@ export function ExecutionFacet() {
     <>
       {trace.run
         ? <RunCanvas scene={scene} mode="execution" trace={trace} onSelectTask={onSelectTask} />
-        : all.tasks.status === 'loading' ? <CanvasSkeleton label="Loading tasks" />
+        : all.tasks.status === 'loading' ? <CanvasSkeleton label={tr('Loading tasks')} />
           : all.tasks.status === 'error' ? <CanvasNotice><ErrorState error={all.tasks.error} onRetry={all.tasks.reload} /></CanvasNotice>
-            : all.graph && <GraphCanvas graph={all.graph} mode="execution" selected={trace.task ?? null} onOpen={onSelectTask} marks={NO_MARKS} label="Live execution map" groupByRun />}
+            : all.graph && <GraphCanvas graph={all.graph} mode="execution" selected={trace.task ?? null} onOpen={onSelectTask} marks={NO_MARKS} label={tr('Live execution map')} groupByRun />}
 
-      <FacetCard label="Execution summary">
+      <FacetCard label={tr('Execution summary')}>
         <h2 className="text-[15px] font-semibold leading-snug">
-          {queue.status === 'success' ? `${n('RUNNING')} running, ${n('REVIEW')} in review, ${n('BLOCKED') + n('FAILED')} blocked or failed.` : queue.status === 'error' ? 'The execution queue could not be read.' : 'Reading the execution queue...'}
+          {queue.status === 'success' ? tr('{running} running, {review} in review, {blocked} blocked or failed.', { running: n('RUNNING'), review: n('REVIEW'), blocked: n('BLOCKED') + n('FAILED') }) : queue.status === 'error' ? tr('The execution queue could not be read.') : tr('Reading the execution queue...')}
         </h2>
-        <p className="mt-0.5 text-xs text-[var(--cr-muted)]">Running work pulses; initials name the agent; finished and idle work is dimmed. {trace.run ? 'Mapped on the run’s process.' : 'Mapped on the task graph; choose a run to see its process.'}</p>
+        <p className="mt-0.5 text-xs text-[var(--cr-muted)]">{tr('Running work pulses; initials name the agent; finished and idle work is dimmed.')} {trace.run ? tr('Mapped on the run’s process.') : tr('Mapped on the task graph; choose a run to see its process.')}</p>
         <RunningAiRuns onPick={onSelectTask} />
       </FacetCard>
 
       {room.lists && (
-        <SlideOver side="left" label="Execution queue" title="Execution queue" closeLabel="Close the execution queue" onClose={() => room.setLists(false)} testId="lists-sheet">
+        <SlideOver side="left" label={tr('Execution queue')} title={tr('Execution queue')} closeLabel={tr('Close the execution queue')} onClose={() => room.setLists(false)} testId="lists-sheet">
           <Queue queue={queue} selected={trace.task ?? null} agent={trace.agent ?? null} onAgent={(a) => update({ agent: a })} onPick={(t) => pick(t.id, t)} />
         </SlideOver>
       )}
@@ -94,20 +95,20 @@ function Queue({ queue, selected, agent, onAgent, onPick }: { queue: ReturnType<
   }, [agents.data, queue.items]);
   return (
     <div>
-      {agents.status === 'error' ? <p className="mb-3 text-xs text-[var(--cr-muted)]">Agents unavailable.</p> : (
-        <label className="mb-3 inline-flex items-center gap-2 text-[12.5px] text-[var(--cr-muted)]">Agent
+      {agents.status === 'error' ? <p className="mb-3 text-xs text-[var(--cr-muted)]">{tr('Agents unavailable.')}</p> : (
+        <label className="mb-3 inline-flex items-center gap-2 text-[12.5px] text-[var(--cr-muted)]">{tr('Agent')}
           <select value={agent ?? ''} onChange={(e) => onAgent(e.target.value || null)} className="h-8 rounded-md border border-[var(--cr-line)] bg-[var(--cr-node)] px-2 text-[13px] text-[var(--cr-text)]">
-            <option value="">Any</option>
-            {onDuty.map(({ a, running, queued }) => <option key={a.id} value={a.id}>{a.name} ({running ? `${running} running` : `${queued} queued`})</option>)}
+            <option value="">{tr('Any')}</option>
+            {onDuty.map(({ a, running, queued }) => <option key={a.id} value={a.id}>{a.name} ({running ? tr('{n} running', { n: running }) : tr('{n} queued', { n: queued })})</option>)}
           </select>
         </label>
       )}
-      {queue.status === 'loading' && <Loading label="Loading the execution queue" />}
+      {queue.status === 'loading' && <Loading label={tr('Loading the execution queue')} />}
       {queue.status === 'error' && <ErrorState error={queue.error} onRetry={queue.reload} />}
       {queue.status === 'success' && (visible.length === 0
-        ? <p className="text-[13px] text-[var(--cr-muted)]">{agent ? 'Nothing queued for this agent.' : 'Nothing is executing.'} Running, blocked, failed, ready and in-review tasks appear here.</p>
+        ? <p className="text-[13px] text-[var(--cr-muted)]">{agent ? tr('Nothing queued for this agent.') : tr('Nothing is executing.')} {tr('Running, blocked, failed, ready and in-review tasks appear here.')}</p>
         : (
-          <ul aria-label="Execution queue" className="space-y-0.5">
+          <ul aria-label={tr('Execution queue')} className="space-y-0.5">
             {ordered.map((t) => (
               <li key={t.id}>
                 <button type="button" onClick={() => onPick(t)} aria-pressed={selected === t.id}
@@ -115,17 +116,20 @@ function Queue({ queue, selected, agent, onAgent, onPick }: { queue: ReturnType<
                   <StatusIcon status={t.status} className="mt-0.5 size-3.5 shrink-0" />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[13px]">{t.title}</span>
-                    <span className="block truncate text-xs text-[var(--cr-muted)]">{STATUS_META[t.status].label}, {t.assignedAgent ?? 'unassigned'}, {relativeTime(t.updatedAt)}</span>
+                    <span className="block truncate text-xs text-[var(--cr-muted)]">{tr(STATUS_META[t.status].label)}, {t.assignedAgent ?? tr('unassigned')}, {relativeTime(t.updatedAt)}</span>
                   </span>
                 </button>
               </li>
             ))}
           </ul>
         ))}
-      {queue.status === 'success' && queue.hasMore && <div className="mt-2 text-xs"><PageFooter paged={queue} noun="tasks" shown={visible.length} /></div>}
+      {queue.status === 'success' && queue.hasMore && <div className="mt-2 text-xs"><PageFooter paged={queue} noun={tr('tasks')} shown={visible.length} /></div>}
     </div>
   );
 }
+
+/** A task status as a word (an unknown status is shown as written; none gives an empty text). */
+const statusWord = (s: TaskStatus | string | null | undefined): string => (!s ? '' : Object.hasOwn(STATUS_META, s) ? tr(STATUS_META[s as TaskStatus].label) : s);
 
 /** Runs other than the one TaskRunControl shows (the live run, else the latest), newest first, at most 5. */
 function earlierRuns(d: TaskDetail): TaskExecution[] {
@@ -147,14 +151,14 @@ function RunningAiRuns({ onPick }: { onPick: (taskId: string) => void }) {
   if (q.status !== 'success' || q.data.items.length === 0) return null;
   return (
     <div className="mt-2 border-t border-[var(--cr-line)] pt-2" data-testid="running-ai-runs">
-      <p className="text-xs font-medium text-[var(--cr-muted)]">{q.data.total} AI task run{q.data.total === 1 ? '' : 's'} in progress</p>
-      <ul aria-label="AI task runs in progress" className="mt-1 space-y-0.5">
+      <p className="text-xs font-medium text-[var(--cr-muted)]">{trn(q.data.total, '{n} AI task run in progress', '{n} AI task runs in progress')}</p>
+      <ul aria-label={tr('AI task runs in progress')} className="mt-1 space-y-0.5">
         {q.data.items.map((x) => (
           <li key={x.id}>
             <button type="button" onClick={() => x.taskId && onPick(x.taskId)} className={`text-left text-[12.5px] ${LINK}`}>
               {x.taskTitle ?? x.taskId ?? x.id}
             </button>
-            <span className="text-xs text-[var(--cr-muted)]"> {x.executor === 'agent' ? `read-only ${providerName(x.selection?.provider)} mission` : x.current ? `${providerName(x.current.provider)}${x.current.model ? ` ${x.current.model}` : ''}, attempt ${x.current.attempt ?? '?'}${x.maxAttempts ? ` of up to ${x.maxAttempts}` : ''}` : 'choosing a provider'}</span>
+            <span className="text-xs text-[var(--cr-muted)]"> {x.executor === 'agent' ? tr('read-only {provider} mission', { provider: providerName(x.selection?.provider) }) : x.current ? `${providerName(x.current.provider)}${x.current.model ? ` ${x.current.model}` : ''}${tr(', attempt {n}', { n: x.current.attempt ?? '?' })}${x.maxAttempts ? tr(' of up to {n}', { n: x.maxAttempts }) : ''}` : tr('choosing a provider')}</span>
           </li>
         ))}
       </ul>
@@ -170,33 +174,33 @@ export function ExecutionDetail({ taskId, missionId, onMission, onSelectTask }: 
   const detail = useAdapterQuery(`task:${taskId}`, (a) => a.getTask(taskId));
   const history = useAdapterQuery(`hist:${taskId}`, (a) => a.pageTaskHistory(taskId, { limit: 50 }));
   return (
-    <QueryView q={detail} label="Reading the task from the runtime">
+    <QueryView q={detail} label={tr('Reading the task from the runtime')}>
       {(d) => {
         const mission = d.missions.find((m) => m.id === missionId) ?? d.missions[0] ?? null;
         return (
           <div className="min-w-0 space-y-5" data-testid="execution-detail">
-            <p className="text-xs text-muted">{d.task.assignedAgent ?? 'unassigned'} with {d.task.provider ?? 'no provider yet'}, attempt {d.task.attempts}{d.task.maxRetries !== null ? ` of ${d.task.maxRetries + 1}` : ''}</p>
+            <p className="text-xs text-muted">{tr('{agent} with {provider}, attempt {n}', { agent: d.task.assignedAgent ?? tr('unassigned'), provider: d.task.provider ?? tr('no provider yet'), n: d.task.attempts })}{d.task.maxRetries !== null ? tr(' of {n}', { n: d.task.maxRetries + 1 }) : ''}</p>
             {(d.startability || d.executions.length > 0) && (
               <section aria-labelledby="cr-run-h">
-                <h3 id="cr-run-h" className="mb-1.5 text-[13px] font-semibold">Run</h3>
+                <h3 id="cr-run-h" className="mb-1.5 text-[13px] font-semibold">{tr('Run')}</h3>
                 <TaskRunControl detail={d} onSelect={onSelectTask} />
               </section>
             )}
             {earlierRuns(d).length > 0 && (
               <section aria-labelledby="cr-runs-h">
-                <h3 id="cr-runs-h" className="mb-1.5 text-[13px] font-semibold">Earlier AI runs <span className="font-normal text-muted">{d.executionsTotal - 1}</span></h3>
+                <h3 id="cr-runs-h" className="mb-1.5 text-[13px] font-semibold">{tr('Earlier AI runs')} <span className="font-normal text-muted">{d.executionsTotal - 1}</span></h3>
                 <div className="space-y-2">{earlierRuns(d).map((x) => <ExecutionPanel key={x.id} execution={x} canAct={false} />)}</div>
               </section>
             )}
             <section aria-labelledby="cr-missions-h">
-              <h3 id="cr-missions-h" className="mb-1.5 text-[13px] font-semibold">Missions <span className="font-normal text-muted">{d.missionsTotal}</span></h3>
-              {d.missions.length === 0 ? <p className="text-[13px] text-muted">No mission started for this task yet.</p> : (
-                <ul aria-label="Missions" className="space-y-0.5">
+              <h3 id="cr-missions-h" className="mb-1.5 text-[13px] font-semibold">{tr('Missions')} <span className="font-normal text-muted">{d.missionsTotal}</span></h3>
+              {d.missions.length === 0 ? <p className="text-[13px] text-muted">{tr('No mission started for this task yet.')}</p> : (
+                <ul aria-label={tr('Missions')} className="space-y-0.5">
                   {d.missions.map((m) => (
                     <li key={m.id}>
                       <button type="button" aria-pressed={mission?.id === m.id} onClick={() => onMission(m.id)}
                         className={`grid w-full grid-cols-[1fr_auto] gap-x-3 rounded-md px-2.5 py-2 text-left transition-colors ${mission?.id === m.id ? 'bg-primary/15' : 'hover:bg-white/5'}`}>
-                        <span className="min-w-0"><span className="block truncate text-[13px]">{m.kind ?? 'mission'} with {m.provider ?? 'unknown provider'}</span>
+                        <span className="min-w-0"><span className="block truncate text-[13px]">{tr('{kind} with {provider}', { kind: m.kind ?? tr('mission'), provider: m.provider ?? tr('unknown provider') })}</span>
                           <span className="block font-mono text-[11px] text-faint">{m.id}</span>
                           {m.reason && <span className="block text-xs text-danger">{m.reason}</span>}</span>
                         <span className="text-right"><StatusBadge status={m.status} /><span className="block text-[11px] text-faint">{relativeTime(m.updatedAt)}</span></span>
@@ -208,24 +212,24 @@ export function ExecutionDetail({ taskId, missionId, onMission, onSelectTask }: 
             </section>
             {mission && <MissionLog missionId={mission.id} />}
             <section aria-labelledby="cr-events-h">
-              <h3 id="cr-events-h" className="mb-1.5 text-[13px] font-semibold">Event timeline</h3>
-              <QueryView q={history} label="Loading the task history">
-                {(page) => page.items.length === 0 ? <p className="text-[13px] text-muted">No recorded event.</p> : (
+              <h3 id="cr-events-h" className="mb-1.5 text-[13px] font-semibold">{tr('Event timeline')}</h3>
+              <QueryView q={history} label={tr('Loading the task history')}>
+                {(page) => page.items.length === 0 ? <p className="text-[13px] text-muted">{tr('No recorded event.')}</p> : (
                   <>
-                    <ol aria-label="Task events, newest first" className="space-y-1">
+                    <ol aria-label={tr('Task events, newest first')} className="space-y-1">
                       {page.items.map((h) => (
                         <li key={h.id} className="grid grid-cols-[84px_12px_1fr] gap-2 py-1 text-[12.5px]">
                           <time dateTime={h.at} className="text-[11.5px] tabular-nums text-faint" title={dateTime(h.at)}>{relativeTime(h.at)}</time>
                           <span aria-hidden className={`mt-1.5 size-2 rounded-full ${h.severity === 'error' || h.severity === 'critical' ? 'bg-danger' : h.severity === 'warning' ? 'bg-warning' : h.kind === 'transition' ? 'bg-primary' : 'bg-border-strong'}`} />
                           <span className="min-w-0">
                             {h.kind === 'transition'
-                              ? <>{h.from ? `${STATUS_META[h.from]?.label ?? h.from} to ` : 'Created as '}{h.to ? STATUS_META[h.to]?.label ?? h.to : ''}{h.by && <span className="text-muted"> by {h.by}</span>}{h.reason && <span className="block text-xs text-muted">{h.reason}</span>}</>
+                              ? <>{h.from ? tr('{from} to {to}', { from: statusWord(h.from), to: statusWord(h.to) }) : tr('Created as {to}', { to: statusWord(h.to) })}{h.by && <span className="text-muted"> {tr('by {who}', { who: h.by })}</span>}{h.reason && <span className="block text-xs text-muted">{h.reason}</span>}</>
                               : <>{h.message}<span className="block font-mono text-[10.5px] text-faint">{h.type}</span></>}
                           </span>
                         </li>
                       ))}
                     </ol>
-                    {page.nextCursor && <p className="pt-2 text-xs text-muted">Showing the {page.items.length} most recent of {page.total} events. <Link className={LINK} to={`/tasks?id=${encodeURIComponent(taskId)}`}>Full history in Tasks</Link></p>}
+                    {page.nextCursor && <p className="pt-2 text-xs text-muted">{tr('Showing the {n} most recent of {total} events.', { n: page.items.length, total: page.total })} <Link className={LINK} to={`/tasks?id=${encodeURIComponent(taskId)}`}>{tr('Full history in Tasks')}</Link></p>}
                   </>
                 )}
               </QueryView>
@@ -242,9 +246,9 @@ function MissionLog({ missionId }: { missionId: string }) {
   const log = useAdapterQuery(`log:${missionId}`, (a) => a.getExecutionLog(missionId));
   return (
     <section aria-labelledby="cr-log-h">
-      <h3 id="cr-log-h" className="mb-1.5 text-[13px] font-semibold">Mission log <span className="font-mono text-[11px] font-normal text-muted">{missionId}</span></h3>
+      <h3 id="cr-log-h" className="mb-1.5 text-[13px] font-semibold">{tr('Mission log')} <span className="font-mono text-[11px] font-normal text-muted">{missionId}</span></h3>
       <div className={log.status === 'error' ? '' : 'rounded-md border border-border bg-[#050810]'}>
-        <QueryView q={log} label="Loading the mission log" gap={<>Mission status, provider and failure reason above come from the runtime and stay accurate.</>}>
+        <QueryView q={log} label={tr('Loading the mission log')} gap={<>{tr('Mission status, provider and failure reason above come from the runtime and stay accurate.')}</>}>
           {(l) => <LogView log={l} />}
         </QueryView>
       </div>
@@ -256,14 +260,14 @@ function Results({ d }: { d: TaskDetail }) {
   const [trace] = useTrace();
   return (
     <section aria-labelledby="cr-results-h" className="space-y-3 text-[13px]">
-      <h3 id="cr-results-h" className="text-[13px] font-semibold">Results <span className="font-normal text-muted">{d.deliverables.length} deliverable{d.deliverables.length === 1 ? '' : 's'}</span></h3>
-      {d.deliverables.length === 0 ? <p className="text-muted">No deliverable produced yet{d.task.expectedOutputs.length ? `. Expected: ${d.task.expectedOutputs.join(', ')}` : ''}.</p> : (
-        <ul aria-label="Deliverables of this task" className="space-y-1">
+      <h3 id="cr-results-h" className="text-[13px] font-semibold">{tr('Results')} <span className="font-normal text-muted">{trn(d.deliverables.length, '{n} deliverable', '{n} deliverables')}</span></h3>
+      {d.deliverables.length === 0 ? <p className="text-muted">{d.task.expectedOutputs.length ? tr('No deliverable produced yet. Expected: {outputs}.', { outputs: d.task.expectedOutputs.join(', ') }) : tr('No deliverable produced yet.')}</p> : (
+        <ul aria-label={tr('Deliverables of this task')} className="space-y-1">
           {d.deliverables.map((x) => (
             <li key={x.id}>
               <Link to={traceHref('deliverables', { ...trace, deliverable: x.id })} className="flex items-center gap-2 rounded-md px-2 py-1.5 transition-colors hover:bg-white/5">
                 <FileText aria-hidden className="size-4 shrink-0 text-faint" />
-                <span className="min-w-0 flex-1"><span className="block truncate">{x.name}</span><span className="block text-[11px] text-faint">v{x.version ?? '?'}, {x.producedBy ?? 'unknown agent'}</span></span>
+                <span className="min-w-0 flex-1"><span className="block truncate">{x.name}</span><span className="block text-[11px] text-faint">v{x.version ?? '?'}, {x.producedBy ?? tr('unknown agent')}</span></span>
                 <StatusBadge status={x.status} />
               </Link>
             </li>
@@ -272,13 +276,13 @@ function Results({ d }: { d: TaskDetail }) {
       )}
       {d.task.acceptanceCriteria.length > 0 && (
         <div>
-          <p className="mb-1 text-xs text-faint">Acceptance criteria</p>
+          <p className="mb-1 text-xs text-faint">{tr('Acceptance criteria')}</p>
           <ul className="list-disc space-y-0.5 pl-4 text-[12.5px]">{d.task.acceptanceCriteria.map((c) => <li key={c}>{c}</li>)}</ul>
         </div>
       )}
       {d.approvals.length > 0 && (
         <div>
-          <p className="mb-1 text-xs text-faint">Approvals on this task</p>
+          <p className="mb-1 text-xs text-faint">{tr('Approvals on this task')}</p>
           <ul className="space-y-1">{d.approvals.map((a) => <li key={a.id} className="flex items-center justify-between gap-2 text-[12.5px]"><Link className={LINK} to={`/approvals?id=${encodeURIComponent(a.id)}`}>{a.action}</Link><StatusBadge status={a.status} /></li>)}</ul>
         </div>
       )}

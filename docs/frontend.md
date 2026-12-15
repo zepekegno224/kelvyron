@@ -263,6 +263,14 @@ Tasks, Workflows, Approvals history and Activity load 50 items per page through 
 
 Components never build requests: pages read data through `useResource(selectors.x)`, which calls the adapter.
 
+## Interface language
+
+The interface is in English or French. The choice is in the session menu (top right), under the theme: Automatic, English or Français; it is kept in the browser (`localStorage` key `kelvyron.language`). Automatic follows the project language (`"language": "fr"` in the config, served by `GET /runtime/status` as `language`), else the browser language, else English.
+
+- What is translated: every text of the interface itself (navigation, pages, buttons, labels, empty states, help texts, messages built by the page), and dates and numbers follow the language.
+- What is not: data from the runtime is shown as written (task titles, objectives, reasons, deliverables, warnings and error messages written by the runtime, ids, commands). With `"language": "fr"` in the project config, the agents and AI calls already write their text in French (docs/startup-mode.md, "Language").
+- How it works (`src/i18n/index.tsx`): the English text is the key. `tr('Approvals')` returns it, or its French entry from `src/i18n/fr/*.ts`; `trn(n, one, other)` picks the plural; `N_('...')` marks an English text kept in a constant, translated where it is shown. A text without a French entry shows in English. `tests/i18n-coverage.test.ts` reads every `tr()`, `trn()` and `N_()` text of `src/` and fails when one has no French entry, when the placeholders differ, or when a French text contains an em dash. Changing the language renders the interface again.
+
 ## Design
 
 A calm, precise operations console. Graphite surfaces, one indigo accent, semantic color used only in small pills, dots and rails.

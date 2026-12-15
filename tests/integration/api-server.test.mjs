@@ -53,7 +53,7 @@ test('health is public and minimal', async () => {
 test('runtime status and session shapes', async () => {
   const s = (await call('/api/v1/runtime/status')).json;
   assert.equal(s.version, '0.1.0'); assert.equal(s.available, true);
-  assert.equal(s.storage, 'file'); assert.equal(s.interactionModel, 'CLI_FIRST');
+  assert.equal(s.storage, 'file'); assert.equal(s.interactionModel, 'CLI_FIRST'); assert.equal(s.language, null, 'no project language set');
   // Converted from the read-only shape: events, web decisions and missions are offered; agent
   // questions are not supported by the runtime. taskRuns and executionCancel are offered too.
   // Behaviour change (converted): in the default in-process approver mode web decisions

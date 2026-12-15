@@ -4,6 +4,7 @@ import { useState, type ReactNode } from 'react';
 import { PlugZap } from 'lucide-react';
 import { isBackendGap } from '../../services/api/errors';
 import { ErrorState, Loading } from '../shared/states';
+import { tr } from '../../i18n';
 
 /** Says plainly that the runtime cannot provide this view yet, and what the backend would need. No data is invented. */
 export function GapNotice({ error, children }: { error: unknown; children?: ReactNode }) {
@@ -12,9 +13,9 @@ export function GapNotice({ error, children }: { error: unknown; children?: Reac
     <div role="note" data-testid="backend-gap" className="flex items-start gap-3 rounded-lg border border-dashed border-border-strong bg-surface-2/60 p-3.5">
       <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-surface-3 text-muted"><PlugZap aria-hidden className="size-4" /></span>
       <div className="min-w-0 space-y-1 text-[13px]">
-        <p className="font-medium text-text">Not available from this runtime yet</p>
-        <p className="text-muted">{error.feature} is not served by the runtime API. Nothing is shown in its place.</p>
-        <p className="text-xs text-faint">Backend endpoint needed: <code className="font-mono text-[11.5px] text-muted">{error.proposed}</code></p>
+        <p className="font-medium text-text">{tr('Not available from this runtime yet')}</p>
+        <p className="text-muted">{tr('{feature} is not served by the runtime API. Nothing is shown in its place.', { feature: error.feature })}</p>
+        <p className="text-xs text-faint">{tr('Backend endpoint needed:')} <code className="font-mono text-[11.5px] text-muted">{error.proposed}</code></p>
         {children && <div className="pt-1 text-muted">{children}</div>}
       </div>
     </div>
@@ -32,12 +33,12 @@ export function QueryView<T>({ q, children, idle, label, gap }: { q: Q<T>; child
 }
 
 /** First `n` items, then a "Show N more" button. Returns the visible items and the button. */
-export function useShowMore<T>(items: T[], n = 5, noun = 'more'): [T[], ReactNode] {
+export function useShowMore<T>(items: T[], n = 5, noun = tr('more')): [T[], ReactNode] {
   const [all, setAll] = useState(false);
   if (items.length <= n) return [items, null];
   return [all ? items : items.slice(0, n), (
     <button type="button" onClick={() => setAll((a) => !a)} aria-expanded={all} className="mt-1 px-2 py-1 text-xs text-primary underline-offset-2 hover:underline">
-      {all ? 'Show fewer' : `Show ${items.length - n} ${noun}`}
+      {all ? tr('Show fewer') : tr('Show {n} {noun}', { n: items.length - n, noun })}
     </button>
   )];
 }

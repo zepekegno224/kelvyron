@@ -4,6 +4,7 @@ import { ShieldAlert } from 'lucide-react';
 import type { ActivityEvent } from '../../types/domain';
 import { dateTime, relativeTime } from '../../utils/format';
 import { StatusBadge } from './StatusBadge';
+import { tr } from '../../i18n';
 
 const DOT: Record<string, string> = { info: 'bg-faint', warning: 'bg-warning', error: 'bg-danger', critical: 'bg-danger' };
 
@@ -25,9 +26,9 @@ export function ActivityList({ events, compact = false }: { events: ActivityEven
           </div>
           <div className="flex shrink-0 flex-col items-end gap-1">
             {e.severity === 'info'
-              ? <span className="sr-only">Severity: info</span>
-              : <StatusBadge status={e.severity} label={e.severity.charAt(0).toUpperCase() + e.severity.slice(1)} />}
-            {e.securityCritical && <span className="inline-flex items-center gap-1 text-[11px] font-medium text-warning"><ShieldAlert aria-hidden className="size-3" />Security</span>}
+              ? <span className="sr-only">{tr('Severity: info')}</span>
+              : <StatusBadge status={e.severity} label={tr(e.severity.charAt(0).toUpperCase() + e.severity.slice(1))} />}
+            {e.securityCritical && <span className="inline-flex items-center gap-1 text-[11px] font-medium text-warning"><ShieldAlert aria-hidden className="size-3" />{tr('Security')}</span>}
           </div>
         </li>
       ))}

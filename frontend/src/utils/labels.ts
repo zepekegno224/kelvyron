@@ -2,10 +2,11 @@
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 import type { ConnectionState } from '../services/api/adapter';
 import type { InteractionModel } from '../types/domain';
+import { N_ } from '../i18n';
 
-/** Live update channel, in words. */
+/** Live update channel, in words (English, shown with tr()). */
 export const CONNECTION_LABEL: Record<ConnectionState, string> = {
-  connecting: 'Connecting', open: 'Live', reconnecting: 'Reconnecting', closed: 'Closed', unsupported: 'No live updates',
+  connecting: N_('Connecting'), open: N_('Live'), reconnecting: N_('Reconnecting'), closed: N_('Closed'), unsupported: N_('No live updates'),
 };
 
 /**
@@ -14,11 +15,11 @@ export const CONNECTION_LABEL: Record<ConnectionState, string> = {
  */
 export const INTERACTION_MODEL: Record<InteractionModel, { label: string; detail: string }> = {
   CLI_FIRST: {
-    label: 'You drive, agents run in the sandbox',
-    detail: 'You start work from this interface or the terminal. Claude Code and Codex run as missions confined in the KELVYRON sandbox, and approvals and provider changes can be made here.',
+    label: N_('You drive, agents run in the sandbox'),
+    detail: N_('You start work from this interface or the terminal. Claude Code and Codex run as missions confined in the KELVYRON sandbox, and approvals and provider changes can be made here.'),
   },
   AGENT_FIRST: {
-    label: 'An agent session drives',
-    detail: 'An agent session (Claude Code or Codex) claims tasks through the kelvyron CLI and its guard hook. Because that agent is not confined, starting agent tasks, changing provider keys and granting sensitive, destructive or external approvals are turned off.',
+    label: N_('An agent session drives'),
+    detail: N_('An agent session (Claude Code or Codex) claims tasks through the kelvyron CLI and its guard hook. Because that agent is not confined, starting agent tasks, changing provider keys and granting sensitive, destructive or external approvals are turned off.'),
   },
 };

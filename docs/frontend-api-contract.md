@@ -200,7 +200,7 @@ Deliverables model: the runtime stores one record per version (`DeliverableStore
 
 ```ts
 RuntimeStatus { version; available: boolean; storage: 'sqlite'|'file'|'unknown';
-  interactionModel: 'CLI_FIRST'|'AGENT_FIRST'|null;
+  interactionModel: 'CLI_FIRST'|'AGENT_FIRST'|null; language: 'en'|'fr'|null;
   capabilities: { events: boolean; approvalDecisions: boolean; missions: boolean; webAuth: boolean; agentQuestions: boolean; usage: boolean;
     providerConfig: boolean; taskRuns: boolean; executionCancel: boolean; workflowRuns: boolean; approverDaemonRequired: boolean };
   warnings: string[]; checkedAt }

@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 import { ChevronDown, Search } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { tr } from '../../i18n';
 
 const CONTROL = 'h-8 rounded-md border border-border bg-surface-2 text-[13px] text-text transition-colors hover:border-border-strong focus:border-primary focus:outline-none';
 
@@ -34,7 +35,7 @@ export function SelectFilter<T extends string>({ value, onChange, label, options
           onChange={(e) => onChange(e.target.value as T | 'ALL')}
           className={`${CONTROL} appearance-none pl-2.5 pr-7`}
         >
-          <option value="ALL">All</option>
+          <option value="ALL">{tr('All')}</option>
           {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
         </select>
         <ChevronDown aria-hidden className="pointer-events-none absolute right-2 size-3.5 text-faint" />

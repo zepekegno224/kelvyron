@@ -64,6 +64,8 @@ export interface RuntimeStatus {
   available: boolean;
   storage: 'sqlite' | 'file' | 'unknown';
   interactionModel: InteractionModel | null;
+  /** Project language (config "language"), or null when not set: the default of the interface language. */
+  language: 'en' | 'fr' | null;
   capabilities: RuntimeCapabilities;
   warnings: string[];
   checkedAt: string;

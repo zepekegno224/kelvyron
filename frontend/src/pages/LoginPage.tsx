@@ -11,6 +11,7 @@ import { PageIntro } from '../components/shared/PageHeader';
 import { visibleText } from '../utils/visible';
 import { useAuthState } from '../hooks/useAuthState';
 import { ApproverIdentityNotice } from '../components/security/ApproverIdentityNotice';
+import { tr } from '../i18n';
 
 /** Only same-app paths are followed after sign-in (no scheme, no protocol-relative URL). */
 export function safeNext(next: string | null): string {
@@ -57,7 +58,7 @@ export function LoginPage() {
   };
 
   if (adapter.mode === 'demo') {
-    return (<><PageIntro>Demo mode has no sign-in: nothing can be approved or started here.</PageIntro></>);
+    return (<><PageIntro>{tr('Demo mode has no sign-in: nothing can be approved or started here.')}</PageIntro></>);
   }
   const human = session.status === 'success' && session.data.kind === 'human';
   const a = auth.data;
@@ -70,75 +71,75 @@ export function LoginPage() {
 
   return (
     <>
-      <ApproverIdentityNotice auth={a} what="web approval decisions and provider key changes" />
-      <PageIntro>Sign in to decide approvals and drive missions from this browser. Reading works with the local token; every action needs a signed-in person, and every approval decision a fresh passkey confirmation.</PageIntro>
+      <ApproverIdentityNotice auth={a} what={tr('web approval decisions and provider key changes')} />
+      <PageIntro>{tr('Sign in to decide approvals and drive missions from this browser. Reading works with the local token; every action needs a signed-in person, and every approval decision a fresh passkey confirmation.')}</PageIntro>
       {error && <p role="alert" className="mb-4 rounded-md border border-danger/40 bg-danger/[0.06] p-3 text-[13px] text-danger">{error}</p>}
       {auth.error !== null && <p role="alert" className="mb-4 text-[13px] text-danger">{describeError(auth.error).message}</p>}
       {human && (
         <p role="status" className="mb-4 flex items-center gap-2 rounded-md border border-success/40 bg-success/[0.06] p-3 text-[13px]">
-          <ShieldCheck aria-hidden className="size-4 text-success" />Signed in as {visibleText(session.data.principal ?? 'owner')} ({session.data.method === 'totp' ? 'TOTP' : 'passkey'}).
-          <button type="button" onClick={() => void run('logout', () => adapter.signOut())} className="ml-auto flex items-center gap-1 text-primary hover:underline"><LogOut aria-hidden className="size-3.5" />Sign out</button>
+          <ShieldCheck aria-hidden className="size-4 text-success" />{tr('Signed in as {name} ({method}).', { name: visibleText(session.data.principal ?? 'owner'), method: session.data.method === 'totp' ? 'TOTP' : tr('passkey') })}
+          <button type="button" onClick={() => void run('logout', () => adapter.signOut())} className="ml-auto flex items-center gap-1 text-primary hover:underline"><LogOut aria-hidden className="size-3.5" />{tr('Sign out')}</button>
         </p>
       )}
       <div className="grid items-start gap-5 xl:grid-cols-2">
-        <Section title="Sign in with a passkey" icon={<Fingerprint aria-hidden className="size-4" />}>
+        <Section title={tr('Sign in with a passkey')} icon={<Fingerprint aria-hidden className="size-4" />}>
           {a && !a.enrolled ? (
-            <p className="text-[13px] text-muted">No passkey is enrolled yet. Enroll one below first.</p>
+            <p className="text-[13px] text-muted">{tr('No passkey is enrolled yet. Enroll one below first.')}</p>
           ) : (
-            <form onSubmit={submitPasskey} className="space-y-3" aria-label="Sign in with a passkey">
-              <p className="text-[13px] text-muted">Your authenticator asks for your fingerprint, face or PIN (user verification is required).</p>
+            <form onSubmit={submitPasskey} className="space-y-3" aria-label={tr('Sign in with a passkey')}>
+              <p className="text-[13px] text-muted">{tr('Your authenticator asks for your fingerprint, face or PIN (user verification is required).')}</p>
               {locked && (
-                <label className="block text-xs text-muted" data-testid="unlock-passphrase">Approver passphrase (first sign-in since the server started: it unlocks the passkey store)
+                <label className="block text-xs text-muted" data-testid="unlock-passphrase">{tr('Approver passphrase (first sign-in since the server started: it unlocks the passkey store)')}
                   <input className={INPUT} type="password" value={unlock} onChange={(e) => setUnlock(e.target.value)} autoComplete="current-password" maxLength={1024} required disabled={!!busy} />
                 </label>
               )}
               {a?.storeIntegrity === 'TAMPERED' && (
-                <p role="alert" className="text-[13px] text-danger">The passkey store fails its integrity check: passkeys are refused. In your terminal, review <Mono>kelvyron web credentials list</Mono>, revoke what you do not recognise, then run <Mono>kelvyron web credentials seal</Mono>.</p>
+                <p role="alert" className="text-[13px] text-danger">{tr('The passkey store fails its integrity check: passkeys are refused. In your terminal, review')} <Mono>kelvyron web credentials list</Mono>{tr(', revoke what you do not recognise, then run')} <Mono>kelvyron web credentials seal</Mono>.</p>
               )}
               {a?.storeIntegrity === 'UNSEALED' && (
-                <p role="alert" className="text-[13px] text-warning" data-testid="store-unsealed">The passkey store is not sealed yet (it was created before passkey sealing was added), so passkeys are refused until it is. Nothing indicates tampering. In your terminal, check that you recognise every passkey in <Mono>kelvyron web credentials list</Mono>, then run <Mono>kelvyron web credentials seal</Mono> (it asks your approver passphrase).</p>
+                <p role="alert" className="text-[13px] text-warning" data-testid="store-unsealed">{tr('The passkey store is not sealed yet (it was created before passkey sealing was added), so passkeys are refused until it is. Nothing indicates tampering. In your terminal, check that you recognise every passkey in')} <Mono>kelvyron web credentials list</Mono>{tr(', then run')} <Mono>kelvyron web credentials seal</Mono> {tr('(it asks your approver passphrase).')}</p>
               )}
               <button type="submit" className={PRIMARY} disabled={!!busy || !a || (locked && !unlock)}>
-                <Fingerprint aria-hidden className="size-4" />{busy === 'passkey' ? 'Waiting for the passkey...' : 'Sign in with a passkey'}
+                <Fingerprint aria-hidden className="size-4" />{busy === 'passkey' ? tr('Waiting for the passkey...') : tr('Sign in with a passkey')}
               </button>
             </form>
           )}
         </Section>
-        <Section title="Enroll a passkey" icon={<KeyRound aria-hidden className="size-4" />}>
-          <form onSubmit={submitEnroll} className="space-y-3" aria-label="Enroll a passkey">
+        <Section title={tr('Enroll a passkey')} icon={<KeyRound aria-hidden className="size-4" />}>
+          <form onSubmit={submitEnroll} className="space-y-3" aria-label={tr('Enroll a passkey')}>
             <p className="text-[13px] text-muted">
-              In your own terminal run <Mono>kelvyron web enroll</Mono>. Type the one-time code it prints and your approver passphrase.
-              {a && !a.enrollmentOpen && <span className="block text-faint">No enrollment code is active right now.</span>}
+              {tr('In your own terminal run')} <Mono>kelvyron web enroll</Mono>. {tr('Type the one-time code it prints and your approver passphrase.')}
+              {a && !a.enrollmentOpen && <span className="block text-faint">{tr('No enrollment code is active right now.')}</span>}
             </p>
-            <label className="block text-xs text-muted">Enrollment code
+            <label className="block text-xs text-muted">{tr('Enrollment code')}
               <input className={INPUT} value={enroll.code} onChange={(e) => setEnroll({ ...enroll, code: e.target.value })} autoComplete="one-time-code" spellCheck={false} maxLength={40} required disabled={!!busy} />
             </label>
-            <label className="block text-xs text-muted">Approver passphrase
+            <label className="block text-xs text-muted">{tr('Approver passphrase')}
               <input className={INPUT} type="password" value={enroll.passphrase} onChange={(e) => setEnroll({ ...enroll, passphrase: e.target.value })} autoComplete="current-password" maxLength={1024} required disabled={!!busy} />
             </label>
-            <label className="block text-xs text-muted">Name for this passkey (optional)
+            <label className="block text-xs text-muted">{tr('Name for this passkey (optional)')}
               <input className={INPUT} value={enroll.label} onChange={(e) => setEnroll({ ...enroll, label: e.target.value })} maxLength={64} disabled={!!busy} />
             </label>
-            <button type="submit" className={PRIMARY} disabled={!!busy || !enroll.code.trim() || !enroll.passphrase}>{busy === 'enroll' ? 'Waiting for the authenticator...' : 'Create passkey'}</button>
-            <p className="text-xs text-faint">More passkeys and revocation: <Mono>kelvyron web credentials list</Mono>, <Mono>kelvyron web credentials revoke ID</Mono>.</p>
+            <button type="submit" className={PRIMARY} disabled={!!busy || !enroll.code.trim() || !enroll.passphrase}>{busy === 'enroll' ? tr('Waiting for the authenticator...') : tr('Create passkey')}</button>
+            <p className="text-xs text-faint">{tr('More passkeys and revocation:')} <Mono>kelvyron web credentials list</Mono>, <Mono>kelvyron web credentials revoke ID</Mono>.</p>
           </form>
         </Section>
         {a?.totp && (
-          <Section title="Sign in with a one-time code (fallback)" icon={<KeyRound aria-hidden className="size-4" />}>
-            <form onSubmit={submitTotp} className="space-y-3" aria-label="Sign in with a one-time code">
-              <p className="text-[13px] text-muted">Code from your authenticator app plus the approver passphrase. Approval decisions still need a passkey.</p>
-              <label className="block text-xs text-muted">6-digit code
+          <Section title={tr('Sign in with a one-time code (fallback)')} icon={<KeyRound aria-hidden className="size-4" />}>
+            <form onSubmit={submitTotp} className="space-y-3" aria-label={tr('Sign in with a one-time code')}>
+              <p className="text-[13px] text-muted">{tr('Code from your authenticator app plus the approver passphrase. Approval decisions still need a passkey.')}</p>
+              <label className="block text-xs text-muted">{tr('6-digit code')}
                 <input className={INPUT} inputMode="numeric" pattern="[0-9]{6}" value={totp.code} onChange={(e) => setTotp({ ...totp, code: e.target.value })} autoComplete="one-time-code" maxLength={6} required disabled={!!busy} />
               </label>
-              <label className="block text-xs text-muted">Approver passphrase
+              <label className="block text-xs text-muted">{tr('Approver passphrase')}
                 <input className={INPUT} type="password" value={totp.passphrase} onChange={(e) => setTotp({ ...totp, passphrase: e.target.value })} autoComplete="current-password" maxLength={1024} required disabled={!!busy} />
               </label>
-              <button type="submit" className={PRIMARY} disabled={!!busy || !/^[0-9]{6}$/.test(totp.code) || !totp.passphrase}>{busy === 'totp' ? 'Signing in...' : 'Sign in'}</button>
+              <button type="submit" className={PRIMARY} disabled={!!busy || !/^[0-9]{6}$/.test(totp.code) || !totp.passphrase}>{busy === 'totp' ? tr('Signing in...') : tr('Sign in')}</button>
             </form>
           </Section>
         )}
       </div>
-      {a && <p className="mt-4 text-xs text-faint">Passkeys are checked {a.mode === 'daemon' ? 'by the separate approval daemon' : 'by the local runtime'} for the site <Mono>{visibleText(a.rpId ?? 'unknown')}</Mono>. Open this interface at http://localhost, not at an IP address.</p>}
+      {a && <p className="mt-4 text-xs text-faint">{a.mode === 'daemon' ? tr('Passkeys are checked by the separate approval daemon for the site') : tr('Passkeys are checked by the local runtime for the site')} <Mono>{a.rpId != null ? visibleText(a.rpId) : tr('unknown')}</Mono>. {tr('Open this interface at http://localhost, not at an IP address.')}</p>}
     </>
   );
 }

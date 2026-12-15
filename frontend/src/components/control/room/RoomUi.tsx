@@ -10,6 +10,7 @@ import { DISPLAY_LABEL, deriveStageStates } from '../../workflows/stageState';
 import { STATUS_META } from '../../tasks/ticket';
 import { humanize } from '../../../utils/format';
 import type { DeliverableMark } from '../ProcessCanvas';
+import { tr, trn } from '../../../i18n';
 
 export { RoomContext, useRoom, type RoomState } from './context';
 
@@ -71,13 +72,13 @@ export function ProcessText({ run, tasks, selected, onSelect, deliverables }: { 
   const states = deriveStageStates(run.stages, run.blockers);
   const byId = new Map(tasks.map((t) => [t.id, t]));
   return (
-    <ol aria-label={`Stages of ${run.name}, in order`} className="space-y-4">
+    <ol aria-label={tr('Stages of {name}, in order', { name: run.name })} className="space-y-4">
       {run.stages.map((s, i) => (
         <li key={s.key} data-stage={s.key}>
-          <h3 className="text-[13.5px] font-semibold">Stage {i + 1}: {s.title} <span className="font-normal text-[var(--cr-muted)]">({DISPLAY_LABEL[states.get(s.key) ?? 'unknown']}{run.currentStage === s.key ? ', current' : ''}{s.gate ? ', human gate' : ''})</span></h3>
-          <p className="text-xs text-[var(--cr-muted)]">Agents: {s.agents.join(', ') || 'none'}. {s.dependsOn.length ? `After ${s.dependsOn.join(', ')}.` : 'Starts the run.'}</p>
-          <ul aria-label={`Tasks in ${s.title}`} className="mt-1">
-            {s.taskIds.length === 0 && <li className="px-2 py-1 text-xs text-[var(--cr-muted)]">No task reported</li>}
+          <h3 className="text-[13.5px] font-semibold">{tr('Stage {n}: {title}', { n: i + 1, title: s.title })} <span className="font-normal text-[var(--cr-muted)]">({tr(DISPLAY_LABEL[states.get(s.key) ?? 'unknown'])}{run.currentStage === s.key ? tr(', current') : ''}{s.gate ? tr(', human gate') : ''})</span></h3>
+          <p className="text-xs text-[var(--cr-muted)]">{tr('Agents: {agents}.', { agents: s.agents.join(', ') || tr('none') })} {s.dependsOn.length ? tr('After {stages}.', { stages: s.dependsOn.join(', ') }) : tr('Starts the run.')}</p>
+          <ul aria-label={tr('Tasks in {title}', { title: s.title })} className="mt-1">
+            {s.taskIds.length === 0 && <li className="px-2 py-1 text-xs text-[var(--cr-muted)]">{tr('No task reported')}</li>}
             {s.taskIds.map((id) => {
               const t = byId.get(id); const m = t ? STATUS_META[t.status] : null; const d = deliverables?.get(id) ?? [];
               return (
@@ -85,7 +86,7 @@ export function ProcessText({ run, tasks, selected, onSelect, deliverables }: { 
                   <button type="button" onClick={() => onSelect(id)} aria-pressed={selected === id} className={`${ROW} ${selected === id ? 'bg-white/10' : ''}`}>
                     {m && <m.icon aria-hidden className={`size-3.5 shrink-0 ${m.tone}`} />}
                     <span className="flex-1">{t?.title ?? id}</span>
-                    <span className="text-xs text-[var(--cr-muted)]">{m?.label ?? 'not loaded'}{t?.assignedAgent ? `, ${t.assignedAgent}` : ''}{d.length ? `, ${d.length} deliverable${d.length === 1 ? '' : 's'}` : ''}</span>
+                    <span className="text-xs text-[var(--cr-muted)]">{m ? tr(m.label) : tr('not loaded')}{t?.assignedAgent ? `, ${t.assignedAgent}` : ''}{d.length ? trn(d.length, ', {n} deliverable', ', {n} deliverables') : ''}</span>
                   </button>
                 </li>
               );
@@ -103,8 +104,8 @@ function TreeList({ nodes, onOpen, label }: { nodes: TextNode[]; onOpen: (id: st
       {nodes.map((n, i) => (
         <li key={`${n.id}-${i}`} className="text-[13px]">
           <button type="button" onClick={() => onOpen(n.id)} className="text-[var(--cr-accent)] underline-offset-2 hover:underline">{n.title}</button>
-          <span className="text-[var(--cr-muted)]"> ({humanize(n.status)}{n.repeat ? ', listed above' : ''})</span>
-          {!n.repeat && n.children.length > 0 && <><span className="sr-only">, needed by:</span><TreeList nodes={n.children} onOpen={onOpen} /></>}
+          <span className="text-[var(--cr-muted)]"> ({tr(humanize(n.status))}{n.repeat ? tr(', listed above') : ''})</span>
+          {!n.repeat && n.children.length > 0 && <><span className="sr-only">{tr(', needed by:')}</span><TreeList nodes={n.children} onOpen={onOpen} /></>}
         </li>
       ))}
     </ul>
@@ -115,8 +116,8 @@ function TreeList({ nodes, onOpen, label }: { nodes: TextNode[]; onOpen: (id: st
 export function GraphText({ graph, onOpen }: { graph: TaskGraph; onOpen: (id: string) => void }) {
   return (
     <div>
-      <p className="mb-2 text-xs text-[var(--cr-muted)]">Each task lists the tasks that need it. Tasks with no dependency in this view are at the top level.</p>
-      <TreeList nodes={graphAsTree(graph)} onOpen={onOpen} label="Dependency graph as a list" />
+      <p className="mb-2 text-xs text-[var(--cr-muted)]">{tr('Each task lists the tasks that need it. Tasks with no dependency in this view are at the top level.')}</p>
+      <TreeList nodes={graphAsTree(graph)} onOpen={onOpen} label={tr('Dependency graph as a list')} />
     </div>
   );
 }

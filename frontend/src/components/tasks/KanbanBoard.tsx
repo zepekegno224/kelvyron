@@ -4,7 +4,8 @@ import { useState } from 'react';
 import { ChevronsLeftRight, Link2, ShieldAlert, UserX } from 'lucide-react';
 import type { Approval, Task } from '../../types/domain';
 import { COLLAPSED_BY_DEFAULT, GROUP_ORDER, STATUS_META, ticketKey } from './ticket';
-import { StatusIcon, TaskBadges, priorityTier } from './TicketList';
+import { StatusIcon, TaskBadges, priorityTier, tierPhrase } from './TicketList';
+import { tr } from '../../i18n';
 
 /**
  * Kanban of the loaded tasks: one column per status, display only (statuses change in the runtime,
@@ -34,13 +35,13 @@ export function KanbanBoard({ tasks, approvals, blocksCount, selected, onOpen, s
   const template = columns.map((c) => (c.rail ? '2.5rem' : 'minmax(11rem, 1fr)')).join(' ');
 
   return (
-    <div role="region" aria-label="Kanban board" tabIndex={0}
+    <div role="region" aria-label={tr('Kanban board')} tabIndex={0}
       className="relative h-[max(24rem,calc(100dvh-24rem))] overflow-x-auto overscroll-x-contain p-3 focus-visible:outline-2 focus-visible:outline-primary">
       <div className="grid h-full gap-2" style={{ gridTemplateColumns: template }}>
         {columns.map(({ s, list, rail }) => rail ? (
           <section key={s} aria-labelledby={`kanban-${s}`} className="flex min-h-0 flex-col items-center rounded-lg border border-border bg-surface-2/60 py-2">
             {list.length > 0 ? (
-              <button type="button" onClick={() => toggle(s)} aria-expanded="false" aria-label={`Show the ${STATUS_META[s].label} column (${list.length})`} title={`Show the ${STATUS_META[s].label} column`}
+              <button type="button" onClick={() => toggle(s)} aria-expanded="false" aria-label={tr('Show the {status} column ({n})', { status: tr(STATUS_META[s].label), n: list.length })} title={tr('Show the {status} column', { status: tr(STATUS_META[s].label) })}
                 className="flex h-full w-full flex-col items-center gap-2 rounded-md px-1 text-muted hover:bg-surface-3 hover:text-text">
                 <RailLabel s={s} count={list.length} />
                 <ChevronsLeftRight aria-hidden className="mt-auto size-3.5" />
@@ -50,13 +51,13 @@ export function KanbanBoard({ tasks, approvals, blocksCount, selected, onOpen, s
         ) : (
           <section key={s} aria-labelledby={`kanban-${s}`} className="flex min-h-0 min-w-0 flex-col rounded-lg border border-border bg-surface-2/60">
             <h3 id={`kanban-${s}`} className="flex shrink-0 items-center gap-2 border-b border-border/60 px-3 py-2 text-[12.5px] font-semibold">
-              <StatusIcon status={s} className="size-3.5" />{STATUS_META[s].label}<span className="font-normal tabular-nums text-faint">{list.length}</span>
+              <StatusIcon status={s} className="size-3.5" />{tr(STATUS_META[s].label)}<span className="font-normal tabular-nums text-faint">{list.length}</span>
               {COLLAPSED_BY_DEFAULT.includes(s) && !single && (
-                <button type="button" onClick={() => toggle(s)} aria-expanded="true" className="ml-auto rounded px-1.5 text-xs font-normal text-muted hover:bg-surface-3 hover:text-text">Collapse</button>
+                <button type="button" onClick={() => toggle(s)} aria-expanded="true" className="ml-auto rounded px-1.5 text-xs font-normal text-muted hover:bg-surface-3 hover:text-text">{tr('Collapse')}</button>
               )}
             </h3>
-            {list.length === 0 ? <p className="px-3 py-3 text-xs text-faint">None loaded.</p> : (
-              <ul aria-label={`${STATUS_META[s].label} column`} className="min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain p-2 [scrollbar-width:thin]">
+            {list.length === 0 ? <p className="px-3 py-3 text-xs text-faint">{tr('None loaded.')}</p> : (
+              <ul aria-label={tr('{status} column', { status: tr(STATUS_META[s].label) })} className="min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain p-2 [scrollbar-width:thin]">
                 {list.map((t) => <Card key={t.id} t={t} blocks={blocksCount.get(t.id) ?? 0} pending={pendingByTask.has(t.id)} selected={selected === t.id} onOpen={onOpen} />)}
               </ul>
             )}
@@ -71,7 +72,7 @@ function RailLabel({ s, count }: { s: Task['status']; count: number }) {
   return (
     <>
       <StatusIcon status={s} className="size-3.5 shrink-0" />
-      <span id={`kanban-${s}`} className="text-[12px] font-semibold [writing-mode:vertical-rl]">{STATUS_META[s].label} <span className="font-normal tabular-nums">{count}</span></span>
+      <span id={`kanban-${s}`} className="text-[12px] font-semibold [writing-mode:vertical-rl]">{tr(STATUS_META[s].label)} <span className="font-normal tabular-nums">{count}</span></span>
     </>
   );
 }
@@ -82,18 +83,18 @@ function Card({ t, blocks, pending, selected, onOpen }: { t: Task; blocks: numbe
     // content-visibility lets the browser skip off-screen cards of a long column (Completed).
     <li className="[contain-intrinsic-size:auto_6rem] [content-visibility:auto]">
       <button type="button" data-kanban-card={t.id} onClick={() => onOpen(t.id)} aria-current={selected ? 'true' : undefined}
-        aria-label={`${ticketKey(t.id)} ${t.title}, ${STATUS_META[t.status].label}, ${tier.label} priority${blocks ? `, blocks ${blocks}` : ''}`}
+        aria-label={`${ticketKey(t.id)} ${t.title}, ${tr(STATUS_META[t.status].label)}, ${tierPhrase(tier.label)}${blocks ? tr(', blocks {n}', { n: blocks }) : ''}`}
         className={`w-full rounded-md border border-border bg-surface p-2.5 text-left text-[13px] transition-colors hover:border-border-strong ${selected ? 'ring-1 ring-primary' : ''}`}>
         <span className="flex items-center justify-between gap-2 font-mono text-[11px] text-faint"><span className="truncate">{ticketKey(t.id)}</span><span className="tabular-nums">P{t.priority}</span></span>
         <span className="mt-0.5 line-clamp-2 font-medium" title={t.title}>{t.title}</span>
         {t.objective && t.objective !== t.title && <span data-testid="card-description" className="mt-0.5 line-clamp-2 text-xs text-muted" title={t.objective}>{t.objective}</span>}
-        {t.status === 'BLOCKED' && t.blockedReason && <span className="mt-1 block truncate text-xs text-warning" title={t.blockedReason}>Blocked: {t.blockedReason}</span>}
+        {t.status === 'BLOCKED' && t.blockedReason && <span className="mt-1 block truncate text-xs text-warning" title={t.blockedReason}>{tr('Blocked: {reason}', { reason: t.blockedReason })}</span>}
         <span className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
-          {t.assignedAgent ? <span className="truncate">{t.assignedAgent}</span> : <span className="inline-flex items-center gap-1 italic text-faint"><UserX aria-hidden className="size-3" />Unassigned</span>}
+          {t.assignedAgent ? <span className="truncate">{t.assignedAgent}</span> : <span className="inline-flex items-center gap-1 italic text-faint"><UserX aria-hidden className="size-3" />{tr('Unassigned')}</span>}
           {t.dependencies.length > 0 && <span className="inline-flex items-center gap-1"><Link2 aria-hidden className="size-3" />{t.dependencies.length}</span>}
-          {blocks > 0 && <span className="rounded bg-surface-3 px-1">Blocks {blocks}</span>}
-          {pending && <span className="inline-flex items-center gap-1 text-warning"><ShieldAlert aria-hidden className="size-3" />Approval pending</span>}
-          {!pending && t.interventionApprovalId && <span className="inline-flex items-center gap-1 text-warning"><ShieldAlert aria-hidden className="size-3" />Waiting for {t.interventionApprovalId}</span>}
+          {blocks > 0 && <span className="rounded bg-surface-3 px-1">{tr('Blocks {n}', { n: blocks })}</span>}
+          {pending && <span className="inline-flex items-center gap-1 text-warning"><ShieldAlert aria-hidden className="size-3" />{tr('Approval pending')}</span>}
+          {!pending && t.interventionApprovalId && <span className="inline-flex items-center gap-1 text-warning"><ShieldAlert aria-hidden className="size-3" />{tr('Waiting for {id}', { id: t.interventionApprovalId })}</span>}
           <TaskBadges task={t} />
         </span>
       </button>

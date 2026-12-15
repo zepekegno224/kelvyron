@@ -94,6 +94,8 @@ function status(rt, capabilities = CAPABILITIES) {
   return {
     version: VERSION, available: true, storage: rt.state.storage.kind === 'sqlite' ? 'sqlite' : 'file',
     interactionModel: rt.config.interaction === 'AGENT_FIRST' ? 'AGENT_FIRST' : rt.config.interaction === 'CLI_FIRST' ? 'CLI_FIRST' : null,
+    // Project language (config "language"): the default language of the web interface.
+    language: rt.config.language === 'en' || rt.config.language === 'fr' ? rt.config.language : null,
     capabilities: { ...capabilities }, warnings, checkedAt: new Date().toISOString(),
   };
 }
