@@ -4,13 +4,15 @@
 
 | Provider | Configured when | Structured output | Streaming | Tools | Usage reporting | Verified |
 |---|---|---|---|---|---|---|
-| anthropic | `ANTHROPIC_API_KEY` set, or a key stored from the web UI | forced tool call | SSE | yes | yes | Not run (no key in the test environment) |
+| anthropic | `ANTHROPIC_API_KEY` set, or a key stored from the web UI | JSON outputs (`output_config.format`) on Claude 4.5 and later; forced tool call on older models | SSE | yes | yes | Not run (no key in the test environment) |
 | openai | `OPENAI_API_KEY` set, or a stored key | `response_format` json_schema | SSE | yes | yes | Not run |
 | gemini | `GEMINI_API_KEY` set, or a stored key | `responseJsonSchema` | SSE | yes | yes | Not run |
 | xai | `XAI_API_KEY` set, or a stored key | `response_format` json_schema | SSE | yes | yes (reasoning tokens counted as output) | Fake server tests (`tests/unit/xai-provider.test.mjs`); live test `tests/live/xai.live.mjs` |
 | ollama | server reachable (`OLLAMA_HOST` or `providers.ai.ollama.baseUrl`) | `format` schema | NDJSON | model-dependent | yes | Live test with qwen3:8b |
 
 A key provider is configured when its environment variable is set or when a key was stored from the web UI (Providers page, confirmed with a passkey; `hasCredential` in `base.mjs`). The environment variable wins when both exist; a stored key is read only at call time. Key variable names can be changed with `providers.ai.<id>.apiKeyEnv`. Base URLs with `baseUrl`.
+
+anthropic: the recent Claude models (Opus 5.5, Sonnet 5.5, Fable 5.1 and later) answer HTTP 400 to a forced `tool_choice`, so a structured result is asked with JSON outputs (`output_config.format`, type `json_schema`) for Claude 4.5 and later, and with a forced call to an `emit_result` tool for Claude 3, 4.0 and 4.1. JSON outputs accept a subset of JSON Schema: KELVYRON sends the schema with every object closed (`additionalProperties: false`), `oneOf` as `anyOf`, and without the constraints the API does not accept (lengths, bounds, patterns, item counts); the full schema is still checked on every result before it is used. A refusal or a response cut at `max_tokens` is an invalid output, never a partial result.
 
 xai (Grok models, `https://api.x.ai`) uses the OpenAI compatible chat completions API: same request, tool calls and json_schema structured output, so it shares the OpenAI adapter with its own id, key variable and destination (`runtime/adapters/ai-providers/xai.mjs`). Model discovery lists `/v1/models` and leaves out models that do not generate text (image, video, embedding, audio). No xAI model is declared in the catalog: models come from discovery with tier `unknown`, and `providers.ai.preferredModel` or `providers.ai.xai.models` (with `tier` and `pricing`) choose and price them. The live test runs only when `XAI_API_KEY` is set: `XAI_API_KEY=... node --test tests/live/xai.live.mjs` (`BOOTSTRAP_LIVE_XAI_MODEL` picks the model).
 
