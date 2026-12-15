@@ -8,6 +8,7 @@ import { visibleText } from '../../utils/visible';
 import { RouteErrorBoundary } from '../shared/ErrorBoundary';
 import { BrandLogo } from './BrandLogo';
 import { SessionGate } from '../../app/SessionGate';
+import { LanguageSelect } from './LanguageSelect';
 import { N_, tr } from '../../i18n';
 
 const NEXT_THEME: Record<ThemePreference, ThemePreference> = { system: 'light', light: 'dark', dark: 'system' };
@@ -18,6 +19,7 @@ const TITLES: Record<string, string> = { '/login': N_('Sign in'), '/server/audit
 /**
  * The pages outside any project (workspaces, app/workspace.ts): the list of projects and the
  * sign-in page. No sidebar: every other page belongs to a project and lives under its address.
+ * The header carries the language choice, so it can be changed before signing in.
  */
 export function RootShell() {
   const { pathname } = useLocation();
@@ -43,6 +45,7 @@ export function RootShell() {
             <ScrollText aria-hidden className="size-4" />{tr('Server log')}
           </Link>
         )}
+        <LanguageSelect />
         <button type="button" onClick={() => theme.setPreference(NEXT_THEME[theme.preference])} aria-label={tr('Theme: {theme}. Change theme', { theme: tr(THEME_NAME[theme.preference]) })}
           className="grid size-8 place-items-center rounded-md text-muted transition-colors hover:bg-surface-2 hover:text-text">
           <ThemeIcon aria-hidden className="size-4" />

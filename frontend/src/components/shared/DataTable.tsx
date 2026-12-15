@@ -52,7 +52,8 @@ export function DataTable<T>({ rows, columns, rowKey, onRowClick, caption, initi
   if (!wide) return <CardList rows={sorted} columns={columns} rowKey={rowKey} onRowClick={onRowClick} caption={caption} selectedKey={selectedKey} sort={sort} setSort={setSort} />;
 
   return (
-    <div className="relative overflow-x-auto md:overflow-x-visible">
+    // Columns that do not fit scroll sideways inside the card instead of running out of it.
+    <div className="relative overflow-x-auto">
       <table className="w-full border-separate border-spacing-0 text-left text-[13px]">
         <caption className="sr-only">{tr(caption)}</caption>
         <thead>
@@ -66,7 +67,7 @@ export function DataTable<T>({ rows, columns, rowKey, onRowClick, caption, initi
                   key={c.key}
                   scope="col"
                   aria-sort={active ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined}
-                  className={`h-9 whitespace-nowrap border-b border-border bg-surface px-4 font-medium md:sticky md:top-12 md:z-10 ${right ? 'text-right' : ''} ${c.hideOnMobile ? 'hidden md:table-cell' : ''} ${c.className ?? ''}`}
+                  className={`h-9 whitespace-nowrap border-b border-border bg-surface px-4 font-medium ${right ? 'text-right' : ''} ${c.hideOnMobile ? 'hidden md:table-cell' : ''} ${c.className ?? ''}`}
                 >
                   {c.sortValue ? (
                     <button type="button" onClick={() => toggle(c.key)} className={`group inline-flex items-center gap-1 transition-colors hover:text-text ${active ? 'text-text' : ''} ${right ? 'flex-row-reverse' : ''}`}>

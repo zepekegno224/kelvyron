@@ -46,5 +46,6 @@ export function ProgressBar({ value, label }: { value: number; label: string }) 
 }
 
 export function Mono({ children }: { children: ReactNode }) {
-  return <code className="whitespace-nowrap rounded-[5px] border border-border bg-surface-2 px-1 py-px font-mono text-[12px] text-text">{children}</code>;
+  // A long command wraps (at a space first) instead of running out of its panel.
+  return <code className="box-decoration-clone rounded-[5px] border border-border bg-surface-2 px-1 py-px font-mono text-[12px] text-text">{children}</code>;
 }

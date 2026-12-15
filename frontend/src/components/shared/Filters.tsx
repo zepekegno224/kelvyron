@@ -8,7 +8,7 @@ const CONTROL = 'h-8 rounded-md border border-border bg-surface-2 text-[13px] te
 
 export function SearchInput({ value, onChange, label, placeholder }: { value: string; onChange: (v: string) => void; label: string; placeholder?: string }) {
   return (
-    <label className="relative flex min-w-0 flex-1 items-center sm:max-w-xs">
+    <label className="relative flex min-w-0 flex-[1_1_12rem] items-center sm:max-w-xs">
       <span className="sr-only">{label}</span>
       <Search aria-hidden className="pointer-events-none absolute left-2.5 size-3.5 text-faint" />
       <input

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
-import { createContext, useContext, useState, type ReactNode } from 'react';
+import { createContext, useContext, useState, type CSSProperties, type ReactNode } from 'react';
 import { Link, Navigate, useParams } from 'react-router-dom';
 import { AlertTriangle, ArrowLeft, Check, CircleDashed, Hand, Loader2, PauseCircle, PartyPopper, PlayCircle, Radar, Target, XCircle } from 'lucide-react';
 import type { Approval, Task, WorkflowRun } from '../types/domain';
@@ -183,20 +183,26 @@ function ObjectiveView({ runId }: { runId: string }) {
             <RunChain run={run} />
 
             <Card title={tr('The journey')} bodyClassName="">
-              <ol className="grid gap-px border-b border-border bg-border sm:grid-flow-col sm:auto-cols-fr" aria-label={tr('Phases')}>
+              {/* One row when the card is wide enough, else two rows, else two columns (container widths,
+                  so the sidebar and the window size both count). Each cell draws its own right and bottom
+                  border, and the wrapper hides the outer ones, so a short last row leaves no grey cells. */}
+              <div className="@container overflow-hidden border-b border-border">
+              <ol className="-mb-px -mr-px grid grid-cols-2 @lg:grid-cols-[repeat(var(--half),minmax(0,1fr))] @4xl:grid-cols-[repeat(var(--all),minmax(0,1fr))]"
+                style={{ '--all': phases.length, '--half': Math.ceil(phases.length / 2) } as CSSProperties} aria-label={tr('Phases')}>
                 {phases.map((p, i) => (
-                  <li key={p.key} className="bg-surface">
+                  <li key={p.key} className="min-w-0 border-b border-r border-border bg-surface">
                     <button type="button" onClick={() => setPicked(p.key)} aria-pressed={p.key === focus.key} data-testid="phase" data-state={p.state}
                       className={`flex h-full w-full items-start gap-2.5 px-4 py-3 text-left transition-colors hover:bg-surface-2 ${p.key === focus.key ? 'bg-surface-2 shadow-[inset_0_-2px_0_var(--color-primary)]' : ''}`}>
                       <span className={`mt-0.5 grid size-6 shrink-0 place-items-center rounded-full ${PHASE_STYLE[p.state].ring}`}>{PHASE_STYLE[p.state].icon}</span>
                       <span className="min-w-0">
-                        <span className="block text-[13px] font-semibold">{i + 1}. {p.title}</span>
+                        <span className="block break-words text-[13px] font-semibold">{i + 1}. {p.title}</span>
                         <span className="block text-xs text-muted">{tr(PHASE_STYLE[p.state].label)}{p.key === 'work' && p.total ? `, ${tr('{done} of {total}', { done: p.done, total: p.total })}` : ''}</span>
                       </span>
                     </button>
                   </li>
                 ))}
               </ol>
+              </div>
               <PhaseDetail phase={focus} run={run} />
             </Card>
 

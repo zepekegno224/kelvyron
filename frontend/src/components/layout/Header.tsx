@@ -99,11 +99,11 @@ export function Header({ onMenu, sidebarOpen, onSearch }: { onMenu: () => void; 
             </li>
           )}
           <li className="flex min-w-0 items-center gap-1.5">
-            <ChevronRight aria-hidden className="hidden size-3.5 text-faint/70 sm:block" />
-            <Link to={item.path} aria-current={subPath.length ? undefined : 'page'} className={subPath.length ? 'text-faint transition-colors hover:text-text' : 'font-medium text-text'}>{tr(item.label)}</Link>
+            <ChevronRight aria-hidden className="hidden size-3.5 shrink-0 text-faint/70 sm:block" />
+            <Link to={item.path} aria-current={subPath.length ? undefined : 'page'} className={`truncate ${subPath.length ? 'text-faint transition-colors hover:text-text' : 'font-medium text-text'}`}>{tr(item.label)}</Link>
           </li>
           {subPath.map((c) => (
-            <li key={c} className="flex min-w-0 items-center gap-1.5">
+            <li key={c} className="flex min-w-0 shrink-[4] items-center gap-1.5">
               <ChevronRight aria-hidden className="size-3.5 shrink-0 text-faint/70" />
               <span aria-current="page" className="truncate font-mono text-[12px] text-text">{c}</span>
             </li>

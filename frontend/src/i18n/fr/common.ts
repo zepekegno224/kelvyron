@@ -42,5 +42,8 @@ const fr: Record<string, string> = {
   'Not signed in, or the runtime API did not answer.': 'Non connecté, ou l\'API du runtime n\'a pas répondu.',
   'Not signed in.': 'Non connecté.',
   'Sign-in uses passkeys checked by the runtime. The page never stores credentials; the session cookie is HttpOnly.': 'La connexion utilise des clés d\'accès vérifiées par le runtime. La page ne stocke jamais d\'identifiants ; le cookie de session est HttpOnly.',
+  'More properties': 'Plus de propriétés',
+  'Show all': 'Tout afficher',
+  'Show less': 'Réduire',
 };
 export default fr;

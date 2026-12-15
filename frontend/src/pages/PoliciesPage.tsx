@@ -23,7 +23,7 @@ function Rules({ p }: { p: PolicySet }) {
           {p.classes.map((c) => (
             <li key={c.class} className="flex flex-wrap items-start gap-3 px-4 py-3" data-class={c.class}>
               <span className="w-28 shrink-0"><RiskTag cls={c.class} /></span>
-              <p className="min-w-0 flex-1 text-[13px] text-text">{c.description}</p>
+              <p className="min-w-0 flex-[1_1_16rem] text-[13px] text-text">{c.description}</p>
               <span className="text-xs text-muted">{c.requiresApproval ? tr('Needs approval') : tr('No approval')} · {trn(c.operations, '{n} operation', '{n} operations')}</span>
             </li>
           ))}
@@ -40,19 +40,21 @@ function Rules({ p }: { p: PolicySet }) {
           <SearchInput value={query} onChange={setQuery} label={tr('Search operations')} />
         </Toolbar>
         {ops.length === 0 ? <EmptyState title={tr('No operation matches these filters')} /> : (
+          <div className="overflow-x-auto">
           <table className="w-full text-left text-[13px]" data-testid="policy-operations">
             <caption className="sr-only">{tr('Operations and the approval they need')}</caption>
             <thead className="text-xs text-faint"><tr><th scope="col" className="px-4 py-2 font-medium">{tr('Operation')}</th><th scope="col" className="px-4 py-2 font-medium">{tr('Class')}</th><th scope="col" className="px-4 py-2 font-medium">{tr('Approval')}</th></tr></thead>
             <tbody className="divide-y divide-border">
               {ops.map((o) => (
                 <tr key={o.action} data-action={o.action}>
-                  <td className="px-4 py-2 font-mono text-[12.5px]">{o.action}</td>
+                  <td className="px-4 py-2 font-mono text-[12.5px] [overflow-wrap:anywhere]">{o.action}</td>
                   <td className="px-4 py-2"><RiskTag cls={o.class} /></td>
                   <td className="px-4 py-2 text-muted">{o.preAuthorized ? tr('Pre-authorized') : o.requiresApproval ? tr('Needs a person') : tr('Not needed')}</td>
                 </tr>
               ))}
             </tbody>
           </table>
+          </div>
         )}
       </Card>
     </div>

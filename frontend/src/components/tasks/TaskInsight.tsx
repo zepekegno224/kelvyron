@@ -163,7 +163,7 @@ export function TaskInsight({ taskId, onSelect, hideRun = false, showDescription
 
       {result && (
         <Block title={tr('Latest result')} id="result-h">
-          <DeliverableReader key={`${result.id}@${result.version}`} id={result.id} version={result.version} name={result.name} testId="task-result" />
+          <DeliverableReader key={`${result.id}@${result.version}`} id={result.id} version={result.version} name={result.name} testId="task-result" maxHeight="max-h-[min(60vh,640px)]" />
         </Block>
       )}
 

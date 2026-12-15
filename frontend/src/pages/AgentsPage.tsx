@@ -36,7 +36,7 @@ function Work({ agent, byId }: { agent: Agent; byId: Map<string, Task> }) {
   const meta = t ? STATUS_META[t.status] : null;
   const Icon = meta?.icon;
   return (
-    <span className="flex min-w-[11rem] max-w-[24rem] items-center gap-1.5" title={t ? `${tr(meta!.label)}: ${t.title}` : undefined}>
+    <span className="flex min-w-0 max-w-[24rem] items-center gap-1.5 md:min-w-[11rem]" title={t ? `${tr(meta!.label)}: ${t.title}` : undefined}>
       {Icon && <Icon aria-hidden className={`size-3.5 shrink-0 ${meta!.tone}`} />}
       {meta && <span className="sr-only">{tr(meta.label)}: </span>}
       <span className="min-w-0 truncate">{t?.title ?? agent.assignedTaskIds[0]}</span>

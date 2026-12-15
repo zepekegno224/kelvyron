@@ -75,7 +75,7 @@ export function RunChain({ run }: { run: WorkflowRun }) {
     <div className="space-y-2" data-testid="run-chain" data-autopilot={chain ? 'running' : ap?.enabled ? 'on' : ap ? 'paused' : 'off'}>
       <div role="status" className={`flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border p-2.5 text-[13px] ${on ? 'border-primary/40 bg-primary/[0.05]' : 'border-border bg-surface'}`}>
         {chain ? <Loader2 aria-hidden className="size-4 shrink-0 text-primary motion-safe:animate-spin" /> : <PlayCircle aria-hidden className={`size-4 shrink-0 ${on ? 'text-primary' : 'text-muted'}`} />}
-        <span className="min-w-0 flex-1">
+        <span className="min-w-0 flex-[1_1_16rem]">
           {headline}
           {ap && <span className="mt-0.5 block text-xs text-muted" data-testid="run-budget">{budgetLine(ap)}. {tr('It stops by itself at approvals, reviews and failures.')}</span>}
         </span>
