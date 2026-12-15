@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // The writing rule (no em dash) reaches every model that writes for KELVYRON: the prompt of every
-// agent mission and the system prompt of every AI call, after the caller's own instructions.
+// agent mission and the system prompt of every AI call, after the caller's own instructions; so
+// does the project language when it is set.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { WRITING_RULES } from '../../runtime/core/util/writing.mjs';
+import { WRITING_RULES, languageOf, languageRule, writingRules } from '../../runtime/core/util/writing.mjs';
 import { missionPrompt } from '../../runtime/adapters/agent-providers/base.mjs';
 import { tempDir, scriptedEnv, makeRuntime } from '../helpers.mjs';
 
@@ -34,5 +35,28 @@ test('every AI call is given the writing rule after its own system prompt, also 
     await rt.ai.invoke({ purpose: 'test', messages: [{ role: 'user', content: 'hi' }] });
     assert.equal(seen[0], `Own instructions.\n\n${WRITING_RULES}`);
     assert.equal(seen[1], WRITING_RULES);
+  } finally { t.cleanup(); }
+});
+
+test('the project language: every AI call and agent mission is asked to write in it; a wrong value fails the call', async () => {
+  assert.equal(languageOf({}), null);
+  assert.equal(languageRule(null), '');
+  assert.match(languageRule('fr'), /write every text you produce .* in French\. Keep JSON field names, identifiers, enumerated values/);
+  assert.throws(() => languageOf({ language: 'de' }), /language must be one of en, fr/);
+  const prompt = missionPrompt({ id: 'msn-x', kind: 'analysis', title: 'T', objective: 'O', acceptanceCriteria: ['done'], language: 'fr' });
+  assert.ok(prompt.includes(`- ${languageRule('fr')}`));
+  assert.ok(!missionPrompt({ id: 'msn-y', kind: 'analysis', title: 'T', objective: 'O', acceptanceCriteria: ['done'] }).includes('Language rule'));
+  const t = tempDir();
+  try {
+    const rt = makeRuntime(t.dir, scriptedEnv(t.dir, [{ match: '.', text: 'ok' }]), { language: 'fr' });
+    const provider = rt.aiProviders.get('scripted');
+    const seen = [];
+    const generate = provider.generate.bind(provider);
+    provider.generate = (req) => { seen.push(req.system); return generate(req); };
+    await rt.ai.invoke({ purpose: 'test', system: 'Own instructions.', messages: [{ role: 'user', content: 'hi' }] });
+    assert.equal(seen[0], `Own instructions.\n\n${writingRules('fr')}`);
+    rt.config.language = 'de';
+    await assert.rejects(rt.ai.invoke({ purpose: 'test', messages: [{ role: 'user', content: 'hi' }] }), /language must be one of en, fr/);
+    assert.equal(seen.length, 1, 'nothing is sent with a wrong setting');
   } finally { t.cleanup(); }
 });

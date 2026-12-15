@@ -10,7 +10,7 @@ import { redactString } from '../../security/secret-redaction.mjs';
 import { validate as schemaValidate } from '../../core/util/schema.mjs';
 import { KelvyronError } from '../../core/util/errors.mjs';
 import { envValue } from '../../core/util/env.mjs';
-import { WRITING_RULES } from '../../core/util/writing.mjs';
+import { languageOf, writingRules } from '../../core/util/writing.mjs';
 
 // Waits between retries; a cancellation ends the wait at once (the loop then stops).
 const sleep = (ms, signal) => new Promise((r) => {
@@ -56,7 +56,8 @@ export class AIService {
     const redactEnv = this.redactionEnv(chain);
     const safeMessages = messages.map((m) => ({ role: m.role, content: redactString(m.content, { env: redactEnv }) }));
     // Every AI call gets the writing rule (core/util/writing.mjs) after its own instructions.
-    const safeSystem = redactString(system ? `${system}\n\n${WRITING_RULES}` : WRITING_RULES, { env: redactEnv });
+    const rules = writingRules(languageOf(this.config));
+    const safeSystem = redactString(system ? `${system}\n\n${rules}` : rules, { env: redactEnv });
     const attempts = [];
     const maxAttempts = chain.length * (maxRetries + 1);
     const notify = (ev) => { try { onAttempt?.({ maxAttempts, ...ev }); } catch { /* progress reporting never breaks the call */ } };

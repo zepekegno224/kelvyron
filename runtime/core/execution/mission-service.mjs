@@ -40,6 +40,7 @@ import { takeManifest, diffManifests } from '../../security/workspace-manifest.m
 import { realpathSync } from 'node:fs';
 import { outOfScope as outOfScopeOf } from '../validation/scope.mjs';
 import { envNames } from '../util/env.mjs';
+import { languageOf } from '../util/writing.mjs';
 
 const realOf = (p) => { try { return realpathSync(p); } catch { return p; } };
 // Writable workspaces held by missions of this process (H5): two writing missions never share one.
@@ -60,10 +61,10 @@ export function budgetCheck(provider, raw) {
 const ACTIVE = ['CREATED', 'VALIDATED', 'AUTHORIZED', 'RUNNING'];
 
 // KELVYRON's own files in the project's workspace folder that the host writes while missions run:
-// deliverables, reports and knowledge of other tasks, logs, ACTIVE.md. A parallel task saving its
+// deliverables, their exports, reports and knowledge of other tasks, logs, ACTIVE.md. A parallel task saving its
 // deliverable must not fail a read-only mission (only excluded when the agent cannot write there:
 // sandboxed and read-only). config.json and everything else stay checked.
-const HOST_WRITTEN = Object.freeze(['deliverables', 'reports', 'knowledge', 'logs', 'ACTIVE.md']);
+const HOST_WRITTEN = Object.freeze(['deliverables', 'exports', 'reports', 'knowledge', 'logs', 'ACTIVE.md']);
 export const hostWritten = (paths) => HOST_WRITTEN.map((n) => `${paths.workspaceDir}/${n}`);
 
 export class MissionService {
@@ -218,6 +219,8 @@ export class MissionService {
     // the mission here, before anything runs.
     let tuning = null;
     try { tuning = provider.tuning?.(mission) ?? null; } catch (e) { this.setStatus(mission.id, 'FAILED', { reason: e.message.slice(0, 300), errorClass: 'NOT_CONFIGURED' }); throw e; }
+    // The project language (config "language"), given to the agent with the writing rules.
+    try { const language = languageOf(this.config); if (language && !mission.language) mission.language = language; } catch (e) { this.setStatus(mission.id, 'FAILED', { reason: e.message.slice(0, 300), errorClass: 'NOT_CONFIGURED' }); throw e; }
     this.setStatus(mission.id, 'VALIDATED', { provider: provider.id, selection, providerVersion: this.health(provider.id).version ?? null, ...(tuning ? { model: tuning.model ?? null, effort: tuning.effort ?? null } : {}) });
     try {
       this.guard.authorize({ action: 'agent.execute', target: `task:${mission.taskId}` }, actor);

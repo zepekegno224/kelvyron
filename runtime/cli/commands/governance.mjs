@@ -10,6 +10,7 @@ import { KelvyronError } from '../../core/util/errors.mjs';
 import { classify, OPERATIONS, REQUIRES_APPROVAL } from '../../security/classification.mjs';
 import { checkCommitMessage } from '../../adapters/git/git-guard.mjs';
 import { researchCapability } from '../../adapters/research/research.mjs';
+import { exportDeliverable } from '../../../company/deliverables/export.mjs';
 import { mandateTerms } from '../../core/orchestrator/autonomy.mjs';
 import { startAfterMandate } from '../../core/orchestrator/autopilot.mjs';
 import { approverInstallation } from '../../security/approver-names.mjs';
@@ -213,6 +214,31 @@ export const governanceCommands = {
   },
   'deliverable list': {
     group: 'Company', class: 'READ_ONLY', summary: 'List versioned deliverables and their evidence levels', agentRoot: true, usage: 'kelvyron deliverable list [--all]',
-    async run(ctx) { const rt = runtime(ctx); const l = ctx.flags.all ? rt.deliverables.list() : rt.deliverables.latest(); return { data: l, text: table(l.map((d) => ({ ...d, ev: JSON.stringify(d.evidence.levels), f: `${runtime(ctx).paths.workspaceDir}/${d.files.markdown}` })), [['name', 'DELIVERABLE'], ['version', 'V'], ['taskId', 'TASK'], ['ev', 'EVIDENCE'], ['f', 'FILE']]) }; },
+    async run(ctx) { const rt = runtime(ctx); const l = ctx.flags.all ? rt.deliverables.list() : rt.deliverables.latest(); return { data: l, text: table(l.map((d) => ({ ...d, ev: JSON.stringify(d.evidence.levels), f: `${runtime(ctx).paths.workspaceDir}/${d.files.markdown}` })), [['name', 'DELIVERABLE'], ['slug', 'SLUG'], ['version', 'V'], ['status', 'STATUS'], ['ev', 'EVIDENCE'], ['f', 'FILE']]) }; },
+  },
+  'deliverable approve': {
+    group: 'Company', class: 'SENSITIVE', summary: 'Approve a deliverable version for publication (human, interactive terminal only)', usage: 'kelvyron deliverable approve SLUG [--version N] [--note "text"]',
+    details: 'Approves the latest version, or --version N. The content is first checked against the hash recorded when it was saved: a file changed since is refused. Only an APPROVED version is exported without --draft while deliverables.export.requireApproval is true (the default). A new version of the deliverable starts as DRAFT again.',
+    async run(ctx) {
+      const rt = runtime(ctx); const slug = requireArg(ctx.args[0], 'SLUG', this.usage);
+      const rec = rt.deliverables.find(slug, intFlag(ctx.flags.version, 'version'));
+      if (rec.status === 'APPROVED') return { data: rec, text: `${rec.name} v${rec.version} is already APPROVED (by ${rec.approvedBy}).` };
+      const approver = await humanApprover(ctx, rec.id.slice(-6), `Approve "${rec.name}" v${rec.version} for publication (content sha256 ${String(rec.contentHash).slice(0, 12)}).\nRead it first: ${rt.paths.workspaceDir}/${rec.files.markdown}`);
+      const r = rt.deliverables.approve(rec.id, approver, { note: ctx.flags.note ?? '' });
+      return { data: r, text: `${r.name} v${r.version} APPROVED. Export it: kelvyron deliverable export ${r.slug}` };
+    },
+  },
+  'deliverable export': {
+    group: 'Company', class: 'LOCAL_WRITE', summary: 'Export a deliverable as a publication PDF or HTML (no internal ids, agents or draft notes)', usage: 'kelvyron deliverable export SLUG [--version N] [--format pdf|html] [--draft]',
+    details: 'Writes <workspace>/exports/SLUG-vN.pdf (or .html): a title page (deliverables.export.organization, logo, accentColor), the content in the project language (deliverables.export.language, else "language"), and the evidence levels in an annex (deliverables.export.evidence: annex, inline or none). The PDF is printed by Chrome or Chromium in headless mode (KELVYRON_CHROME, else found on PATH); without one, the HTML is written instead. A version that is not APPROVED is refused unless --draft, which marks the copy as a working draft. The content must still match the hash recorded when it was saved.',
+    async run(ctx) {
+      const rt = runtime(ctx); const slug = requireArg(ctx.args[0], 'SLUG', this.usage);
+      const format = ctx.flags.format ?? 'pdf';
+      if (!['pdf', 'html'].includes(format)) throw new KelvyronError('USAGE', '--format must be pdf or html');
+      const rec = rt.deliverables.find(slug, intFlag(ctx.flags.version, 'version'));
+      const r = await exportDeliverable({ paths: rt.paths, config: rt.config, rec, format, draft: ctx.flags.draft === true, env: ctx.env });
+      rt.audit.record('deliverable.exported', { id: rec.id, slug: rec.slug, version: rec.version, format: r.format, draft: r.draft, file: r.relative }, sessionLabel(ctx.env) ?? 'human');
+      return { data: r, text: `${r.fallback ? `${r.fallback}\n` : ''}${r.draft ? 'Working draft ' : ''}${r.format.toUpperCase()} written: ${r.file}` };
+    },
   },
 };

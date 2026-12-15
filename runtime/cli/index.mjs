@@ -28,7 +28,7 @@ export function parseArgs(argv) {
   }
   return { positional, flags };
 }
-const BOOLEAN_FLAGS = new Set(['json', 'help', 'accept', 'reject', 'exception', 'no-probe', 'live', 'ai', 'all', 'claude-code', 'codex', 'git-hooks', 'yes', 'verify', 'local', 'no-autopilot']);
+const BOOLEAN_FLAGS = new Set(['json', 'help', 'accept', 'reject', 'exception', 'no-probe', 'live', 'ai', 'all', 'claude-code', 'codex', 'git-hooks', 'yes', 'verify', 'local', 'no-autopilot', 'draft']);
 
 function resolveCommand(positional) {
   for (const len of [2, 1]) {

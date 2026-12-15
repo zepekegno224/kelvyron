@@ -3,4 +3,24 @@
 // Writing rule given to every model that writes text for KELVYRON: the system prompt of every AI
 // call (adapters/ai-providers/ai-service.mjs) and the prompt of every agent mission
 // (adapters/agent-providers/base.mjs missionPrompt).
+import { KelvyronError } from './errors.mjs';
+
 export const WRITING_RULES = 'Writing rule: never use the em dash character "\u2014" in any text you write (deliverables, summaries, findings, comments, documentation). Use a comma, a colon, parentheses or a new sentence instead.';
+
+// Project language (config "language": "en" or "fr"). When it is set, every AI call and agent
+// mission is asked to write in it; the JSON field names and enumerated values stay as specified.
+// Not set: no language rule (the models answer in the language of the request).
+export const LANGUAGES = Object.freeze(['en', 'fr']);
+const LANGUAGE_NAMES = { en: 'English', fr: 'French' };
+/** The project language, or null when not set. A wrong value fails, never ignored. */
+export function languageOf(config) {
+  const l = config?.language;
+  if (l === undefined || l === null) return null;
+  if (!LANGUAGES.includes(l)) throw new KelvyronError('VALIDATION', `language must be one of ${LANGUAGES.join(', ')} (got ${JSON.stringify(l)})`);
+  return l;
+}
+export const languageRule = (language) => (LANGUAGE_NAMES[language]
+  ? `Language rule: write every text you produce (content, summaries, findings, comments, messages) in ${LANGUAGE_NAMES[language]}. Keep JSON field names, identifiers, enumerated values (such as evidence levels), code and file names exactly as specified.`
+  : '');
+/** The writing rules for a language ("en", "fr" or null). */
+export const writingRules = (language) => [WRITING_RULES, languageRule(language)].filter(Boolean).join('\n');

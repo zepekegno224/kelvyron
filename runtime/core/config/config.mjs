@@ -51,6 +51,13 @@ export const DEFAULTS = Object.freeze({
   // auto: existing JSON state keeps file storage; a project without state gets sqlite (pinned at init).
   storage: { backend: 'auto' },
   companyOs: { enabled: false, domains: [] },
+  // Project language ("en" or "fr"): AI calls and agent missions write in it, and deliverable
+  // exports use its labels. null: not set (no language rule; exports in English).
+  language: null,
+  // Publication export of deliverables (company/deliverables/export.mjs, docs/startup-mode.md).
+  // requireApproval: only an APPROVED version is exported, unless --draft (not settable from an
+  // untrusted project file).
+  deliverables: { export: { organization: null, logo: null, accentColor: '#1F3A8A', language: null, evidence: 'annex', requireApproval: true } },
   qualityGates: { requireAcceptanceCriteria: true },
   // Autopilot (docs/autopilot.md): new workflow runs advance by themselves while "kelvyron serve"
   // (or "kelvyron autopilot watch") runs; each run stops at gates, reviews and failures, and is
@@ -157,6 +164,8 @@ const UNTRUSTED_ALLOW = {
   configVersion: true, mode: true,
   storage: { backend: true },
   companyOs: { enabled: true, domains: true },
+  language: true,
+  deliverables: { export: { organization: true, logo: true, accentColor: true, language: true, evidence: true } },
   resources: { maxConcurrency: true, maxAgentSessions: true, taskTimeoutMs: true, maxRetries: true, contextBudgetChars: true },
   security: { protectedBranches: true },
   providers: { agents: { order: true, default: true, assignments: true, fallback: true } },

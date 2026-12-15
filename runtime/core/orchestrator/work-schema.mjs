@@ -24,7 +24,8 @@ export const EVIDENCE_RULES = `Evidence rules (mandatory):
 - Numbers you derive or guess must be labeled ESTIMATE or ASSUMPTION and explain their basis in limitations.
 - If information is missing, say UNKNOWN and add a research step to researchPlan.
 - For each acceptance criterion, report met=true only if your output actually satisfies it, with concrete evidence (which section shows it).
-- Put findings, assumptions, recommendations, open questions and the research plan only in their own fields: KELVYRON adds them to the document, so do not repeat them as sections of content.`;
+- Put findings, assumptions, recommendations, open questions and the research plan only in their own fields: KELVYRON adds them to the document, so do not repeat them as sections of content.
+- Write content and summary for the readers of the deliverable: do not describe how it was produced (no mention of agents, tasks, runs, missions, prompts or yourself). A missing source is stated as a limit of the evidence.`;
 
 // Task breakdown (objective-delivery workflow): a "breakdown" task turns the plan into the
 // tasks that do the work. The proposal travels in the usual work output (field "tasks"), is shown

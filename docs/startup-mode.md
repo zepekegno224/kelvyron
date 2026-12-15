@@ -17,6 +17,55 @@ Idea assessment, problem, decision gate (business idea validation), customer dis
 
 Each step writes a versioned deliverable in `.kelvyron/deliverables/<name>/v<N>.json` and `.md`, linked to its task, workflow run, producing agent and model, context package and cited sources. `kelvyron deliverable list` and `kelvyron report startup` summarize them with evidence-level counts.
 
+## Language
+
+`"language": "fr"` (or `"en"`) in the project or global config asks every AI call and every agent mission to write in that language; JSON field names, evidence levels, identifiers, code and file names stay as specified. Not set: no language rule, the models answer in the language of the request. A value other than `en` or `fr` fails the call or the mission before it runs.
+
+## Exporting a deliverable
+
+A deliverable's Markdown copy is a working record: it names the task, the run and the agent that produced it, and says the text is generated. To publish one, approve the version, then export it:
+
+```bash
+kelvyron deliverable list                         # SLUG, version and status (DRAFT or APPROVED)
+kelvyron deliverable approve marketing-plan       # you, in your own terminal (approver passphrase)
+kelvyron deliverable export marketing-plan        # .kelvyron/exports/marketing-plan-v1.pdf
+kelvyron deliverable export marketing-plan --format html
+kelvyron deliverable export marketing-plan --draft  # before approval: marked as a working draft
+```
+
+- `deliverable approve SLUG [--version N] [--note "..."]` approves the latest version, or version N. Only a person can (interactive terminal, approver passphrase, never from inside an agent session). The content is first checked against the hash recorded when it was saved: a workspace copy changed since then is refused. A new version of the deliverable starts as DRAFT again.
+- `deliverable export SLUG [--version N] [--format pdf|html] [--draft]` writes `.kelvyron/exports/SLUG-vN.pdf` (or `.html`; `-draft` is added to the name of a working copy). The document has a title page (organization, logo, title, version, date) and the content in the export language; it has no task, run or mission id, no agent or provider name, no status line and no generated-content note. The content must still match its recorded hash.
+- Evidence levels: in an annex by default (findings with level, confidence and limitations, then assumptions, open questions and research still to do), and the labels written inside the text are taken out (`**RECOMMENDATION: Goal:**` keeps `**Goal:**`, a bare `**UNKNOWN**` becomes the word "unknown" or "inconnu"). `inline` keeps the labels in the text without an annex; `none` leaves both out.
+- The PDF is printed by Chrome or Chromium in headless mode, with a temporary profile and HOME (never your own profile): `KELVYRON_CHROME` (an absolute path), else `google-chrome`, `google-chrome-stable`, `chromium`, `chromium-browser` or `chrome` on PATH. Without one, the HTML is written instead and the command says so; it prints to PDF from any browser. The page loads nothing (its Content Security Policy allows only inline styles and the embedded logo).
+- Em dashes in the text are written as commas in the export.
+
+Settings, in the project config `.kelvyron/config.json` or the global one:
+
+```json
+{
+  "language": "fr",
+  "deliverables": { "export": {
+    "organization": "Acme",
+    "logo": "assets/logo.png",
+    "accentColor": "#1F3A8A",
+    "language": null,
+    "evidence": "annex",
+    "requireApproval": true
+  } }
+}
+```
+
+| Key | Default | Meaning |
+|---|---|---|
+| `organization` | none | Name on the title page (at most 120 characters). |
+| `logo` | none | PNG or JPEG file inside the project, at most 2 MiB, not reached through a symbolic link; embedded in the document. |
+| `accentColor` | `#1F3A8A` | Color of titles, table headers and the title page rule (`#RRGGBB`). |
+| `language` | the project `language`, else `en` | Labels of the document (`en` or `fr`). The content is in the language it was written in. |
+| `evidence` | `annex` | `annex`, `inline` or `none`. |
+| `requireApproval` | `true` | Only an APPROVED version is exported without `--draft`. Taken only from the global config or a project file you trusted, never from an untrusted project file. |
+
+A wrong value fails the export and names the key.
+
 ## Evidence rules
 
 Every finding carries one level: VERIFIED_FACT, SOURCE_SUPPORTED_FINDING, ESTIMATE, ASSUMPTION, HYPOTHESIS, RECOMMENDATION, UNKNOWN.
