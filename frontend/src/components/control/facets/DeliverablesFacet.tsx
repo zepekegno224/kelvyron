@@ -136,7 +136,7 @@ function Index({ index, gap, trace, onPick }: { index: ReturnType<typeof usePage
           {rows.map((d) => (
             <li key={d.id}>
               <button type="button" aria-pressed={trace.deliverable === d.id} onClick={() => onPick(d)}
-                className={`flex w-full items-start gap-2.5 rounded-md px-2.5 py-2 text-left transition-colors ${trace.deliverable === d.id ? 'bg-[var(--cr-accent)]/15' : 'hover:bg-white/5'}`}>
+                className={`flex w-full items-start gap-2.5 rounded-md px-2.5 py-2 text-left transition-colors ${trace.deliverable === d.id ? 'bg-[var(--cr-accent)]/15' : 'hover:bg-[var(--cr-ink)]/5'}`}>
                 <FileText aria-hidden className="mt-0.5 size-4 shrink-0 text-[var(--cr-faint)]" />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[13px]">{d.name}</span>
@@ -213,7 +213,7 @@ function DetailBody({ d }: { d: DeliverableRecord }) {
           {d.versions.map((x) => (
             <li key={x.version}>
               <button type="button" aria-pressed={x.version === v} onClick={() => setVersion(x.version)}
-                className={`w-full rounded-md px-2.5 py-2 text-left transition-colors ${x.version === v ? 'bg-primary/15' : 'hover:bg-white/5'}`}>
+                className={`w-full rounded-md px-2.5 py-2 text-left transition-colors ${x.version === v ? 'bg-primary/15' : 'hover:bg-[var(--cr-ink)]/5'}`}>
                 <span className="block text-[13px] font-medium">{tr('Version {n}, {status}', { n: x.version, status: x.status.toLowerCase() })}</span>
                 <span className="block text-[11.5px] text-faint">{dateTime(x.createdAt)}{x.producedBy ? `, ${x.producedBy}` : ''}</span>
                 {x.summary && <span className="block text-xs text-muted">{x.summary}</span>}

@@ -47,7 +47,7 @@ export function LatestEvents({ trace }: { trace: Trace }) {
   return (
     <div ref={box} className="cr-hud pointer-events-auto relative flex h-10 min-w-0 max-w-full items-center gap-2 pl-1 pr-3" data-testid="event-ticker">
       <button type="button" aria-expanded={open} aria-controls="cc-events" onClick={() => setOpen((o) => !o)}
-        className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md px-2 text-[12.5px] text-[var(--cr-muted)] hover:bg-white/5 hover:text-[var(--cr-text)]">
+        className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md px-2 text-[12.5px] text-[var(--cr-muted)] hover:bg-[var(--cr-ink)]/5 hover:text-[var(--cr-text)]">
         <History aria-hidden className="size-4" />{tr('Latest events')}
       </button>
       <p className="min-w-0 truncate text-[12.5px] text-[var(--cr-text)]" data-testid="ticker-line">

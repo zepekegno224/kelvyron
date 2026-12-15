@@ -25,7 +25,7 @@ const BODY: Record<FacetKey, () => React.JSX.Element> = {
 };
 /** Name of the lists sheet of each facet (left slide-over). */
 const LISTS: Record<FacetKey, string> = { process: N_('Run details'), dependencies: N_('Waves and blockers'), execution: N_('Execution queue'), deliverables: N_('Deliverables index') };
-const HUD_BTN = 'inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2 text-[12.5px] text-[var(--cr-muted)] hover:bg-white/5 hover:text-[var(--cr-text)] aria-pressed:bg-[var(--cr-accent)]/15 aria-pressed:text-[var(--cr-text)] aria-expanded:bg-[var(--cr-accent)]/15 aria-expanded:text-[var(--cr-text)]';
+const HUD_BTN = 'inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2 text-[12.5px] text-[var(--cr-muted)] hover:bg-[var(--cr-ink)]/5 hover:text-[var(--cr-text)] aria-pressed:bg-[var(--cr-accent)]/15 aria-pressed:text-[var(--cr-text)] aria-expanded:bg-[var(--cr-accent)]/15 aria-expanded:text-[var(--cr-text)]';
 
 /** True when a key press belongs to a field or a widget that handles its own keys. */
 function typingIn(t: EventTarget | null): boolean {
@@ -79,7 +79,7 @@ const SHEET_W = 440; const LISTS_W = 400; const EDGE = 12;
  * second. Legend and event ticker run along the bottom, zoom and minimap bottom right. Details
  * slide over from the right (inspector) and lists from the left; both are closed by default, the
  * inspector opens on a new selection, Esc closes. The camera fits into the area the overlays leave
- * free and moves to the selection. Always dark. Read only.
+ * free and moves to the selection. Follows the app theme (light or dark). Read only.
  */
 export function ControlCenterPage() {
   const [trace, update] = useTrace();

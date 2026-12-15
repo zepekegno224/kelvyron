@@ -18,7 +18,7 @@ export type GraphMode = 'dependencies' | 'execution' | 'deliverables';
 const ACTIVE = new Set(['RUNNING', 'REVIEW', 'BLOCKED', 'FAILED']);
 
 export function graphMini(g: Pick<TaskGraph, 'nodes'>, layout: GraphLayout): MiniItem[] {
-  const items: MiniItem[] = layout.groups.filter((x) => x.framed).map((x) => ({ x: x.x, y: x.y, w: x.w, h: x.h, tone: 'rgb(140 168 214 / 0.12)' }));
+  const items: MiniItem[] = layout.groups.filter((x) => x.framed).map((x) => ({ x: x.x, y: x.y, w: x.w, h: x.h, tone: 'var(--cr-line)' }));
   for (const n of g.nodes) { const p = layout.pos.get(n.id); if (p) items.push({ x: p.x, y: p.y, w: NODE_W, h: NODE_H, tone: TONE_COLOR[TASK_TONE[n.status]] }); }
   for (const x of layout.groups) if (x.cluster) items.push({ x: x.cluster.x, y: x.cluster.y, w: CLUSTER_W, h: CLUSTER_H, tone: 'var(--cr-idle)' });
   return items;
@@ -142,7 +142,7 @@ export const GraphScene = memo(function GraphScene({ graph, layout, mode, select
       })}
       {activeNode && activePos && activeNode.title.length > 27 && (
         <g aria-hidden pointerEvents="none" transform={`translate(${activePos.x},${activePos.y - 34})`} className="cr-detail">
-          <rect width={Math.min(560, activeNode.title.length * 7 + 20)} height={26} rx={6} fill="#1a2740" stroke="var(--cr-line)" />
+          <rect width={Math.min(560, activeNode.title.length * 7 + 20)} height={26} rx={6} fill="var(--cr-node-hi)" stroke="var(--cr-line)" />
           <text x={10} y={17} fontSize={12.5} fill="var(--cr-text)">{activeNode.title}</text>
         </g>
       )}
@@ -173,7 +173,7 @@ const GraphNode = memo(function GraphNode({ n, x, y, mode, tab, selected, dim, l
         <g className="cr-detail">
           <rect className="cr-card" width={NODE_W} height={NODE_H} rx={10} fill={blocker ? 'url(#cr-hatch)' : 'var(--cr-node)'} />
           {blocker && <rect width={NODE_W} height={NODE_H} rx={10} fill="var(--cr-node)" fillOpacity={0.6} />}
-          <rect width={NODE_W} height={NODE_H} rx={10} fill={selected ? 'rgb(106 168 255 / 0.12)' : 'none'}
+          <rect width={NODE_W} height={NODE_H} rx={10} fill={selected ? 'var(--cr-select)' : 'none'}
             stroke={selected ? 'var(--cr-accent)' : lit ? 'var(--cr-hold)' : blocker || ACTIVE.has(n.status) ? tone : 'var(--cr-line-strong)'}
             strokeWidth={selected || lit ? 2 : blocker ? 1.75 : 1} strokeDasharray={cycle ? '5 3' : dashedTask(n.status) ? '4 3' : undefined} />
           <rect x={0} y={10} width={3} height={NODE_H - 20} rx={1.5} fill={tone} />
@@ -190,7 +190,7 @@ const GraphNode = memo(function GraphNode({ n, x, y, mode, tab, selected, dim, l
           {tag && (
             <g aria-hidden transform={`translate(${NODE_W - tagW - 8},-10)`}>
               <rect width={tagW} height={20} rx={10} fill={blocker ? 'var(--cr-block)' : wave === 0 ? 'var(--cr-done)' : 'var(--cr-node-hi)'} stroke={blocker || wave === 0 ? 'none' : 'var(--cr-line-strong)'} />
-              <text x={tagW / 2} y={14} fontSize={11} fontWeight={600} textAnchor="middle" fill={blocker || wave === 0 ? '#08101c' : 'var(--cr-muted)'}>{tag}</text>
+              <text x={tagW / 2} y={14} fontSize={11} fontWeight={600} textAnchor="middle" fill={blocker || wave === 0 ? 'var(--cr-on-tone)' : 'var(--cr-muted)'}>{tag}</text>
             </g>
           )}
         </g>
@@ -200,7 +200,7 @@ const GraphNode = memo(function GraphNode({ n, x, y, mode, tab, selected, dim, l
         <g className="cr-node cr-detail" role="button" tabIndex={0} data-deliverable-mark={n.id} transform={`translate(${NODE_W - 46},${NODE_H - 14})`}
           aria-pressed={dlv.some((d) => d.id === selectedDeliverable)} aria-label={trn(dlv.length, '{n} deliverable from {title}: {names}', '{n} deliverables from {title}: {names}', { title: n.title, names: dlv.map((d) => d.name).join(', ') })}
           onClick={() => onSelectDeliverable?.(n.id, dlv[0].id)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelectDeliverable?.(n.id, dlv[0].id); } }}>
-          <rect width={40} height={24} rx={12} fill={dlv.some((d) => d.id === selectedDeliverable) ? '#1d3558' : 'var(--cr-node-hi)'} stroke="var(--cr-accent)" strokeOpacity={0.7} />
+          <rect width={40} height={24} rx={12} fill={dlv.some((d) => d.id === selectedDeliverable) ? 'var(--cr-select)' : 'var(--cr-node-hi)'} stroke="var(--cr-accent)" strokeOpacity={0.7} />
           <rect className="cr-focus" x={-2} y={-2} width={44} height={28} rx={14} />
           <FileText aria-hidden x={7} y={5.5} width={13} height={13} color="var(--cr-accent)" />
           <text aria-hidden x={24} y={16.5} fontSize={11} fontWeight={600} fill="var(--cr-text)">{dlv.length}</text>

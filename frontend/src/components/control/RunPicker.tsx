@@ -4,7 +4,7 @@ import { pagedSelectors, usePaged } from '../../hooks/usePaged';
 import type { FacetKey, Trace, TraceKey } from './trace';
 import { tr } from '../../i18n';
 
-const SELECT = 'h-8 w-[150px] xl:w-[220px] truncate rounded-md border-0 bg-transparent pl-1 pr-7 text-[13px] text-[var(--cr-text)] hover:bg-white/5 [&>option]:bg-[#0c1322]';
+const SELECT = 'h-8 w-[150px] xl:w-[220px] truncate rounded-md border-0 bg-transparent pl-1 pr-7 text-[13px] text-[var(--cr-text)] hover:bg-[var(--cr-ink)]/5 [&>option]:bg-[var(--surface)]';
 
 /**
  * The run scope as one compact selector: "All work" or one workflow run (the 25 most recent; the

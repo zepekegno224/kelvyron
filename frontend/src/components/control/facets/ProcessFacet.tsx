@@ -119,7 +119,7 @@ function RunCard({ run }: { run: WorkflowRun }) {
         {tr('{where}, {pct}% done, {n} stages. Project', { where: stage ? tr('At {stage}', { stage: stage.title }) : tr('No current stage'), pct: pct(run.progress), n: run.stages.length })}{' '}
         <ProjectRef id={run.projectId} className="text-[var(--cr-accent)] underline-offset-2 hover:underline" />{tr(', started')} <span title={dateTime(run.startedAt)}>{relativeTime(run.startedAt)}</span>.
       </p>
-      <div aria-hidden className="mt-2 h-1 overflow-hidden rounded-full bg-white/10"><div className="h-full rounded-full bg-[var(--cr-accent)]" style={{ width: `${pct(run.progress)}%` }} /></div>
+      <div aria-hidden className="mt-2 h-1 overflow-hidden rounded-full bg-[var(--cr-ink)]/10"><div className="h-full rounded-full bg-[var(--cr-accent)]" style={{ width: `${pct(run.progress)}%` }} /></div>
       {run.blockers.length > 0 && (
         <ul aria-label={tr('Run blockers')} className="mt-2 space-y-0.5">
           {run.blockers.map((b) => <li key={b} className="flex gap-1.5 text-[12.5px] text-[var(--cr-hold)]"><AlertTriangle aria-hidden className="mt-0.5 size-3.5 shrink-0" />{runtimeText(b)}</li>)}
@@ -179,7 +179,7 @@ function RunChooser({ all = false }: { all?: boolean }) {
               {shown.map((r) => (
                 <li key={r.id}>
                   <button type="button" onClick={() => go({ run: r.id, task: null, mission: null, deliverable: null, agent: null }, 'process')}
-                    className="flex w-full items-baseline justify-between gap-4 rounded-md px-2.5 py-2 text-left hover:bg-white/5">
+                    className="flex w-full items-baseline justify-between gap-4 rounded-md px-2.5 py-2 text-left hover:bg-[var(--cr-ink)]/5">
                     <span className="text-[13.5px]">{r.name}</span>
                     <span className="shrink-0 text-xs text-[var(--cr-muted)]">{tr('{pct}% done, {status}', { pct: pct(r.progress), status: r.status.toLowerCase() })}</span>
                   </button>

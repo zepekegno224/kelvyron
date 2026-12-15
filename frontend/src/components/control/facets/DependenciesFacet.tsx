@@ -177,7 +177,7 @@ export function DependenciesFacet() {
 function NodeButton({ n, selected, onSelect, note }: { n: TaskGraphNode; selected: boolean; onSelect: (id: string) => void; note?: string }) {
   return (
     <button type="button" onClick={() => onSelect(n.id)} aria-pressed={selected}
-      className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12.5px] transition-colors ${selected ? 'bg-[var(--cr-accent)]/15 ring-1 ring-[var(--cr-accent)]/60' : 'hover:bg-white/5'}`}>
+      className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12.5px] transition-colors ${selected ? 'bg-[var(--cr-accent)]/15 ring-1 ring-[var(--cr-accent)]/60' : 'hover:bg-[var(--cr-ink)]/5'}`}>
       <StatusIcon status={n.status} className="size-3.5 shrink-0" />
       <span className="min-w-0 flex-1 truncate">{n.title}<span className="sr-only">, {tr(STATUS_META[n.status].label)}</span></span>
       {note && <span className="shrink-0 text-[11px] text-[var(--cr-muted)]">{note}</span>}

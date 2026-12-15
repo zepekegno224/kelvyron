@@ -20,7 +20,7 @@ export function Legend() {
   return (
     <section aria-label={tr('Legend')} className="pointer-events-auto relative hidden md:block">
       <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="cr-hud flex h-10 items-center gap-2 px-3 text-[12.5px] text-[var(--cr-muted)] transition-colors hover:text-[var(--cr-text)]">
-        <span className="flex -space-x-1" aria-hidden>{STATES.slice(0, 4).map((s) => <span key={s.tone} className="size-2.5 rounded-full ring-2 ring-[#0c1424]" style={{ background: TONE_COLOR[s.tone] }} />)}</span>
+        <span className="flex -space-x-1" aria-hidden>{STATES.slice(0, 4).map((s) => <span key={s.tone} className="size-2.5 rounded-full ring-2 ring-[var(--surface)]" style={{ background: TONE_COLOR[s.tone] }} />)}</span>
         {tr('Legend')}<ChevronDown aria-hidden className={`size-3.5 transition-transform ${open ? 'rotate-180' : ''}`} />
       </button>
       {open && (

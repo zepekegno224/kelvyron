@@ -112,7 +112,7 @@ function Queue({ queue, selected, agent, onAgent, onPick }: { queue: ReturnType<
             {ordered.map((t) => (
               <li key={t.id}>
                 <button type="button" onClick={() => onPick(t)} aria-pressed={selected === t.id}
-                  className={`flex w-full items-start gap-2.5 rounded-md px-2.5 py-2 text-left transition-colors ${selected === t.id ? 'bg-[var(--cr-accent)]/15' : 'hover:bg-white/5'}`}>
+                  className={`flex w-full items-start gap-2.5 rounded-md px-2.5 py-2 text-left transition-colors ${selected === t.id ? 'bg-[var(--cr-accent)]/15' : 'hover:bg-[var(--cr-ink)]/5'}`}>
                   <StatusIcon status={t.status} className="mt-0.5 size-3.5 shrink-0" />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[13px]">{t.title}</span>
@@ -199,7 +199,7 @@ export function ExecutionDetail({ taskId, missionId, onMission, onSelectTask }: 
                   {d.missions.map((m) => (
                     <li key={m.id}>
                       <button type="button" aria-pressed={mission?.id === m.id} onClick={() => onMission(m.id)}
-                        className={`grid w-full grid-cols-[1fr_auto] gap-x-3 rounded-md px-2.5 py-2 text-left transition-colors ${mission?.id === m.id ? 'bg-primary/15' : 'hover:bg-white/5'}`}>
+                        className={`grid w-full grid-cols-[1fr_auto] gap-x-3 rounded-md px-2.5 py-2 text-left transition-colors ${mission?.id === m.id ? 'bg-primary/15' : 'hover:bg-[var(--cr-ink)]/5'}`}>
                         <span className="min-w-0"><span className="block truncate text-[13px]">{tr('{kind} with {provider}', { kind: m.kind ?? tr('mission'), provider: m.provider ?? tr('unknown provider') })}</span>
                           <span className="block font-mono text-[11px] text-faint">{m.id}</span>
                           {m.reason && <span className="block text-xs text-danger">{m.reason}</span>}</span>
@@ -247,7 +247,7 @@ function MissionLog({ missionId }: { missionId: string }) {
   return (
     <section aria-labelledby="cr-log-h">
       <h3 id="cr-log-h" className="mb-1.5 text-[13px] font-semibold">{tr('Mission log')} <span className="font-mono text-[11px] font-normal text-muted">{missionId}</span></h3>
-      <div className={log.status === 'error' ? '' : 'rounded-md border border-border bg-[#050810]'}>
+      <div className={log.status === 'error' ? '' : 'rounded-md border border-border bg-[var(--cr-log)]'}>
         <QueryView q={log} label={tr('Loading the mission log')} gap={<>{tr('Mission status, provider and failure reason above come from the runtime and stay accurate.')}</>}>
           {(l) => <LogView log={l} />}
         </QueryView>
@@ -265,7 +265,7 @@ function Results({ d }: { d: TaskDetail }) {
         <ul aria-label={tr('Deliverables of this task')} className="space-y-1">
           {d.deliverables.map((x) => (
             <li key={x.id}>
-              <Link to={traceHref('deliverables', { ...trace, deliverable: x.id })} className="flex items-center gap-2 rounded-md px-2 py-1.5 transition-colors hover:bg-white/5">
+              <Link to={traceHref('deliverables', { ...trace, deliverable: x.id })} className="flex items-center gap-2 rounded-md px-2 py-1.5 transition-colors hover:bg-[var(--cr-ink)]/5">
                 <FileText aria-hidden className="size-4 shrink-0 text-faint" />
                 <span className="min-w-0 flex-1"><span className="block truncate">{x.name}</span><span className="block text-[11px] text-faint">v{x.version ?? '?'}, {x.producedBy ?? tr('unknown agent')}</span></span>
                 <StatusBadge status={x.status} />

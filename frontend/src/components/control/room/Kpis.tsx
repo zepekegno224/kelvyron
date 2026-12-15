@@ -41,11 +41,11 @@ export function KpiChips({ trace }: { trace: Trace }) {
             <span className="sr-only text-[12px] text-[var(--cr-muted)] 2xl:not-sr-only">{k.label}</span>
           </>
         );
-        const cls = `flex h-8 items-center gap-1.5 rounded-lg border border-transparent px-2 ${k.value ? 'bg-white/[0.03]' : 'opacity-75'}`;
+        const cls = `flex h-8 items-center gap-1.5 rounded-lg border border-transparent px-2 ${k.value ? 'bg-[var(--cr-ink)]/[0.03]' : 'opacity-75'}`;
         const style = k.value ? { borderColor: `color-mix(in srgb, ${TONE_COLOR[k.tone]} 50%, transparent)` } : undefined;
         return (
           <li key={k.key} data-kpi={k.key}>
-            {k.to ? <Link to={k.to} style={style} className={`${cls} transition-colors hover:bg-white/[0.07]`} title={tr('{n} awaiting approval: decide on the Approvals page', { n: k.value ?? '' })}>{body}</Link> : <span style={style} className={cls} title={`${k.value ?? ''} ${k.label}`}>{body}</span>}
+            {k.to ? <Link to={k.to} style={style} className={`${cls} transition-colors hover:bg-[var(--cr-ink)]/[0.07]`} title={tr('{n} awaiting approval: decide on the Approvals page', { n: k.value ?? '' })}>{body}</Link> : <span style={style} className={cls} title={`${k.value ?? ''} ${k.label}`}>{body}</span>}
           </li>
         );
       })}
