@@ -596,10 +596,11 @@ List company knowledge entries with status and provenance
 
 ### kelvyron knowledge add
 
-Add a knowledge entry stated by you (human provenance)
+Add a knowledge entry, UNVERIFIED until "kelvyron knowledge verify"
 
 - Usage: `kelvyron knowledge add KIND "statement"`
 - Security class: LOCAL_WRITE
+- The entry is UNVERIFIED whoever adds it: nothing here proves a person typed it. A person makes it VERIFIED with "kelvyron knowledge verify ID" (interactive terminal, approver passphrase). The source recorded ("human", or "ai" inside an agent session) is a label from environment markers, not a proof.
 
 ### kelvyron knowledge verify
 

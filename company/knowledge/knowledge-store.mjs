@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Company memory and knowledge: versioned entries with ownership, provenance, access scope and
-// status. AI-generated statements enter as UNVERIFIED and only a human on a trusted channel can
-// mark them VERIFIED.
+// status. An entry is VERIFIED only by a person: a decision taken through a used approval (a gate),
+// or "kelvyron knowledge verify" on a trusted channel (approver passphrase). Every other entry,
+// whoever states it, enters as UNVERIFIED, and any change of its text makes it UNVERIFIED again.
 import { newId, now } from '../../runtime/core/util/ids.mjs';
 import { KelvyronError } from '../../runtime/core/util/errors.mjs';
 import { redact } from '../../runtime/security/secret-redaction.mjs';
@@ -15,7 +16,7 @@ export class KnowledgeStore {
     if (!KNOWLEDGE_KINDS.includes(kind)) throw new KelvyronError('VALIDATION', `Unknown knowledge kind ${kind}`);
     if (!statement) throw new KelvyronError('VALIDATION', 'statement is required');
     if (!provenance?.source) throw new KelvyronError('VALIDATION', 'provenance.source is required (human, ai, research)');
-    const e = { id: newId('kn'), kind, statement: redact(statement), status: provenance.source === 'human' ? 'VERIFIED' : 'UNVERIFIED', provenance, owner, access, references,
+    const e = { id: newId('kn'), kind, statement: redact(statement), status: provenance.source === 'human' && provenance.approvalId ? 'VERIFIED' : 'UNVERIFIED', provenance, owner, access, references,
       version: 1, createdAt: now(), updatedAt: now(), history: [{ at: now(), version: 1, event: 'CREATED', by: provenance.by ?? provenance.source }] };
     this.state.put('knowledge', e);
     this.audit?.record('knowledge.added', { id: e.id, kind, status: e.status }, provenance.by ?? provenance.source);
@@ -26,7 +27,7 @@ export class KnowledgeStore {
       if (e.status === 'DEPRECATED') throw new KelvyronError('CONFLICT', `${id} is deprecated`);
       e.history.push({ at: now(), version: e.version + 1, event: 'UPDATED', by, previous: e.statement });
       e.statement = redact(statement); e.version += 1; e.updatedAt = now();
-      if (!String(by).startsWith('human:')) e.status = 'UNVERIFIED';
+      e.status = 'UNVERIFIED';
       return e;
     });
   }

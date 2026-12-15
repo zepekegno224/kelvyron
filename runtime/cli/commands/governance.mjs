@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { runtime, requireArg, intFlag, table, humanApprover } from './util.mjs';
+import { runtime, requireArg, intFlag, table, humanApprover, agentContext } from './util.mjs';
 import { isApproverConfigured, verifyApproverPassphrase, setApproverPassphrase, readSecretFromTty, MIN_LENGTH } from '../../security/approver-secret.mjs';
 import { grantRefusal } from '../../security/decision-policy.mjs';
 import { resealWebStore } from '../../security/web-credentials.mjs';
@@ -199,8 +199,13 @@ export const governanceCommands = {
     async run(ctx) { const l = runtime(ctx).knowledge.list({ status: ctx.flags.status }); return { data: l, text: table(l.map((k) => ({ ...k, src: k.provenance.source })), [['id', 'ID'], ['kind', 'KIND'], ['status', 'STATUS'], ['src', 'SOURCE'], ['statement', 'STATEMENT']]) }; },
   },
   'knowledge add': {
-    group: 'Company', class: 'LOCAL_WRITE', summary: 'Add a knowledge entry stated by you (human provenance)', usage: 'kelvyron knowledge add KIND "statement"',
-    async run(ctx) { const k = runtime(ctx).knowledge.add({ kind: requireArg(ctx.args[0], 'KIND', this.usage), statement: requireArg(ctx.args.slice(1).join(' '), 'statement', this.usage), provenance: { source: ctx.env.CLAUDECODE ? 'ai' : 'human', by: 'cli' } }); return { data: k, text: `${k.id} ${k.status}` }; },
+    group: 'Company', class: 'LOCAL_WRITE', summary: 'Add a knowledge entry, UNVERIFIED until "kelvyron knowledge verify"', usage: 'kelvyron knowledge add KIND "statement"',
+    details: 'The entry is UNVERIFIED whoever adds it: nothing here proves a person typed it. A person makes it VERIFIED with "kelvyron knowledge verify ID" (interactive terminal, approver passphrase). The source recorded ("human", or "ai" inside an agent session) is a label from environment markers, not a proof.',
+    async run(ctx) {
+      const agent = agentContext(ctx.env);
+      const k = runtime(ctx).knowledge.add({ kind: requireArg(ctx.args[0], 'KIND', this.usage), statement: requireArg(ctx.args.slice(1).join(' '), 'statement', this.usage), provenance: { source: agent ? 'ai' : 'human', by: agent ? 'agent-session' : 'cli' } });
+      return { data: k, text: `${k.id} ${k.status}${k.status === 'UNVERIFIED' ? ` (to verify it: kelvyron knowledge verify ${k.id})` : ''}` };
+    },
   },
   'knowledge verify': {
     group: 'Company', class: 'SENSITIVE', summary: 'Mark a knowledge entry VERIFIED (human, interactive terminal only)', usage: 'kelvyron knowledge verify ID',

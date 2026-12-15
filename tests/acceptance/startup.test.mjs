@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { tempDir, scriptedEnv, makeRuntime, grantAll, WORK_OK } from '../helpers.mjs';
+import { tempDir, scriptedEnv, bareEnv, makeRuntime, grantAll, cli, WORK_OK } from '../helpers.mjs';
 import { buildReport } from '../../runtime/core/reporting/reports.mjs';
 
 test('STARTUP_MODE without a repository: full startup workflow with gates and traceable deliverables', async () => {
@@ -94,5 +94,40 @@ test('knowledge: AI statements are unverified until a human verifies them', asyn
     assert.equal(rt.knowledge.facts().length, 1);
     const u = rt.knowledge.update(k.id, { statement: 'Farmers pay yearly', by: 'ai:growth-manager' });
     assert.equal(u.status, 'UNVERIFIED'); assert.equal(u.version, 2);
+  } finally { t.cleanup(); }
+});
+
+test('knowledge: an entry is VERIFIED only through an approval or knowledge verify, whoever adds it', async () => {
+  const t = tempDir();
+  try {
+    const rt = makeRuntime(t.dir, scriptedEnv(t.dir, []));
+    // A "human" source alone proves nothing: unverified until verified.
+    const said = rt.knowledge.add({ kind: 'business-assumption', statement: 'Farmers pay monthly', provenance: { source: 'human', by: 'cli' } });
+    assert.equal(said.status, 'UNVERIFIED');
+    rt.knowledge.verify(said.id, { name: 'owner', channel: 'cli-tty', kind: 'human' });
+    // A verified entry whose text changes is unverified again, whoever changes it.
+    assert.equal(rt.knowledge.update(said.id, { statement: 'Farmers pay yearly', by: 'human:owner' }).status, 'UNVERIFIED');
+    // A person's decision through a used approval (a gate) is verified.
+    assert.equal(rt.knowledge.add({ kind: 'strategic-decision', statement: 'Gate: approved', provenance: { source: 'human', by: 'owner', approvalId: 'apr-x' } }).status, 'VERIFIED');
+  } finally { t.cleanup(); }
+});
+
+test('knowledge add (CLI): unverified outside and inside agent sessions; the source is only a label', async () => {
+  const t = tempDir();
+  try {
+    const env = bareEnv(t.dir);
+    assert.equal(cli(['init', '--mode', 'startup'], { cwd: t.dir, env }).code, 0);
+    const add = (extra) => {
+      const r = cli(['knowledge', 'add', 'business-assumption', 'Farmers prefer SMS alerts', '--json'], { cwd: t.dir, env: { ...env, ...extra } });
+      assert.equal(r.code, 0, r.err);
+      const o = JSON.parse(r.out); return o.data ?? o;
+    };
+    const person = add({});
+    assert.equal(person.status, 'UNVERIFIED'); assert.equal(person.provenance.source, 'human');
+    // A Codex session (no CLAUDECODE) is recognized as an agent session.
+    const codex = add({ CODEX_THREAD_ID: 'thread-test' });
+    assert.equal(codex.status, 'UNVERIFIED'); assert.equal(codex.provenance.source, 'ai');
+    const text = cli(['knowledge', 'add', 'business-assumption', 'Co-ops buy in bulk'], { cwd: t.dir, env });
+    assert.match(text.out, /UNVERIFIED \(to verify it: kelvyron knowledge verify kn-/);
   } finally { t.cleanup(); }
 });
