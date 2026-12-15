@@ -31,14 +31,14 @@ export function FacetTrack({ facet, onFacet, trace }: { facet: FacetKey; onFacet
   };
 
   return (
-    <div role="tablist" aria-label={tr('Control center facets')} className="flex min-w-0 items-center gap-0.5 overflow-x-auto rounded-lg bg-white/[0.03] p-0.5">
+    <div role="tablist" aria-label={tr('Control center facets')} className="flex min-w-0 items-center gap-0.5 overflow-x-auto rounded-lg bg-[var(--cr-ink)]/[0.03] p-0.5">
       {FACETS.map((f, i) => {
         const on = f.key === facet;
         return (
           <button key={f.key} ref={(el) => { refs.current[f.key] = el; }} type="button" role="tab" id={facetTabId(f.key)}
             aria-selected={on} aria-controls={FACET_PANEL_ID} tabIndex={on ? 0 : -1} onClick={() => onFacet(f.key)} onKeyDown={(e) => onKey(e, i)}
             aria-keyshortcuts={String(i + 1)} title={tr('{step}: {question} (key {n})', { step: tr(f.step), question: tr(f.question), n: i + 1 })}
-            className={`relative inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md px-3 transition-colors duration-150 text-[13px] transition-colors ${on ? 'cr-tab-on font-semibold' : 'text-[var(--cr-muted)] hover:bg-white/5 hover:text-[var(--cr-text)]'}`}>
+            className={`relative inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md px-3 transition-colors duration-150 text-[13px] transition-colors ${on ? 'cr-tab-on font-semibold' : 'text-[var(--cr-muted)] hover:bg-[var(--cr-ink)]/5 hover:text-[var(--cr-text)]'}`}>
             {tr(f.label)}
             {f.key === 'execution' && running ? <span className="rounded-full bg-[var(--cr-run)]/20 px-1.5 text-[11px] font-semibold tabular-nums text-[var(--cr-text)]">{running}<span className="sr-only"> {tr('running')}</span></span> : null}
           </button>

@@ -44,7 +44,7 @@ export function SlideOver({ side, label, title, onClose, children, closeLabel, t
       <header className="flex shrink-0 items-center justify-between gap-2 px-5 pb-2 pt-4">
         <h2 className="text-[12.5px] font-medium text-[var(--cr-muted)]">{title}</h2>
         <button type="button" onClick={onClose} aria-label={closeLabel} title={`${closeLabel} (Esc)`} aria-keyshortcuts="Escape"
-          className="grid size-8 place-items-center rounded-md text-[var(--cr-muted)] hover:bg-white/5 hover:text-[var(--cr-text)]"><X aria-hidden className="size-4" /></button>
+          className="grid size-8 place-items-center rounded-md text-[var(--cr-muted)] hover:bg-[var(--cr-ink)]/5 hover:text-[var(--cr-text)]"><X aria-hidden className="size-4" /></button>
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-8">{children}</div>
     </aside>
@@ -65,7 +65,7 @@ export function Hud({ children, className = '', label }: { children: ReactNode; 
   return <section aria-label={label} className={`cr-hud pointer-events-auto ${className}`}>{children}</section>;
 }
 
-const ROW = 'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] hover:bg-white/5';
+const ROW = 'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] hover:bg-[var(--cr-ink)]/5';
 
 /** Text view of a process map: stages in order, each with its tasks as buttons. */
 export function ProcessText({ run, tasks, selected, onSelect, deliverables }: { run: WorkflowRun; tasks: Task[]; selected: string | null; onSelect: (id: string) => void; deliverables?: Map<string, DeliverableMark[]> }) {
@@ -83,7 +83,7 @@ export function ProcessText({ run, tasks, selected, onSelect, deliverables }: { 
               const t = byId.get(id); const m = t ? STATUS_META[t.status] : null; const d = deliverables?.get(id) ?? [];
               return (
                 <li key={id}>
-                  <button type="button" onClick={() => onSelect(id)} aria-pressed={selected === id} className={`${ROW} ${selected === id ? 'bg-white/10' : ''}`}>
+                  <button type="button" onClick={() => onSelect(id)} aria-pressed={selected === id} className={`${ROW} ${selected === id ? 'bg-[var(--cr-ink)]/10' : ''}`}>
                     {m && <m.icon aria-hidden className={`size-3.5 shrink-0 ${m.tone}`} />}
                     <span className="flex-1">{t?.title ?? id}</span>
                     <span className="text-xs text-[var(--cr-muted)]">{m ? tr(m.label) : tr('not loaded')}{t?.assignedAgent ? `, ${t.assignedAgent}` : ''}{d.length ? trn(d.length, ', {n} deliverable', ', {n} deliverables') : ''}</span>

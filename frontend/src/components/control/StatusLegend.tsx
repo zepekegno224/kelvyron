@@ -9,7 +9,7 @@ export function HelpMenu() {
   return (
     <details className="cc-help relative">
       <summary aria-label={tr('Help and keyboard shortcuts')} title={tr('Help and keys')}
-        className="grid size-8 cursor-pointer list-none place-items-center rounded-md text-[var(--cr-muted)] hover:bg-white/5 hover:text-[var(--cr-text)]">
+        className="grid size-8 cursor-pointer list-none place-items-center rounded-md text-[var(--cr-muted)] hover:bg-[var(--cr-ink)]/5 hover:text-[var(--cr-text)]">
         <CircleHelp aria-hidden className="size-4" />
       </summary>
       <div className="anim-pop absolute right-0 z-40 mt-2 w-[330px] space-y-4 rounded-lg bg-surface p-4 text-[13px] shadow-[var(--shadow-pop)]">

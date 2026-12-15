@@ -262,7 +262,7 @@ export const ProcessScene = memo(function ProcessScene({ run, layout, tasks, app
               {s.gate && <ShieldQuestion x={STAGE_W - 26} y={14} width={14} height={14} color={gate?.state === 'pending' ? 'var(--cr-hold)' : 'var(--cr-faint)'} />}
               <text x={16} y={48} fontSize={14} fontWeight={600} fill="var(--cr-text)">{clip(s.title, 27)}<title>{s.title}</title></text>
               <g transform={`translate(16,${HEAD_H})`}>
-                <rect width={STAGE_W - 76} height={4} rx={2} fill="rgb(140 168 214 / 0.16)" />
+                <rect width={STAGE_W - 76} height={4} rx={2} fill="var(--cr-line)" />
                 <rect width={(STAGE_W - 76) * frac} height={4} rx={2} fill={tone} data-progress={Math.round(frac * 100)} />
                 <text x={STAGE_W - 66} y={5} fontSize={11} fill="var(--cr-muted)" className="cr-mono">{doneN}/{s.taskIds.length}</text>
               </g>
@@ -286,7 +286,7 @@ export const ProcessScene = memo(function ProcessScene({ run, layout, tasks, app
                     aria-label={`${t?.title ?? id}, ${t ? tr(STATUS_META[t.status].label) : tr('not loaded')}${t?.assignedAgent ? `, ${t.assignedAgent}` : ''}`}
                     onClick={() => onSelectTask(id)} onKeyDown={activate(() => onSelectTask(id))} onFocus={() => reveal(b.x, b.y + y, STAGE_W, ROW_H)}>
                     <title>{t?.title ?? id}</title>
-                    <rect className="cr-row-bg" width={rowW} height={ROW_H - 4} y={2} rx={7} fill={sel ? 'rgb(106 168 255 / 0.18)' : 'transparent'} stroke={sel ? 'var(--cr-accent)' : 'none'} />
+                    <rect className="cr-row-bg" width={rowW} height={ROW_H - 4} y={2} rx={7} fill={sel ? 'var(--cr-select)' : 'transparent'} stroke={sel ? 'var(--cr-accent)' : 'none'} />
                     <rect className="cr-focus" x={-2} y={0} width={rowW + 4} height={ROW_H} rx={8} />
                     {mode === 'execution' && t?.status === 'RUNNING' && <circle aria-hidden className="cr-pulse" cx={16} cy={16} r={9} fill="none" stroke="var(--cr-run)" strokeWidth={2} />}
                     {Icon ? <Icon aria-hidden x={9} y={9} width={14} height={14} color={ttone} strokeWidth={2.2} /> : <circle aria-hidden cx={16} cy={16} r={6} fill="none" stroke="var(--cr-idle)" strokeDasharray="2 2" />}
@@ -300,7 +300,7 @@ export const ProcessScene = memo(function ProcessScene({ run, layout, tasks, app
                       aria-label={trn(marks.length, '{n} deliverable from {title}: {names}', '{n} deliverables from {title}: {names}', { title: t?.title ?? id, names: marks.map((m) => m.name).join(', ') })}
                       onClick={() => onSelectDeliverable?.(id, marks[0].id)} onKeyDown={activate(() => onSelectDeliverable?.(id, marks[0].id))} onFocus={() => reveal(b.x, b.y + y, STAGE_W, ROW_H)}
                       transform={`translate(${rowW + 6},4)`}>
-                      <rect width={40} height={ROW_H - 8} rx={12} fill={marks.some((m) => m.id === selectedDeliverable) ? 'rgb(106 168 255 / 0.25)' : 'var(--cr-node-hi)'} stroke="var(--cr-accent)" strokeOpacity={0.6} />
+                      <rect width={40} height={ROW_H - 8} rx={12} fill={marks.some((m) => m.id === selectedDeliverable) ? 'var(--cr-select)' : 'var(--cr-node-hi)'} stroke="var(--cr-accent)" strokeOpacity={0.6} />
                       <rect className="cr-focus" x={-2} y={-2} width={44} height={ROW_H - 4} rx={14} />
                       <FileText aria-hidden x={7} y={5.5} width={13} height={13} color="var(--cr-accent)" />
                       <text aria-hidden x={24} y={16.5} fontSize={11} fontWeight={600} fill="var(--cr-text)">{marks.length}</text>

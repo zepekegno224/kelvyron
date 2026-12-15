@@ -141,11 +141,13 @@ h1, h2, h3 { letter-spacing: -0.011em; }
 .brand-symbol { background: url('/kelvyron-symbol.svg') center / contain no-repeat; }
 
 /*
- * Control room (/control), design v3. Always dark: a supervision surface read for long stretches,
- * where state colors must keep one meaning and one contrast whatever the app theme. Tonal layers:
- * room (#060a12), canvas lanes (+2%), nodes (#0e1628), glass overlays (#0c1424 at 80% with blur and
- * a 1px hairline). One accent (signal blue) and four semantic states, each paired with an icon, a
- * word or a line pattern. Spacing follows an 8px grid. Text pairs pass WCAG AA on every layer.
+ * Control room (/control), design v3. It follows the app theme: a dark room (below) and a light one
+ * (after it), with the same roles. Tonal layers: room, canvas lanes (+2%), nodes, glass overlays
+ * (80% with blur and a 1px hairline). One accent (signal blue) and four semantic states, each paired
+ * with an icon, a word or a line pattern, so states keep one meaning in both themes. Spacing follows
+ * an 8px grid. Text and state colors pass WCAG AA on every layer of both palettes.
+ * --cr-ink: the color of light overlays (hover, pressed), white on dark and navy on light.
+ * --cr-on-tone: text on a filled state color. --cr-log: the background of mission logs.
  */
 .cr-room {
   color-scheme: dark;
@@ -169,6 +171,12 @@ h1, h2, h3 { letter-spacing: -0.011em; }
   --cr-block: #f39a52;
   --cr-fail: #ff7a7a;
   --cr-idle: #6b7b96;
+  --cr-ink: #ffffff;
+  --cr-on-tone: #08101c;
+  --cr-log: #050810;
+  --cr-select: rgb(106 168 255 / 0.18);
+  --cr-hud-shadow: 0 8px 24px -12px rgb(0 0 0 / 0.6);
+  --cr-halo: rgb(40 70 130 / 0.10);
   --cr-ease: cubic-bezier(0.22, 1, 0.36, 1);
   --cr-spring: cubic-bezier(0.34, 1.36, 0.64, 1);
   --bg: var(--cr-bg); --surface: #0c1322; --surface-2: #121b2e; --surface-3: #18233a;
@@ -178,24 +186,93 @@ h1, h2, h3 { letter-spacing: -0.011em; }
   --success: var(--cr-done); --warning: var(--cr-hold); --danger: var(--cr-fail); --info: #8fbfff;
   --pop-shadow: 0 0 0 1px rgb(140 168 214 / 0.16), 0 18px 48px -14px rgb(0 0 0 / 0.8);
   background-color: var(--cr-bg);
-  background-image: radial-gradient(ellipse 80% 60% at 50% 40%, rgb(40 70 130 / 0.10), transparent 70%);
+  background-image: radial-gradient(ellipse 80% 60% at 50% 40%, var(--cr-halo), transparent 70%);
   color: var(--cr-text);
   font-size: 13px;
 }
+/* The light room: same roles, tuned for a pale surface. Keep the two copies in sync. */
+[data-theme='light'] .cr-room {
+  color-scheme: light;
+  --cr-bg: #f3f5f9;
+  --cr-grid: rgb(30 60 110 / 0.07);
+  --cr-lane: rgb(30 60 110 / 0.03);
+  --cr-panel: rgb(255 255 255 / 0.96);
+  --cr-hud: rgb(255 255 255 / 0.86);
+  --cr-line: rgb(30 50 90 / 0.14);
+  --cr-line-strong: rgb(30 50 90 / 0.28);
+  --cr-edge: #8592a8;
+  --cr-node: #ffffff;
+  --cr-node-hi: #eaf0f8;
+  --cr-text: #131d33;
+  --cr-muted: #44536e;
+  --cr-faint: #56647d;
+  --cr-accent: #1d5fd0;
+  --cr-run: #1d5fd0;
+  --cr-done: #0f7346;
+  --cr-hold: #855600;
+  --cr-block: #ad4a08;
+  --cr-fail: #be2d29;
+  --cr-idle: #5d6981;
+  --cr-ink: #0f1d38;
+  --cr-on-tone: #ffffff;
+  --cr-log: #f7f9fc;
+  --cr-select: rgb(29 95 208 / 0.12);
+  --cr-hud-shadow: 0 8px 24px -14px rgb(20 40 80 / 0.22);
+  --surface: #ffffff; --surface-2: #f1f4f9; --surface-3: #e5eaf2;
+  --border: rgb(30 50 90 / 0.12); --border-strong: rgb(30 50 90 / 0.22);
+  --accent-strong: #1a55b8; --info: #2f5f9e;
+  --pop-shadow: 0 0 0 1px rgb(30 50 90 / 0.1), 0 16px 40px -16px rgb(20 40 80 / 0.25);
+  --cr-halo: rgb(60 110 200 / 0.06);
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) .cr-room {
+    color-scheme: light;
+    --cr-bg: #f3f5f9;
+    --cr-grid: rgb(30 60 110 / 0.07);
+    --cr-lane: rgb(30 60 110 / 0.03);
+    --cr-panel: rgb(255 255 255 / 0.96);
+    --cr-hud: rgb(255 255 255 / 0.86);
+    --cr-line: rgb(30 50 90 / 0.14);
+    --cr-line-strong: rgb(30 50 90 / 0.28);
+    --cr-edge: #8592a8;
+    --cr-node: #ffffff;
+    --cr-node-hi: #eaf0f8;
+    --cr-text: #131d33;
+    --cr-muted: #44536e;
+    --cr-faint: #56647d;
+    --cr-accent: #1d5fd0;
+    --cr-run: #1d5fd0;
+    --cr-done: #0f7346;
+    --cr-hold: #855600;
+    --cr-block: #ad4a08;
+    --cr-fail: #be2d29;
+    --cr-idle: #5d6981;
+    --cr-ink: #0f1d38;
+    --cr-on-tone: #ffffff;
+    --cr-log: #f7f9fc;
+    --cr-select: rgb(29 95 208 / 0.12);
+    --cr-hud-shadow: 0 8px 24px -14px rgb(20 40 80 / 0.22);
+    --surface: #ffffff; --surface-2: #f1f4f9; --surface-3: #e5eaf2;
+    --border: rgb(30 50 90 / 0.12); --border-strong: rgb(30 50 90 / 0.22);
+    --accent-strong: #1a55b8; --info: #2f5f9e;
+    --pop-shadow: 0 0 0 1px rgb(30 50 90 / 0.1), 0 16px 40px -16px rgb(20 40 80 / 0.25);
+    --cr-halo: rgb(60 110 200 / 0.06);
+  }
+}
 .cr-grid {
   background-image:
-    radial-gradient(ellipse 80% 60% at 50% 40%, rgb(40 70 130 / 0.10), transparent 70%),
+    radial-gradient(ellipse 80% 60% at 50% 40%, var(--cr-halo), transparent 70%),
     linear-gradient(var(--cr-grid) 1px, transparent 1px),
     linear-gradient(90deg, var(--cr-grid) 1px, transparent 1px);
   background-size: 100% 100%, 32px 32px, 32px 32px;
   background-position: 0 0, -1px -1px, -1px -1px;
 }
-.cr-hud { background: var(--cr-hud); backdrop-filter: blur(12px) saturate(140%); border: 1px solid var(--cr-line); border-radius: 12px; box-shadow: 0 8px 24px -12px rgb(0 0 0 / 0.6); }
+.cr-hud { background: var(--cr-hud); backdrop-filter: blur(12px) saturate(140%); border: 1px solid var(--cr-line); border-radius: 12px; box-shadow: var(--cr-hud-shadow); }
 .cr-hud-seg { border-left: 1px solid var(--cr-line); }
 .cr-display { font-size: 15px; font-weight: 600; letter-spacing: -0.015em; line-height: 1.3; }
 .cr-mono { font-family: var(--font-mono); font-feature-settings: normal; }
 .cr-sheet { background: var(--cr-panel); backdrop-filter: blur(16px); border: 1px solid var(--cr-line); }
-.cr-tab-on { background: rgb(106 168 255 / 0.16); color: var(--cr-text); box-shadow: inset 0 -2px 0 var(--cr-accent); }
+.cr-tab-on { background: color-mix(in srgb, var(--cr-accent) 16%, transparent); color: var(--cr-text); box-shadow: inset 0 -2px 0 var(--cr-accent); }
 .cc-help > summary::-webkit-details-marker { display: none; }
 .cr-viewport { touch-action: none; }
 .cr-viewport.cr-dragging { cursor: grabbing; }
@@ -204,12 +281,12 @@ h1, h2, h3 { letter-spacing: -0.011em; }
 .cr-node { cursor: pointer; outline: none; }
 .cr-node .cr-card, .cr-row-bg { transition: fill 140ms ease, stroke 140ms ease; }
 .cr-node:hover .cr-card { fill: var(--cr-node-hi); }
-.cr-row:hover .cr-row-bg { fill: rgb(140 168 214 / 0.08); }
+.cr-row:hover .cr-row-bg { fill: color-mix(in srgb, var(--cr-edge) 10%, transparent); }
 .cr-node:focus-visible .cr-focus { stroke: var(--cr-text); stroke-width: 2; stroke-opacity: 1; }
 .cr-focus { stroke-opacity: 0; fill: none; }
 .cr-node-wrap { transition: opacity 200ms ease; }
 .cr-edge { transition: opacity 200ms ease, stroke 200ms ease; }
-.cr-glow { filter: drop-shadow(0 0 10px rgb(106 168 255 / 0.35)); }
+.cr-glow { filter: drop-shadow(0 0 10px color-mix(in srgb, var(--cr-accent) 35%, transparent)); }
 /* Level of detail: far out, cards become state shapes and cluster names grow. */
 .cr-far { display: none; }
 .cr-lod-far .cr-far { display: inline; }

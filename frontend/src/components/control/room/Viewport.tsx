@@ -160,10 +160,10 @@ export function Viewport({ label, width, height, children, mini, fitKey, help, f
       <div className="pointer-events-none absolute bottom-3 z-20 flex items-end gap-2 transition-[right] duration-300" style={{ right: Math.max(12, insets.right - 12) }}>
         <Minimap items={mini} width={width} height={height} view={view} size={size} onCenter={(x, y) => setView((v) => ({ ...v, x: size.w / 2 - x * v.k, y: size.h / 2 - y * v.k }))} />
         <div role="group" aria-label={tr('Zoom')} className="cr-hud pointer-events-auto flex flex-col items-center p-1">
-          <button type="button" onClick={() => zoomAt(STEP)} disabled={view.k >= MAX_K} aria-label={tr('Zoom in')} aria-keyshortcuts="+" title={tr('Zoom in (+)')} className="grid size-8 place-items-center rounded-md text-[var(--cr-muted)] hover:bg-white/5 hover:text-[var(--cr-text)] disabled:opacity-40"><Plus aria-hidden className="size-4" /></button>
+          <button type="button" onClick={() => zoomAt(STEP)} disabled={view.k >= MAX_K} aria-label={tr('Zoom in')} aria-keyshortcuts="+" title={tr('Zoom in (+)')} className="grid size-8 place-items-center rounded-md text-[var(--cr-muted)] hover:bg-[var(--cr-ink)]/5 hover:text-[var(--cr-text)] disabled:opacity-40"><Plus aria-hidden className="size-4" /></button>
           <span className="py-0.5 text-[11px] tabular-nums text-[var(--cr-muted)]" aria-live="polite" data-testid="zoom-level">{pct}%</span>
-          <button type="button" onClick={() => zoomAt(1 / STEP)} disabled={view.k <= MIN_K} aria-label={tr('Zoom out')} aria-keyshortcuts="-" title={tr('Zoom out (-)')} className="grid size-8 place-items-center rounded-md text-[var(--cr-muted)] hover:bg-white/5 hover:text-[var(--cr-text)] disabled:opacity-40"><Minus aria-hidden className="size-4" /></button>
-          <button type="button" onClick={fit} aria-label={tr('Fit to screen')} aria-keyshortcuts="0" title={tr('Fit to screen (0)')} className="grid size-8 place-items-center rounded-md text-[var(--cr-muted)] hover:bg-white/5 hover:text-[var(--cr-text)]"><Maximize aria-hidden className="size-4" /></button>
+          <button type="button" onClick={() => zoomAt(1 / STEP)} disabled={view.k <= MIN_K} aria-label={tr('Zoom out')} aria-keyshortcuts="-" title={tr('Zoom out (-)')} className="grid size-8 place-items-center rounded-md text-[var(--cr-muted)] hover:bg-[var(--cr-ink)]/5 hover:text-[var(--cr-text)] disabled:opacity-40"><Minus aria-hidden className="size-4" /></button>
+          <button type="button" onClick={fit} aria-label={tr('Fit to screen')} aria-keyshortcuts="0" title={tr('Fit to screen (0)')} className="grid size-8 place-items-center rounded-md text-[var(--cr-muted)] hover:bg-[var(--cr-ink)]/5 hover:text-[var(--cr-text)]"><Maximize aria-hidden className="size-4" /></button>
         </div>
       </div>
     </RevealContext.Provider>
@@ -186,7 +186,7 @@ const Minimap = memo(function Minimap({ items, width, height, view, size, onCent
       <svg width={mw} height={mh} role="img" aria-label={tr('Minimap: the whole canvas, with the visible area outlined. Click to move there.')}
         className="block cursor-pointer" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); onCenter((e.clientX - r.left) / m, (e.clientY - r.top) / m); }}>
         <g opacity={0.85}>{rects}</g>
-        <rect x={vx} y={vy} width={(size.w / view.k) * m} height={(size.h / view.k) * m} fill="rgb(106 168 255 / 0.08)" stroke="var(--cr-accent)" strokeWidth={1} rx={2} />
+        <rect x={vx} y={vy} width={(size.w / view.k) * m} height={(size.h / view.k) * m} fill="var(--cr-select)" stroke="var(--cr-accent)" strokeWidth={1} rx={2} />
       </svg>
     </div>
   );
