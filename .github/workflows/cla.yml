@@ -7,6 +7,11 @@
 # "cla-signatures" branch of this repository. This workflow never checks out or runs the code of
 # the pull request (pull_request_target runs with the base repository's permissions).
 # The maintainer (zepekegno224) and bots do not need to sign.
+#
+# GitHub blocks pull_request_target on public repositories by default: without an Actions policy
+# the run fails at startup ("startup_failure", no job). The repository has one (Settings, Actions,
+# Policies): it targets only this file and allows only pull_request_target and issue_comment.
+#   gh api repos/zepekegno224/kelvyron/actions/policies
 name: CLA
 
 on:
