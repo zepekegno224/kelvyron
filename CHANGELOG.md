@@ -5,6 +5,7 @@ The version numbering restarts at 0.1.0 for the first public release. Earlier in
 ## Unreleased
 
 - Fixed: `kelvyron knowledge add` recorded the entry as VERIFIED whenever the command ran outside a Claude Code session, so a Codex session, or any session that cleared the `CLAUDECODE` variable, could add verified company knowledge without the approver passphrase. Added entries are now UNVERIFIED whoever adds them, an entry whose text changes becomes UNVERIFIED again, and VERIFIED comes only from `kelvyron knowledge verify` (approver passphrase) or a decision taken through an approval (a workflow gate).
+- Fixed: the author recorded in the audit and history by `approval request`, `research search`, `research fetch`, `mission continue` and task commands named "human" or "cli" for a Codex session; it now names the Claude Code, Codex or other agent session from every agent-session marker (a label only, never an authorization).
 
 ## 0.1.0 (2026-12-14)
 

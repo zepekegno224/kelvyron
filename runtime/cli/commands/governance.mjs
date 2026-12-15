@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { runtime, requireArg, intFlag, table, humanApprover, agentContext } from './util.mjs';
+import { runtime, requireArg, intFlag, table, humanApprover, agentContext, sessionLabel } from './util.mjs';
 import { isApproverConfigured, verifyApproverPassphrase, setApproverPassphrase, readSecretFromTty, MIN_LENGTH } from '../../security/approver-secret.mjs';
 import { grantRefusal } from '../../security/decision-policy.mjs';
 import { resealWebStore } from '../../security/web-credentials.mjs';
@@ -52,7 +52,7 @@ export const governanceCommands = {
     async run(ctx) {
       const action = requireArg(ctx.args[0], 'ACTION', this.usage); const target = requireArg(ctx.args[1], 'TARGET', this.usage);
       const context = ctx.flags.task ? { taskId: String(ctx.flags.task), ...(ctx.flags.mission ? { missionId: String(ctx.flags.mission) } : {}) } : null;
-      const r = runtime(ctx).approvals.request({ action, target, environment: ctx.flags.env ?? 'local', reason: ctx.flags.reason ?? '', requestedBy: ctx.env.CLAUDECODE ? 'claude-code-session' : 'cli', context });
+      const r = runtime(ctx).approvals.request({ action, target, environment: ctx.flags.env ?? 'local', reason: ctx.flags.reason ?? '', requestedBy: sessionLabel(ctx.env) ?? 'cli', context });
       return { data: r, text: `${r.id} PENDING: ${action} (${classify(action)}) on ${target} [${r.environment}]\nA human must run: kelvyron approval grant ${r.id}` };
     },
   },
@@ -182,7 +182,7 @@ export const governanceCommands = {
     group: 'Company', class: 'EXTERNAL', summary: 'Search the web with the configured provider (needs approval for the provider host)', usage: 'kelvyron research search "query" [--limit N]',
     async run(ctx) {
       const rt = runtime(ctx); const q = requireArg(ctx.args.join(' '), 'query', this.usage);
-      const r = await rt.webResearch.search(q, { limit: Number(ctx.flags.limit ?? 8), actor: ctx.env.CLAUDECODE ? 'agent' : 'human' });
+      const r = await rt.webResearch.search(q, { limit: Number(ctx.flags.limit ?? 8), actor: sessionLabel(ctx.env) ? 'agent' : 'human' });
       return { data: r, text: r.results.map((x, i) => `${i + 1}. ${x.title}\n   ${x.url}\n   ${x.snippet.slice(0, 200)}`).join('\n') || 'No results' };
     },
   },
@@ -190,7 +190,7 @@ export const governanceCommands = {
     group: 'Company', class: 'EXTERNAL', summary: 'Fetch a web page and record it as a source (needs approval for the host)', usage: 'kelvyron research fetch URL [--query "terms for the excerpt"]',
     async run(ctx) {
       const rt = runtime(ctx); const url = requireArg(ctx.args[0], 'URL', this.usage);
-      const s = await rt.webResearch.fetchSource(url, { query: ctx.flags.query, actor: ctx.env.CLAUDECODE ? 'agent' : 'human' });
+      const s = await rt.webResearch.fetchSource(url, { query: ctx.flags.query, actor: sessionLabel(ctx.env) ? 'agent' : 'human' });
       return { data: s, text: `Source ${s.id} recorded: ${s.title}\n${s.excerpt.slice(0, 400)}` };
     },
   },

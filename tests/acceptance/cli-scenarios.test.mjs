@@ -235,3 +235,17 @@ test('15. a missing provider is reported honestly', () => {
     assert.equal(r.status, 'BLOCKED'); assert.match(r.reason, /No configured/);
   } finally { t.cleanup(); }
 });
+
+test('the author recorded for a command names the agent session that ran it (Claude Code, Codex, other), a label only', async () => {
+  const t = tempDir();
+  try {
+    const env = bareEnv(t.dir);
+    json(cli(['init', '--json'], { cwd: t.dir, env }));
+    // One target each: a request identical to a pending one returns that one.
+    const by = (task, extra) => json(cli(['approval', 'request', 'agent.execute', `task:${task}`, '--json'], { cwd: t.dir, env: { ...env, ...extra } })).requestedBy;
+    assert.equal(by('task-a', {}), 'cli');
+    assert.equal(by('task-b', { CLAUDECODE: '1' }), 'claude-code-session');
+    assert.equal(by('task-c', { CODEX_THREAD_ID: 'thread-test' }), 'codex-session');
+    assert.equal(by('task-d', { KELVYRON_MISSION_ID: 'm-test' }), 'agent-session');
+  } finally { t.cleanup(); }
+});

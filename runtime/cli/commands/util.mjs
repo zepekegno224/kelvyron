@@ -36,6 +36,11 @@ const AGENT_ENV = ['KELVYRON_SANDBOX', 'BOOTSTRAP_SANDBOX', 'KELVYRON_BROKER_SOC
 
 /** The first agent-session environment marker that is set, or null. */
 export const agentContext = (env) => AGENT_ENV.find((k) => env[k]) ?? null;
+/**
+ * Label of the agent session running the command (Claude Code, Codex or another agent), or null.
+ * For audit and history labels only: markers can be cleared, so it never grants anything.
+ */
+export const sessionLabel = (env) => (env.CLAUDECODE || env.CLAUDE_CODE_ENTRYPOINT ? 'claude-code-session' : env.CODEX_THREAD_ID || env.CODEX_SANDBOX ? 'codex-session' : agentContext(env) ? 'agent-session' : null);
 
 // The trusted approval channel: an interactive terminal, outside any agent session, with an explicit
 // typed confirmation. This is a channel attestation, not cryptographic proof of identity.
