@@ -14,7 +14,7 @@ KELVYRON exists in two editions (see [docs/editions.md](docs/editions.md)): the 
 
 - You keep the copyright on your work. You grant the maintainer a license to use it in every edition, including the commercial one.
 - In return, every contribution accepted into the Community Edition stays available under the AGPL (section 4 of the agreement).
-- Signing is a comment in your pull request: the CLA check posts the exact sentence to copy, and records your signature (GitHub account, date, pull request) once, for all your future contributions.
+- Signing is a comment in your pull request: the CLA check posts the exact sentence to copy, and records your signature (GitHub account, date, pull request) once, for all your future contributions. Its result is the "CLA" status of the pull request; post `recheck` to run it again. The email of your commits must be linked to your GitHub account, so that the check knows who wrote them.
 
 If you contribute as part of your job, check that your employer agrees, or ask for the corporate agreement in an issue.
 
