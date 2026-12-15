@@ -6,7 +6,9 @@
 // link) opens the project last opened, else the served one. The header shows the project and links
 // to the others. The backend is a route table that answers per project.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { RuntimeProvider } from '../src/app/providers';
+import { ProjectRef } from '../src/components/shared/ProjectRef';
 import userEvent from '@testing-library/user-event';
 import { HttpRuntimeAdapter } from '../src/services/api/http-adapter';
 import { DemoRuntimeAdapter } from '../src/services/demo/demo-adapter';
@@ -181,6 +183,26 @@ describe('workspaces', () => {
     expect(screen.getByText(/What this server recorded outside any project/)).toBeInTheDocument();
     expect(await screen.findByText('web.login')).toBeInTheDocument();
     expect(calls.filter((c) => c.path.startsWith('/audit')).every((c) => c.project === null)).toBe(true);
+  });
+
+  it('the former Projects page opens the list of projects, or the project it named; another project is linked by its address', async () => {
+    const nav = leaving();
+    const { adapter } = twoProjects();
+    renderApp(adapter, `/p/${ALPHA}/projects`);
+    await waitFor(() => expect(nav.replace).toHaveBeenCalledWith('/'));
+    nav.replace.mockClear();
+    const second = twoProjects();
+    renderApp(second.adapter, `/p/${ALPHA}/projects?id=${BETA}`);
+    await waitFor(() => expect(nav.replace).toHaveBeenCalledWith(`/p/${BETA}/`));
+  });
+
+  it('a record of another project links to that project\'s address; the project shown is plain text', () => {
+    const { adapter } = twoProjects();
+    render(<RuntimeProvider adapter={adapter} project={ALPHA}><ProjectRef id={BETA} /> <ProjectRef id={ALPHA} /> <ProjectRef id="billing-api" /></RuntimeProvider>);
+    expect(screen.getByRole('link', { name: BETA })).toHaveAttribute('href', `/p/${BETA}/`);
+    expect(screen.queryByRole('link', { name: ALPHA })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'billing-api' })).toBeNull();
+    expect(screen.getByText(ALPHA)).toBeInTheDocument();
   });
 
   it('the demo shows every project at once: no workspaces, no switcher', async () => {

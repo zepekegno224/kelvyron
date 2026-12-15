@@ -99,13 +99,14 @@ describe('sidebar', () => {
     // Navigation entries only: the license notice under the menu adds a "Source code" link when the
     // build has a repository URL (AGPL-3.0 section 13); it is not a navigation entry.
     const labels = within(nav).getAllByRole('link').map((l) => l.textContent?.replace(/\d+$/, '').trim()).filter((x) => x !== 'Source code');
-    for (const l of ['Home', 'Objectives', 'Control center', 'Projects', 'Workflows', 'Tasks', 'Agents', 'Approvals', 'Security', 'Activity', 'Audit', 'Decisions', 'Policies', 'Providers', 'Usage', 'Settings']) {
+    for (const l of ['Home', 'Objectives', 'Control center', 'Workflows', 'Tasks', 'Agents', 'Approvals', 'Security', 'Activity', 'Audit', 'Decisions', 'Policies', 'Providers', 'Usage', 'Settings']) {
       expect(labels.some((x) => x?.startsWith(l))).toBe(true);
     }
     // The Usage page was added to the sidebar (was 11 entries), then Audit, Decisions and Policies
-    // to Govern (was 12 entries), then Objectives to Pilot (was 15).
-    expect(labels).toHaveLength(16);
-    for (const gone of ['Executions', 'Deliverables', 'Overview', 'Console', 'Brief', 'Workflow Designer', 'Dependency Explorer', 'Execution Center', 'Deliverables Center']) {
+    // to Govern (was 12 entries), then Objectives to Pilot (was 15); Projects left it (the list of
+    // projects is "/" outside any project, and the project menu of the header).
+    expect(labels).toHaveLength(15);
+    for (const gone of ['Projects', 'Executions', 'Deliverables', 'Overview', 'Console', 'Brief', 'Workflow Designer', 'Dependency Explorer', 'Execution Center', 'Deliverables Center']) {
       expect(labels.some((x) => x?.includes(gone))).toBe(false);
     }
     expect(labels.indexOf('Objectives')).toBe(labels.indexOf('Home') + 1);
