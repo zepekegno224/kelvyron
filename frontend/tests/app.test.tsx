@@ -7,7 +7,7 @@ import { DemoRuntimeAdapter } from '../src/services/demo/demo-adapter';
 import { fakeHttp, offlineAdapter, renderApp } from './helpers';
 
 const ROUTES: [string, string][] = [
-  ['/', 'Home'], ['/control', 'Control center'], ['/projects', 'Projects'], ['/workflows', 'Workflows'], ['/tasks', 'Tasks'], ['/agents', 'Agents'],
+  ['/', 'Home'], ['/control', 'Control center'], ['/workflows', 'Workflows'], ['/tasks', 'Tasks'], ['/agents', 'Agents'],
   ['/approvals', 'Approvals'], ['/providers', 'Providers'], ['/security', 'Security'], ['/activity', 'Activity'], ['/settings', 'Settings'],
 ];
 
@@ -24,6 +24,13 @@ describe('routing and shell (demo mode)', () => {
     const nav = screen.getByRole('complementary', { name: 'Primary' });
     await user.click(within(nav).getByRole('link', { name: /^Security/ }));
     expect(await screen.findByRole('heading', { level: 1, name: 'Security' })).toBeInTheDocument();
+  });
+
+  it('has no Projects page in a project: the sidebar does not list it, and its old address leads home', async () => {
+    renderApp(new DemoRuntimeAdapter(), '/projects?id=billing-api');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Home' })).toBeInTheDocument();
+    const nav = screen.getByRole('complementary', { name: 'Primary' });
+    expect(within(nav).queryByRole('link', { name: /^Projects/ })).toBeNull();
   });
 
   it('shows a not found page for unknown routes', async () => {
@@ -53,7 +60,7 @@ describe('live mode without a backend', () => {
   });
 
   it('offers a retry on failed calls', async () => {
-    renderApp(offlineAdapter(), '/projects');
+    renderApp(offlineAdapter(), '/workflows');
     expect(await screen.findByRole('button', { name: /Retry/ })).toBeInTheDocument();
   });
 
@@ -193,12 +200,13 @@ describe('tasks interactions', () => {
 
   it('sorts a column when its header is clicked', async () => {
     const user = userEvent.setup();
-    renderApp(new DemoRuntimeAdapter(), '/projects');
-    const table = await screen.findByRole('table', { name: 'Projects' });
-    await user.click(within(table).getByRole('button', { name: /Project/ }));
-    const names = within(table).getAllByRole('row').slice(1).map((r) => r.querySelector('td p')?.textContent);
-    expect(names).toEqual([...names].sort((a, b) => String(a).localeCompare(String(b))));
-    expect(within(table).getByRole('columnheader', { name: /Project/ })).toHaveAttribute('aria-sort', 'ascending');
+    renderApp(new DemoRuntimeAdapter(), '/agents');
+    const table = await screen.findByRole('table', { name: 'Agents' });
+    const header = within(table).getAllByRole('columnheader')[0];
+    await user.click(within(header).getByRole('button'));
+    const names = within(table).getAllByRole('row').slice(1).map((r) => r.querySelector('td')?.textContent ?? '');
+    expect(header).toHaveAttribute('aria-sort', 'ascending');
+    expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b)));
   });
 
   it('agents: says who works now and shows each agent\'s mission and most relevant task', async () => {

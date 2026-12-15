@@ -16,6 +16,7 @@ import { aggregateVerification } from '../utils/status';
 import { LAST_VISIT_KEY, PLAIN_RISK, briefToText, buildBrief, decisionOrder, runSentence, sentence } from '../utils/brief';
 import { N_, tr, trn } from '../i18n';
 import { runtimeText } from '../i18n/runtime';
+import { useRuntime } from '../app/providers';
 
 function useLastVisit(): number | null {
   const [previous] = useState<number | null>(() => {
@@ -115,13 +116,18 @@ type TabKey = (typeof SECTIONS)[number][0];
 const TAB_KEYS = new Map<string, TabKey>(SECTIONS.map(([key]) => [key, key]));
 const tabFromParam = (value: string | null): TabKey => (value !== null && TAB_KEYS.get(value)) || SECTIONS[0][0];
 
-/** One figure of a summary strip. A figure that could not be read shows a dash, never zero. */
-function Figure({ label, value, hint, tone = 'text-text', to }: { label: string; value: number | string | null; hint?: ReactNode; tone?: string; to?: string }) {
+const FIGURE_LINK = 'after:absolute after:inset-0 after:rounded-md hover:text-text focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-primary';
+
+/**
+ * One figure of a summary strip. A figure that could not be read shows a dash, never zero. `to`: a
+ * page of this project; `href`: an address outside it (the list of projects), loaded as a page.
+ */
+function Figure({ label, value, hint, tone = 'text-text', to, href }: { label: string; value: number | string | null; hint?: ReactNode; tone?: string; to?: string; href?: string }) {
   return (
     <div className="relative min-w-0 rounded-md px-3 py-2 has-[a:hover]:bg-surface-2">
       <dt className="text-[12.5px] text-muted">
         {/* The link covers the whole figure; its name stays the label. */}
-        {to ? <Link to={to} className="after:absolute after:inset-0 after:rounded-md hover:text-text focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-primary">{label}</Link> : label}
+        {to ? <Link to={to} className={FIGURE_LINK}>{label}</Link> : href ? <a href={href} className={FIGURE_LINK}>{label}</a> : label}
       </dt>
       <dd className={`mt-0.5 text-[22px] font-semibold leading-tight tabular-nums ${value === null ? 'text-faint' : tone}`}>{value ?? '-'}</dd>
       {hint && <dd className="mt-0.5 truncate text-[12.5px] text-faint">{hint}</dd>}
@@ -303,6 +309,7 @@ export function HomePage() {
   // Complete pending approvals (GET /attention), so the Brief never misses one because of paging.
   const approvals = useResource(selectors.attention);
   const projects = useResource(selectors.projects);
+  const { workspaces } = useRuntime();
   const runs = useResource(selectors.workflows);
   const security = useResource(selectors.security);
   const activity = useResource(selectors.activity);
@@ -468,7 +475,7 @@ export function HomePage() {
               {runs.status === 'success' && (
                 <p className="text-[14px] text-muted">
                   {tr('{inProgress} of {total} workflow runs in progress, {completed} completed.', { inProgress, total: allRuns.length, completed: allRuns.filter((r) => r.status === 'COMPLETED').length })}{' '}
-                  <span className="print:hidden"><Link to="/workflows" className={ACTION_LINK}>{tr('All workflow runs')}</Link>{' '}{tr('or')}{' '}<Link to="/projects" className={ACTION_LINK}>{tr('all projects')}</Link></span>
+                  <span className="print:hidden"><Link to="/workflows" className={ACTION_LINK}>{tr('All workflow runs')}</Link>{workspaces && <>{' '}{tr('or')}{' '}<a href="/" className={ACTION_LINK}>{tr('all projects')}</a></>}</span>
                 </p>
               )}
               {m.idle.length > 0 && (
@@ -507,7 +514,7 @@ export function HomePage() {
 
         <Section id="home-agents" active={tab === 'agents'} title={tr('Agents and resources')}>
           <dl aria-label={tr('Work in numbers')} className={STRIP}>
-            <Figure to="/projects" label={tr('Projects')} value={projects.data?.length ?? null} hint={projects.data ? tr('{n} active', { n: projects.data.filter((p) => p.status === 'ACTIVE').length }) : undefined} />
+            <Figure href={workspaces ? '/' : undefined} label={tr('Projects')} value={projects.data?.length ?? null} hint={projects.data ? tr('{n} active', { n: projects.data.filter((p) => p.status === 'ACTIVE').length }) : undefined} />
             <Figure to="/agents" label={tr('Active agents')} value={agents.data ? agents.data.filter((a) => a.status === 'ACTIVE').length : null} hint={agents.data ? tr('of {n} defined', { n: agents.data.length }) : undefined} />
             <Figure to="/tasks?status=RUNNING" label={tr('Running tasks')} value={tasks.data ? taskList.filter((t) => t.status === 'RUNNING').length : null}
               hint={tasks.data ? (taskList.some((t) => t.status === 'BLOCKED') ? tr('{n} blocked', { n: taskList.filter((t) => t.status === 'BLOCKED').length }) : tr('none blocked')) : undefined} />

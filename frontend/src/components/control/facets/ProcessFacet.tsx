@@ -20,6 +20,7 @@ import { dateTime, relativeTime } from '../../../utils/format';
 import type { Task, WorkflowRun } from '../../../types/domain';
 import { tr } from '../../../i18n';
 import { runtimeText } from '../../../i18n/runtime';
+import { ProjectRef } from '../../shared/ProjectRef';
 
 /** Run progress is a 0 to 1 ratio. */
 export const pct = (ratio: number) => Math.round(Math.min(1, Math.max(0, ratio)) * 100);
@@ -116,7 +117,7 @@ function RunCard({ run }: { run: WorkflowRun }) {
       </div>
       <p className="mt-1 text-[12.5px] text-[var(--cr-muted)]">
         {tr('{where}, {pct}% done, {n} stages. Project', { where: stage ? tr('At {stage}', { stage: stage.title }) : tr('No current stage'), pct: pct(run.progress), n: run.stages.length })}{' '}
-        <Link to={`/projects?id=${encodeURIComponent(run.projectId)}`} className="text-[var(--cr-accent)] underline-offset-2 hover:underline">{run.projectId}</Link>{tr(', started')} <span title={dateTime(run.startedAt)}>{relativeTime(run.startedAt)}</span>.
+        <ProjectRef id={run.projectId} className="text-[var(--cr-accent)] underline-offset-2 hover:underline" />{tr(', started')} <span title={dateTime(run.startedAt)}>{relativeTime(run.startedAt)}</span>.
       </p>
       <div aria-hidden className="mt-2 h-1 overflow-hidden rounded-full bg-[var(--cr-ink)]/10"><div className="h-full rounded-full bg-[var(--cr-accent)]" style={{ width: `${pct(run.progress)}%` }} /></div>
       {run.blockers.length > 0 && (

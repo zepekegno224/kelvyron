@@ -14,6 +14,7 @@ import { TaskDescription, TaskInsight } from './TaskInsight';
 import { STATUS_META, ticketContext, ticketKey, ticketTimeline } from './ticket';
 import { tr } from '../../i18n';
 import { runtimeText } from '../../i18n/runtime';
+import { ProjectRef } from '../shared/ProjectRef';
 
 const LINK = 'text-primary hover:underline';
 
@@ -86,7 +87,7 @@ export function TicketDetail({ task, all, runs, approvals, events, previous = nu
             <Prop label={tr('Priority')}><span className="tabular-nums">P{task.priority}</span></Prop>
             <Prop label={tr('Type')}>{task.type}</Prop>
             <Prop label={tr('Mode')}>{tr(humanize(task.mode))}</Prop>
-            <Prop label={tr('Project')}><Link className={LINK} to={`/projects?id=${encodeURIComponent(task.projectId)}`}>{task.projectId}</Link></Prop>
+            <Prop label={tr('Project')}><ProjectRef id={task.projectId} /></Prop>
             {!due && <Prop label={tr('Due')}><span className="text-faint">{tr('None')}</span></Prop>}
             <Prop label={tr('Attempts')}><span className="tabular-nums">{task.attempts}</span></Prop>
             <Prop label={tr('Created')}><span title={dateTime(task.createdAt)}>{relativeTime(task.createdAt)}</span></Prop>
