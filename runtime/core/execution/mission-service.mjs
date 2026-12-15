@@ -153,11 +153,11 @@ export class MissionService {
     if (provider.id === 'codex' && CODEX_BYPASS_SANDBOXES.has(c.sandbox)) throw new KelvyronError('UNAUTHORIZED', `Codex sandbox "${c.sandbox}" disables sandboxing; refused (global security.allowAgentPermissionBypass is false)`);
   }
 
-  create(task, { provider, context, cwd, isolation, kind = 'implementation', readOnly = false, parentMissionId = null, resumeSessionId = null, message = null } = {}) {
+  create(task, { provider, context, cwd, isolation, kind = 'implementation', readOnly = false, parentMissionId = null, resumeSessionId = null, message = null, complexity = null } = {}) {
     if (!task.acceptanceCriteria?.length) throw new KelvyronError('VALIDATION', 'A mission requires acceptance criteria');
     const m = { id: newId('msn'), ownerPid: process.pid, taskId: task.id, kind, readOnly, title: task.title, objective: message ?? task.objective, description: task.description ?? '', acceptanceCriteria: task.acceptanceCriteria,
       files: task.files ?? [], agentRole: task.assignedAgent, provider: provider ?? null, status: 'CREATED', cwd: cwd ?? this.paths.root, isolation: isolation ?? 'none',
-      parentMissionId, resumeSessionId, contextId: context?.id ?? null, createdAt: now(), updatedAt: now(), history: [{ at: now(), status: 'CREATED' }] };
+      parentMissionId, resumeSessionId, contextId: context?.id ?? null, complexity: complexity ?? null, createdAt: now(), updatedAt: now(), history: [{ at: now(), status: 'CREATED' }] };
     this.state.put('missions', m);
     return { ...m, context: context?.text };
   }
@@ -207,7 +207,11 @@ export class MissionService {
       this.setStatus(mission.id, 'FAILED', { reason: `${provider.id} does not support session continuation` });
       throw new KelvyronError('PROVIDER', `${provider.id} does not support session continuation`);
     }
-    this.setStatus(mission.id, 'VALIDATED', { provider: provider.id, selection, providerVersion: this.health(provider.id).version ?? null });
+    // Model and effort from the task complexity (runtime/adapters/tuning.mjs). A wrong setting fails
+    // the mission here, before anything runs.
+    let tuning = null;
+    try { tuning = provider.tuning?.(mission) ?? null; } catch (e) { this.setStatus(mission.id, 'FAILED', { reason: e.message.slice(0, 300), errorClass: 'NOT_CONFIGURED' }); throw e; }
+    this.setStatus(mission.id, 'VALIDATED', { provider: provider.id, selection, providerVersion: this.health(provider.id).version ?? null, ...(tuning ? { model: tuning.model ?? null, effort: tuning.effort ?? null } : {}) });
     try {
       this.guard.authorize({ action: 'agent.execute', target: `task:${mission.taskId}` }, actor);
     } catch (e) { this.setStatus(mission.id, 'FAILED', { reason: 'not authorized', errorClass: 'PERMISSION_DENIED' }); throw e; }
@@ -241,7 +245,7 @@ export class MissionService {
     const manifestExclude = [...(realOf(mission.cwd) === realOf(this.paths.root) ? [`${this.paths.workspaceDir}/worktrees`] : []), ...(lease?.kind === 'workspace' ? [WRITER_LOCK_FILE, WRITER_LOCK_TRANSIENT] : [])];
     const manifestBefore = takeManifest(mission.cwd, { exclude: manifestExclude });
     this.setStatus(mission.id, 'RUNNING', { startedAt: now() });
-    this.audit?.record('mission.started', { id: mission.id, taskId: mission.taskId, provider: provider.id, selection, resume: Boolean(mission.resumeSessionId), readOnly: mission.readOnly }, actor);
+    this.audit?.record('mission.started', { id: mission.id, taskId: mission.taskId, provider: provider.id, selection, resume: Boolean(mission.resumeSessionId), readOnly: mission.readOnly, complexity: mission.complexity ?? null, model: tuning?.model ?? null, effort: tuning?.effort ?? null }, actor);
     const started = Date.now();
     // Live monitoring: progress is persisted at most once per second so status commands can follow it.
     const progress = { events: 0, lastEvent: null, tools: 0, filesChanged: [], sessionId: null };
@@ -276,7 +280,7 @@ export class MissionService {
     save(true);
     const current = this.state.get('missions', mission.id);
     if (current.status === 'CANCELLED') return { mission: current, status: 'CANCELLED', raw };
-    this.resources?.record({ kind: 'agent', provider: provider.id, model: provider.config.model ?? 'provider-default', taskId: mission.taskId, missionId: mission.id, purpose: mission.kind, usage: raw.usage, pricing: null, durationMs: Date.now() - started, outcome: raw.error || raw.exitCode !== 0 ? 'error' : 'success' });
+    this.resources?.record({ kind: 'agent', provider: provider.id, model: tuning?.model ?? provider.config.model ?? 'provider-default', taskId: mission.taskId, missionId: mission.id, purpose: mission.kind, usage: raw.usage, pricing: null, durationMs: Date.now() - started, outcome: raw.error || raw.exitCode !== 0 ? 'error' : 'success' });
     const errorInfo = raw.errorInfo ?? null;
     if (raw.cancelled) { this.setStatus(mission.id, 'CANCELLED', { reason: 'cancelled', sessionId: raw.sessionId, errorClass: 'CANCELLED' }); return { mission: this.state.get('missions', mission.id), status: 'CANCELLED', raw }; }
     if (raw.timedOut) {
@@ -340,7 +344,7 @@ export class MissionService {
     if (cap && spent >= cap) throw new KelvyronError('CONFLICT', `Session chain of mission ${missionId} already reported ${spent.toFixed(4)} USD, at or over the ${cap} USD per-mission cap; continuation refused`);
     if (!existsSync(prev.cwd)) throw new KelvyronError('CONFLICT', `The working directory of mission ${missionId} no longer exists; continuation refused`);
     if (task.validation) this.state.update('tasks', task.id, (t) => { t.validation = { ...t.validation, stale: true, staleReason: `continued by mission after ${missionId}` }; return t; });
-    const m = this.create(task, { provider: prev.provider, cwd: prev.cwd, isolation: prev.isolation, kind: prev.kind, readOnly: prev.readOnly, parentMissionId: prev.id, resumeSessionId: prev.sessionId, message });
+    const m = this.create(task, { provider: prev.provider, cwd: prev.cwd, isolation: prev.isolation, kind: prev.kind, readOnly: prev.readOnly, parentMissionId: prev.id, resumeSessionId: prev.sessionId, message, complexity: prev.complexity ?? null });
     return this.execute(m, { actor, preferredProvider: prev.provider, timeoutMs, signal, task: { ...task, executionPolicy: { ...(task.executionPolicy ?? {}), provider: prev.provider } }, onEvent });
   }
 

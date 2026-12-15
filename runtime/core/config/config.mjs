@@ -34,6 +34,9 @@ export const DEFAULTS = Object.freeze({
       // auto: an authenticated agent provider (read-only mission) before a local model; always: an
       // agent provider only; never: the AI provider layer only. docs/provider-reference.md.
       useAgentsForAnalysis: 'auto',
+      // Model choice of AI calls among the configured models: cheapest, balanced or best
+      // (runtime/adapters/tuning.mjs, docs/provider-reference.md).
+      costPolicy: 'balanced',
       anthropic: { apiKeyEnv: 'ANTHROPIC_API_KEY', baseUrl: 'https://api.anthropic.com' },
       openai: { apiKeyEnv: 'OPENAI_API_KEY', baseUrl: 'https://api.openai.com' },
       gemini: { apiKeyEnv: 'GEMINI_API_KEY', baseUrl: 'https://generativelanguage.googleapis.com' },

@@ -74,7 +74,7 @@ function SettingField({ s, value, onChange, disabled }: { s: ProviderSetting; va
       <label htmlFor={id} className="block text-xs text-muted">{s.label}</label>
       {s.kind === 'choice' ? (
         <select id={id} value={value} onChange={(e) => onChange(e.target.value)} disabled={disabled} className={INPUT}>
-          {s.nullable && <option value="">none</option>}
+          {s.nullable && <option value="">not set</option>}
           {s.options.map((o) => <option key={o} value={o}>{o}</option>)}
         </select>
       ) : (

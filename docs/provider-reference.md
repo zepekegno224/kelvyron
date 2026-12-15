@@ -52,6 +52,35 @@ Governance does not change: the mission needs its `agent.execute` approval on `t
 { "providers": { "ai": { "useAgentsForAnalysis": "auto" } } }
 ```
 
+## Cost: models, effort and cost policy
+
+Every task has a complexity, `low`, `medium` or `high`, from its type: planning, breakdown and implementation are `high`; document is `low`; the other types are `medium`. A task's `executionPolicy.modelRequirements.complexity` (from its workflow step) overrides it. The complexity chooses three things, all set in the global config or the web UI provider settings (passkey step-up); the config of an untrusted project cannot set them.
+
+Model of an AI call (direct API). Selection picks the cheapest available model of the tier that matches the complexity. `providers.ai.costPolicy` moves that target:
+
+| `costPolicy` | low task | medium task | high task |
+|---|---|---|---|
+| `cheapest` | low tier | low tier | medium tier |
+| `balanced` (default) | low tier | medium tier | high tier |
+| `best` | medium tier | high tier | high tier |
+
+Escalation to a stronger model when an output fails validation is unchanged, so `cheapest` still has the stronger models to fall back on. `providers.ai.preferredModel` still comes first when it is eligible.
+
+Effort of an AI call. `providers.ai.<id>.efforts.<complexity>`, else `providers.ai.<id>.effort`; unset, nothing is sent and the API default applies. Anthropic receives it as `output_config.effort` (`low`, `medium`, `high`, `xhigh`, `max`; check that your model accepts the level you set), OpenAI as `reasoning_effort` (`minimal`, `low`, `medium`, `high`; reasoning models only). Other AI providers have no effort setting: setting one is an error.
+
+Model and effort of an agent mission (Claude Code, Codex). `providers.agents.<id>.models.<complexity>`, else `providers.agents.<id>.model`; `providers.agents.<id>.efforts.<complexity>`, else `providers.agents.<id>.effort`. Unset, the CLI uses its own default. Claude Code receives `--model` and `--effort` (`low`, `medium`, `high`, `xhigh`, `max`); Codex receives `-m` and `-c model_reasoning_effort="..."` (`none`, `minimal`, `low`, `medium`, `high`, `xhigh`), also when a session is continued. A continued mission keeps the complexity of the mission it continues. Model names start with a letter or digit and contain only letters, digits and `. _ : / @ [ ] -` (at most 100 characters), so they can never be read as a command-line option.
+
+A wrong value (an effort the provider does not accept, an invalid model name, an unknown cost policy) is an error, never ignored: an AI call fails with VALIDATION, a mission fails before it runs with errorClass `NOT_CONFIGURED`. The mission record, the `mission.started` audit event and the usage record name the complexity, model and effort used; an AI call's `provider.call` audit event names the effort.
+
+```json
+{ "providers": {
+  "ai": { "costPolicy": "cheapest", "anthropic": { "efforts": { "low": "low", "high": "high" } } },
+  "agents": { "claude-code": { "models": { "low": "haiku", "medium": "sonnet", "high": "opus" }, "efforts": { "low": "low", "high": "xhigh" }, "maxBudgetUsd": 2 } }
+} }
+```
+
+Budgets still apply on top: `providers.agents.<id>.maxBudgetUsd` per mission, `resources.budgetUsd` per project and `autopilot.budgetUsd` per autopilot run.
+
 ## Agent execution providers (`runtime/adapters/agent-providers`)
 
 Claude Code and Codex are agent CLIs, distinct from the Anthropic and OpenAI API providers above. They use the login the CLI already has (claude.ai or Console login, ChatGPT login, or an API key known to the CLI); KELVYRON never needs an API key to drive them.

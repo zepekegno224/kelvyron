@@ -22,9 +22,11 @@ export class AnthropicProvider extends AIProvider {
     try { const m = await this.listModels(); return { status: 'HEALTHY', detail: `${m.length} models visible` }; } catch (e) { return { status: 'UNHEALTHY', detail: e.message, kind: e.kind }; }
   }
 
-  buildBody({ model, system, messages, maxTokens = 4096, temperature, schema, tools }) {
+  buildBody({ model, system, messages, maxTokens = 4096, temperature, schema, tools, effort }) {
     const body = { model, max_tokens: maxTokens, messages: messages.map((m) => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: m.content })) };
     if (system) body.system = system;
+    // Effort (providers.ai.anthropic.efforts): thinking depth and token spend.
+    if (effort) body.output_config = { effort };
     if (temperature != null) body.temperature = temperature;
     const t = (tools ?? []).map((x) => ({ name: x.name, description: x.description, input_schema: x.parameters }));
     if (schema) {

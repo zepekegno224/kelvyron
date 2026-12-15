@@ -23,10 +23,12 @@ export class OpenAIProvider extends AIProvider {
     if (!this.isConfigured()) return { status: 'NOT_CONFIGURED', detail: `set ${this.credentialEnv(this.keyEnv)}` };
     try { const m = await this.listModels(); return { status: 'HEALTHY', detail: `${m.length} models visible` }; } catch (e) { return { status: 'UNHEALTHY', detail: e.message, kind: e.kind }; }
   }
-  buildBody({ model, system, messages, maxTokens = 4096, temperature, schema, tools }) {
+  buildBody({ model, system, messages, maxTokens = 4096, temperature, schema, tools, effort }) {
     const msgs = [...(system ? [{ role: 'system', content: system }] : []), ...messages];
     const body = { model, messages: msgs, max_completion_tokens: maxTokens };
     if (temperature != null) body.temperature = temperature;
+    // Effort (providers.ai.openai.efforts): reasoning models only; others refuse the parameter.
+    if (effort) body.reasoning_effort = effort;
     if (schema) body.response_format = { type: 'json_schema', json_schema: { name: 'result', schema, strict: false } };
     if (tools?.length) body.tools = tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } }));
     return body;

@@ -14,6 +14,7 @@ import { homedir } from 'node:os';
 import { DEFAULT_EGRESS } from '../../security/egress-proxy.mjs';
 import { AgentProvider, detectCommand, runProcess, missionPrompt, readText, missionFiles, runQuick, agentEnv, classifyFromText, errorInfo, unsupported } from './base.mjs';
 import { redactString } from '../../security/secret-redaction.mjs';
+import { agentTuning, EFFORT_LEVELS } from '../tuning.mjs';
 
 export const CODEX_SANDBOXES = ['read-only', 'workspace-write', 'danger-full-access'];
 // Refused unless the global security config sets security.allowAgentPermissionBypass.
@@ -81,11 +82,18 @@ export class CodexProvider extends AgentProvider {
 
   sandbox(readOnly) { return readOnly ? 'read-only' : (this.config.sandbox ?? 'workspace-write'); }
 
+  // Model and effort by task complexity (runtime/adapters/tuning.mjs): -m and -c model_reasoning_effort.
+  tuningSupport() { return { models: true, efforts: EFFORT_LEVELS.codex }; }
+  tuning(mission) { return agentTuning(this.config, mission?.complexity, { id: this.id }); }
+
   args(mission, { cwd, lastFile, resumeSessionId, readOnly }) {
     const sb = this.sandbox(readOnly);
     const common = ['--json', '--skip-git-repo-check', '-o', lastFile];
     if (this.config.sessionPersistence === false) common.push('--ephemeral');
-    if (this.config.model) common.push('-m', this.config.model);
+    const { model, effort } = this.tuning(mission);
+    if (model) common.push('-m', model);
+    // A TOML string; the effort is one of a fixed list of words (checked by agentTuning).
+    if (effort) common.push('-c', `model_reasoning_effort="${effort}"`);
     // "exec resume" has no --sandbox or -C option: the sandbox is set through a config override and
     // the working directory through the process cwd.
     if (resumeSessionId) return [...this.prefixArgs(), 'exec', 'resume', ...common, '-c', `sandbox_mode="${sb}"`, resumeSessionId, '-'];

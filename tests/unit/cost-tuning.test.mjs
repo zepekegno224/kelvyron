@@ -1,0 +1,118 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
+// Cost tuning: model and effort by task complexity for agent missions (Claude Code, Codex), effort
+// for direct API calls (Anthropic, OpenAI), and the cost policy of AI model selection.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { agentTuning, effortFor, costPolicyOf } from '../../runtime/adapters/tuning.mjs';
+import { ClaudeCodeProvider } from '../../runtime/adapters/agent-providers/claude-code.mjs';
+import { CodexProvider } from '../../runtime/adapters/agent-providers/codex.mjs';
+import { AnthropicProvider } from '../../runtime/adapters/ai-providers/anthropic.mjs';
+import { OpenAIProvider } from '../../runtime/adapters/ai-providers/openai.mjs';
+import { selectModels } from '../../runtime/adapters/ai-providers/model-selection.mjs';
+import { settingSpecs, normalizeSettings } from '../../runtime/api/provider-settings.mjs';
+import { tempDir, scriptedEnv, makeRuntime } from '../helpers.mjs';
+
+const TIERED = { models: { low: 'haiku', medium: 'sonnet', high: 'opus' }, efforts: { low: 'low', medium: 'medium', high: 'xhigh' } };
+const mission = (complexity) => ({ id: 'msn-x', taskId: 'task-x', complexity, acceptanceCriteria: ['done'] });
+const after = (args, flag) => { const i = args.indexOf(flag); return i < 0 ? null : args[i + 1]; };
+
+test('agent tuning: per complexity, else the single model and effort, else nothing', () => {
+  assert.deepEqual(agentTuning(TIERED, 'high', { id: 'claude-code' }), { complexity: 'high', model: 'opus', effort: 'xhigh' });
+  assert.deepEqual(agentTuning(TIERED, 'low', { id: 'claude-code' }), { complexity: 'low', model: 'haiku', effort: 'low' });
+  // Unknown or missing complexity: medium.
+  assert.equal(agentTuning(TIERED, undefined, { id: 'claude-code' }).model, 'sonnet');
+  assert.equal(agentTuning(TIERED, 'huge', { id: 'claude-code' }).model, 'sonnet');
+  // A complexity without its own entry falls back to model / effort.
+  assert.deepEqual(agentTuning({ model: 'sonnet', effort: 'high', models: { high: 'opus' } }, 'low', { id: 'claude-code' }), { complexity: 'low', model: 'sonnet', effort: 'high' });
+  assert.deepEqual(agentTuning({}, 'high', { id: 'claude-code' }), { complexity: 'high', model: null, effort: null });
+});
+
+test('agent tuning: a wrong value is an error, never ignored or passed as an option', () => {
+  assert.throws(() => agentTuning({ models: { high: '--dangerously-skip-permissions' } }, 'high', { id: 'claude-code' }), /not a valid model name/);
+  assert.throws(() => agentTuning({ model: 'a b' }, 'low', { id: 'codex' }), /not a valid model name/);
+  assert.throws(() => agentTuning({ efforts: { high: 'ultra' } }, 'high', { id: 'claude-code' }), /must be one of low, medium, high, xhigh, max/);
+  assert.throws(() => agentTuning({ effort: 'max' }, 'low', { id: 'codex' }), /must be one of none, minimal/);
+  assert.throws(() => agentTuning({ effort: 'high' }, 'low', { id: 'custom-agent' }), /has no effort setting/);
+  assert.equal(agentTuning({ model: 'sonnet[1m]' }, 'low', { id: 'claude-code' }).model, 'sonnet[1m]');
+});
+
+test('Claude Code: --model and --effort from the mission complexity; nothing when unset', () => {
+  const p = new ClaudeCodeProvider({ config: TIERED, env: {} });
+  const high = p.args(mission('high'), { cwd: '/w' });
+  assert.equal(after(high, '--model'), 'opus'); assert.equal(after(high, '--effort'), 'xhigh');
+  const low = p.args(mission('low'), { cwd: '/w' });
+  assert.equal(after(low, '--model'), 'haiku'); assert.equal(after(low, '--effort'), 'low');
+  const plain = new ClaudeCodeProvider({ config: {}, env: {} }).args(mission('high'), { cwd: '/w' });
+  assert.equal(after(plain, '--model'), null); assert.equal(after(plain, '--effort'), null);
+  assert.deepEqual(p.tuningSupport().efforts, ['low', 'medium', 'high', 'xhigh', 'max']);
+});
+
+test('Codex: -m and model_reasoning_effort from the mission complexity, also when a session is resumed', () => {
+  const p = new CodexProvider({ config: { models: { medium: 'gpt-5.1-codex' }, efforts: { medium: 'low' } }, env: { HOME: '/nonexistent' } });
+  const args = p.args(mission('medium'), { cwd: '/w', lastFile: '/tmp/last' });
+  assert.equal(after(args, '-m'), 'gpt-5.1-codex');
+  assert.ok(args.includes('model_reasoning_effort="low"'));
+  const resumed = p.args(mission('medium'), { cwd: '/w', lastFile: '/tmp/last', resumeSessionId: 'sess-1' });
+  assert.equal(after(resumed, '-m'), 'gpt-5.1-codex'); assert.ok(resumed.includes('model_reasoning_effort="low"'));
+  const plain = new CodexProvider({ config: {}, env: { HOME: '/nonexistent' } }).args(mission('medium'), { cwd: '/w', lastFile: '/tmp/last' });
+  assert.equal(after(plain, '-m'), null); assert.ok(!plain.some((a) => a.startsWith('model_reasoning_effort')));
+});
+
+test('API effort: Anthropic output_config.effort and OpenAI reasoning_effort, only when set', () => {
+  const msg = [{ role: 'user', content: 'hi' }];
+  assert.deepEqual(new AnthropicProvider({ config: {}, env: {} }).buildBody({ model: 'claude-sonnet-5-5', messages: msg, effort: 'low' }).output_config, { effort: 'low' });
+  assert.equal(new AnthropicProvider({ config: {}, env: {} }).buildBody({ model: 'claude-sonnet-5-5', messages: msg }).output_config, undefined);
+  assert.equal(new OpenAIProvider({ config: {}, env: {} }).buildBody({ model: 'o-model', messages: msg, effort: 'high' }).reasoning_effort, 'high');
+  assert.equal(new OpenAIProvider({ config: {}, env: {} }).buildBody({ model: 'o-model', messages: msg }).reasoning_effort, undefined);
+  assert.equal(effortFor({ efforts: { high: 'max' } }, 'high', { id: 'anthropic', path: 'providers.ai.anthropic' }), 'max');
+  assert.throws(() => effortFor({ effort: 'max' }, 'low', { id: 'openai', path: 'providers.ai.openai' }), /must be one of minimal, low, medium, high/);
+  assert.throws(() => effortFor({ effort: 'low' }, 'low', { id: 'gemini', path: 'providers.ai.gemini' }), /gemini has no effort setting/);
+});
+
+test('cost policy: cheapest aims one tier lower, best one tier higher, balanced at the task complexity', () => {
+  const models = [['opus', 'high'], ['sonnet', 'medium'], ['haiku', 'low']].map(([id, tier]) => ({ provider: 'anthropic', id, tier, configured: true, availability: 'AVAILABLE' }));
+  const pick = (policy, complexity) => selectModels(models, { complexity }, { costPolicy: policy }).primary.id;
+  assert.deepEqual(['low', 'medium', 'high'].map((c) => pick('balanced', c)), ['haiku', 'sonnet', 'opus']);
+  assert.deepEqual(['low', 'medium', 'high'].map((c) => pick('cheapest', c)), ['haiku', 'haiku', 'sonnet']);
+  assert.deepEqual(['low', 'medium', 'high'].map((c) => pick('best', c)), ['sonnet', 'opus', 'opus']);
+  // A cheaper pick still has the stronger models to escalate to when its output fails validation.
+  assert.deepEqual(selectModels(models, { complexity: 'medium' }, { costPolicy: 'cheapest' }).escalation.map((m) => m.id), ['sonnet', 'opus']);
+  assert.equal(costPolicyOf({}), 'balanced');
+  assert.throws(() => costPolicyOf({ providers: { ai: { costPolicy: 'free' } } }), /must be one of cheapest, balanced, best/);
+});
+
+test('runtime: task complexity by type (override in executionPolicy), cost policy and a wrong API effort reported', async () => {
+  const t = tempDir();
+  try {
+    const rt = makeRuntime(t.dir, scriptedEnv(t.dir, []));
+    const orc = rt.orchestrator;
+    assert.equal(orc.complexityOf({ type: 'implementation' }), 'high');
+    assert.equal(orc.complexityOf({ type: 'code-review' }), 'medium');
+    assert.equal(orc.complexityOf({ type: 'document' }), 'low');
+    assert.equal(orc.complexityOf({ type: 'implementation', executionPolicy: { modelRequirements: { complexity: 'low' } } }), 'low');
+    assert.equal(orc.complexityOf({ type: 'implementation', executionPolicy: { modelRequirements: { complexity: 'extreme' } } }), 'high');
+    // The scripted test provider has no effort setting: a configured effort is reported, not dropped.
+    rt.config.providers.ai.scripted = { effort: 'high' };
+    await assert.rejects(rt.ai.invoke({ purpose: 'test', requirements: { complexity: 'low' }, messages: [{ role: 'user', content: 'hi' }] }), /scripted has no effort setting/);
+    delete rt.config.providers.ai.scripted;
+    rt.config.providers.ai.costPolicy = 'free';
+    assert.throws(() => rt.ai.plan({ complexity: 'low' }), /providers\.ai\.costPolicy must be one of/);
+  } finally { t.cleanup(); }
+});
+
+test('web settings: cost policy, models and efforts by complexity, validated against each provider', () => {
+  const t = tempDir();
+  try {
+    const rt = makeRuntime(t.dir, scriptedEnv(t.dir, []));
+    const paths = new Set(settingSpecs(rt).map((s) => s.path));
+    for (const p of ['providers.ai.costPolicy', 'providers.ai.anthropic.efforts.high', 'providers.ai.openai.efforts.low',
+      'providers.agents.claude-code.models.high', 'providers.agents.claude-code.efforts.low', 'providers.agents.codex.models.medium', 'providers.agents.codex.efforts.high']) assert.ok(paths.has(p), p);
+    assert.ok(!paths.has('providers.ai.gemini.efforts.low'), 'no effort setting for a provider without one');
+    assert.deepEqual(normalizeSettings(rt, { 'providers.agents.claude-code.efforts.high': 'max', 'providers.agents.codex.models.low': 'gpt-5.1-codex-mini', 'providers.ai.costPolicy': 'cheapest' }),
+      { 'providers.agents.claude-code.efforts.high': 'max', 'providers.agents.codex.models.low': 'gpt-5.1-codex-mini', 'providers.ai.costPolicy': 'cheapest' });
+    assert.deepEqual(normalizeSettings(rt, { 'providers.agents.claude-code.efforts.high': null }), { 'providers.agents.claude-code.efforts.high': null });
+    assert.throws(() => normalizeSettings(rt, { 'providers.agents.codex.efforts.high': 'max' }), /must be one of/);
+    assert.throws(() => normalizeSettings(rt, { 'providers.agents.claude-code.models.high': '-x' }), /a letter or digit/);
+  } finally { t.cleanup(); }
+});

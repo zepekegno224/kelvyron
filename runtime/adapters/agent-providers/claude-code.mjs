@@ -13,6 +13,7 @@ import { appendFileSync } from 'node:fs';
 import { AgentProvider, detectCommand, runProcess, missionPrompt, readText, missionFiles, runQuick, agentEnv, classifyFromText, errorInfo, unsupported } from './base.mjs';
 import { redactString } from '../../security/secret-redaction.mjs';
 import { envPairs } from '../../core/util/env.mjs';
+import { agentTuning, EFFORT_LEVELS } from '../tuning.mjs';
 
 const HOOK = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'integrations', 'claude-code', 'hooks', 'pretooluse-guard.mjs');
 // Modes that skip Claude Code's own permission checks. Refused unless the global security config
@@ -130,13 +131,19 @@ export class ClaudeCodeProvider extends AgentProvider {
     return this.config.permissionMode ?? 'acceptEdits';
   }
 
+  // Model and effort by task complexity (runtime/adapters/tuning.mjs): --model and --effort.
+  tuningSupport() { return { models: true, efforts: EFFORT_LEVELS['claude-code'] }; }
+  tuning(mission) { return agentTuning(this.config, mission?.complexity, { id: this.id }); }
+
   args(mission, { projectRoot, cwd, resumeSessionId, readOnly, sandboxed = false }) {
     const args = [...this.prefixArgs(), '-p', '--output-format', 'stream-json', '--verbose', '--permission-mode', this.permissionMode(readOnly), '--settings', this.settings(projectRoot ?? cwd)];
     // Pre-approved verification commands: only inside the KELVYRON sandbox, never read-only.
     if (sandboxed && !readOnly) { const { allowed } = verificationTools(this.config); if (allowed.length) args.push('--allowedTools', allowed.join(',')); }
     if (this.config.sessionPersistence === false) args.push('--no-session-persistence');
     if (resumeSessionId) args.push('--resume', resumeSessionId);
-    if (this.config.model) args.push('--model', this.config.model);
+    const { model, effort } = this.tuning(mission);
+    if (model) args.push('--model', model);
+    if (effort) args.push('--effort', effort);
     if (this.config.maxBudgetUsd) args.push('--max-budget-usd', String(this.config.maxBudgetUsd));
     return args;
   }

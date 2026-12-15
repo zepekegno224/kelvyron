@@ -188,6 +188,23 @@ describe('provider configuration', () => {
     expect(posts().find((p) => p.path === '/providers/config/options')!.body.change).toEqual({ type: 'SETTINGS', values: { 'resources.maxConcurrency': 40 } });
   });
 
+  it('settings: an unset optional choice reads "not set", distinct from an effort level named "none"', async () => {
+    const user = userEvent.setup();
+    const effort = { path: 'providers.agents.codex.efforts.low', label: 'codex effort for low complexity tasks', kind: 'choice', options: ['none', 'minimal', 'low', 'medium', 'high', 'xhigh'], nullable: true, value: null };
+    const { adapter, posts } = live({
+      '/runtime/status': STATUS, '/session': HUMAN, '/providers': [], '/providers/settings': { ...SETTINGS(false), settings: [effort] },
+      '/providers/config/options': () => jsonResponse({ error: { code: 'VALIDATION', message: 'stop here' } }, 422),
+    });
+    renderApp(adapter, '/providers');
+    const settings = await screen.findByRole('form', { name: 'Provider settings' });
+    const select = within(settings).getByLabelText('codex effort for low complexity tasks');
+    expect(within(select).getAllByRole('option').map((o) => o.textContent)).toEqual(['not set', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh']);
+    await user.selectOptions(select, 'none');
+    await user.click(within(settings).getByRole('button', { name: /Review 1 change/ }));
+    await screen.findByRole('alert');
+    expect(posts().find((p) => p.path === '/providers/config/options')!.body.change).toEqual({ type: 'SETTINGS', values: { 'providers.agents.codex.efforts.low': 'none' } });
+  });
+
   it('without a human session the editor is locked with a sign-in link; demo mode explains it cannot change anything', async () => {
     const { adapter } = live({ '/runtime/status': STATUS, '/session': TOKEN_SESSION, '/providers': [], '/providers/settings': SETTINGS(false) });
     const { unmount } = renderApp(adapter, '/providers');

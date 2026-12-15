@@ -16,15 +16,17 @@ export function selectModels(entries, req = {}, prefs = {}) {
     && (!req.localOnly || !m.remote)
     && (!req.provider || m.provider === req.provider)
     && (!m.testDouble || prefs.allowTestDouble));
-  const need = NEED[req.complexity ?? 'medium'];
+  // Cost policy (providers.ai.costPolicy): cheapest aims one tier below what the task needs, best
+  // one tier above, balanced at it. A result that fails validation still escalates to a higher tier.
   const policy = req.costPolicy ?? prefs.costPolicy ?? 'balanced';
+  const need = Math.min(3, Math.max(1, (NEED[req.complexity] ?? NEED.medium) + (policy === 'cheapest' ? -1 : policy === 'best' ? 1 : 0)));
   const score = (m) => {
     const rank = TIER_RANK[m.tier] ?? 2;
     let s = 0;
     s -= Math.abs(rank - need) * 10;           // closest fit to required capability
     if (rank < need) s -= 15;                   // under-powered is worse than over-powered
-    if (policy === 'best') s += rank * 6;
-    if (policy === 'cheapest') s -= rank * 6;
+    if (policy === 'best') s += rank;           // tie-break: the stronger model
+    if (policy === 'cheapest') s -= rank;       // tie-break: the cheaper model
     if (m.availability === 'AVAILABLE') s += 5;
     if (req.preferLocal && !m.remote) s += 20;
     const oi = order.indexOf(m.provider);

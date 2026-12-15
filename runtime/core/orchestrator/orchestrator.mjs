@@ -3,6 +3,7 @@
 // Orchestrator: interprets requests, selects mode and workflows, loads context, assigns agents,
 // dispatches tasks to executors, validates results and enforces policy deterministically. AI may
 // recommend; the Orchestrator decides what is allowed.
+import { COMPLEXITIES } from '../../adapters/tuning.mjs';
 import { join } from 'node:path';
 import { existsSync, writeFileSync, mkdirSync, chmodSync, realpathSync, lstatSync } from 'node:fs';
 import { KelvyronError } from '../util/errors.mjs';
@@ -29,7 +30,11 @@ const AI_TYPES = new Set(['analysis', 'planning', 'document', 'deliverable', 're
 const AGENT_TYPES = new Set(['implementation', 'code-change', 'test-fix', 'refactor', 'operation', 'code-review']);
 // The one human decision of objective delivery 2.0.0: the plan and its tasks (and their agent runs).
 const ONE_DECISION_GATE = 'plan-and-tasks-approval';
-const COMPLEXITY = { planning: 'high', breakdown: 'high', analysis: 'medium', review: 'medium', deliverable: 'medium', research: 'medium', document: 'low' };
+// Complexity of a task by type: it chooses the model tier of AI calls, and the model and effort of
+// agent missions when they are configured per complexity (runtime/adapters/tuning.mjs). A task's
+// executionPolicy.modelRequirements.complexity overrides it.
+const COMPLEXITY = { planning: 'high', breakdown: 'high', analysis: 'medium', review: 'medium', deliverable: 'medium', research: 'medium', document: 'low',
+  implementation: 'high', 'code-change': 'medium', 'test-fix': 'medium', refactor: 'medium', operation: 'medium', 'code-review': 'medium' };
 // AI-executed task types that may run as a read-only agent mission instead (setting
 // providers.ai.useAgentsForAnalysis). Research is not one of them: its sources are gathered by the
 // orchestrator for the AI path, and a sandboxed agent has no network.
@@ -471,7 +476,10 @@ export class Orchestrator {
   }
 
   // Autonomy entry points (autonomy.mjs).
-  complexityOf(task) { return COMPLEXITY[task.type] ?? 'medium'; }
+  complexityOf(task) {
+    const asked = task.executionPolicy?.modelRequirements?.complexity;
+    return COMPLEXITIES.includes(asked) ? asked : COMPLEXITY[task.type] ?? 'medium';
+  }
   mandateFor(runId) { return mandateFor(this.rt, runId); }
   coverParent(task) { return coverParent(this.rt, task); }
   grantMandate(runId, opts) { const r = grantMandate(this.rt, runId, opts); this.refreshActive(); return r; }
@@ -919,7 +927,7 @@ export class Orchestrator {
     const rt = this.rt;
     const ctx = this.buildContext(task);
     const research = researchCapability({ sources: rt.sources });
-    const mission = rt.missions.create(task, { context: ctx, cwd: rt.root, isolation: 'none', kind: 'analysis', readOnly: true, provider: plan.provider });
+    const mission = rt.missions.create(task, { context: ctx, cwd: rt.root, isolation: 'none', kind: 'analysis', readOnly: true, provider: plan.provider, complexity: this.complexityOf(task) });
     Object.assign(mission, { evidenceRules: task.type === 'breakdown' ? `${EVIDENCE_RULES}\n\n${BREAKDOWN_RULES}` : EVIDENCE_RULES, researchAvailable: research.available, taskType: task.type });
     if (executionId) this.executions.linkMission(executionId, mission.id, actor);
     const attempt = (ev) => { if (executionId) this.executions.attempt(executionId, { attempt: 1, provider: plan.provider, model: 'read-only mission', role: 'primary', ...ev }, actor); };
@@ -979,7 +987,7 @@ export class Orchestrator {
     }
     const ctx = this.buildContext(task);
     const review = task.type === 'code-review';
-    const mission = rt.missions.create(task, { context: ctx, cwd, isolation, kind: review ? 'review' : 'implementation', readOnly: review || task.executionPolicy?.readOnly === true });
+    const mission = rt.missions.create(task, { context: ctx, cwd, isolation, kind: review ? 'review' : 'implementation', readOnly: review || task.executionPolicy?.readOnly === true, complexity: this.complexityOf(task) });
     const res = await rt.missions.execute(mission, { actor, signal, timeoutMs: task.timeoutMs, task });
     return this.agentOutcome(task, res, { cwd, isolation, review });
   }
