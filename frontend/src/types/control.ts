@@ -57,6 +57,18 @@ export interface DeliverableVersion {
   contentType: string;
   sizeBytes: number | null;
   sha256: string | null;
+  /** Publication exports written by "kelvyron deliverable export" for this version, newest first. */
+  exports: DeliverableExport[];
+}
+
+/** One publication export of a version (GET /deliverables/{id}/versions/{n}/exports/{name}). */
+export interface DeliverableExport {
+  name: string;
+  format: 'pdf' | 'html';
+  draft: boolean;
+  sizeBytes: number | null;
+  sha256: string;
+  exportedAt: string | null;
 }
 
 /** GET /deliverables and GET /deliverables/{id}: a deliverable with its origin and history. */

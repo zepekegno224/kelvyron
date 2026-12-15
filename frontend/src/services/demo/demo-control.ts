@@ -104,7 +104,7 @@ const live: DeliverableRecord[] = demoDeliverables.map((d) => {
     producedBy: d.producedBy, missionId: missionFor(d.taskId), createdAt: d.createdAt, updatedAt: d.createdAt,
     versions: Array.from({ length: n }, (_, i) => ({
       version: n - i, status: i === 0 ? d.status : 'SUPERSEDED', createdAt: d.createdAt ? new Date(Date.parse(d.createdAt) - i * 20 * 60_000).toISOString() : null,
-      producedBy: d.producedBy, missionId: missionFor(d.taskId), summary: VERSION_NOTES[d.id]?.[n - i - 1] ?? null, contentType: 'text/markdown', sizeBytes: 1800 + i * 300, sha256: null,
+      producedBy: d.producedBy, missionId: missionFor(d.taskId), summary: VERSION_NOTES[d.id]?.[n - i - 1] ?? null, contentType: 'text/markdown', sizeBytes: 1800 + i * 300, sha256: null, exports: [],
     })),
   };
 });
@@ -113,7 +113,7 @@ const live: DeliverableRecord[] = demoDeliverables.map((d) => {
 const archive: DeliverableRecord[] = demoArchiveTasks.filter((t) => t.status === 'COMPLETED').slice(0, 90).map((t, i) => ({
   id: `dlv-arc-${String(i).padStart(3, '0')}`, name: `${t.title} notes`, kind: 'document', status: 'VALIDATED', latestVersion: 1, taskId: t.id, taskTitle: t.title,
   workflowRunId: null, stageKey: null, projectId: t.projectId, producedBy: t.assignedAgent, missionId: null, createdAt: t.updatedAt, updatedAt: t.updatedAt,
-  versions: [{ version: 1, status: 'VALIDATED', createdAt: t.updatedAt, producedBy: t.assignedAgent, missionId: null, summary: null, contentType: 'text/plain', sizeBytes: 640, sha256: null }],
+  versions: [{ version: 1, status: 'VALIDATED', createdAt: t.updatedAt, producedBy: t.assignedAgent, missionId: null, summary: null, contentType: 'text/plain', sizeBytes: 640, sha256: null, exports: [] }],
 }));
 
 export const demoDeliverableIndex: DeliverableRecord[] = [...live, ...archive];

@@ -45,5 +45,15 @@ const fr: Record<string, string> = {
   'More properties': 'Plus de propriétés',
   'Show all': 'Tout afficher',
   'Show less': 'Réduire',
+  'Exported files': 'Fichiers exportés',
+  'Download': 'Télécharger',
+  'Downloading': 'Téléchargement',
+  'working draft': 'version de travail',
+  'Exported {date}': 'Exporté le {date}',
+  '{n} KB': '{n} Ko',
+  '{n} MB': '{n} Mo',
+  'The download failed.': 'Le téléchargement a échoué.',
+  'The file changed after it was exported, so it is not served. Export it again with "kelvyron deliverable export".': 'Le fichier a changé depuis son export, il n\'est donc pas servi. Exportez-le à nouveau avec « kelvyron deliverable export ».',
+  'The file is no longer there. Export it again with "kelvyron deliverable export".': 'Le fichier n\'est plus là. Exportez-le à nouveau avec « kelvyron deliverable export ».',
 };
 export default fr;

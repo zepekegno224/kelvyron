@@ -3,7 +3,7 @@
 import type { ApprovalDecisionRequest, BatchDecisionRequest, BatchDecisionResult, PreparedBatchDecision, ConnectionState, EnrollRequest, EventSubscription, NewObjectiveRequest, PreparedObjective, PreparedDecision, PreparedProviderChange, ProviderChangeRequest, RuntimeAdapter, TotpRequest, UsageQuery } from './adapter';
 import { ApiAuthError, ApiResponseError, ApiUnavailableError, BackendGapError, OperationUnavailableError } from './errors';
 import {
-  DELIVERABLE_ID_RE, MAX_PAGE_LIMIT, MISSION_ID_RE, TASK_ID_RE, WORKFLOW_ID_RE, mapActivity, mapAuditEntry, mapAuditIntegrity, mapKnowledge, mapPolicies, mapDeliverableContent, mapDeliverableRecord, mapExecutionLog, mapWorkflowDefinition, mapTaskDetail, mapTaskGraph, mapTaskHistoryItem, mapAgent, mapApproval, mapAttention, mapList, mapPage, mapProject, mapProvider, mapRuntimeStatus,
+  DELIVERABLE_ID_RE, EXPORT_NAME_RE, MAX_PAGE_LIMIT, MISSION_ID_RE, TASK_ID_RE, WORKFLOW_ID_RE, mapActivity, mapAuditEntry, mapAuditIntegrity, mapKnowledge, mapPolicies, mapDeliverableContent, mapDeliverableRecord, mapExecutionLog, mapWorkflowDefinition, mapTaskDetail, mapTaskGraph, mapTaskHistoryItem, mapAgent, mapApproval, mapAttention, mapList, mapPage, mapProject, mapProvider, mapRuntimeStatus,
   mapSecurityReport, mapSession, mapTask, mapWorkflowRun, csrfFrom, mapWebAuthState, mapDecisionBinding, mapMissionAction, mapMissionDetail,
   mapUsageReport, mapProviderSettings, mapProviderConfigBinding, mapExecution, mapStartability, EXECUTION_ID_RE, mapChainResult, mapCreatedObjective,
 } from './mappers';
@@ -557,6 +557,39 @@ export class HttpRuntimeAdapter implements RuntimeAdapter {
     if (!DELIVERABLE_ID_RE.test(id)) throw new OperationUnavailableError('Invalid deliverable id.');
     if (!Number.isInteger(version) || version < 1 || version > 999999) throw new OperationUnavailableError('Invalid version number.');
     return this.control(`/deliverables/${encodeURIComponent(id)}/versions/${version}/content`, ['Deliverable content', 'GET /deliverables/{id}/versions/{n}/content'], mapDeliverableContent);
+  };
+
+  /**
+   * A recorded publication export as a Blob. The file is not JSON, so it is read here instead of
+   * through request(): same credentials and project header, a longer timeout, and a check that the
+   * runtime answered with the file type of the name asked for.
+   */
+  downloadDeliverableExport = async (id: string, version: number, name: string) => {
+    if (!DELIVERABLE_ID_RE.test(id)) throw new OperationUnavailableError('Invalid deliverable id.');
+    if (!Number.isInteger(version) || version < 1 || version > 999999) throw new OperationUnavailableError('Invalid version number.');
+    if (!EXPORT_NAME_RE.test(name)) throw new OperationUnavailableError('Invalid export name.');
+    const path = `/deliverables/${encodeURIComponent(id)}/versions/${version}/exports/${encodeURIComponent(name)}`;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 120000);
+    try {
+      let response: Response;
+      try {
+        response = await this.fetchImpl(this.url(path), { credentials: 'same-origin', headers: { Accept: 'application/pdf, text/html', ...this.projectHeader() }, signal: controller.signal });
+      } catch { throw new ApiUnavailableError('No KELVYRON runtime API answered.', path); }
+      await this.projectLost(response);
+      if (response.status === 401) { this.csrf = null; this.onUnauthorized?.(); throw new ApiAuthError('Your session is missing or expired. Sign in again through the runtime.', 401); }
+      if (response.status === 403) throw new ApiAuthError('The runtime refused this request for your session.', 403);
+      if (!response.ok) {
+        let code: string | undefined;
+        try { const b = await response.json() as { error?: { code?: unknown } }; code = typeof b?.error?.code === 'string' ? b.error.code : undefined; } catch { /* not JSON */ }
+        if (response.status === 404) throw new ApiResponseError('The file is no longer there. Export it again: kelvyron deliverable export.', 404, code);
+        if (code === 'INTEGRITY') throw new ApiResponseError('The file changed after it was exported, so it is not served. Export it again: kelvyron deliverable export.', response.status, code);
+        throw new ApiResponseError(`The runtime answered with HTTP ${response.status}.`, response.status, code);
+      }
+      const type = response.headers.get('content-type') ?? '';
+      if (!type.startsWith(name.endsWith('.pdf') ? 'application/pdf' : 'text/html')) throw new ApiResponseError('The runtime did not answer with the exported file.');
+      return await response.blob();
+    } finally { clearTimeout(timer); }
   };
 
   /** Events of the project shown, plus "projects.changed" when another project changes (the list of projects). */

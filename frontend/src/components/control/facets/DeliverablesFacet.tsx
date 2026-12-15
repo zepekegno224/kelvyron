@@ -10,6 +10,7 @@ import { EmptyState, ErrorState, Loading } from '../../shared/states';
 import { GapNotice, QueryView, LINK } from '../ui';
 import { useAdapterQuery } from '../useQuery';
 import { RichText } from '../../shared/RichText';
+import { ExportDownloads } from '../../shared/ExportDownloads';
 import { traceHref, useTrace, type Trace } from '../trace';
 import { isBackendGap } from '../../../services/api/errors';
 import { dateTime, matches, relativeTime } from '../../../utils/format';
@@ -255,6 +256,7 @@ function ContentView({ id, version }: { id: string; version: number }) {
           </div>
         )}
       </QueryView>
+      <ExportDownloads id={id} version={version} />
     </section>
   );
 }

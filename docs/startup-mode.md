@@ -38,6 +38,7 @@ kelvyron deliverable export marketing-plan --draft  # before approval: marked as
 - Evidence levels: in an annex by default (findings with level, confidence and limitations, then assumptions, open questions and research still to do), and the labels written inside the text are taken out (`**RECOMMENDATION: Goal:**` keeps `**Goal:**`, a bare `**UNKNOWN**` becomes the word "unknown" or "inconnu"). `inline` keeps the labels in the text without an annex; `none` leaves both out.
 - The PDF is printed by Chrome or Chromium in headless mode, with a temporary profile and HOME (never your own profile): `KELVYRON_CHROME` (an absolute path), else `google-chrome`, `google-chrome-stable`, `chromium`, `chromium-browser` or `chrome` on PATH. Without one, the HTML is written instead and the command says so; it prints to PDF from any browser. The page loads nothing (its Content Security Policy allows only inline styles and the embedded logo).
 - Em dashes in the text are written as commas in the export.
+- The web interface lists the exports of each version in the deliverables of the task panel and of an objective, with a Download button. It serves only a file this command recorded, and only while the file still matches the sha256 recorded when it was written; a file changed or removed since is refused (export it again).
 
 Settings, in the project config `.kelvyron/config.json` or the global one:
 

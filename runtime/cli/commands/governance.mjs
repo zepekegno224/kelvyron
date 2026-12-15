@@ -237,7 +237,9 @@ export const governanceCommands = {
       if (!['pdf', 'html'].includes(format)) throw new KelvyronError('USAGE', '--format must be pdf or html');
       const rec = rt.deliverables.find(slug, intFlag(ctx.flags.version, 'version'));
       const r = await exportDeliverable({ paths: rt.paths, config: rt.config, rec, format, draft: ctx.flags.draft === true, env: ctx.env });
-      rt.audit.record('deliverable.exported', { id: rec.id, slug: rec.slug, version: rec.version, format: r.format, draft: r.draft, file: r.relative }, sessionLabel(ctx.env) ?? 'human');
+      const by = sessionLabel(ctx.env) ?? 'human';
+      rt.deliverables.recordExport(rec.id, r, by);
+      rt.audit.record('deliverable.exported', { id: rec.id, slug: rec.slug, version: rec.version, format: r.format, draft: r.draft, file: r.relative, sha256: r.sha256 }, by);
       return { data: r, text: `${r.fallback ? `${r.fallback}\n` : ''}${r.draft ? 'Working draft ' : ''}${r.format.toUpperCase()} written: ${r.file}` };
     },
   },

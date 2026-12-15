@@ -226,4 +226,6 @@ export interface RuntimeAdapter {
   getDeliverable(id: string): Promise<DeliverableRecord>;
   /** Text content of one version (GET /deliverables/{id}/versions/{n}/content). */
   getDeliverableContent(id: string, version: number): Promise<DeliverableContent>;
+  /** A recorded publication export, as a file to save (GET /deliverables/{id}/versions/{n}/exports/{name}). */
+  downloadDeliverableExport(id: string, version: number, name: string): Promise<Blob>;
 }

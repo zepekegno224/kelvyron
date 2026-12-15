@@ -13,7 +13,7 @@ import {
   type UsageGroupBy, type UsageTotals, type UsageReport, type BudgetLevel, type ProviderSettings, type ProviderSettingKind, type ProviderConfigBinding,
 } from '../../types/domain';
 import type {
-  DeliverableContent, DeliverableRecord, DeliverableVersion, ExecutionLog, WorkflowDefinition } from '../../types/control';
+  DeliverableContent, DeliverableExport, DeliverableRecord, DeliverableVersion, ExecutionLog, WorkflowDefinition } from '../../types/control';
 import { visibleText } from '../../utils/visible';
 import { runtimeText } from '../../i18n/runtime';
 
@@ -664,8 +664,15 @@ function mapDeliverableVersion(v: Json): DeliverableVersion {
     version: num(v.version), status: str(v.status, 'UNKNOWN'), createdAt: strOrNull(v.createdAt), producedBy: strOrNull(v.producedBy),
     missionId: strOrNull(v.missionId), summary: shownOrNull(v.summary), contentType: str(v.contentType, 'text/plain'),
     sizeBytes: numOrNull(v.sizeBytes), sha256: typeof v.sha256 === 'string' && /^[0-9a-f]{64}$/.test(v.sha256) ? v.sha256 : null,
+    exports: list(v.exports).slice(0, 8).flatMap((e): DeliverableExport[] => {
+      if (typeof e.name !== 'string' || !EXPORT_NAME_RE.test(e.name) || typeof e.sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(e.sha256)) return [];
+      return [{ name: e.name, format: e.name.endsWith('.pdf') ? 'pdf' : 'html', draft: e.draft === true, sizeBytes: numOrNull(e.sizeBytes), sha256: e.sha256, exportedAt: strOrNull(e.exportedAt) }];
+    }),
   };
 }
+
+/** exports/SLUG-vN[-draft].pdf|html, as the runtime names a publication export. */
+export const EXPORT_NAME_RE = /^[a-z0-9](?:[a-z0-9-]{0,58}[a-z0-9])?-v[1-9][0-9]{0,5}(?:-draft)?\.(?:pdf|html)$/;
 
 export function mapDeliverableRecord(raw: unknown): DeliverableRecord {
   const r = obj(raw);

@@ -5,6 +5,7 @@ import type { Deliverable } from '../../types/domain';
 import { useAdapterQuery } from '../control/useQuery';
 import { QueryView } from '../control/ui';
 import { RichText } from './RichText';
+import { ExportDownloads } from './ExportDownloads';
 import { tr } from '../../i18n';
 
 /** The newest written version among a task's deliverables, or null when nothing was written. */
@@ -42,6 +43,7 @@ export function DeliverableReader({ id, version, name, testId = 'deliverable-rea
               : <RichText text={c.text} />}
           </Clipped>
           {c.truncated && <p className="mt-1 text-xs text-warning">{tr('Only the beginning is shown: the runtime truncated this text.')}</p>}
+          <ExportDownloads id={id} version={version} />
         </div>
       )}
     </QueryView>

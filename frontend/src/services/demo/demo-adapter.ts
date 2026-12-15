@@ -160,6 +160,9 @@ export class DemoRuntimeAdapter implements RuntimeAdapter {
     const d = await this.getDeliverable(id);
     return clone(demoContent(d, version));
   };
+  downloadDeliverableExport = async (_id: string, _version: number, _name: string): Promise<Blob> => {
+    throw new OperationUnavailableError('The demonstration data has no exported files.');
+  };
 
   subscribe(_onEvent: (event: RuntimeEvent) => void, onState: (state: ConnectionState) => void): EventSubscription {
     onState('unsupported');

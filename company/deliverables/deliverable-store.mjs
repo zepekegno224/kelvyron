@@ -73,7 +73,24 @@ export class DeliverableStore {
     this.audit?.record('deliverable.approved', { id, slug: rec.slug, version: rec.version, contentHash: rec.contentHash }, approver.name);
     return rec;
   }
+  /**
+   * Records a publication export of a version (file name, format, size, sha256), so that the web
+   * interface can offer it for download and check that the file is still the one written. The
+   * latest export of each file name is kept, at most EXPORTS_KEPT per version.
+   */
+  recordExport(id, { name, format, draft, bytes, sha256: digest }, by) {
+    if (!EXPORT_NAME.test(String(name)) || !/^[0-9a-f]{64}$/.test(String(digest))) throw new KelvyronError('VALIDATION', 'Invalid export record.');
+    const entry = { name, format: format === 'html' ? 'html' : 'pdf', draft: draft === true, bytes: Number.isInteger(bytes) && bytes >= 0 ? bytes : null, sha256: digest, at: now(), by: String(by ?? 'human').slice(0, 120) };
+    return this.state.update('deliverables', id, (d) => {
+      const kept = (Array.isArray(d.exports) ? d.exports : []).filter((e) => e?.name !== name);
+      d.exports = [...kept, entry].slice(-EXPORTS_KEPT);
+      return d;
+    });
+  }
   list() { return this.state.list('deliverables').sort((a, b) => a.createdAt.localeCompare(b.createdAt)); }
   latest() { const m = new Map(); for (const d of this.list()) m.set(d.slug, d); return [...m.values()]; }
 }
+const EXPORTS_KEPT = 8;
+/** exports/<slug>-v<N>[-draft].<pdf|html>, as exportDeliverable names it. */
+export const EXPORT_NAME = /^[a-z0-9](?:[a-z0-9-]{0,58}[a-z0-9])?-v[1-9][0-9]{0,5}(?:-draft)?\.(?:pdf|html)$/;
 const countLevels = (findings = []) => findings.reduce((a, f) => ({ ...a, [f.level]: (a[f.level] ?? 0) + 1 }), {});

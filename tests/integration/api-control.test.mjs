@@ -228,3 +228,49 @@ test('deliverable content: size cap, binary refused, links and an escaped store 
   rmSync(store); renameSync(`${store}.moved`, store); outside.cleanup();
   assert.equal((await call(`/api/v1/deliverables/${ids.dlv1}/versions/1/content`)).status, 200);
 });
+
+test('GET /deliverables/{id}/versions/{n}/exports/{name}: a recorded export as a file, checked against its hash', async () => {
+  const out = cli(['deliverable', 'export', 'implementation-plan', '--format', 'html', '--draft'], { cwd: ws.dir, env });
+  assert.equal(out.code, 0, out.stderr);
+  const view = await call(`/api/v1/deliverables/${ids.dlv1}`);
+  const v2 = view.json.versions.find((v) => v.version === 2);
+  assert.equal(v2.exports.length, 1);
+  const e = v2.exports[0];
+  assert.equal(e.name, 'implementation-plan-v2-draft.html'); assert.equal(e.format, 'html'); assert.equal(e.draft, true);
+  assert.match(e.sha256, /^[0-9a-f]{64}$/); assert.ok(e.sizeBytes > 0); assert.ok(e.exportedAt);
+  assert.deepEqual(view.json.versions.find((v) => v.version === 1).exports, []);
+  const url = `/api/v1/deliverables/${ids.dlv2}/versions/2/exports/${e.name}`;
+  const r = await call(url);
+  assert.equal(r.status, 200, r.text);
+  assert.equal(r.headers['content-type'], 'text/html; charset=utf-8');
+  assert.equal(r.headers['content-disposition'], `attachment; filename="${e.name}"`);
+  assert.equal(r.headers['x-content-type-options'], 'nosniff');
+  assert.match(r.headers['content-security-policy'], /default-src 'none'.*sandbox/);
+  assert.equal(Number(r.headers['content-length']), e.sizeBytes);
+  assert.ok(r.text.includes('<!DOCTYPE html>') || r.text.includes('<html'));
+  // Token required; only GET and HEAD; no query; names, versions and ids validated.
+  assert.equal((await call(url, { token: null })).status, 401);
+  assert.equal((await call(url, { method: 'POST' })).status, 405);
+  const head = await call(url, { method: 'HEAD' });
+  assert.equal(head.status, 200); assert.equal(head.text, '');
+  assert.equal((await call(`${url}?x=1`)).status, 400);
+  for (const bad of ['..%2Fconfig.json', 'implementation-plan-v2.exe', 'x.pdf', 'implementation-plan-v2-draft.html%00']) assert.equal((await call(`/api/v1/deliverables/${ids.dlv1}/versions/2/exports/${bad}`)).status, 400, bad);
+  assert.equal((await call(`/api/v1/deliverables/${ids.dlv1}/versions/2/exports/%2e%2e`)).status, 404, 'a dot segment is resolved by the URL parser, never served');
+  assert.equal((await call(`/api/v1/deliverables/${ids.dlv1}/versions/02/exports/${e.name}`)).status, 400);
+  assert.equal((await call(`/api/v1/deliverables/__proto__/versions/2/exports/${e.name}`)).status, 400);
+  // A file name the state did not record for this version is not served, even if it exists.
+  const dir = join(ws.dir, '.kelvyron', 'exports');
+  writeFileSync(join(dir, 'implementation-plan-v2.pdf'), '%PDF-planted');
+  assert.equal((await call(`/api/v1/deliverables/${ids.dlv1}/versions/2/exports/implementation-plan-v2.pdf`)).status, 404);
+  assert.equal((await call(`/api/v1/deliverables/${ids.dlv1}/versions/1/exports/${e.name}`)).status, 404);
+  // A file changed after it was written, or replaced by a link, is refused without its content.
+  const file = join(dir, e.name);
+  writeFileSync(file, '<html><body>changed by an agent</body></html>');
+  const changed = await call(url);
+  assert.equal(changed.status, 500); assert.equal(changed.json.error.code, 'INTEGRITY'); assert.ok(!changed.text.includes('changed by an agent'));
+  rmSync(file); symlinkSync('/etc/passwd', file);
+  const link = await call(url);
+  assert.equal(link.status, 500); assert.ok(!link.text.includes('root:'));
+  rmSync(file);
+  assert.equal((await call(url)).status, 404);
+});

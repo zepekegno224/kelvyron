@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { createHash } from 'node:crypto';
 import { tempDir, scriptedEnv, makeRuntime, cli, HUMAN } from '../helpers.mjs';
 import { exportDeliverable } from '../../company/deliverables/export.mjs';
 import { loadConfig } from '../../runtime/core/config/config.mjs';
@@ -85,5 +86,26 @@ test('an untrusted project file may set the language and the look of an export, 
     assert.equal(config.language, 'fr');
     assert.deepEqual({ ...config.deliverables.export }, { organization: 'Acme', logo: 'logo.png', accentColor: '#0F766E', language: 'en', evidence: 'none', requireApproval: true });
     assert.match(warnings.join('\n'), /deliverables\.export\.requireApproval/);
+  } finally { t.cleanup(); }
+});
+
+test('an export is recorded on its version with its sha256: one entry per file name, at most eight, names checked', async () => {
+  const { t, rt, rec } = await project();
+  try {
+    const out = await exportDeliverable({ paths: rt.paths, config: rt.config, rec, format: 'html', draft: true });
+    assert.equal(out.name, 'launch-plan-v1-draft.html');
+    assert.equal(out.sha256, createHash('sha256').update(readFileSync(out.file)).digest('hex'));
+    rt.deliverables.recordExport(rec.id, out, 'test-owner');
+    rt.deliverables.recordExport(rec.id, out, 'test-owner');
+    let r = rt.state.get('deliverables', rec.id);
+    assert.equal(r.exports.length, 1);
+    assert.deepEqual({ ...r.exports[0], at: null }, { name: out.name, format: 'html', draft: true, bytes: out.bytes, sha256: out.sha256, at: null, by: 'test-owner' });
+    assert.equal(r.contentHash, rec.contentHash, 'the content record is unchanged');
+    for (let i = 1; i <= 10; i++) rt.deliverables.recordExport(rec.id, { ...out, name: `launch-plan-v${i}.pdf`, format: 'pdf' }, 'x');
+    r = rt.state.get('deliverables', rec.id);
+    assert.equal(r.exports.length, 8);
+    assert.equal(r.exports.at(-1).name, 'launch-plan-v10.pdf');
+    for (const name of ['../config.json', 'launch-plan-v1.exe', 'Launch-v1.pdf', 'launch-plan-v0.pdf']) assert.throws(() => rt.deliverables.recordExport(rec.id, { ...out, name }, 'x'), /Invalid export record/, name);
+    assert.throws(() => rt.deliverables.recordExport(rec.id, { ...out, sha256: 'abc' }, 'x'), /Invalid export record/);
   } finally { t.cleanup(); }
 });

@@ -127,6 +127,7 @@ function liveControl(routes: Record<string, unknown> = liveRoutes) {
     pageDeliverables = (q?: PageQuery) => http.pageDeliverables(q);
     getDeliverable = (id: string) => http.getDeliverable(id);
     getDeliverableContent = (id: string, v: number) => http.getDeliverableContent(id, v);
+    downloadDeliverableExport = (id: string, v: number, name: string) => http.downloadDeliverableExport(id, v, name);
   }
   return { adapter: new LiveControl(), fetchImpl };
 }
@@ -196,6 +197,50 @@ describe('Control center facets over the live endpoints', () => {
     const detail = await within(screen.getByRole('complementary', { name: 'Inspector' })).findByTestId('execution-detail');
     expect(await within(detail).findByRole('alert')).toBeInTheDocument();
     expect(screen.queryByRole('list', { name: /Log of mission/ })).toBeNull();
+  });
+
+  it('a recorded export of the version is offered for download and saved as a file, not shown', async () => {
+    const SHA = 'a'.repeat(64);
+    const withExport = { ...LIVE_DLV, versions: LIVE_DLV.versions.map((v) => (v.version === 2 ? { ...v, exports: [{ name: 'live-plan-v2-draft.pdf', format: 'pdf', draft: true, sizeBytes: 2048, sha256: SHA, exportedAt: '2026-12-03T10:00:00Z' }, { name: '../x.pdf', sha256: SHA }] } : v)) };
+    const { adapter, fetchImpl } = liveControl({ ...liveRoutes, '/deliverables/dlv-live-1': withExport,
+      '/deliverables/dlv-live-1/versions/2/exports/live-plan-v2-draft.pdf': () => new Response('%PDF-1.7 fake', { status: 200, headers: { 'content-type': 'application/pdf' } }) });
+    const created: Blob[] = [];
+    const origCreate = URL.createObjectURL; const origRevoke = URL.revokeObjectURL;
+    URL.createObjectURL = (b: Blob) => { created.push(b); return 'blob:test-1'; };
+    URL.revokeObjectURL = () => undefined;
+    const clicks: { href: string; download: string }[] = [];
+    const click = HTMLAnchorElement.prototype.click;
+    HTMLAnchorElement.prototype.click = function (this: HTMLAnchorElement) { clicks.push({ href: this.href, download: this.download }); };
+    try {
+      renderApp(adapter, '/control?facet=deliverables&deliverable=dlv-live-1');
+      const box = await screen.findByTestId('deliverable-exports');
+      const buttons = within(box).getAllByRole('button');
+      expect(buttons).toHaveLength(1);
+      expect(buttons[0]).toHaveTextContent('Download');
+      expect(buttons[0]).toHaveTextContent('PDF, working draft, 2 KB');
+      await userEvent.setup().click(buttons[0]);
+      await waitFor(() => expect(clicks).toEqual([{ href: 'blob:test-1', download: 'live-plan-v2-draft.pdf' }]));
+      expect(await created[0].text()).toBe('%PDF-1.7 fake');
+      expect(fetchImpl.mock.calls.map((c) => String(c[0]))).toContain('/api/v1/deliverables/dlv-live-1/versions/2/exports/live-plan-v2-draft.pdf');
+    } finally { HTMLAnchorElement.prototype.click = click; URL.createObjectURL = origCreate; URL.revokeObjectURL = origRevoke; }
+  });
+
+  it('a changed or missing export is refused with a clear message; names are checked before any request', async () => {
+    const { adapter: http, fetchImpl } = fakeHttp({
+      '/deliverables/dlv-1/versions/1/exports/plan-v1.pdf': () => jsonResponse({ error: { code: 'INTEGRITY', message: 'changed' } }, 500),
+      '/deliverables/dlv-1/versions/1/exports/plan-v1.html': () => new Response('{"a":1}', { status: 200, headers: { 'content-type': 'application/json' } }),
+    });
+    const changed = await http.downloadDeliverableExport('dlv-1', 1, 'plan-v1.pdf').catch((e) => e);
+    expect(changed).toBeInstanceOf(ApiResponseError);
+    expect((changed as ApiResponseError).code).toBe('INTEGRITY');
+    const missing = await http.downloadDeliverableExport('dlv-1', 2, 'plan-v2.pdf').catch((e) => e);
+    expect((missing as ApiResponseError).status).toBe(404);
+    expect(await http.downloadDeliverableExport('dlv-1', 1, 'plan-v1.html').catch((e) => e)).toBeInstanceOf(ApiResponseError);
+    fetchImpl.mockClear();
+    const bad = await Promise.allSettled([http.downloadDeliverableExport('dlv-1', 1, '../config.json'), http.downloadDeliverableExport('dlv-1', 1, 'plan-v1.exe'),
+      http.downloadDeliverableExport('dlv-../x', 1, 'plan-v1.pdf'), http.downloadDeliverableExport('dlv-1', 0, 'plan-v1.pdf')]);
+    for (const r of bad) expect((r as PromiseRejectedResult).reason).toBeInstanceOf(OperationUnavailableError);
+    expect(fetchImpl).not.toHaveBeenCalled();
   });
 
   it('Deliverables lists the index, opens one and shows its content as text', async () => {

@@ -11,9 +11,10 @@
 // code, emphasis, http(s) links) is converted here. Every piece of text is escaped; nothing in the
 // content is interpreted as HTML, and the page loads nothing (CSP default-src 'none').
 import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { delimiter, isAbsolute, join } from 'node:path';
+import { basename, delimiter, isAbsolute, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { confinedPath, confinedWrite, readRegularFile } from '../../runtime/core/util/fs.mjs';
 import { KelvyronError } from '../../runtime/core/util/errors.mjs';
@@ -330,5 +331,8 @@ export async function exportDeliverable({ paths, config, rec, format = 'pdf', dr
   }
   const rel = join('exports', `${rec.slug}-v${rec.version}${marked ? '-draft' : ''}.${ext}`);
   const file = confinedWrite(paths.base, rel, bytes, 0o644);
-  return { file, relative: join(paths.workspaceDir, rel), format: ext, fallback, approved, draft: marked, language: settings.language, bytes: Buffer.byteLength(bytes) };
+  // The hash is recorded in the protected state (DeliverableStore.recordExport): the web interface
+  // serves the file only while it still matches, since the workspace is writable by agents.
+  const digest = createHash('sha256').update(bytes).digest('hex');
+  return { file, name: basename(rel), relative: join(paths.workspaceDir, rel), format: ext, fallback, approved, draft: marked, language: settings.language, bytes: Buffer.byteLength(bytes), sha256: digest };
 }
