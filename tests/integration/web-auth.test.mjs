@@ -14,7 +14,7 @@ import { setApproverPassphrase } from '../../runtime/security/approver-secret.mj
 import { createEnrollmentCode, mutateSealed, readWebStore, bumpSessionEpoch, webDir } from '../../runtime/security/web-credentials.mjs';
 import { bindingChallenge } from '../../runtime/security/web-binding.mjs';
 import { newTotpSecret, totpAt } from '../../runtime/security/totp.mjs';
-import { SESSION } from '../../runtime/api/web-auth.mjs';
+import { SESSION, parseCookies, MAX_COOKIE_HEADER } from '../../runtime/api/web-auth.mjs';
 import { SoftAuthenticator, FLAG } from '../fixtures/soft-authenticator.mjs';
 import { WebClient } from '../fixtures/web-client.mjs';
 
@@ -143,6 +143,30 @@ test('passkey login: assertion verified, session rotated at login, old id no lon
   const dup = client({}); dup.jar.set('bootstrap_session', `${c.jar.get('bootstrap_session')}; bootstrap_session=${planted}`);
   assert.equal((await dup.call('/api/v1/session')).status, 401);
   assert.ok(rt().audit.read({ type: 'web.login' }).length >= 3);
+});
+
+test('the session cookie is read next to large cookies of other local apps (shared localhost jar)', async () => {
+  const c = await signedIn();
+  // Cookies of other apps on localhost (any port) come with ours: here about 5 KB in all, more than the old 4 KiB cap.
+  const other = client();
+  other.jar.set('pnsplp.portal', 'p'.repeat(3060));
+  other.jar.set('KEYCLOAK_IDENTITY', 'k'.repeat(600));
+  other.jar.set('WebmailAuthentication', 'w'.repeat(450));
+  other.jar.set('access_token', 'a'.repeat(230));
+  other.jar.set('bootstrap_session', c.jar.get('bootstrap_session'));
+  other.jar.set('bootstrap_csrf', c.jar.get('bootstrap_csrf'));
+  assert.ok(other.cookieHeader().length > 4096);
+  const s = await other.call('/api/v1/session');
+  assert.equal(s.status, 200, s.text);
+  assert.equal(s.json.authenticated, true);
+  assert.equal(s.json.kind, 'human');
+  // Duplicates are still refused among the large cookies (cookie tossing).
+  const dup = client(); for (const [k, v] of other.jar) dup.jar.set(k, v);
+  dup.jar.set('bootstrap_session', `${c.jar.get('bootstrap_session')}; bootstrap_session=${'A'.repeat(43)}`);
+  assert.equal((await dup.call('/api/v1/session')).status, 401);
+  // The parser reads up to its cap and nothing beyond it.
+  assert.equal(parseCookies(`a=${'x'.repeat(MAX_COOKIE_HEADER - 2)}`).get('a')?.length, 1);
+  assert.equal(parseCookies(`a=${'x'.repeat(MAX_COOKIE_HEADER - 1)}`).size, 0);
 });
 
 test('login refusals: wrong origin, wrong rpId, missing user verification, challenge replay, signCount regression, foreign key', async () => {
