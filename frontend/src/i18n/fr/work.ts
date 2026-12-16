@@ -318,6 +318,8 @@ const fr: Record<string, string> = {
   'Agent': 'Agent',
   'assigned': 'assigné',
   'not involved': 'non impliqué',
+  '{done} done': '{done} terminée(s)',
+  'Decided by a person': 'Décidée par une personne',
   'Loading the workflow definition': 'Chargement de la définition du workflow',
   'The map above is built from the run itself, which the runtime does serve. The template adds stage purposes and expected outputs.': 'La carte ci-dessus est construite à partir de l\'exécution elle-même, que le runtime fournit. Le modèle ajoute le but des étapes et les résultats attendus.',
   'human gate': 'étape de décision humaine',
