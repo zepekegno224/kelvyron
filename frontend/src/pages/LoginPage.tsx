@@ -4,6 +4,7 @@ import { useState, type FormEvent, type ReactNode } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Fingerprint, KeyRound, LogOut, ShieldCheck } from 'lucide-react';
 import { useRuntime } from '../app/providers';
+import { pageNavigation, workspaceOf } from '../app/workspace';
 import { selectors, useResource } from '../hooks/useResource';
 import { describeError } from '../services/api/errors';
 import { Card, Mono } from '../components/shared/Card';
@@ -31,7 +32,7 @@ function Section({ title, icon, children }: { title: string; icon: ReactNode; ch
  * passphrase. TOTP plus passphrase is an opt-in fallback; decisions always need a passkey.
  */
 export function LoginPage() {
-  const { adapter, refresh } = useRuntime();
+  const { adapter, refresh, workspaces } = useRuntime();
   const session = useResource(selectors.session);
   const auth = useAuthState();
   const navigate = useNavigate();
@@ -51,7 +52,11 @@ export function LoginPage() {
       refresh();
       // After signing out, stay on this page: the served UI reads through the session, so going back
       // to the previous page would only show "session missing" (found by the e2e run).
-      if (what !== 'logout') navigate(next, { replace: true });
+      if (what !== 'logout') {
+        // Back to a project page: that is another workspace, so the page loads again (app/workspace.ts).
+        if (workspaces && workspaceOf(next)) pageNavigation.replace(next);
+        else navigate(next, { replace: true });
+      }
     } catch (e) {
       const info = describeError(e); setError(`${info.title}: ${info.message}`);
     } finally { setBusy(null); }

@@ -9,6 +9,7 @@ import { RouteErrorBoundary } from '../shared/ErrorBoundary';
 import { BrandLogo } from './BrandLogo';
 import { SessionGate } from '../../app/SessionGate';
 import { LanguageSelect } from './LanguageSelect';
+import { LicenseNotice } from './LicenseNotice';
 import { N_, tr } from '../../i18n';
 
 const NEXT_THEME: Record<ThemePreference, ThemePreference> = { system: 'light', light: 'dark', dark: 'system' };
@@ -33,7 +34,7 @@ export function RootShell() {
     <div className="flex h-full flex-col overflow-y-auto">
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-2 focus:top-2 focus:z-[70] focus:rounded-md focus:bg-primary-strong focus:px-3 focus:py-1.5 focus:text-on-primary">{tr('Skip to content')}</a>
       <header className="sticky top-0 z-30 flex h-12 shrink-0 items-center gap-3 border-b border-border bg-bg/85 px-4 backdrop-blur-md lg:px-8">
-        <Link to="/" aria-label={tr('All projects')} className="flex items-center"><BrandLogo className="-ml-1.5 block h-9 w-36" /></Link>
+        <Link to="/" aria-label={tr('All projects')} className="flex items-center"><BrandLogo className="-ml-1 w-[195px]" /></Link>
         <span className="flex-1" />
         {human && (
           <Link to="/usage" data-testid="all-usage" className="flex items-center gap-1.5 rounded-md px-2 py-1 text-[13px] text-muted hover:bg-surface-2 hover:text-text">
@@ -64,6 +65,7 @@ export function RootShell() {
         <h1 className="mb-1.5 text-[22px] font-semibold leading-tight tracking-[-0.02em]">{title}</h1>
         <RouteErrorBoundary label={title}><SessionGate><Outlet /></SessionGate></RouteErrorBoundary>
       </main>
+      <footer className="mx-auto w-full max-w-[1100px] px-4 pb-6 lg:px-8"><LicenseNotice /></footer>
     </div>
   );
 }

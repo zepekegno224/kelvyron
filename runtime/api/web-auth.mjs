@@ -44,10 +44,10 @@ const sha256hex = (s) => createHash('sha256').update(String(s)).digest('hex');
 /**
  * Longest Cookie header read. On localhost every port shares the cookie jar, so the cookies of
  * other local apps arrive with ours: a 4 KiB cap made the session cookie unreadable (a sign-in
- * that led back to the sign-in page). The server already bounds every request's headers
+ * that led back to the sign-in page). The server bounds every request's headers at the same size
  * (LIMITS.maxHeaderBytes in server.mjs, answered with 431), so this only guards direct callers.
  */
-export const MAX_COOKIE_HEADER = 16 * 1024;
+export const MAX_COOKIE_HEADER = 32 * 1024;
 
 /** Cookie header to Map(name -> [values]); duplicates are kept so callers can refuse them. */
 export function parseCookies(header) {

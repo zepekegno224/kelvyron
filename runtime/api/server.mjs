@@ -23,6 +23,8 @@ import { atomicWrite, confinedPath } from '../core/util/fs.mjs';
 import { terminalText } from '../core/util/terminal.mjs';
 import { redact, redactString } from '../security/secret-redaction.mjs';
 import { isApproverConfigured } from '../security/approver-secret.mjs';
+import { readSelfTestRecord } from '../security/isolation-self-test.mjs';
+import { sandboxMode } from '../security/agent-sandbox.mjs';
 import { criteriaStatus, storedComments, interventionApprovalId } from '../core/task-engine/task-annotations.mjs';
 import { createWebLayer } from './web-layer.mjs';
 import { EXPORT_NAME } from '../../company/deliverables/deliverable-store.mjs';
@@ -33,7 +35,9 @@ import { EXECUTION_ID, EXECUTION_STATUSES, executionView } from '../core/executi
 export const API_BASE = '/api/v1';
 export const DEFAULT_PORT = 7878;
 export const LIMITS = Object.freeze({
-  maxHeaderBytes: 8 * 1024, requestTimeoutMs: 10_000, headersTimeoutMs: 3_000, keepAliveTimeoutMs: 5_000,
+  // 32 KiB: on localhost every port shares the cookie jar, and the cookies of other local apps
+  // (single sign-on tokens of several KiB each) come with every request; 8 KiB refused whole pages.
+  maxHeaderBytes: 32 * 1024, requestTimeoutMs: 10_000, headersTimeoutMs: 3_000, keepAliveTimeoutMs: 5_000,
   idleSocketMs: 5_000, connectionsCheckMs: 500,
   maxConnections: 64, hardMaxConnections: 256, maxInFlight: 4, maxRequestsPerSocket: 100,
 });
@@ -49,6 +53,13 @@ export const CAPABILITIES = Object.freeze({ events: true, approvalDecisions: tru
 
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
 export const isLoopbackAddress = (h) => LOOPBACK_HOSTS.has(String(h).toLowerCase()) || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(String(h));
+/**
+ * A name under .localhost, such as kelvyron.localhost (RFC 6761): browsers resolve every one of them
+ * to the loopback address themselves, never through DNS, so a page can reach this server under its
+ * own name and keep its own cookies (localhost shares one cookie jar across ports). Never a bare
+ * "localhost" and never a name that only starts with one.
+ */
+export const isLocalhostName = (h) => /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+localhost$/i.test(String(h)) && String(h).length <= 253;
 
 // ---------------------------------------------------------------- token
 
@@ -395,7 +406,7 @@ function approvalView(auditRefs, a, subjectOf = null) {
 function securityReport(rt, web = null) {
   const now = new Date().toISOString();
   const caps = [];
-  const add = (id, name, area, st, detail) => caps.push({ id, name, area, status: st, detail, verifiedAt: st === 'UNKNOWN' ? null : now });
+  const add = (id, name, area, st, detail, at = now) => caps.push({ id, name, area, status: st, detail, verifiedAt: st === 'UNKNOWN' ? null : at });
   const a = rt.audit.verify();
   add('keyed-audit', 'Keyed audit log', 'audit', !a.valid ? 'FAIL' : rt.audit.key ? 'PASS' : 'UNKNOWN', a.valid ? `${a.entries} entries, chain intact${rt.audit.key ? ', signed' : ', no signing key loaded'}` : `integrity problem: ${a.reason}`);
   const list = rt.approvals.list();
@@ -412,8 +423,17 @@ function securityReport(rt, web = null) {
   const integ = rt.state.verifyIntegrity();
   const bad = integ.filter((r) => r.status !== 'PASS');
   add('state-integrity', 'State integrity', 'state', bad.length ? 'FAIL' : 'PASS', bad.length ? `invalid collections: ${bad.map((r) => r.collection).join(', ')}` : `${integ.length} collection(s) valid`);
+  // Isolation: the read-only API starts no sandbox; it reads the keyed record of the last
+  // "kelvyron doctor" self-test on this machine (runtime/security/isolation-self-test.mjs).
+  const rec = readSelfTestRecord(rt.paths.home, rt.audit.key);
+  const disabled = sandboxMode(rt.config) === 'disabled-unsafe';
   for (const [id, name, area] of [['sandbox', 'Agent sandbox', 'isolation'], ['egress-proxy', 'Egress proxy', 'network'], ['filesystem-isolation', 'Filesystem isolation', 'isolation'], ['env-allowlist', 'Environment allowlist', 'isolation'], ['workspace-manifest', 'Workspace manifest', 'workspace'], ['approval-broker', 'Sandbox approval broker', 'approvals']]) {
-    add(id, name, area, 'UNKNOWN', 'Not verified by the read-only API. Run "kelvyron doctor" in a terminal.');
+    if (id === 'sandbox' && disabled) add(id, name, area, 'FAIL', 'Disabled: security.agentSandbox = disabled-unsafe, so agent missions run without isolation.');
+    else if (rec.state === 'none') add(id, name, area, 'UNKNOWN', 'Never verified on this machine. Run "kelvyron doctor" in a terminal: it runs the isolation self-test and records the result.');
+    else if (rec.state === 'invalid') add(id, name, area, 'FAIL', `The recorded self-test cannot be trusted: ${rec.detail}. Run "kelvyron doctor" again.`);
+    else if (rec.state === 'unverifiable') add(id, name, area, 'UNKNOWN', `${rec.detail}.`);
+    else if (rec.stale) add(id, name, area, 'UNKNOWN', `Last self-test ${rec.record.at} (${rec.record.capabilities[id].status}) is out of date: ${rec.stale}. Run "kelvyron doctor" again.`);
+    else add(id, name, area, rec.record.capabilities[id].status, rec.record.capabilities[id].detail, rec.record.at);
   }
   const webInfo = web?.report() ?? null;
   if (webInfo?.approverDaemonRequired) add('web-approval-channel', 'Web approval channel', 'approvals', 'SKIP', 'Read-only: web decisions and provider key changes need the separate approver identity (security.approver.mode = "daemon"); in-process web decisions are off by default (security.web.allowInProcessDecisions). Decide on the CLI meanwhile.');
@@ -425,11 +445,11 @@ function securityReport(rt, web = null) {
     residualRisks: [
       'The API token file is readable by any process running as the same OS user.',
       'Provider status reflects the last "kelvyron provider check", not a live probe.',
-      'Isolation capabilities are reported UNKNOWN until verified on the CLI.',
+      'Isolation capabilities come from the last "kelvyron doctor" self-test on this machine (a keyed record, trusted for 7 days), not from a live probe.',
       'Web sessions survive a restart in a 0600 file of the KELVYRON home (hashed ids only); the session cookie is not marked Secure on plain http://localhost.',
       ...(webInfo?.mode === 'in-process' ? ['In-process mode: the passkey store is a file of this OS user; a same-user process could add a key. The approver daemon mode keeps passkeys under a separate identity.'] : []),
     ],
-    selfTestAt: null,
+    selfTestAt: rec.state === 'valid' ? rec.record.at : null,
   };
 }
 
@@ -1263,6 +1283,11 @@ export function serverHome(env = process.env) {
   return dir;
 }
 
+const rawAnswer = (status, body) => `HTTP/1.1 ${status}\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n${JSON.stringify(body)}`;
+const BAD_REQUEST = rawAnswer('400 Bad Request', { error: { code: 'BAD_REQUEST', message: 'Bad request.' } });
+const HEADERS_TOO_LARGE = rawAnswer('431 Request Header Fields Too Large', { error: { code: 'HEADERS_TOO_LARGE',
+  message: `The request headers are larger than ${LIMITS.maxHeaderBytes / 1024} KiB. In a browser these are mostly cookies: on localhost every port shares them, so the cookies of other local apps come with each request. Delete the localhost cookies of the other apps (browser settings, site data for localhost), then reload.` } });
+
 export function createApiServer({ root: served = null, env = process.env, token, allowedHosts = [], overrides = {}, log = () => {}, web: webOptions = {}, uiDir = null, clock = () => Date.now() } = {}) {
   if (!token || typeof token !== 'string') throw new Error('createApiServer requires a token');
   const allowed = new Set(['localhost', '127.0.0.1', '[::1]', ...allowedHosts.map((h) => String(h).toLowerCase())]);
@@ -1281,6 +1306,15 @@ export function createApiServer({ root: served = null, env = process.env, token,
     missionView: (m) => redact(missionView(m), { env }),
   });
   const ui = uiDir ? createStaticUi(uiDir) : null;
+  // Host names served: the loopback ones, plus the .localhost names of the allowed web origins (only
+  // those: an origin such as http://kelvyron.localhost:7878 is configured, never guessed).
+  const hostNames = () => {
+    let origins = [];
+    try { origins = web?.authority?.origins ?? []; } catch { /* daemon unreachable: loopback names only */ }
+    const out = new Set(allowed);
+    for (const o of origins) { try { const h = new URL(String(o)).hostname.toLowerCase(); if (isLocalhostName(h)) out.add(h); } catch { /* not a URL */ } }
+    return out;
+  };
   // Rows of GET /projects, by project id: { stamp, at, row }. The stamp is taken before the row is
   // built, so a change made meanwhile is seen at the next read.
   const projectRows = new Map();
@@ -1321,12 +1355,14 @@ export function createApiServer({ root: served = null, env = process.env, token,
   function handle(req, res) {
     let url;
     try { url = new URL(req.url, 'http://localhost'); } catch { return fail(res, 400, 'BAD_REQUEST', 'Invalid request target.'); }
-    // DNS rebinding: the Host header must name a loopback host (or an explicitly allowed one).
-    if (!hostAllowed(req.headers.host, allowed)) return fail(res, 421, 'HOST_REFUSED', 'Host header not allowed.');
+    // DNS rebinding: the Host header must name a loopback host, a .localhost name of an allowed web
+    // origin (security.web.origins or --origin), or an explicitly allowed one.
+    const names = hostNames();
+    if (!hostAllowed(req.headers.host, names)) return fail(res, 421, 'HOST_REFUSED', 'Host header not allowed.');
     // Same origin only: a browser Origin, when present, must be loopback too. No CORS headers are ever sent.
     if (req.headers.origin !== undefined) {
       let o = null; try { o = new URL(req.headers.origin); } catch { /* invalid */ }
-      if (!o || !allowed.has(o.hostname.toLowerCase()) && !allowed.has(`[${o.hostname.toLowerCase()}]`)) return fail(res, 403, 'ORIGIN_REFUSED', 'Cross-origin requests are not allowed.');
+      if (!o || !names.has(o.hostname.toLowerCase()) && !names.has(`[${o.hostname.toLowerCase()}]`)) return fail(res, 403, 'ORIGIN_REFUSED', 'Cross-origin requests are not allowed.');
     }
     if (url.pathname === `${API_BASE}/health`) {
       if (req.method !== 'GET' && req.method !== 'HEAD') return fail(res, 405, 'METHOD_NOT_ALLOWED', 'Only GET and HEAD are allowed.', { Allow: 'GET, HEAD' });
@@ -1522,8 +1558,11 @@ export function createApiServer({ root: served = null, env = process.env, token,
   // A client error (bad request, header timeout, oversized headers) is answered, then the socket is
   // destroyed: end() alone waits for the client to close its side, which a slowloris never does, so
   // the connection slot used to stay taken forever (audit A48-02).
-  server.on('clientError', (_e, socket) => {
-    try { if (socket.writable) socket.end('HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{"error":{"code":"BAD_REQUEST","message":"Bad request."}}'); } catch { /* destroyed below */ }
+  // Headers over the limit get 431 and say why: in a browser it is nearly always the cookies of
+  // other local apps (localhost shares one cookie jar across ports).
+  server.on('clientError', (e, socket) => {
+    const answer = e?.code === 'HPE_HEADER_OVERFLOW' ? HEADERS_TOO_LARGE : BAD_REQUEST;
+    try { if (socket.writable) socket.end(answer); } catch { /* destroyed below */ }
     setTimeout(() => socket.destroy(), 100).unref();
   });
   return server;

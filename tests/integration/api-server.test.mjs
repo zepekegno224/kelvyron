@@ -168,8 +168,8 @@ test('security headers and JSON-only errors', async () => {
   assert.match(r.headers['content-security-policy'], /default-src 'none'/);
   const e = await call('/api/v1/nope');
   assert.match(e.headers['content-type'], /^application\/json/); assert.ok(e.json.error.code);
-  const big = await call('/api/v1/tasks', { headers: { 'X-Big': 'a'.repeat(20000) } });
-  assert.ok([400, 431].includes(big.status));
+  const big = await call('/api/v1/tasks', { headers: { 'X-Big': 'a'.repeat(40000) } });
+  assert.equal(big.status, 431);
 });
 
 test('no secret appears in any response', async () => {

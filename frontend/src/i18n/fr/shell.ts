@@ -241,6 +241,7 @@ const fr: Record<string, string> = {
   'active {time}': 'actif {time}',
   'no activity yet': 'aucune activité pour l\'instant',
   'Opening the project': 'Ouverture du projet',
+  'Opening the sign-in page': 'Ouverture de la page de connexion',
   'Stalled execution': 'Exécution bloquée',
   'Agent question': 'Question d\'un agent',
   'Failed task': 'Tâche échouée',

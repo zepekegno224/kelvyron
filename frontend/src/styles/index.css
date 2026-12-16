@@ -132,11 +132,29 @@ h1, h2, h3 { letter-spacing: -0.011em; }
 /*
  * Brand (src/components/layout/BrandLogo.tsx). The dark logo has a white wordmark for dark
  * backgrounds, the light logo a navy one for pale backgrounds; same theme rules as the tokens above.
+ *
+ * The horizontal artwork (800 x 200) writes its tagline at 8% of its height: about 3 px at the
+ * size of a header. The logo shows the artwork cut just above the tagline (symbol and wordmark:
+ * x 30 to 614, y 21 to 125 of the artwork) and writes the tagline as text under the wordmark,
+ * at a size that can be read, with the artwork's font and colors.
  */
-.brand-logo { background: url('/kelvyron-logo-horizontal-dark.svg') left center / contain no-repeat; }
-[data-theme='light'] .brand-logo { background-image: url('/kelvyron-logo-horizontal-light.svg'); }
+.brand-art { position: relative; display: block; width: 100%; aspect-ratio: 584 / 104; overflow: hidden; }
+.brand-art::before {
+  content: ''; position: absolute; left: -5.137%; top: -20.19%; width: 136.99%; aspect-ratio: 4 / 1;
+  background: url('/kelvyron-logo-horizontal-dark.svg') left top / 100% 100% no-repeat;
+}
+[data-theme='light'] .brand-art::before { background-image: url('/kelvyron-logo-horizontal-light.svg'); }
 @media (prefers-color-scheme: light) {
-  :root:not([data-theme]) .brand-logo { background-image: url('/kelvyron-logo-horizontal-light.svg'); }
+  :root:not([data-theme]) .brand-art::before { background-image: url('/kelvyron-logo-horizontal-light.svg'); }
+}
+/* Starts under the wordmark (x 225 of the artwork) and is about as wide as it. */
+.brand-tagline {
+  display: block; margin: 1px 0 0 33.39%; white-space: nowrap;
+  font: 400 8.5px/1 Arial, Helvetica, sans-serif; letter-spacing: 0.04em; color: #a9b9d6;
+}
+[data-theme='light'] .brand-tagline { color: #53627d; }
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) .brand-tagline { color: #53627d; }
 }
 .brand-symbol { background: url('/kelvyron-symbol.svg') center / contain no-repeat; }
 

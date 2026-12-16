@@ -15,6 +15,7 @@ import { visibleText } from '../../utils/visible';
 import { BrandSymbol, PRODUCT_NAME } from './BrandLogo';
 import { ProjectSwitcher } from './ProjectSwitcher';
 import { N_, tr, useI18n, type LanguagePreference, type Language } from '../../i18n';
+import { ApiAuthError } from '../../services/api/errors';
 
 function useDisclosure() {
   const [open, setOpen] = useState(false);
@@ -54,6 +55,8 @@ export function Header({ onMenu, sidebarOpen, onSearch }: { onMenu: () => void; 
   const theme = useTheme();
   const i18n = useI18n();
   const status = useResource(selectors.status);
+  // The runtime answered and refused the session (401): signed out, not unreachable.
+  const signedOut = status.status === 'error' && status.error instanceof ApiAuthError;
   // "Automatic" follows the project language (config "language"), read from the runtime status.
   const projectLanguage: Language | null = status.status === 'success' ? status.data.language : null;
   useEffect(() => { if (status.status === 'success') i18n.setProjectLanguage(projectLanguage); }, [status.status, projectLanguage]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -123,7 +126,7 @@ export function Header({ onMenu, sidebarOpen, onSearch }: { onMenu: () => void; 
         // Below md the badges do not fit: one dot carries the same runtime status (demo mode has the banner).
         const online = status.status === 'success' && status.data.available;
         const offline = status.status === 'success' && !status.data.available;
-        const label = online ? tr('Runtime online, {connection}', { connection: tr(CONNECTION_LABEL[connection]).toLowerCase() }) : offline ? tr('Runtime offline') : status.status === 'loading' ? tr('Runtime checking') : tr('Runtime unreachable');
+        const label = online ? tr('Runtime online, {connection}', { connection: tr(CONNECTION_LABEL[connection]).toLowerCase() }) : offline ? tr('Runtime offline') : status.status === 'loading' ? tr('Runtime checking') : signedOut ? tr('Signed out') : tr('Runtime unreachable');
         return <span role="img" aria-label={label} title={label}
           className={`size-2 shrink-0 rounded-full md:hidden ${online ? 'bg-success' : offline ? 'bg-danger' : 'border border-dashed border-muted'}`} />;
       })()}
@@ -134,8 +137,9 @@ export function Header({ onMenu, sidebarOpen, onSearch }: { onMenu: () => void; 
           <>
             {status.status === 'success' ? (
               <StatusBadge status={status.data.available ? 'AVAILABLE' : 'UNAVAILABLE'} label={status.data.available ? tr('Runtime online') : tr('Runtime offline')} />
-            ) : <StatusBadge status="UNKNOWN" label={status.status === 'loading' ? tr('Runtime checking') : tr('Runtime unreachable')} />}
-            <StatusBadge status={connection === 'open' ? 'AVAILABLE' : 'UNKNOWN'} label={tr(CONNECTION_LABEL[connection])} />
+            ) : <StatusBadge status="UNKNOWN" label={status.status === 'loading' ? tr('Runtime checking') : signedOut ? tr('Signed out') : tr('Runtime unreachable')} />}
+            {/* Signed out, the live stream cannot open: no "Reconnecting" next to "Signed out". */}
+            {!signedOut && <StatusBadge status={connection === 'open' ? 'AVAILABLE' : 'UNKNOWN'} label={tr(CONNECTION_LABEL[connection])} />}
           </>
         )}
       </div>

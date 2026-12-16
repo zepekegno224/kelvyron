@@ -5,7 +5,7 @@ import { NavLink } from 'react-router-dom';
 import { NAV_GROUPS, NAV_GROUP_LABEL, SIDEBAR_ITEMS } from '../../app/navigation';
 import { useResource, selectors } from '../../hooks/useResource';
 import { BrandLogo, BrandSymbol, PRODUCT_NAME } from './BrandLogo';
-import { COMMUNITY, EDITION, LICENSE_ID, SOURCE_URL } from '../../app/source';
+import { LicenseNotice } from './LicenseNotice';
 import { tr, trn } from '../../i18n';
 
 /**
@@ -26,10 +26,9 @@ export function Sidebar({ open, onNavigate, compact = false }: { open: boolean; 
       aria-label={tr('Primary')}
       className={`print:hidden fixed inset-y-0 left-0 z-40 flex w-[232px] shrink-0 flex-col ${compact ? 'lg:w-[60px]' : ''} border-r border-border bg-surface transition-transform duration-200 lg:static lg:translate-x-0 lg:bg-bg ${open ? 'translate-x-0' : '-translate-x-full'}`}
     >
-      {/* Full logo; the icon rail (compact, wide screens) shows the symbol alone. The artwork sits a
-          little above its box centre (tagline below), hence the small top margin. */}
+      {/* Full logo; the icon rail (compact, wide screens) shows the symbol alone. */}
       <div className="flex h-12 items-center px-4">
-        <BrandLogo className={`-ml-1.5 mt-1.5 block h-10 w-40 ${compact ? 'lg:hidden' : ''}`} />
+        <BrandLogo className={`-ml-1 w-[195px] ${compact ? 'lg:hidden' : ''}`} />
         {compact && <BrandSymbol className="hidden h-[21px] w-7 lg:block" />}
       </div>
       <nav className="flex-1 overflow-y-auto px-2.5 pb-4 pt-2">
@@ -70,12 +69,7 @@ export function Sidebar({ open, onNavigate, compact = false }: { open: boolean; 
         <span>{tr('{product} runtime', { product: PRODUCT_NAME })}</span>
         <span className="font-mono text-[11px]">{status.status === 'success' ? `v${status.data.version}` : ''}</span>
       </div>
-      {/* Edition; in the Community Edition, AGPL-3.0 section 13: the source of the version in use is offered to every user. */}
-      <p className={`px-4 pb-3 text-[11px] text-faint ${compact ? 'lg:hidden' : ''}`} data-testid="license-notice">
-        {tr(EDITION)}
-        {COMMUNITY && <>{' · '}{tr('Free software,')} <span className="font-mono">{LICENSE_ID}</span></>}
-        {SOURCE_URL && <>{' · '}<a className="underline hover:text-muted" href={SOURCE_URL} target="_blank" rel="noopener noreferrer">{tr('Source code')}</a></>}
-      </p>
+      <LicenseNotice className={`px-4 pb-3 ${compact ? 'lg:hidden' : ''}`} />
     </aside>
   );
 }

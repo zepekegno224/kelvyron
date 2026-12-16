@@ -174,8 +174,15 @@ test('A48-02/M11: slow clients cannot hold the API, and oversized headers are re
     await new Promise((ok) => setTimeout(ok, 6500));
     assert.equal(await get(s.port, '/api/v1/session', { token }), 200, 'a legitimate request is served after the idle timeout');
     socks.forEach((c) => c.destroy());
-    const raw = (extra) => new Promise((ok) => { const c = connect(s.port, '127.0.0.1', () => c.write(`GET /api/v1/session HTTP/1.1\r\nHost: 127.0.0.1:${s.port}\r\nAuthorization: Bearer ${token}\r\n${extra}Connection: close\r\n\r\n`)); let d = ''; c.on('data', (x) => { d += x; }); c.on('end', () => ok(d.split('\r\n')[0])); c.on('error', () => ok(d.split('\r\n')[0] || 'reset')); });
+    const full = (extra) => new Promise((ok) => { const c = connect(s.port, '127.0.0.1', () => c.write(`GET /api/v1/session HTTP/1.1\r\nHost: 127.0.0.1:${s.port}\r\nAuthorization: Bearer ${token}\r\n${extra}Connection: close\r\n\r\n`)); let d = ''; c.on('data', (x) => { d += x; }); c.on('end', () => ok(d)); c.on('error', () => ok(d || 'reset')); });
+    const raw = async (extra) => (await full(extra)).split('\r\n')[0];
     assert.match(await raw(''), / 200 /);
-    assert.match(await raw(`X-Big: ${'a'.repeat(10 * 1024)}\r\n`), / (400|431) /, 'headers over the 8 KiB limit are refused');
+    // A browser on localhost sends the cookies of every local app: about 12 KB of them is served.
+    const cookies = ['portal', 'backoffice', 'identity', 'restart'].map((n, i) => `other.${n}=${String(i).repeat(3000)}`).join('; ');
+    assert.match(await raw(`Cookie: ${cookies}\r\n`), / 200 /, 'large cookies of other local apps are accepted');
+    const big = await full(`X-Big: ${'a'.repeat(40 * 1024)}\r\n`);
+    assert.match(big.split('\r\n')[0], / 431 /, 'headers over the 32 KiB limit are refused with 431');
+    assert.match(big, /"HEADERS_TOO_LARGE"/);
+    assert.match(big, /cookies of other local apps/, 'the refusal says what to do');
   } finally { await s?.close(); t.cleanup(); }
 });

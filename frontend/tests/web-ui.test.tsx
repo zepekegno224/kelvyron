@@ -9,6 +9,7 @@ import { HttpRuntimeAdapter } from '../src/services/api/http-adapter';
 import { DemoRuntimeAdapter } from '../src/services/demo/demo-adapter';
 import { b64urlDecode, b64urlEncode, bindingDigest, canonical } from '../src/services/auth/webauthn';
 import { safeNext } from '../src/pages/LoginPage';
+import { pageNavigation } from '../src/app/workspace';
 import type { DecisionBinding } from '../src/types/domain';
 import { jsonResponse, renderApp, TEST_PROJECT } from './helpers';
 
@@ -72,14 +73,17 @@ describe('sign-in page', () => {
       '/auth/login': () => { session = HUMAN; return jsonResponse({ session: HUMAN }); },
       '/approvals': [APPROVAL],
     });
-    renderApp(adapter, '/login?next=%2Fapprovals%3Fid%3Dapr-1');
+    // With workspaces the sign-in page is the server's ("/login"); `next` is a project page, opened by a page load.
+    const replace = vi.spyOn(pageNavigation, 'replace').mockImplementation(() => {});
+    renderApp(adapter, `/login?next=${encodeURIComponent(`/p/${TEST_PROJECT}/approvals?id=apr-1`)}`, { root: true });
     expect(await screen.findByRole('heading', { level: 1, name: 'Sign in' })).toBeInTheDocument();
     expect(screen.queryByRole('form', { name: 'Sign in with a one-time code' })).toBeNull();
     await user.click(await screen.findByRole('button', { name: /Sign in with a passkey/ }));
     await waitFor(() => expect(passkeys.get).toHaveBeenCalledWith(expect.objectContaining({ challenge: 'L1' })));
     expect(posts().map((p) => p.path)).toEqual(['/auth/login/options', '/auth/login']);
     expect(posts()[1].headers['X-Bootstrap-Intent']).toBe('auth');
-    expect(await screen.findByRole('heading', { level: 1, name: 'Approvals' })).toBeInTheDocument();
+    await waitFor(() => expect(replace).toHaveBeenCalledWith(`/p/${TEST_PROJECT}/approvals?id=apr-1`));
+    replace.mockRestore();
   });
 
   it('enrolls the first passkey with the one-time code and the passphrase; shows refusals as text', async () => {
@@ -91,7 +95,7 @@ describe('sign-in page', () => {
       '/auth/enroll/options': () => (fail ? jsonResponse({ error: { code: 'ENROLLMENT_REFUSED', message: 'wrong enrollment code' } }, 401) : jsonResponse({ enrollId: 'E1', publicKey: { challenge: 'E1', rp: { id: 'localhost' }, user: { id: 'dXNlcg' } } })),
       '/auth/enroll': () => jsonResponse({ credential: { id: 'new-cred' }, session: HUMAN }),
     });
-    renderApp(adapter, '/login');
+    renderApp(adapter, '/login', { root: true });
     const form = await screen.findByRole('form', { name: 'Enroll a passkey' });
     await user.type(within(form).getByLabelText('Enrollment code'), 'AAAAA-BBBBB');
     await user.type(within(form).getByLabelText('Approver passphrase'), 'correct horse battery staple');

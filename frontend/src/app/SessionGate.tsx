@@ -9,6 +9,16 @@ import { tr } from '../i18n';
 
 /** How often a signed-in page checks that its session still holds, while the tab is visible. */
 export const SESSION_CHECK_MS = 60_000;
+/** After the expiry the runtime gave, the check waits this long, so the runtime has ended the session. */
+export const EXPIRY_GRACE_MS = 1_000;
+/** Longest delay a timer accepts (about 24.8 days); a later expiry is left to the regular checks. */
+const MAX_TIMER_MS = 2_147_483_647;
+
+/** When the session ends if nothing touches it: the sooner of its idle and absolute expiry, or null. */
+export function sessionEnd(s: { expiresAt: string | null; idleExpiresAt: string | null }): number | null {
+  const times = [s.expiresAt, s.idleExpiresAt].map((t) => (t ? Date.parse(t) : NaN)).filter(Number.isFinite);
+  return times.length ? Math.min(...times) : null;
+}
 
 type GateState = 'checking' | 'in' | 'out';
 
@@ -16,17 +26,22 @@ type GateState = 'checking' | 'in' | 'out';
  * Every page but the sign-in page needs a session. The runtime already refuses every read without
  * one (401); this gate makes the interface follow: when the session is missing or has expired, the
  * page is replaced by the sign-in page, which brings the person back here afterwards (`next`).
- * The session is checked when the page opens, whenever the runtime refuses it, every minute while
- * the tab is visible, when the tab becomes visible again and when the live stream drops.
+ * The session is checked when the page opens, whenever the runtime refuses it, at the time the
+ * runtime said it ends (idle or absolute expiry, checked again because any request pushes the idle
+ * expiry back), every minute while the tab is visible, when the tab becomes visible or gets the
+ * focus again, when the page comes back from the browser cache, when the network comes back and
+ * when the live stream drops. When it has ended, every page reloads its data, so nothing still
+ * shows the person as signed in (the header), and the sign-in page opens.
  * The runtime being unreachable is not a sign-out: the pages say so themselves. Demo mode has no
  * sign-in and passes through.
  */
 export function SessionGate({ children }: { children: ReactNode }) {
-  const { adapter, authCheck, connection } = useRuntime();
+  const { adapter, authCheck, connection, refresh } = useRuntime();
   const location = useLocation();
   const live = adapter.mode === 'live';
   const [state, setState] = useState<GateState>(live ? 'checking' : 'in');
   const [tick, setTick] = useState(0);
+  const [end, setEnd] = useState<number | null>(null);
   const onLogin = location.pathname === '/login';
 
   // On the sign-in page nothing is checked; leaving it (signed in, or not) starts a fresh check, so
@@ -36,7 +51,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
     if (onLogin) { setState('checking'); return undefined; }
     let cancelled = false;
     adapter.getSession().then(
-      (s) => { if (!cancelled) setState(s.authenticated ? 'in' : 'out'); },
+      (s) => { if (!cancelled) { setState(s.authenticated ? 'in' : 'out'); setEnd(s.authenticated ? sessionEnd(s) : null); } },
       (e: unknown) => { if (!cancelled) setState((prev) => (e instanceof ApiAuthError && e.status === 401 ? 'out' : prev === 'checking' ? 'in' : prev)); },
     );
     return () => { cancelled = true; };
@@ -50,8 +65,25 @@ export function SessionGate({ children }: { children: ReactNode }) {
     const check = () => { if (document.visibilityState === 'visible') setTick((n) => n + 1); };
     const timer = setInterval(check, SESSION_CHECK_MS);
     document.addEventListener('visibilitychange', check);
-    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', check); };
+    for (const type of ['focus', 'pageshow', 'online'] as const) window.addEventListener(type, check);
+    return () => {
+      clearInterval(timer); document.removeEventListener('visibilitychange', check);
+      for (const type of ['focus', 'pageshow', 'online'] as const) window.removeEventListener(type, check);
+    };
   }, [live]);
+
+  // Checked again right after the time the runtime said the session ends. A timer that was due while
+  // the computer slept runs at wake-up, so the page does not wait for the next minute.
+  useEffect(() => {
+    if (!live || onLogin || state !== 'in' || end === null) return undefined;
+    const delay = Math.max(end - Date.now(), 0) + EXPIRY_GRACE_MS;
+    if (delay > MAX_TIMER_MS) return undefined;
+    const timer = setTimeout(() => setTick((n) => n + 1), delay);
+    return () => clearTimeout(timer);
+  }, [live, onLogin, state, end]);
+
+  // Signed out: every page reloads its data, so the header no longer shows the person as signed in.
+  useEffect(() => { if (live && state === 'out') refresh(); }, [live, state, refresh]);
 
   if (!live || onLogin) return <>{children}</>;
   if (state === 'out') {
