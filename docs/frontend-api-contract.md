@@ -91,6 +91,10 @@ List endpoints (`/projects`, `/tasks`, `/workflow-runs`, `/agents`, `/approvals`
 | GET /deliverables/{id} | DeliverableRecord | deliverable store |
 | GET /deliverables/{id}/versions/{n}/content | DeliverableContent | rendered Markdown of one version in the workspace store |
 | GET /deliverables/{id}/versions/{n}/exports/{name} | file (PDF or HTML, attachment) | a publication export recorded for that version |
+| POST /deliverables/{id}/versions/{n}/export | GeneratedExport | generates the publication export of that version (human session), see below |
+| POST /deliverables/{id}/versions/{n}/approve/options | DeliverableApprovalOptions | prepares the passkey approval of that version, see below |
+| POST /deliverables/{id}/versions/{n}/approve | ApprovedDeliverable | approves that version with a passkey assertion, see below |
+| POST /security/self-test | SelfTestRun | runs the isolation self-test on the runtime host (human session), see below |
 | GET /missions/{id} | MissionDetail | mission records |
 | GET /usage | UsageReport | usage ledger of the ResourceManager, see "Usage" |
 | GET /providers/settings | ProviderSettings | provider registry, last provider check, provider key store (state only), global config |
@@ -243,9 +247,12 @@ Approval { id; status; action; class: 'READ_ONLY'|'LOCAL_WRITE'|'SENSITIVE'|'DES
   derivedFrom: approvalId|null; decidedByAgents: boolean;  (granted from a person's approval or mandate; decided by the agents under it)
   subject: ApprovalSubject|null }  (what the approval lets happen, read from the targeted task or run, never from the request)
   taskId: the context's task, else the task of a `task:<id>` target (agent.execute names its task only there); the task detail lists these approvals too.
-ApprovalSubject { kind: 'task'|'run'; id; missing: boolean;
+ApprovalSubject { kind: 'task'|'run'|'gate'; id; missing: boolean;
   task: title; objective; type; status; agent; plannedProvider (the configured agent provider; a run may still fall back); readOnly; deliverable; files[]; acceptanceCriteria[]; runId;
-  run: workflowId; objective; status; budgetUsd; tasks (count); mandateScope (run.autonomy only: what the agents may and may not do) }
+  run: workflowId; objective; status; budgetUsd; tasks (count); mandateScope (run.autonomy only: what the agents may and may not do);
+  gate (a `gate:<run>:<key>` target, id = the gate task): gate (key); title; objective; status; acceptanceCriteria[]; runId; workflowId; runObjective;
+    reviewed: { id; title; type; status; summary; deliverables: { id; name; version (latest); status }[] }[] (the tasks of the run since the
+    previous gate, at most 12, oldest first; at most 5 deliverables each); unlocks: { id; title; type }[] (the tasks that wait for the gate, at most 12) }
 SecurityReport { capabilities: { id; name; area; status: 'PASS'|'FAIL'|'SKIP'|'UNKNOWN'; detail; verifiedAt }[];
   knownVulnerabilities: string[]; residualRisks: string[]; selfTestAt }
 ActivityEvent { id; type; category; severity: 'info'|'warning'|'error'|'critical'; securityCritical; message; subject; at }
@@ -409,6 +416,44 @@ POST /providers/config                       X-Bootstrap-Intent: provider-config
 Body: { "change": Change, "stepUpId", "assertion", "value"? (SET_KEY only: the key itself) }
 200: ProviderSettings (after the change)
 
+POST /deliverables/{id}/versions/{n}/export   X-Bootstrap-Intent: deliverable-export
+Body: { "format": "pdf"|"html" (default "pdf"), "draft"?: boolean }
+201: GeneratedExport { name; format: 'pdf'|'html'; draft; approved; sizeBytes; fallback: string|null }
+Same as `kelvyron deliverable export`: writes `<workspace>/exports/SLUG-vN[-draft].pdf|html`, records its sha256 on the version (so
+GET .../exports/{name} serves it) and audits `deliverable.exported` (actor `web:<user>`, `channel: "web"`). Human session and CSRF
+only; the bearer token gets 401. A version that is not APPROVED is refused with 409 `CONFLICT` unless `draft` is true (working draft,
+marked as such) while `deliverables.export.requireApproval` is true. Without Chrome or Chromium on the
+runtime host a PDF request writes the HTML (`format: "html"`, `fallback` says so). One export at a time per server (409 `BUSY`).
+404 for an unknown deliverable or version, 422 for a bad body. `capabilities.deliverableExport`.
+
+POST /deliverables/{id}/versions/{n}/approve/options   X-Bootstrap-Intent: deliverable-approval
+Body: { "note"?: string (1 to 500 characters) }
+200: { stepUpId; binding: DeliverableApprovalBinding; publicKey (WebAuthn request options) }
+DeliverableApprovalBinding { v: 1; kind: "bootstrap.web.deliverable-approval"; rpId; nonce; issuedAt; notAfter;
+  action: "deliverable.approve"; deliverable { id; slug; version; name; contentSha256 }; note }
+`publicKey.challenge` is base64url(SHA-256(canonical JSON of the binding)). Before any passkey prompt the UI checks that the binding
+names the version it shows, the content SHA-256 it read (`sha256` of the version) and the note typed, and that the challenge is the
+digest of that binding; otherwise nothing is signed or sent.
+
+POST /deliverables/{id}/versions/{n}/approve   X-Bootstrap-Intent: deliverable-approval
+Body: { "note"?: string; "stepUpId"; "assertion" }
+200: ApprovedDeliverable { id; slug; version; status: "APPROVED"; approvedBy; approvedAt }
+Same as `kelvyron deliverable approve`, with the person signed in as approver (channel `web-webauthn`); the stored content must
+still match its recorded hash (409 `INTEGRITY` otherwise). The step-up is single use and tied to the session; 401 `STEP_UP_REQUIRED`
+when it is missing, expired or reused, 409 `BINDING_CHANGED` when the version or the note differs from the prepared one, 401
+`STEP_UP_REFUSED` for a refused assertion, 409 `ALREADY_APPROVED`, 409 `NOT_ENROLLED` without a passkey. Only in the in-process
+approver mode with web decisions on: 403 `APPROVER_DAEMON_REQUIRED` or `DECISIONS_DISABLED` like a decision, 409 `APPROVE_ON_CLI`
+with the separate approver identity. Audited as `web.deliverable.approved`; refusals as `web.step_up.failed`.
+`capabilities.deliverableApproval`.
+
+POST /security/self-test   X-Bootstrap-Intent: security-self-test
+Body: {}
+200: SelfTestRun { at; recorded: boolean; detail: string|null; results: { [capability]: "PASS"|"FAIL"|"SKIP" } }
+The isolation self-test of `kelvyron doctor` (real sandbox with every boundary probe, workspace manifest, approval broker), run by
+the server, recorded in `<KELVYRON_HOME>/security/self-test.json` and audited as `security.selftest` (`channel: "web"`). A
+measurement, not a decision: human session and CSRF, no passkey; the bearer token gets 401. 403 `AGENT_SESSION` when the server runs
+inside an agent session, 409 `BUSY` while one runs. `capabilities.securitySelfTest`.
+
 Change = { type: 'SET_KEY', provider: 'anthropic'|'openai'|'gemini'|'xai'|'brave', valueSha256: hex SHA-256 of the key, length: 8..512, last4: last 4 characters when length >= 20, else null }
        | { type: 'REMOVE_KEY', provider }
        | { type: 'SETTINGS', values: { [path]: value } }   (1 to 12 paths from settings[].path; null = none or default)
@@ -455,6 +500,6 @@ The frontend opens the stream only when `capabilities.events` is true, ignores u
 
 - The SSE stream is fed by tailing the keyed audit log in the API layer; the runtime core has no event emitter of its own.
 - Read model additions (`projectId` on tasks, per-run stage status, agent status and workload, provider availability and auth status, the structured security report) are derived at read time; nothing is persisted for them.
-- The isolation capabilities of the security report (`sandbox`, `egress-proxy`, `filesystem-isolation`, `env-allowlist`, `workspace-manifest`, `approval-broker`) come from the last isolation self-test of `kelvyron doctor` on this machine, read from its keyed record (`<KELVYRON_HOME>/security/self-test.json`); the read-only server never starts a sandbox itself. `UNKNOWN` without a record, or when it is more than 7 days old or was made under another kernel; `FAIL` for all six when the record does not verify; `sandbox` is `FAIL` whenever `security.agentSandbox` is `disabled-unsafe`. `selfTestAt` is the date of the record (null without a valid one).
+- The isolation capabilities of the security report (`sandbox`, `egress-proxy`, `filesystem-isolation`, `env-allowlist`, `workspace-manifest`, `approval-broker`) come from the last isolation self-test on this machine (`kelvyron doctor`, or `POST /security/self-test` from the Security page), read from its keyed record (`<KELVYRON_HOME>/security/self-test.json`); reading the report never starts a sandbox. `UNKNOWN` without a record, or when it is more than 7 days old or was made under another kernel; `FAIL` for all six when the record does not verify; `sandbox` is `FAIL` whenever `security.agentSandbox` is `disabled-unsafe`. `selfTestAt` is the date of the record (null without a valid one).
 - Settings: only provider keys and the closed list of provider and resource settings above can be changed over HTTP (`POST /providers/config`); every other setting, and all security settings, stay CLI and config-file only.
 - Agents run non-interactively (stream-json, no stdin channel): a running agent cannot be interrupted or sent a message. When it needs a decision it stops and asks, and the answer (`POST /tasks/{id}/answer`) or a follow-up message (`POST /missions/{id}/messages`) continues its session in a new mission.

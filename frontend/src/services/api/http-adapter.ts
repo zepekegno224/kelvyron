@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
-import type { ApprovalDecisionRequest, BatchDecisionRequest, BatchDecisionResult, PreparedBatchDecision, ConnectionState, EnrollRequest, EventSubscription, NewObjectiveRequest, PreparedObjective, PreparedDecision, PreparedProviderChange, ProviderChangeRequest, RuntimeAdapter, TotpRequest, UsageQuery } from './adapter';
+import type { PreparedDeliverableApproval, ApprovalDecisionRequest, BatchDecisionRequest, BatchDecisionResult, PreparedBatchDecision, ConnectionState, EnrollRequest, EventSubscription, NewObjectiveRequest, PreparedObjective, PreparedDecision, PreparedProviderChange, ProviderChangeRequest, RuntimeAdapter, TotpRequest, UsageQuery } from './adapter';
 import { ApiAuthError, ApiResponseError, ApiUnavailableError, BackendGapError, OperationUnavailableError } from './errors';
 import {
   DELIVERABLE_ID_RE, EXPORT_NAME_RE, MAX_PAGE_LIMIT, MISSION_ID_RE, TASK_ID_RE, WORKFLOW_ID_RE, mapActivity, mapAuditEntry, mapAuditIntegrity, mapKnowledge, mapPolicies, mapDeliverableContent, mapDeliverableRecord, mapExecutionLog, mapWorkflowDefinition, mapTaskDetail, mapTaskGraph, mapTaskHistoryItem, mapAgent, mapApproval, mapAttention, mapList, mapPage, mapProject, mapProvider, mapRuntimeStatus,
@@ -14,13 +14,14 @@ const RUN_ID_RE = /^run-[A-Za-z0-9-]{1,80}$/;
 const PROJECT_ID_RE = /^[0-9a-f]{20}$/;
 // The key of a task of an objective's breakdown (runtime/core/orchestrator/work-schema.mjs).
 const TASK_KEY_RE = /^[a-z0-9][a-z0-9-]{0,40}$/;
-import type { BatchDecisionBinding, CreatedObjective, ObjectiveBinding, DecidedApproval, WorkflowChainResult, AttentionSummary, MissionActionResult, MissionDetail, Page, PageQuery, ProviderSettings, RuntimeStatus, Session, TaskExecution, UsageReport, WebAuthState } from '../../types/domain';
+import type { BatchDecisionBinding, CreatedObjective, DeliverableApprovalBinding, SelfTestRun, ObjectiveBinding, DecidedApproval, WorkflowChainResult, AttentionSummary, MissionActionResult, MissionDetail, Page, PageQuery, ProviderSettings, RuntimeStatus, Session, TaskExecution, UsageReport, WebAuthState } from '../../types/domain';
 import type { RuntimeEvent } from '../../types/events';
+import type { GeneratedExport } from '../../types/control';
 import { connectEventStream } from '../events/event-stream';
 import { bindingDigest, browserPasskeys, canonical, sha256Hex, type PasskeyClient } from '../auth/webauthn';
 import { visibleText } from '../../utils/visible';
 
-type Intent = 'auth' | 'approval-decision' | 'mission' | 'provider-config';
+type Intent = 'auth' | 'approval-decision' | 'mission' | 'provider-config' | 'deliverable-export' | 'deliverable-approval' | 'security-self-test';
 const APPROVAL_ID_RE = /^apr-[A-Za-z0-9-]{1,80}$/;
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const KEY_VALUE_RE = /^[A-Za-z0-9._~+/=:-]{8,512}$/;
@@ -557,6 +558,62 @@ export class HttpRuntimeAdapter implements RuntimeAdapter {
     if (!DELIVERABLE_ID_RE.test(id)) throw new OperationUnavailableError('Invalid deliverable id.');
     if (!Number.isInteger(version) || version < 1 || version > 999999) throw new OperationUnavailableError('Invalid version number.');
     return this.control(`/deliverables/${encodeURIComponent(id)}/versions/${version}/content`, ['Deliverable content', 'GET /deliverables/{id}/versions/{n}/content'], mapDeliverableContent);
+  };
+
+  generateDeliverableExport = async (id: string, version: number, format: 'pdf' | 'html', draft: boolean): Promise<GeneratedExport> => {
+    if (!DELIVERABLE_ID_RE.test(id)) throw new OperationUnavailableError('Invalid deliverable id.');
+    if (!Number.isInteger(version) || version < 1 || version > 999999) throw new OperationUnavailableError('Invalid version number.');
+    if (format !== 'pdf' && format !== 'html') throw new OperationUnavailableError('Invalid format.');
+    // Printing a PDF starts a headless browser on the runtime host: allow it time.
+    const raw = await this.write(`/deliverables/${encodeURIComponent(id)}/versions/${version}/export`, { format, draft: draft === true }, 'deliverable-export', { timeoutMs: 180000 });
+    const r = (raw ?? {}) as Record<string, unknown>;
+    const name = typeof r.name === 'string' && EXPORT_NAME_RE.test(r.name) ? r.name : null;
+    if (!name || (r.format !== 'pdf' && r.format !== 'html')) throw new ApiResponseError('The runtime returned an unexpected export answer.');
+    return { name, format: r.format, draft: r.draft === true, approved: r.approved === true,
+      sizeBytes: typeof r.sizeBytes === 'number' && Number.isInteger(r.sizeBytes) && r.sizeBytes >= 0 ? r.sizeBytes : null,
+      fallback: typeof r.fallback === 'string' ? r.fallback.slice(0, 400) : null };
+  };
+
+  private checkVersion(id: string, version: number) {
+    if (!DELIVERABLE_ID_RE.test(id)) throw new OperationUnavailableError('Invalid deliverable id.');
+    if (!Number.isInteger(version) || version < 1 || version > 999999) throw new OperationUnavailableError('Invalid version number.');
+  }
+  private approvalNote(note: string): string {
+    const n = String(note ?? '').replace(/\r\n?/g, '\n').trim();
+    if (n.length > 500) throw new OperationUnavailableError('The note is at most 500 characters.');
+    if (UNSAFE_INPUT.test(n)) throw new OperationUnavailableError('The note contains control or invisible formatting characters.');
+    return n;
+  }
+
+  prepareDeliverableApproval = async (id: string, version: number, expected: { sha256: string | null }, note: string): Promise<PreparedDeliverableApproval> => {
+    this.checkVersion(id, version);
+    const n = this.approvalNote(note);
+    const raw = obj(await this.write(`/deliverables/${encodeURIComponent(id)}/versions/${version}/approve/options`, n ? { note: n } : {}, 'deliverable-approval'));
+    const binding = obj(raw.binding) as unknown as DeliverableApprovalBinding;
+    const d = obj(binding.deliverable);
+    // Before any passkey prompt: what will be signed names exactly this version, the content the page
+    // read (its SHA-256 from the runtime) and this note.
+    const same = binding.v === 1 && binding.action === 'deliverable.approve' && d.version === version && typeof d.contentSha256 === 'string'
+      && expected.sha256 !== null && d.contentSha256 === expected.sha256 && binding.note === n;
+    const publicKey = obj(raw.publicKey);
+    const digestVerified = same && typeof publicKey.challenge === 'string' && (await bindingDigest(binding)) === publicKey.challenge;
+    return { id, version, note: n, stepUpId: String(raw.stepUpId ?? ''), binding, publicKey, digestVerified };
+  };
+
+  confirmDeliverableApproval = async (p: PreparedDeliverableApproval): Promise<void> => {
+    if (!p.digestVerified) throw new OperationUnavailableError('The confirmation prepared by the runtime does not match this version. Nothing was signed or sent.');
+    this.checkVersion(p.id, p.version);
+    const assertion = await this.passkeys.get(p.publicKey);
+    await this.write(`/deliverables/${encodeURIComponent(p.id)}/versions/${p.version}/approve`, { ...(p.note ? { note: p.note } : {}), stepUpId: p.stepUpId, assertion }, 'deliverable-approval', { timeoutMs: 30000 });
+  };
+
+  runSecuritySelfTest = async (): Promise<SelfTestRun> => {
+    const r = obj(await this.write('/security/self-test', {}, 'security-self-test', { timeoutMs: 180000 }));
+    const at = typeof r.at === 'string' && !Number.isNaN(Date.parse(r.at)) ? r.at : null;
+    if (!at) throw new ApiResponseError('The runtime returned an unexpected self-test answer.');
+    const results: SelfTestRun['results'] = {};
+    for (const [k, v] of Object.entries(obj(r.results))) if (/^[a-z-]{1,40}$/.test(k) && (v === 'PASS' || v === 'FAIL' || v === 'SKIP')) results[k] = v;
+    return { at, recorded: r.recorded === true, detail: typeof r.detail === 'string' ? r.detail.slice(0, 300) : null, results };
   };
 
   /**

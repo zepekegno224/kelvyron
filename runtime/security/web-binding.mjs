@@ -99,3 +99,24 @@ export function isConfigBinding(b) {
     && typeof b.nonce === 'string' && typeof b.rpId === 'string' && typeof b.notAfter === 'string' && typeof b.issuedAt === 'string'
     && b.change && typeof b.change === 'object' && CONFIG_CHANGES.includes(b.change.type) && canonical(b).length <= 8192);
 }
+
+// A deliverable version approved for publication from the web UI. The binding names the version by
+// its record id, slug, version number and the SHA-256 of its content recorded when it was saved, plus
+// the person's note: the passkey signs exactly that text, and a version changed since is refused.
+export const DELIVERABLE_KIND = 'bootstrap.web.deliverable-approval';
+
+export function deliverableBinding({ deliverable, note, nonce, rpId, issuedAt, notAfter }) {
+  return {
+    v: 1, kind: DELIVERABLE_KIND, rpId: String(rpId), nonce: String(nonce), issuedAt: String(issuedAt), notAfter: String(notAfter),
+    action: 'deliverable.approve',
+    deliverable: { id: String(deliverable.id), slug: String(deliverable.slug), version: Number(deliverable.version), name: String(deliverable.name ?? ''), contentSha256: String(deliverable.contentHash) },
+    note: String(note ?? ''),
+  };
+}
+
+export function isDeliverableBinding(b) {
+  return Boolean(b && typeof b === 'object' && !Array.isArray(b) && b.v === 1 && b.kind === DELIVERABLE_KIND && b.action === 'deliverable.approve'
+    && typeof b.nonce === 'string' && typeof b.rpId === 'string' && typeof b.notAfter === 'string' && typeof b.issuedAt === 'string'
+    && b.deliverable && typeof b.deliverable === 'object' && /^[a-f0-9]{64}$/.test(String(b.deliverable.contentSha256)) && Number.isInteger(b.deliverable.version)
+    && typeof b.note === 'string' && canonical(b).length <= 4096);
+}

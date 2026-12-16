@@ -71,6 +71,17 @@ export interface DeliverableExport {
   exportedAt: string | null;
 }
 
+/** POST /deliverables/{id}/versions/{n}/export: the document the runtime just generated. */
+export interface GeneratedExport {
+  name: string;
+  format: 'pdf' | 'html';
+  draft: boolean;
+  approved: boolean;
+  sizeBytes: number | null;
+  /** Set when a PDF was asked but no Chrome or Chromium was found: the HTML was written instead. */
+  fallback: string | null;
+}
+
 /** GET /deliverables and GET /deliverables/{id}: a deliverable with its origin and history. */
 export interface DeliverableRecord {
   id: string;

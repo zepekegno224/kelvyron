@@ -49,7 +49,7 @@ export const PAGING = Object.freeze({
   defaultLimit: 100, maxLimit: 500, maxCursorChars: 512, maxCursorKeyChars: 200, maxActivityScan: 50_000, maxAttention: 1000,
 });
 // Defaults; the live values come from the web layer (security.web.decisions can turn decisions off).
-export const CAPABILITIES = Object.freeze({ events: true, approvalDecisions: true, missions: true, webAuth: true, agentQuestions: false, usage: true, providerConfig: true, taskRuns: true, executionCancel: true, workflowRuns: true });
+export const CAPABILITIES = Object.freeze({ events: true, approvalDecisions: true, missions: true, webAuth: true, agentQuestions: false, usage: true, providerConfig: true, taskRuns: true, executionCancel: true, workflowRuns: true, deliverableExport: true, deliverableApproval: true, securitySelfTest: true });
 
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
 export const isLoopbackAddress = (h) => LOOPBACK_HOSTS.has(String(h).toLowerCase()) || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(String(h));
@@ -362,11 +362,56 @@ const AGENT_WRITE_TYPES = new Set(['implementation', 'code-change', 'test-fix', 
 const clipText = (v, n) => (typeof v === 'string' && v ? terminalText(v).slice(0, n) : null);
 const textList = (v, n, len) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string' && x).slice(0, n).map((x) => terminalText(x).slice(0, len)) : []);
 /** Looks tasks and runs up once per response (an approval list can be long). */
+const GATE_SUBJECT = { maxReviewed: 12, maxDeliverables: 5, maxUnlocks: 12, maxSummary: 800 };
 export function approvalSubjects(rt) {
   let tasks = null; let runs = null;
   const task = (id) => { if (!tasks) { tasks = new Map(); try { for (const t of rt.tasks.list()) tasks.set(t.id, t); } catch { /* unreadable */ } } return tasks.get(id) ?? null; };
   const run = (id) => { if (!runs) runs = new Map(); if (!runs.has(id)) { let r = null; try { r = rt.workflows.getRun(id); } catch { /* unknown */ } runs.set(id, r); } return runs.get(id); };
   const agents = rt.config?.providers?.agents ?? {};
+  let byDep = null; let dlvByTask = null;
+  const allTasks = () => { task(''); return tasks; };
+  const dependents = (id) => {
+    if (!byDep) { byDep = new Map(); for (const t of allTasks().values()) for (const d of t.dependencies ?? []) { if (!byDep.has(d)) byDep.set(d, []); byDep.get(d).push(t); } }
+    return byDep.get(id) ?? [];
+  };
+  const deliverablesOf = (taskId) => {
+    if (!dlvByTask) {
+      dlvByTask = new Map();
+      for (const group of deliverableGroups(rt)) {
+        const first = group[0]; const last = group[group.length - 1];
+        if (typeof first.taskId !== 'string' || !Number.isInteger(Number(last.version))) continue;
+        if (!dlvByTask.has(first.taskId)) dlvByTask.set(first.taskId, []);
+        dlvByTask.get(first.taskId).push({ id: first.id, name: clipText(last.name ?? first.name, 200) ?? first.slug, version: Number(last.version), status: typeof last.status === 'string' ? last.status : null });
+      }
+    }
+    return (dlvByTask.get(taskId) ?? []).slice(0, GATE_SUBJECT.maxDeliverables);
+  };
+  // A decision gate of a run: what it decides, the work it validates (the tasks since the previous
+  // gate, with their result summary and deliverables) and the tasks its approval starts. Without
+  // this, a person was asked to approve "Business idea validation" with nothing to read.
+  const gateSubject = (runId, key) => {
+    const r = run(runId);
+    const gid = r?.taskMap?.[key];
+    const gt = (gid ? task(gid) : null) ?? [...allTasks().values()].find((t) => t.workflowRunId === runId && t.type === 'gate' && (t.gate === key || t.id === key)) ?? null;
+    if (!gt) return { kind: 'gate', id: gid ?? runId, missing: true };
+    const reviewed = []; const seen = new Set([gt.id]); const queue = [...(gt.dependencies ?? [])];
+    while (queue.length && reviewed.length < GATE_SUBJECT.maxReviewed) {
+      const id = queue.shift();
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const t = task(id);
+      if (!t || t.type === 'gate' || t.workflowRunId !== gt.workflowRunId) continue; // the work before an earlier gate was decided there
+      reviewed.push(t);
+      queue.push(...(t.dependencies ?? []));
+    }
+    reviewed.sort((x, y) => str0(x.completedAt ?? x.createdAt).localeCompare(str0(y.completedAt ?? y.createdAt)));
+    const summaryOf = (t) => clipText(typeof t.result?.output?.summary === 'string' ? t.result.output.summary : null, GATE_SUBJECT.maxSummary);
+    return { kind: 'gate', id: gt.id, gate: key, title: clipText(gt.title, 200), objective: clipText(gt.objective, 1500), status: gt.status ?? null,
+      acceptanceCriteria: textList(gt.acceptanceCriteria, 8, 400), files: [], runId: gt.workflowRunId ?? runId, workflowId: r?.workflowId ?? null,
+      runObjective: clipText(r?.objective, 1500),
+      reviewed: reviewed.map((t) => ({ id: t.id, title: clipText(t.title, 200), type: t.type ?? null, status: t.status ?? null, summary: summaryOf(t), deliverables: deliverablesOf(t.id) })),
+      unlocks: dependents(gt.id).slice(0, GATE_SUBJECT.maxUnlocks).map((t) => ({ id: t.id, title: clipText(t.title, 200), type: t.type ?? null })) };
+  };
   // What the approval lets happen, read from the task or run it targets (never from the request).
   return (a) => {
     const taskId = approvalTaskId(a);
@@ -379,6 +424,8 @@ export function approvalSubjects(rt) {
         agent: t.assignedAgent ?? null, plannedProvider: typeof provider === 'string' ? provider : null, readOnly,
         deliverable: clipText(t.deliverable, 200), files: textList(t.files, 20, 300), acceptanceCriteria: textList(t.acceptanceCriteria, 8, 400), runId: t.workflowRunId ?? null };
     }
+    const g = /^gate:(run-[A-Za-z0-9-]{1,80}):([A-Za-z0-9._-]{1,120})$/.exec(String(a.target ?? ''));
+    if (g) return gateSubject(g[1], g[2]);
     const runId = /^run:(run-[A-Za-z0-9-]{1,80})$/.exec(String(a.target ?? ''))?.[1];
     if (runId) {
       const r = run(runId);
@@ -1505,7 +1552,7 @@ export function createApiServer({ root: served = null, env = process.env, token,
       rt.openProject = (r) => createRuntime(r, { env, overrides });
       rt.executionHeld = (id) => web?.executionHeld(id) ?? false;
       rt.workflowChain = (id) => web?.chainOf(id) ?? null;
-      if (path === '/runtime/status') route = (r) => status(r, web?.capabilities() ?? { ...CAPABILITIES, events: false, approvalDecisions: false, missions: false, webAuth: false, providerConfig: false, taskRuns: false, executionCancel: false, workflowRuns: false });
+      if (path === '/runtime/status') route = (r) => status(r, web?.capabilities() ?? { ...CAPABILITIES, events: false, approvalDecisions: false, missions: false, webAuth: false, providerConfig: false, taskRuns: false, executionCancel: false, workflowRuns: false, deliverableExport: false, deliverableApproval: false, securitySelfTest: false });
       if (path === '/security/report') route = (r) => securityReport(r, web);
       if (usageQuery) return send(res, 200, route(rt));
       if (download) return sendFile(res, download(rt));

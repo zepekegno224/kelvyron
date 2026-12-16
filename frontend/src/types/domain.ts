@@ -57,6 +57,12 @@ export interface RuntimeCapabilities {
   executionCancel: boolean;
   /** A whole workflow run can be chained from a signed-in session (POST /workflow-runs/{id}/run and /stop). */
   workflowRuns: boolean;
+  /** Generate the publication export (PDF or HTML) of a deliverable version from the web UI. */
+  deliverableExport: boolean;
+  /** Approve a deliverable version from the web UI (passkey per approval). */
+  deliverableApproval: boolean;
+  /** Run the isolation self-test from the Security page. */
+  securitySelfTest: boolean;
 }
 
 export interface RuntimeStatus {
@@ -134,6 +140,27 @@ export interface ObjectiveBinding {
   action: 'run.autonomy';
   objective: { sha256: string; length: number };
   budgetUsd: number | null;
+}
+
+/** What the passkey signs when a person approves a deliverable version for publication. */
+export interface DeliverableApprovalBinding {
+  v: 1;
+  kind: string;
+  rpId: string;
+  nonce: string;
+  issuedAt: string;
+  notAfter: string;
+  action: 'deliverable.approve';
+  deliverable: { id: string; slug: string; version: number; name: string; contentSha256: string };
+  note: string;
+}
+
+/** Result of "Run the self-test" (POST /security/self-test). */
+export interface SelfTestRun {
+  at: string;
+  recorded: boolean;
+  detail: string | null;
+  results: Record<string, 'PASS' | 'FAIL' | 'SKIP'>;
 }
 
 export interface BatchDecisionBinding {
@@ -511,9 +538,20 @@ export interface Approval {
   subject?: ApprovalSubject | null;
 }
 
-/** The task or run an approval is about (never taken from the request itself). */
+/** A task whose work a decision gate validates, with what it produced. */
+export interface GateReviewedTask {
+  id: string;
+  title: string | null;
+  type: string | null;
+  status: string | null;
+  /** The result summary the task recorded (agent or person). */
+  summary: string | null;
+  deliverables: { id: string; name: string; version: number; status: string | null }[];
+}
+
+/** The task or run (or decision gate of a run) an approval is about (never taken from the request itself). */
 export interface ApprovalSubject {
-  kind: 'task' | 'run';
+  kind: 'task' | 'run' | 'gate';
   id: string;
   /** The task or run is no longer in this project. */
   missing: boolean;
@@ -535,6 +573,12 @@ export interface ApprovalSubject {
   tasks: number | null;
   /** For a mandate: what the agents may and may not do under it. */
   mandateScope: string | null;
+  /** For a gate: the objective of its run. */
+  runObjective?: string | null;
+  /** For a gate: the work it validates (the tasks since the previous gate), with their deliverables. */
+  reviewed?: GateReviewedTask[];
+  /** For a gate: the tasks that start once it is approved. */
+  unlocks?: { id: string; title: string | null; type: string | null }[];
 }
 
 export type ApprovalIntegrity = 'VALID' | 'TAMPERED' | 'UNKNOWN';

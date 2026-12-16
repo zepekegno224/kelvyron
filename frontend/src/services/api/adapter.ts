@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 import type {
-  ActivityEvent, Agent, Approval, ApprovalDecisionKind, DecidedApproval, WorkflowChainResult, ProviderConfigBinding, ProviderSettings, UsageGroupBy, UsageReport, AttentionSummary, AuditEntry, AuditIntegrity, KnowledgeEntry, PolicySet, DecisionBinding, BatchDecisionBinding, ObjectiveBinding, CreatedObjective, MissionActionResult, MissionDetail, Page, PageQuery, TaskDetail, TaskExecution, TaskGraph, TaskHistoryItem, Project, Provider, RuntimeStatus, SecurityReport, Session, Task, WebAuthState, WorkflowRun,
+  ActivityEvent, Agent, Approval, ApprovalDecisionKind, DecidedApproval, WorkflowChainResult, ProviderConfigBinding, ProviderSettings, UsageGroupBy, UsageReport, AttentionSummary, AuditEntry, AuditIntegrity, KnowledgeEntry, PolicySet, DecisionBinding, BatchDecisionBinding, ObjectiveBinding, DeliverableApprovalBinding, SelfTestRun, CreatedObjective, MissionActionResult, MissionDetail, Page, PageQuery, TaskDetail, TaskExecution, TaskGraph, TaskHistoryItem, Project, Provider, RuntimeStatus, SecurityReport, Session, Task, WebAuthState, WorkflowRun,
 } from '../../types/domain';
 import type { RuntimeEvent } from '../../types/events';
-import type { DeliverableContent, DeliverableRecord, ExecutionLog, WorkflowDefinition } from '../../types/control';
+import type { DeliverableContent, DeliverableRecord, ExecutionLog, GeneratedExport, WorkflowDefinition } from '../../types/control';
 
 export type AdapterMode = 'live' | 'demo';
 
@@ -65,6 +65,17 @@ export interface NewObjectiveRequest {
   agentsDecide: boolean;
   /** Spending limit shown in the mandate (USD), or null. */
   budgetUsd?: number | null;
+}
+
+export interface PreparedDeliverableApproval {
+  id: string;
+  version: number;
+  note: string;
+  stepUpId: string;
+  binding: DeliverableApprovalBinding;
+  publicKey: Record<string, unknown>;
+  /** The binding names exactly this version and content (SHA-256 shown by the runtime) and note, and the challenge is its digest. */
+  digestVerified: boolean;
 }
 
 export interface PreparedObjective {
@@ -228,4 +239,11 @@ export interface RuntimeAdapter {
   getDeliverableContent(id: string, version: number): Promise<DeliverableContent>;
   /** A recorded publication export, as a file to save (GET /deliverables/{id}/versions/{n}/exports/{name}). */
   downloadDeliverableExport(id: string, version: number, name: string): Promise<Blob>;
+  /** Generates the publication export of a version (POST /deliverables/{id}/versions/{n}/export); a version that is not approved is exported as a working draft. */
+  generateDeliverableExport(id: string, version: number, format: 'pdf' | 'html', draft: boolean): Promise<GeneratedExport>;
+  /** Approve a version for publication: prepare the passkey confirmation (it names the version and its content hash), then confirm it. */
+  prepareDeliverableApproval(id: string, version: number, expected: { sha256: string | null }, note: string): Promise<PreparedDeliverableApproval>;
+  confirmDeliverableApproval(prepared: PreparedDeliverableApproval): Promise<void>;
+  /** Runs the isolation self-test on the runtime host and records it (POST /security/self-test). */
+  runSecuritySelfTest(): Promise<SelfTestRun>;
 }

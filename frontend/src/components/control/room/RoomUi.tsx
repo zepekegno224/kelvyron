@@ -40,7 +40,7 @@ export function SlideOver({ side, label, title, onClose, children, closeLabel, t
 }) {
   return (
     <aside aria-label={label} data-testid={testId} data-side={side}
-      className={`cr-sheet absolute bottom-3 top-[var(--cr-top,176px)] z-30 flex w-[min(440px,calc(100%-24px))] flex-col rounded-xl shadow-[var(--shadow-pop)] ${side === 'right' ? 'cr-in-right right-3' : 'cr-in-left left-3 sm:w-[min(400px,calc(100%-24px))]'}`}>
+      className={`cr-sheet absolute bottom-3 top-[var(--cr-top,176px)] z-30 flex flex-col rounded-xl shadow-[var(--shadow-pop)] ${side === 'right' ? 'cr-in-right right-3 w-[min(var(--cr-sheet-w,440px),calc(100%-24px))]' : 'cr-in-left left-3 w-[min(440px,calc(100%-24px))] sm:w-[min(400px,calc(100%-24px))]'}`}>
       <header className="flex shrink-0 items-center justify-between gap-2 px-5 pb-2 pt-4">
         <h2 className="text-[12.5px] font-medium text-[var(--cr-muted)]">{title}</h2>
         <button type="button" onClick={onClose} aria-label={closeLabel} title={`${closeLabel} (Esc)`} aria-keyshortcuts="Escape"
@@ -53,8 +53,10 @@ export function SlideOver({ side, label, title, onClose, children, closeLabel, t
 
 /** A message placed over the canvas (empty, loading, error, not available). */
 export function CanvasNotice({ children, wide = false }: { children: ReactNode; wide?: boolean }) {
+  // Centered in the part of the canvas left free by the open sheets (insets), not under them.
+  const { insets } = useRoom();
   return (
-    <div className="pointer-events-none absolute inset-0 z-10 grid place-items-center p-6" style={{ paddingTop: 'calc(var(--cr-top, 176px) + 8px)', paddingBottom: 88 }}>
+    <div className="pointer-events-none absolute inset-0 z-10 grid place-items-center p-6" style={{ paddingTop: 'calc(var(--cr-top, 176px) + 8px)', paddingBottom: 88, paddingLeft: Math.max(24, insets.left - 16), paddingRight: Math.max(24, insets.right - 16) }}>
       <div className={`cr-hud cr-rise pointer-events-auto w-full ${wide ? 'max-w-[560px]' : 'max-w-[440px]'} p-6`}>{children}</div>
     </div>
   );

@@ -63,7 +63,7 @@ export function mapRuntimeStatus(raw: unknown): RuntimeStatus {
       events: caps.events === true, approvalDecisions: caps.approvalDecisions === true,
       missions: caps.missions === true, webAuth: caps.webAuth === true, agentQuestions: caps.agentQuestions === true,
       usage: caps.usage === true, providerConfig: caps.providerConfig === true, ...(caps.approverDaemonRequired === true ? { approverDaemonRequired: true } : {}),
-      taskRuns: caps.taskRuns === true, executionCancel: caps.executionCancel === true, workflowRuns: caps.workflowRuns === true,
+      taskRuns: caps.taskRuns === true, executionCancel: caps.executionCancel === true, workflowRuns: caps.workflowRuns === true, deliverableExport: caps.deliverableExport === true, deliverableApproval: caps.deliverableApproval === true, securitySelfTest: caps.securitySelfTest === true,
     },
     warnings: strList(r.warnings),
     checkedAt: str(r.checkedAt, new Date().toISOString()),
@@ -392,9 +392,10 @@ export function mapProvider(raw: unknown): Provider {
 
 function mapApprovalSubject(raw: unknown): ApprovalSubject | null {
   const r = obj(raw);
-  if (r.kind !== 'task' && r.kind !== 'run') return null;
+  if (r.kind !== 'task' && r.kind !== 'run' && r.kind !== 'gate') return null;
   const id = str(r.id);
   if (!/^(task|run)-[\w-]{1,80}$/.test(id)) return null;
+  const taskRef = (x: unknown) => { const t = obj(x); const tid = str(t.id); return /^task-[\w-]{1,80}$/.test(tid) ? { id: tid, title: shownOrNull(t.title), type: shownOrNull(t.type) } : null; };
   const runId = str(r.runId);
   return {
     kind: r.kind, id, missing: r.missing === true,
@@ -403,6 +404,22 @@ function mapApprovalSubject(raw: unknown): ApprovalSubject | null {
     deliverable: shownOrNull(r.deliverable), files: strList(r.files).map((x) => visibleText(x)), acceptanceCriteria: strList(r.acceptanceCriteria).map((x) => visibleText(x)),
     runId: /^run-[\w-]{1,80}$/.test(runId) ? runId : null, workflowId: shownOrNull(r.workflowId), budgetUsd: numOrNull(r.budgetUsd), tasks: numOrNull(r.tasks),
     mandateScope: shownOrNull(r.mandateScope),
+    ...(r.kind === 'gate' ? {
+      runObjective: shownOrNull(r.runObjective),
+      reviewed: list(r.reviewed).slice(0, 20).flatMap((x) => {
+        const ref = taskRef(x);
+        if (!ref) return [];
+        const t = obj(x);
+        const deliverables = list(t.deliverables).slice(0, 10).flatMap((y) => {
+          const d = obj(y);
+          const did = str(d.id);
+          return /^dlv-[A-Za-z0-9-]{1,80}$/.test(did) && Number.isInteger(d.version) && (d.version as number) >= 1
+            ? [{ id: did, name: shown(d.name, did), version: d.version as number, status: shownOrNull(d.status) }] : [];
+        });
+        return [{ ...ref, status: shownOrNull(t.status), summary: shownOrNull(t.summary), deliverables }];
+      }),
+      unlocks: list(r.unlocks).slice(0, 20).flatMap((x) => { const ref = taskRef(x); return ref ? [ref] : []; }),
+    } : {}),
   };
 }
 
