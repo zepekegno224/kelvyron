@@ -90,7 +90,7 @@ describe('sealed in-process passkey store', () => {
       '/auth/login/options': () => jsonResponse({ loginId: 'L1', publicKey: { challenge: 'L1', rpId: 'localhost', allowCredentials: [] } }),
       '/auth/login': () => { session = { ...HUMAN }; return jsonResponse({ session: HUMAN }); },
     });
-    renderApp(adapter, '/login');
+    renderApp(adapter, '/login', { root: true });
     const field = await screen.findByTestId('unlock-passphrase');
     const button = screen.getByRole('button', { name: /Sign in with a passkey/ });
     expect(button).toBeDisabled();
@@ -101,12 +101,12 @@ describe('sealed in-process passkey store', () => {
   });
   it('a store that fails its seal check is reported with the repair commands', async () => {
     const { adapter } = live({ '/runtime/status': READ_ONLY_STATUS, '/session': { authenticated: false }, '/auth/status': { ...AUTH_RO, signedIn: false, storeIntegrity: 'TAMPERED' } });
-    renderApp(adapter, '/login');
+    renderApp(adapter, '/login', { root: true });
     expect(await screen.findByText(/fails its integrity check/)).toHaveTextContent(/kelvyron web credentials seal/);
   });
   it('an unsealed store (created before 2.16) is explained without claiming tampering', async () => {
     const { adapter } = live({ '/runtime/status': READ_ONLY_STATUS, '/session': { authenticated: false }, '/auth/status': { ...AUTH_RO, signedIn: false, storeIntegrity: 'UNSEALED' } });
-    renderApp(adapter, '/login');
+    renderApp(adapter, '/login', { root: true });
     expect(await screen.findByTestId('store-unsealed')).toHaveTextContent(/not sealed yet.*kelvyron web credentials seal/);
     expect(screen.queryByText(/fails its integrity check/)).toBeNull();
   });
@@ -143,7 +143,7 @@ describe('sign out (found by the browser e2e run)', () => {
       '/session': () => jsonResponse(signedIn ? HUMAN : { authenticated: false, kind: 'anonymous' }),
       '/auth/logout': () => { signedIn = false; return jsonResponse({ signedOut: true }); },
     });
-    renderApp(adapter, '/login');
+    renderApp(adapter, '/login', { root: true });
     await user.click(await screen.findByRole('button', { name: /Sign out/ }));
     await waitFor(() => expect(posts().some((p) => p.path === '/auth/logout')).toBe(true));
     await waitFor(() => expect(screen.queryByRole('button', { name: /Sign out/ })).toBeNull());

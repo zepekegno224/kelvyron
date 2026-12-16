@@ -147,15 +147,18 @@ test('passkey login: assertion verified, session rotated at login, old id no lon
 
 test('the session cookie is read next to large cookies of other local apps (shared localhost jar)', async () => {
   const c = await signedIn();
-  // Cookies of other apps on localhost (any port) come with ours: here about 5 KB in all, more than the old 4 KiB cap.
+  // Cookies of other apps on localhost (any port) come with ours: here about 8 KB in all, more than
+  // the old 4 KiB cookie cap and, with the other headers, the old 8 KiB header limit.
   const other = client();
   other.jar.set('pnsplp.portal', 'p'.repeat(3060));
+  other.jar.set('pnsplp.backoffice', 'b'.repeat(3108));
+  other.jar.set('KC_RESTART', 'r'.repeat(1236));
   other.jar.set('KEYCLOAK_IDENTITY', 'k'.repeat(600));
   other.jar.set('WebmailAuthentication', 'w'.repeat(450));
   other.jar.set('access_token', 'a'.repeat(230));
   other.jar.set('bootstrap_session', c.jar.get('bootstrap_session'));
   other.jar.set('bootstrap_csrf', c.jar.get('bootstrap_csrf'));
-  assert.ok(other.cookieHeader().length > 4096);
+  assert.ok(other.cookieHeader().length > 8 * 1024);
   const s = await other.call('/api/v1/session');
   assert.equal(s.status, 200, s.text);
   assert.equal(s.json.authenticated, true);

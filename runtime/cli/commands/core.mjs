@@ -13,6 +13,8 @@ import { resolve, join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { createStorage } from '../../core/runtime.mjs';
 import { copyStorage } from '../../core/state-manager/sqlite-storage.mjs';
+import { runIsolationSelfTest, writeSelfTestRecord, ISOLATION_CAPABILITIES } from '../../security/isolation-self-test.mjs';
+import { envFlag } from '../../core/util/env.mjs';
 
 const MODE_ALIASES = { generic: 'GENERIC_MODE', project: 'PROJECT_MODE', startup: 'STARTUP_MODE', custom: 'CUSTOM_MODE' };
 const normMode = (m) => (m ? MODE_ALIASES[String(m).toLowerCase()] ?? String(m).toUpperCase() : undefined);
@@ -257,7 +259,8 @@ export const coreCommands = {
     },
   },
   doctor: {
-    group: 'Project', class: 'READ_ONLY', summary: 'Check runtime health: node, state integrity, audit chain, providers, git', agentRoot: true, usage: 'kelvyron doctor [--json]',
+    group: 'Project', class: 'READ_ONLY', summary: 'Check runtime health (node, state integrity, audit chain, providers, git) and run the isolation self-test', agentRoot: true, usage: 'kelvyron doctor [--quick] [--json]',
+    details: 'The isolation self-test starts the real agent sandbox and checks the six isolation capabilities (sandbox, filesystem isolation, egress proxy, environment allowlist, workspace manifest, approval broker); it takes a few seconds. Its result is recorded, keyed with the audit signing key, in the KELVYRON home (security/self-test.json) and in the audit log; the security report of the web UI reads it for 7 days. --quick skips the self-test and records nothing.',
     async run(ctx) {
       const rt = runtime(ctx);
       const checks = [];
@@ -272,8 +275,20 @@ export const coreCommands = {
       for (const [id, p] of rt.aiProviders) { const h = p.isConfigured() ? await p.health() : { status: 'NOT_CONFIGURED' }; add(`ai:${id}`, h.status === 'HEALTHY' ? 'PASS' : 'SKIP', `${h.status} ${h.detail ?? ''}`.trim()); }
       for (const [id, p] of rt.agentProviders) { const d = p.detect(); add(`agent:${id}`, d.available ? 'PASS' : 'SKIP', d.version ?? d.detail); }
       add('git', rt.git.available() ? 'PASS' : 'SKIP', rt.git.isRepo() ? 'repository' : 'not a repository');
+      let selfTest = null;
+      if (ctx.flags.quick) add('isolation self-test', 'SKIP', '--quick: not run, nothing recorded');
+      else if (envFlag(ctx.env, 'SANDBOX')) add('isolation self-test', 'SKIP', 'inside an agent sandbox: run "kelvyron doctor" in a terminal');
+      else {
+        const r = await runIsolationSelfTest(rt, { env: ctx.env });
+        if (r.mode === 'disabled-unsafe') add('sandbox mode', 'SKIP', 'security.agentSandbox = disabled-unsafe: agent missions run WITHOUT the sandbox');
+        for (const [id] of ISOLATION_CAPABILITIES) add(`isolation:${id}`, r.capabilities[id].status, r.capabilities[id].detail);
+        const w = writeSelfTestRecord(rt.paths.home, rt.audit.key, r);
+        add('self-test record', w.recorded ? 'PASS' : 'SKIP', w.recorded ? `recorded at ${w.at} in ${w.file}` : w.detail);
+        if (w.recorded && rt.orchestrator.project()) rt.audit.record('security.selftest', { at: r.at, kernel: r.kernel, results: Object.fromEntries(ISOLATION_CAPABILITIES.map(([id]) => [id, r.capabilities[id].status])) }, 'human');
+        selfTest = { at: r.at, recorded: w.recorded, capabilities: r.capabilities };
+      }
       const failed = checks.some((c) => c.result === 'FAIL');
-      return { data: { checks, healthy: !failed }, text: table(checks, [['result', 'RESULT'], ['name', 'CHECK'], ['detail', 'DETAIL']]), exitCode: failed ? 1 : 0 };
+      return { data: { checks, healthy: !failed, selfTest }, text: table(checks, [['result', 'RESULT'], ['name', 'CHECK'], ['detail', 'DETAIL']]), exitCode: failed ? 1 : 0 };
     },
   },
   recover: {

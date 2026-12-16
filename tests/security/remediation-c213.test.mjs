@@ -261,7 +261,7 @@ test('A412-03/X16: bootstrap serve filters its log lines', async () => {
   try {
     // A preload replaces the API server module with a synthetic one that logs hostile text and then
     // asks the process to stop. No port is opened.
-    const stub = `export const DEFAULT_PORT = 0; export const API_BASE = '/api/v1'; export const isLoopbackAddress = () => true;
+    const stub = `export const DEFAULT_PORT = 0; export const API_BASE = '/api/v1'; export const isLoopbackAddress = () => true; export const isLocalhostName = () => false;
 export async function startApiServer({ log }) { log(${JSON.stringify(HOSTILE)}); setTimeout(() => process.kill(process.pid, 'SIGTERM'), 50); return { port: 1, tokenFile: '/nonexistent/token', close: async () => {} }; }`;
     const preload = join(t.dir, 'preload.mjs');
     const target = pathToFileURL(join(REPO, 'runtime/api/server.mjs')).href;

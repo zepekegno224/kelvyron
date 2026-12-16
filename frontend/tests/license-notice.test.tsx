@@ -13,7 +13,7 @@ const AUTH = { storeIntegrity: { status: 'VALID' }, enrolled: true, methods: ['w
 describe('license notice', () => {
   it('is visible on the sign-in page without a session', async () => {
     const { adapter } = fakeHttp({ '/session': expired, '/auth/status': AUTH, '/runtime/status': expired });
-    renderApp(adapter, '/login');
+    renderApp(adapter, '/login', { root: true });
     expect(await screen.findByRole('button', { name: /Sign in with a passkey/ })).toBeInTheDocument();
     const notices = screen.getAllByTestId('license-notice');
     expect(notices.length).toBeGreaterThan(0);

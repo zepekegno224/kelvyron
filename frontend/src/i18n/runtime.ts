@@ -44,6 +44,14 @@ const RULES: readonly Rule[] = [
   [/^approval daemon unavailable: ([\s\S]+); approvals fail closed$/, (m) => `démon d'approbation indisponible : ${m[1]} ; les approbations échouent de façon sûre`],
   [/^Enabled: a human session plus a passkey assertion with user verification per decision, bound to the approval \((\d+) passkey\(s\), verified (by the approval daemon|in this process)\)\.$/,
     (m) => `Activé : une session humaine plus une confirmation par clé d'accès avec vérification de l'utilisateur à chaque décision, liée à l'approbation (${m[1]} clé(s) d'accès, vérifiée(s) ${m[2] === 'in this process' ? 'dans ce processus' : 'par le démon d\'approbation'}).`],
+  // Isolation self-test recorded by "kelvyron doctor".
+  [/^bubblewrap sandbox started; (\d+) probe\(s\) denied inside the sandbox \((.+)\); all (\d+) boundary probes denied$/,
+    (m) => `sandbox bubblewrap démarrée ; ${m[1]} sonde(s) refusée(s) dans la sandbox (${m[2]}) ; les ${m[3]} sondes de frontière sont toutes refusées`],
+  [/^(\d+) probe\(s\) denied inside the sandbox \((.+)\)$/, (m) => `${m[1]} sonde(s) refusée(s) dans la sandbox (${m[2]})`],
+  [/^not denied: ([\s\S]+)$/, (m) => `non refusé : ${m[1]}`],
+  [/^Last self-test (\S+) \((PASS|FAIL|SKIP)\) is out of date: ([\s\S]+)\. Run "kelvyron doctor" again\.$/, (m, t) => `Le dernier autotest (${m[1]}, ${m[2]}) est périmé : ${t(m[3])}. Relancez "kelvyron doctor".`],
+  [/^the kernel changed since \((.+) then, (.+) now\)$/, (m) => `le noyau a changé depuis (${m[1]} alors, ${m[2]} maintenant)`],
+  [/^The recorded self-test cannot be trusted: ([\s\S]+)\. Run "kelvyron doctor" again\.$/, (m, t) => `L'autotest enregistré n'est pas fiable : ${t(m[1])}. Relancez "kelvyron doctor".`],
   // Activity: "<type> by <actor> (facts)", from GET /activity.
   [/^([a-z][\w-]*(?:\.[\w-]+)+) by ([^()]+?)( \([\s\S]*\))?$/, (m) => `${EVENT_FR[m[1]] ?? m[1]} par ${m[2]}${m[3] ?? ''}`],
 ];

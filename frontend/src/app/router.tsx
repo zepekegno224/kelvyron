@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 import { useEffect } from 'react';
-import { Navigate, useLocation, type RouteObject } from 'react-router-dom';
+import { Navigate, useLocation, useSearchParams, type RouteObject } from 'react-router-dom';
 import { useRuntime } from './providers';
 import { PROJECT_ID_RE, pageNavigation, workspacePath } from './workspace';
 import { AppShell } from '../components/layout/AppShell';
@@ -17,7 +17,8 @@ import { SecurityPage } from '../pages/SecurityPage';
 import { ActivityPage } from '../pages/ActivityPage';
 import { SettingsPage } from '../pages/SettingsPage';
 import { NotFoundPage } from '../pages/NotFoundPage';
-import { LoginPage } from '../pages/LoginPage';
+import { LoginPage, safeNext } from '../pages/LoginPage';
+import { Loading } from '../components/shared/states';
 import { MissionConsolePage } from '../pages/MissionConsolePage';
 import { UsagePage } from '../pages/UsagePage';
 import { AuditPage } from '../pages/AuditPage';
@@ -91,13 +92,27 @@ export const routes: RouteObject[] = [
       { path: 'policies', element: <PoliciesPage /> },
       { path: 'settings', element: <SettingsPage /> },
       { path: 'usage', element: <UsagePage /> },
-      { path: 'login', element: <LoginPage /> },
+      { path: 'login', element: <ProjectLogin /> },
       { path: 'missions/:missionId', element: <RouteErrorBoundary label={N_('Mission')}><MissionConsolePage /></RouteErrorBoundary> },
       ...REDIRECTS.map(({ from, to, set }) => ({ path: from, element: <Moved to={to} set={set} /> })),
       { path: '*', element: <NotFoundPage /> },
     ],
   },
 ];
+
+/**
+ * Sign-in from a project page (an expired session, the Sign in link, signing out). With workspaces
+ * the sign-in page is the server's, "/login" outside any project (no project navigation, nothing of
+ * the project shown), and it comes back to this project page afterwards. Without workspaces (one
+ * project served, or the demo) it is this page.
+ */
+function ProjectLogin() {
+  const { workspaces, project } = useRuntime();
+  const [params] = useSearchParams();
+  const target = workspaces && project ? `/login?next=${encodeURIComponent(workspacePath(project, safeNext(params.get('next'))))}` : null;
+  useEffect(() => { if (target) pageNavigation.replace(target); }, [target]);
+  return target ? <Loading label={tr('Opening the sign-in page')} rows={1} /> : <LoginPage />;
+}
 
 /**
  * Workspaces (app/workspace.ts): the pages outside any project. The list of projects, the sign-in

@@ -22,6 +22,7 @@ const fr: Record<string, string> = {
   'Runtime offline': 'Runtime hors ligne',
   'Runtime checking': 'Vérification du runtime',
   'Runtime unreachable': 'Runtime injoignable',
+  'Signed out': 'Déconnecté',
   'Runtime health': 'État du runtime',
   'Demo runtime': 'Runtime de démonstration',
   'Notifications: {label}': 'Notifications : {label}',

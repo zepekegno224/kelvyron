@@ -81,4 +81,13 @@ describe('runtime texts in French', () => {
     const p = mapPolicies({ classes: [{ class: 'READ_ONLY', description: 'Reads only. Runs without approval.', operations: 1 }], operations: [] });
     expect(p.classes[0].description).toBe("Lecture seule. S'exécute sans approbation.");
   });
+
+  it('the isolation self-test texts of the security report are translated', () => {
+    setLanguageForTests('fr');
+    expect(runtimeText('Last self-test 2026-12-01T10:00:00.000Z (PASS) is out of date: it is older than 7 days. Run "kelvyron doctor" again.'))
+      .toBe('Le dernier autotest (2026-12-01T10:00:00.000Z, PASS) est périmé : il date de plus de 7 jours. Relancez "kelvyron doctor".');
+    expect(runtimeText('The recorded self-test cannot be trusted: the record does not verify: it was modified, or written without the KELVYRON signing key. Run "kelvyron doctor" again.'))
+      .toBe("L'autotest enregistré n'est pas fiable : l'enregistrement ne se vérifie pas : il a été modifié, ou écrit sans la clé de signature de KELVYRON. Relancez \"kelvyron doctor\".");
+    expect(runtimeText('1 probe(s) denied inside the sandbox (forbiddenEnv)')).toBe('1 sonde(s) refusée(s) dans la sandbox (forbiddenEnv)');
+  });
 });
