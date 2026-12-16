@@ -416,7 +416,7 @@ export function HomePage() {
           {needsWork.length > 0 && (
             <div data-testid="home-work">
               <h3 className="font-semibold">{tr('Other work waiting for you')}</h3>
-              <WorkItemList items={needsWork} label={tr('Other work waiting for you')} />
+              <WorkItemList items={needsWork} label={tr('Other work waiting for you')} actions />
               {needsWorkTotal > needsWork.length && <p role="note" className="mt-2 text-[14px] text-warning">{tr('{n} more items wait than this page lists. Run', { n: needsWorkTotal - needsWork.length })} <code className="font-mono text-[0.9em]">kelvyron attention</code> {tr('for all of them.')}</p>}
             </div>
           )}

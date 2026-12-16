@@ -143,6 +143,8 @@ const fr: Record<string, string> = {
   'Demo mode: nothing is answered.': 'Mode démo : aucune réponse n\'est envoyée.',
   'Sign in to answer, or in a terminal:': 'Se connecter pour répondre, ou dans un terminal :',
   'Cannot start: {error}': 'Démarrage impossible : {error}',
+  'Cannot retry: {error}': 'Relance impossible : {error}',
+  'Retry "{title}"': 'Relancer « {title} »',
   'Demo mode: nothing is started.': 'Mode démo : rien n\'est démarré.',
   'This runtime does not start this kind of task from the web UI; use the CLI.': 'Ce runtime ne démarre pas ce type de tâche depuis l\'interface web ; utiliser la CLI.',
   'Starting...': 'Démarrage...',

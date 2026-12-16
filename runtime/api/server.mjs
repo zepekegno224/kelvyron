@@ -30,6 +30,7 @@ import { createWebLayer } from './web-layer.mjs';
 import { EXPORT_NAME } from '../../company/deliverables/deliverable-store.mjs';
 import { parseUsageQuery, usageReport, UsageQueryError } from './usage.mjs';
 import { providerSettingsView } from './provider-settings.mjs';
+import { runtimeSettingsView } from './runtime-settings.mjs';
 import { EXECUTION_ID, EXECUTION_STATUSES, executionView } from '../core/execution/execution-tracker.mjs';
 
 export const API_BASE = '/api/v1';
@@ -49,7 +50,7 @@ export const PAGING = Object.freeze({
   defaultLimit: 100, maxLimit: 500, maxCursorChars: 512, maxCursorKeyChars: 200, maxActivityScan: 50_000, maxAttention: 1000,
 });
 // Defaults; the live values come from the web layer (security.web.decisions can turn decisions off).
-export const CAPABILITIES = Object.freeze({ events: true, approvalDecisions: true, missions: true, webAuth: true, agentQuestions: false, usage: true, providerConfig: true, taskRuns: true, executionCancel: true, workflowRuns: true, deliverableExport: true, deliverableApproval: true, securitySelfTest: true });
+export const CAPABILITIES = Object.freeze({ events: true, approvalDecisions: true, missions: true, webAuth: true, agentQuestions: false, usage: true, providerConfig: true, projectSettings: true, taskRuns: true, executionCancel: true, workflowRuns: true, deliverableExport: true, deliverableApproval: true, securitySelfTest: true });
 
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
 export const isLoopbackAddress = (h) => LOOPBACK_HOSTS.has(String(h).toLowerCase()) || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(String(h));
@@ -1286,7 +1287,7 @@ export const ROUTES = {
   '/session': () => null, // answered from the request context, see handle()
   '/providers': providers, '/security/report': securityReport, '/attention': attention,
   '/audit/integrity': auditIntegrity, '/policies': policies,
-  '/usage': null, '/providers/settings': null, // answered in handle() (query validation, web layer state)
+  '/usage': null, '/providers/settings': null, '/settings': null, // answered in handle() (query validation, web layer state)
   // List endpoints are served through LISTS (paged); they are listed here for discovery only.
   ...Object.fromEntries(Object.keys(LISTS).map((k) => [k, null])),
 };
@@ -1481,6 +1482,10 @@ export function createApiServer({ root: served = null, env = process.env, token,
       if ([...url.searchParams.keys()].length) return fail(res, 400, 'VALIDATION', 'This endpoint takes no query parameters.');
       route = (r) => providerSettingsView(r, { writable: web ? web.providerWritable(r) : { ok: false, reason: 'The web layer is disabled on this server.' } });
     }
+    if (path === '/settings') {
+      if ([...url.searchParams.keys()].length) return fail(res, 400, 'VALIDATION', 'This endpoint takes no query parameters.');
+      route = (r) => runtimeSettingsView(r, { writable: web ? web.settingsWritable(r) : { ok: false, reason: 'The web layer is disabled on this server.' } });
+    }
     if (taskPath) {
       if (taskPath[1] === 'graph' && !taskPath[2]) {
         let gq; try { gq = parseGraphQuery(url.searchParams); } catch (e) { return fail(res, 400, 'VALIDATION', e.message); }
@@ -1552,7 +1557,7 @@ export function createApiServer({ root: served = null, env = process.env, token,
       rt.openProject = (r) => createRuntime(r, { env, overrides });
       rt.executionHeld = (id) => web?.executionHeld(id) ?? false;
       rt.workflowChain = (id) => web?.chainOf(id) ?? null;
-      if (path === '/runtime/status') route = (r) => status(r, web?.capabilities() ?? { ...CAPABILITIES, events: false, approvalDecisions: false, missions: false, webAuth: false, providerConfig: false, taskRuns: false, executionCancel: false, workflowRuns: false, deliverableExport: false, deliverableApproval: false, securitySelfTest: false });
+      if (path === '/runtime/status') route = (r) => status(r, web?.capabilities() ?? { ...CAPABILITIES, events: false, approvalDecisions: false, missions: false, webAuth: false, providerConfig: false, projectSettings: false, taskRuns: false, executionCancel: false, workflowRuns: false, deliverableExport: false, deliverableApproval: false, securitySelfTest: false });
       if (path === '/security/report') route = (r) => securityReport(r, web);
       if (usageQuery) return send(res, 200, route(rt));
       if (download) return sendFile(res, download(rt));

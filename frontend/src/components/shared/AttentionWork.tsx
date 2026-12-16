@@ -5,6 +5,7 @@ import type { AttentionWorkItem } from '../../types/domain';
 import { WORK_KIND_LABEL, workHref } from '../../utils/attention';
 import { dateTime, relativeTime } from '../../utils/format';
 import { tr } from '../../i18n';
+import { RetryTaskButton } from '../tasks/RetryTask';
 
 const EDGE: Record<AttentionWorkItem['kind'], string> = {
   stalled: 'border-danger', question: 'border-primary', failed: 'border-danger', paused: 'border-warning', 'stale-approval': 'border-warning', review: 'border-border-strong', 'retry-scheduled': 'border-border',
@@ -15,8 +16,9 @@ const usd = (v: number) => `$${v < 10 ? v.toFixed(2) : v.toFixed(0)}`;
 /**
  * Work waiting for a person besides approvals (GET /attention "work"), or the retries KELVYRON
  * scheduled: what it is, why, since when, where to handle it and the equivalent terminal command.
+ * With `actions`, a failed task has its Retry button (inside the runtime provider).
  */
-export function WorkItemList({ items, label }: { items: AttentionWorkItem[]; label: string }) {
+export function WorkItemList({ items, label, actions = false }: { items: AttentionWorkItem[]; label: string; actions?: boolean }) {
   return (
     <ol aria-label={label} className="space-y-4">
       {items.map((w) => {
@@ -34,6 +36,7 @@ export function WorkItemList({ items, label }: { items: AttentionWorkItem[]; lab
               {w.runSpentUsd !== null && <span>{tr('Run spend {amount}', { amount: usd(w.runSpentUsd) })}</span>}
               {w.command && <code className="break-all font-mono text-[12px]">{w.command}</code>}
             </p>
+            {actions && w.kind === 'failed' && w.taskId && <div className="mt-2 print:hidden"><RetryTaskButton taskId={w.taskId} /></div>}
           </li>
         );
       })}
