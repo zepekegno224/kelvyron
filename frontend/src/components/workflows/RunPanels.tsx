@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 import { useMemo, useState } from 'react';
+import { Lock } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { pagedSelectors, usePaged } from '../../hooks/usePaged';
 import { PageFooter, SearchScope } from '../shared/Paging';
@@ -15,7 +16,7 @@ import { STATUS_META } from '../tasks/ticket';
 import { ActivityList } from '../shared/ActivityList';
 import { StatusBadge } from '../shared/StatusBadge';
 import { relativeTime } from '../../utils/format';
-import type { EventCategory, Severity, Task, WorkflowRun } from '../../types/domain';
+import type { EventCategory, Severity, Task, TaskStatus, WorkflowRun } from '../../types/domain';
 import { tr } from '../../i18n';
 
 // Run panels shared by the Workflow detail page and the control room "Run details" sheet: agents
@@ -101,44 +102,123 @@ export function RunTasks({ run, tasks, onSelect }: { run: WorkflowRun; tasks: Ta
 }
 
 /** Which agent works on which stage: a lane per agent across the process. */
+/** Pill colours of a task status in the agent matrix. */
+const CELL_TONE: Record<TaskStatus, string> = {
+  COMPLETED: 'border-success/25 bg-success/10 text-success',
+  RUNNING: 'border-primary/30 bg-primary/10 text-primary',
+  FAILED: 'border-danger/30 bg-danger/10 text-danger',
+  BLOCKED: 'border-warning/30 bg-warning/10 text-warning',
+  REVIEW: 'border-warning/30 bg-warning/10 text-warning',
+  READY: 'border-border-strong bg-surface-2 text-muted',
+  DRAFT: 'border-border bg-surface-2 text-faint',
+  CANCELLED: 'border-border bg-surface-2 text-faint',
+};
+
+/** The status that speaks for several tasks of one agent in one stage: what needs attention first. */
+function cellStatus(own: Task[]): TaskStatus | undefined {
+  const order: TaskStatus[] = ['FAILED', 'RUNNING', 'REVIEW', 'BLOCKED', 'READY', 'DRAFT', 'COMPLETED', 'CANCELLED'];
+  return order.find((s) => own.some((t) => t.status === s));
+}
+
+function AgentInitials({ name }: { name: string }) {
+  const letters = name.split(/[-_\s.]+/).filter(Boolean).slice(0, 2).map((p) => p[0]).join('').toUpperCase();
+  return <span aria-hidden className="grid size-7 shrink-0 place-items-center rounded-full bg-surface-3 text-[10.5px] font-semibold text-muted">{letters || '?'}</span>;
+}
+
+/**
+ * Who works on which stage of a run. One row per agent (with how many of its tasks are done), one
+ * column per stage (the current stage is highlighted). A cell shows the status of the agent's work
+ * in that stage; a stage that only waits for a person (human gate, no agent) is one merged cell.
+ */
 export function AgentMatrix({ run, tasks, selectedAgent, onSelectAgent }: { run: WorkflowRun; tasks: Task[]; selectedAgent: string | null; onSelectAgent: (id: string) => void }) {
   const agents = [...new Set([...run.stages.flatMap((s) => s.agents), ...tasks.map((t) => t.assignedAgent).filter((a): a is string => !!a)])];
   if (!agents.length) return <p className="text-[13px] text-muted">{tr('No agent assigned in this run.')}</p>;
+  const ownTasks = (s: WorkflowRun['stages'][number], a: string) => tasks.filter((t) => s.taskIds.includes(t.id) && t.assignedAgent === a);
+  const humanOnly = (s: WorkflowRun['stages'][number]) => !!s.gate && agents.every((a) => !s.agents.includes(a) && !ownTasks(s, a).length);
+  const currentCol = (s: WorkflowRun['stages'][number]) => (s.key === run.currentStage ? 'bg-primary/[0.045]' : '');
   // relative: the screen-reader labels (sr-only, absolutely positioned) stay inside the scroll area
   // instead of widening the whole page when the table is wider than its card.
   return (
-    <div className="relative overflow-x-auto">
-      <table className="w-full min-w-[520px] border-collapse text-[12.5px]">
+    <div className="scroll-thin relative overflow-x-auto">
+      <table className="w-full min-w-[640px] border-separate border-spacing-0 text-[12.5px]">
         <caption className="sr-only">{tr('Agent assignments per stage of {name}', { name: run.name })}</caption>
         <thead>
-          <tr className="text-left text-[11.5px] text-faint">
-            <th scope="col" className="px-3.5 py-2 font-medium">{tr('Agent')}</th>
-            {run.stages.map((s, i) => <th key={s.key} scope="col" className="px-2 py-2 font-medium"><span className="block max-w-[110px] truncate" title={s.title}>{i + 1}. {s.title}</span></th>)}
+          <tr className="text-left align-bottom text-[11.5px] text-faint">
+            <th scope="col" className="sticky left-0 z-10 min-w-[180px] border-b border-border bg-surface px-3 pb-2 font-medium">{tr('Agent')}</th>
+            {run.stages.map((s, i) => {
+              const current = s.key === run.currentStage;
+              return (
+                <th key={s.key} scope="col" aria-current={current ? 'step' : undefined}
+                  className={`min-w-[112px] border-b px-2 pb-2 pt-2 font-medium ${current ? 'rounded-t-md border-primary bg-primary/[0.045] text-text' : 'border-border'}`}>
+                  <span className="flex items-start gap-1.5">
+                    <span aria-hidden className={`mt-px grid size-[18px] shrink-0 place-items-center rounded-full font-mono text-[10px] ${s.status === 'COMPLETED' ? 'bg-success/15 text-success' : current ? 'bg-primary text-on-primary' : 'bg-surface-3 text-muted'}`}>{i + 1}</span>
+                    <span className="min-w-0">
+                      <span className="line-clamp-2 leading-snug" title={s.title}>{s.title}</span>
+                      {current && <span className="block text-[10.5px] font-normal text-primary">{tr('current stage')}</span>}
+                      {s.gate && !current && <span className="flex items-center gap-1 text-[10.5px] font-normal text-warning"><Lock aria-hidden className="size-3" />{tr('human decision')}</span>}
+                    </span>
+                  </span>
+                </th>
+              );
+            })}
           </tr>
         </thead>
         <tbody>
-          {agents.map((a) => (
-            <tr key={a} className={`border-t border-border ${selectedAgent === a ? 'bg-primary/[0.07]' : ''}`}>
-              <th scope="row" className="px-3.5 py-1.5 text-left font-normal">
-                <button type="button" onClick={() => onSelectAgent(a)} aria-pressed={selectedAgent === a} className="text-text underline-offset-2 hover:underline">{a}</button>
-              </th>
-              {run.stages.map((s) => {
-                const own = tasks.filter((t) => s.taskIds.includes(t.id) && t.assignedAgent === a);
-                const assigned = s.agents.includes(a) || own.length > 0;
-                const status = own[0]?.status;
-                return (
-                  <td key={s.key} className="px-2 py-1.5">
-                    {assigned ? (
-                      <span className="inline-flex items-center gap-1 text-muted">
-                        <span aria-hidden className={`inline-block h-2 w-6 rounded-full ${status === 'COMPLETED' ? 'bg-success/70' : status === 'RUNNING' ? 'bg-primary' : status === 'FAILED' ? 'bg-danger/80' : 'border border-border-strong'}`} />
-                        <span className="text-[11px]">{status ? tr(STATUS_META[status].label) : tr('assigned')}</span>
+          {agents.map((a, row) => {
+            const mine = tasks.filter((t) => t.assignedAgent === a && run.stages.some((s) => s.taskIds.includes(t.id)));
+            const done = mine.filter((t) => t.status === 'COMPLETED').length;
+            const selected = selectedAgent === a;
+            const last = row === agents.length - 1;
+            const line = last ? '' : 'border-b border-border';
+            return (
+              <tr key={a} className={selected ? 'bg-primary/[0.07]' : ''}>
+                <th scope="row" className={`sticky left-0 z-10 px-3 py-2.5 text-left font-normal ${line} ${selected ? 'bg-[color-mix(in_oklab,var(--color-primary)_7%,var(--color-surface))]' : 'bg-surface'}`}>
+                  <span className="flex items-center gap-2.5">
+                    <AgentInitials name={a} />
+                    <span className="min-w-0">
+                      <button type="button" onClick={() => onSelectAgent(a)} aria-pressed={selected}
+                        className="block max-w-[200px] truncate font-mono text-[12.5px] font-medium text-text underline-offset-2 hover:text-primary hover:underline">{a}</button>
+                      <span className="block whitespace-nowrap text-[11px] text-faint">
+                        {mine.length ? <>{tr(mine.length === 1 ? '{n} task' : '{n} tasks', { n: mine.length })}<span aria-hidden> · </span><span className="sr-only">, </span>{tr('{done} done', { done })}</> : tr('assigned')}
                       </span>
-                    ) : <span className="sr-only">{tr('not involved')}</span>}
-                  </td>
-                );
-              })}
-            </tr>
-          ))}
+                    </span>
+                  </span>
+                </th>
+                {run.stages.map((s) => {
+                  if (humanOnly(s)) {
+                    if (row) return null;
+                    return (
+                      <td key={s.key} rowSpan={agents.length} className="p-1.5 align-middle">
+                        <span className="flex flex-col items-center justify-center gap-1 rounded-md border border-dashed border-warning/40 bg-[repeating-linear-gradient(135deg,transparent_0_6px,color-mix(in_oklab,var(--color-warning)_7%,transparent)_6px_12px)] px-2 text-center text-[11px] text-warning"
+                          style={{ minHeight: `${agents.length * 52}px` }}>
+                          <Lock aria-hidden className="size-3.5" />
+                          {tr('Decided by a person')}
+                        </span>
+                      </td>
+                    );
+                  }
+                  const own = ownTasks(s, a);
+                  const assigned = s.agents.includes(a) || own.length > 0;
+                  const status = cellStatus(own);
+                  const Icon = status ? STATUS_META[status].icon : null;
+                  return (
+                    <td key={s.key} className={`px-2 py-2.5 ${line} ${currentCol(s)}`}>
+                      {assigned ? (
+                        <span title={own.map((t) => t.title).join('\n') || undefined}
+                          className={`inline-flex max-w-full items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium ${status ? CELL_TONE[status] : 'border-dashed border-border-strong text-muted'}`}>
+                          {Icon && <Icon aria-hidden className="size-3 shrink-0" strokeWidth={2.25} />}
+                          <span className="truncate">{status ? tr(STATUS_META[status].label) : tr('assigned')}</span>
+                          {own.length > 1 && <span className="tabular-nums opacity-75">×{own.length}</span>}
+                        </span>
+                      ) : (
+                        <><span aria-hidden className="ml-2 inline-block size-1 rounded-full bg-border-strong" /><span className="sr-only">{tr('not involved')}</span></>
+                      )}
+                    </td>
+                  );
+                })}
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </div>
