@@ -51,6 +51,8 @@ export interface RuntimeCapabilities {
   usage: boolean;
   /** Provider keys and settings can be changed from a signed-in session with a passkey per change. */
   providerConfig: boolean;
+  /** Project settings and agent roles can be changed from the Settings page (passkey per change). */
+  projectSettings: boolean;
   /** AI-provider tasks (and decision gates) can be started from a signed-in session, not only agent missions. */
   taskRuns: boolean;
   /** A running AI-provider call can be cancelled from a signed-in session (POST /executions/{id}/cancel). */
@@ -833,6 +835,36 @@ export interface ProviderConfigBinding {
     | { type: 'SET_KEY'; provider: string; variable: string; valueSha256: string; length: number; last4: string | null }
     | { type: 'REMOVE_KEY'; provider: string; variable: string }
     | { type: 'SETTINGS'; values: Record<string, string | number | string[] | null> };
+}
+
+/** The same binding kind for a change on the Settings page (project settings and agents). */
+export interface ProjectSettingsBinding extends Omit<ProviderConfigBinding, 'change'> {
+  change: { type: 'PROJECT_SETTINGS'; values?: Record<string, string | number | null>; agents?: Record<string, boolean> };
+}
+
+export type ProjectSettingKind = 'choice' | 'int' | 'minutes' | 'color' | 'text';
+/** GET /settings: one project setting the Settings page may change. */
+export interface ProjectSetting {
+  path: string;
+  section: 'project' | 'execution' | 'deliverables';
+  label: string;
+  kind: ProjectSettingKind;
+  options: string[];
+  min: number | null;
+  max: number | null;
+  maxLength: number | null;
+  nullable: boolean;
+  /** Current effective value (the task timeout in minutes); null when not set. */
+  value: string | number | null;
+}
+/** An agent role of the project and whether it is on (activated). */
+export interface ProjectAgent { id: string; name: string; domain: string | null; custom: boolean; status: string; on: boolean; busy: boolean }
+export interface ProjectSettings {
+  settings: ProjectSetting[];
+  agents: ProjectAgent[];
+  writable: boolean;
+  notWritableReason: string | null;
+  note: string;
 }
 
 /** GET /audit: one entry of the hash-chained audit log, newest first. */

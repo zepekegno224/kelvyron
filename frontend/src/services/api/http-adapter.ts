@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
-import type { PreparedDeliverableApproval, ApprovalDecisionRequest, BatchDecisionRequest, BatchDecisionResult, PreparedBatchDecision, ConnectionState, EnrollRequest, EventSubscription, NewObjectiveRequest, PreparedObjective, PreparedDecision, PreparedProviderChange, ProviderChangeRequest, RuntimeAdapter, TotpRequest, UsageQuery } from './adapter';
+import type { PreparedDeliverableApproval, ApprovalDecisionRequest, BatchDecisionRequest, BatchDecisionResult, PreparedBatchDecision, ConnectionState, EnrollRequest, EventSubscription, NewObjectiveRequest, PreparedObjective, PreparedDecision, PreparedProviderChange, ProviderChangeRequest, PreparedProjectSettingsChange, ProjectSettingsChange, RuntimeAdapter, TotpRequest, UsageQuery } from './adapter';
 import { ApiAuthError, ApiResponseError, ApiUnavailableError, BackendGapError, OperationUnavailableError } from './errors';
 import {
   DELIVERABLE_ID_RE, EXPORT_NAME_RE, MAX_PAGE_LIMIT, MISSION_ID_RE, TASK_ID_RE, WORKFLOW_ID_RE, mapActivity, mapAuditEntry, mapAuditIntegrity, mapKnowledge, mapPolicies, mapDeliverableContent, mapDeliverableRecord, mapExecutionLog, mapWorkflowDefinition, mapTaskDetail, mapTaskGraph, mapTaskHistoryItem, mapAgent, mapApproval, mapAttention, mapList, mapPage, mapProject, mapProvider, mapRuntimeStatus,
   mapSecurityReport, mapSession, mapTask, mapWorkflowRun, csrfFrom, mapWebAuthState, mapDecisionBinding, mapMissionAction, mapMissionDetail,
-  mapUsageReport, mapProviderSettings, mapProviderConfigBinding, mapExecution, mapStartability, EXECUTION_ID_RE, mapChainResult, mapCreatedObjective,
+  mapUsageReport, mapProviderSettings, mapProviderConfigBinding, mapProjectSettings, mapProjectSettingsBinding, mapExecution, mapStartability, EXECUTION_ID_RE, mapChainResult, mapCreatedObjective,
 } from './mappers';
 
 const MANDATE_MINUTES = 7 * 24 * 60;
@@ -14,14 +14,14 @@ const RUN_ID_RE = /^run-[A-Za-z0-9-]{1,80}$/;
 const PROJECT_ID_RE = /^[0-9a-f]{20}$/;
 // The key of a task of an objective's breakdown (runtime/core/orchestrator/work-schema.mjs).
 const TASK_KEY_RE = /^[a-z0-9][a-z0-9-]{0,40}$/;
-import type { BatchDecisionBinding, CreatedObjective, DeliverableApprovalBinding, SelfTestRun, ObjectiveBinding, DecidedApproval, WorkflowChainResult, AttentionSummary, MissionActionResult, MissionDetail, Page, PageQuery, ProviderSettings, RuntimeStatus, Session, TaskExecution, UsageReport, WebAuthState } from '../../types/domain';
+import type { BatchDecisionBinding, CreatedObjective, DeliverableApprovalBinding, SelfTestRun, ObjectiveBinding, DecidedApproval, WorkflowChainResult, AttentionSummary, MissionActionResult, MissionDetail, Page, PageQuery, ProviderSettings, ProjectSettings, RuntimeStatus, Session, TaskExecution, UsageReport, WebAuthState } from '../../types/domain';
 import type { RuntimeEvent } from '../../types/events';
 import type { GeneratedExport } from '../../types/control';
 import { connectEventStream } from '../events/event-stream';
 import { bindingDigest, browserPasskeys, canonical, sha256Hex, type PasskeyClient } from '../auth/webauthn';
 import { visibleText } from '../../utils/visible';
 
-type Intent = 'auth' | 'approval-decision' | 'mission' | 'provider-config' | 'deliverable-export' | 'deliverable-approval' | 'security-self-test';
+type Intent = 'auth' | 'approval-decision' | 'mission' | 'provider-config' | 'deliverable-export' | 'deliverable-approval' | 'security-self-test' | 'settings';
 const APPROVAL_ID_RE = /^apr-[A-Za-z0-9-]{1,80}$/;
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const KEY_VALUE_RE = /^[A-Za-z0-9._~+/=:-]{8,512}$/;
@@ -525,6 +525,38 @@ export class HttpRuntimeAdapter implements RuntimeAdapter {
     const change = await this.providerChangeBody(p.request);
     const body = { change: p.binding.change.type === 'SETTINGS' ? p.binding.change : change, stepUpId: p.stepUpId, assertion, ...(p.request.type === 'SET_KEY' ? { value: p.request.value.trim() } : {}) };
     return mapProviderSettings(await this.write('/providers/config', body, 'provider-config', { timeoutMs: 30000 }));
+  };
+
+  getProjectSettings = async (): Promise<ProjectSettings> => this.control('/settings', ['Project settings', 'GET /settings'], mapProjectSettings);
+
+  private projectChangeBody(c: ProjectSettingsChange): Record<string, unknown> {
+    const nv = Object.keys(c.values).length; const na = Object.keys(c.agents).length;
+    if (nv + na < 1) throw new OperationUnavailableError('Nothing to change.');
+    if (nv > 12 || na > 40) throw new OperationUnavailableError('Change at most 12 settings and 40 agents at a time.');
+    return { type: 'PROJECT_SETTINGS', ...(nv ? { values: c.values } : {}), ...(na ? { agents: c.agents } : {}) };
+  }
+
+  prepareProjectSettingsChange = async (req: ProjectSettingsChange): Promise<PreparedProjectSettingsChange> => {
+    const change = this.projectChangeBody(req);
+    const status = await this.getRuntimeStatus();
+    if (!status.capabilities.projectSettings) throw new OperationUnavailableError('The runtime does not accept settings changes over HTTP. Use the CLI.');
+    const raw = obj(await this.write('/settings/options', { change }, 'settings'));
+    let binding;
+    try { binding = mapProjectSettingsBinding(raw.binding); } catch { throw new ApiResponseError('The runtime returned an invalid change confirmation.'); }
+    const publicKey = obj(raw.publicKey);
+    // Before any passkey prompt: what will be signed is exactly what was asked for, value by value.
+    const got = binding.change as Record<string, unknown>;
+    const same = got.type === 'PROJECT_SETTINGS'
+      && canonical(obj(got.values)) === canonical(Object.fromEntries(Object.entries(req.values).sort(([a], [b]) => (a < b ? -1 : 1))))
+      && canonical(obj(got.agents)) === canonical(Object.fromEntries(Object.entries(req.agents).sort(([a], [b]) => (a < b ? -1 : 1))));
+    const digestVerified = same && typeof publicKey.challenge === 'string' && (await bindingDigest(binding)) === publicKey.challenge;
+    return { request: req, stepUpId: String(raw.stepUpId ?? ''), binding, publicKey, digestVerified };
+  };
+
+  confirmProjectSettingsChange = async (p: PreparedProjectSettingsChange): Promise<ProjectSettings> => {
+    if (!p.digestVerified) throw new OperationUnavailableError('The confirmation prepared by the runtime does not match your change. Nothing was signed or sent.');
+    const assertion = await this.passkeys.get(p.publicKey);
+    return mapProjectSettings(await this.write('/settings', { change: p.binding.change, stepUpId: p.stepUpId, assertion }, 'settings', { timeoutMs: 30000 }));
   };
 
   // Control center read models. Ids are checked before any request; a runtime that predates these

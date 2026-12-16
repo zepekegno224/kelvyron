@@ -10,7 +10,7 @@ import {
   type AttentionSummary, type AttentionWorkItem, ATTENTION_KINDS, type AuditEntry, type AuditIntegrity, type KnowledgeEntry, KNOWLEDGE_STATUSES, type PolicySet, type CriterionStatus, type TaskComment, type TaskIntervention, type TaskQuestion, CRITERION_STATUSES, type Deliverable, type Mission, type Page, type TaskDetail, type TaskGraph, type TaskHistoryItem, type TaskRef, type SecurityReport, type Session, type WebAuthState, type DecisionBinding, type MissionActionResult, type MissionDetail, type Severity, type Task, type TaskStatus, type VerificationStatus, type WorkflowRun,
   type WorkflowRunStatus, type WorkflowStage, type WorkflowChain, type WorkflowChainResult, type RunAutopilot, type RunAutonomy, type GateDeliberation, type CreatedObjective,
   ATTEMPT_STATUSES, EXECUTION_STATUSES, STARTABILITY_CODES, type ExecutionAttempt, type ExecutionPlan, type TaskExecution, type TaskStartability,
-  type UsageGroupBy, type UsageTotals, type UsageReport, type BudgetLevel, type ProviderSettings, type ProviderSettingKind, type ProviderConfigBinding,
+  type UsageGroupBy, type UsageTotals, type UsageReport, type BudgetLevel, type ProviderSettings, type ProviderSettingKind, type ProviderConfigBinding, type ProjectSettings, type ProjectSettingKind, type ProjectSettingsBinding,
 } from '../../types/domain';
 import type {
   DeliverableContent, DeliverableExport, DeliverableRecord, DeliverableVersion, ExecutionLog, WorkflowDefinition } from '../../types/control';
@@ -62,7 +62,7 @@ export function mapRuntimeStatus(raw: unknown): RuntimeStatus {
     capabilities: {
       events: caps.events === true, approvalDecisions: caps.approvalDecisions === true,
       missions: caps.missions === true, webAuth: caps.webAuth === true, agentQuestions: caps.agentQuestions === true,
-      usage: caps.usage === true, providerConfig: caps.providerConfig === true, ...(caps.approverDaemonRequired === true ? { approverDaemonRequired: true } : {}),
+      usage: caps.usage === true, providerConfig: caps.providerConfig === true, projectSettings: caps.projectSettings === true, ...(caps.approverDaemonRequired === true ? { approverDaemonRequired: true } : {}),
       taskRuns: caps.taskRuns === true, executionCancel: caps.executionCancel === true, workflowRuns: caps.workflowRuns === true, deliverableExport: caps.deliverableExport === true, deliverableApproval: caps.deliverableApproval === true, securitySelfTest: caps.securitySelfTest === true,
     },
     warnings: strList(r.warnings),
@@ -777,6 +777,32 @@ export function mapProviderSettings(raw: unknown): ProviderSettings {
     writable: r.writable === true, notWritableReason: shownOrNull(r.notWritableReason), storeError: shownOrNull(r.storeError), note: shown(r.note).slice(0, 600),
     storeWarning: shownOrNull(r.storeWarning), keyStorage: shownOrNull(r.keyStorage), warning: shownOrNull(r.warning),
   };
+}
+
+const PROJECT_KINDS: ProjectSettingKind[] = ['choice', 'int', 'minutes', 'color', 'text'];
+const PROJECT_SECTIONS = ['project', 'execution', 'deliverables'] as const;
+export function mapProjectSettings(raw: unknown): ProjectSettings {
+  const r = obj(raw);
+  if (!Array.isArray(r.settings) || !Array.isArray(r.agents)) throw new Error('not project settings');
+  return {
+    settings: list(r.settings).slice(0, 40).filter((s) => typeof s.path === 'string' && PROJECT_KINDS.includes(s.kind as ProjectSettingKind)).map((s) => ({
+      path: str(s.path).slice(0, 120), section: oneOf(PROJECT_SECTIONS, s.section, 'project'), label: shown(s.label).slice(0, 120), kind: s.kind as ProjectSettingKind,
+      options: strList(s.options).slice(0, 20), min: numOrNull(s.min), max: numOrNull(s.max), maxLength: numOrNull(s.maxLength), nullable: s.nullable === true,
+      value: typeof s.value === 'number' && Number.isFinite(s.value) ? s.value : typeof s.value === 'string' ? shown(s.value).slice(0, 200) : null,
+    })),
+    agents: list(r.agents).slice(0, 100).filter((a) => typeof a.id === 'string').map((a) => ({
+      id: shown(a.id).slice(0, 80), name: shown(a.name ?? a.id).slice(0, 120), domain: shownOrNull(a.domain), custom: a.custom === true,
+      status: shown(a.status).slice(0, 20), on: a.on === true, busy: a.busy === true,
+    })),
+    writable: r.writable === true, notWritableReason: shownOrNull(r.notWritableReason), note: shown(r.note).slice(0, 600),
+  };
+}
+
+export function mapProjectSettingsBinding(raw: unknown): ProjectSettingsBinding {
+  const b = obj(raw); const c = obj(b.change);
+  if (b.v !== 1 || b.kind !== 'bootstrap.web.provider-config' || typeof b.nonce !== 'string' || typeof b.rpId !== 'string' || c.type !== 'PROJECT_SETTINGS') throw new Error('not a settings change binding');
+  // Kept as received: the digest is computed over exactly these fields.
+  return raw as ProjectSettingsBinding;
 }
 
 export function mapProviderConfigBinding(raw: unknown): ProviderConfigBinding {

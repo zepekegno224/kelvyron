@@ -29,7 +29,7 @@ Spend is the cost of the run's calls from the usage ledger: the cost the provide
 | Failure | What happens |
 | --- | --- |
 | A passing provider error (rate limit, timeout, provider unavailable) of a task that changes nothing (AI task, read-only agent mission, code review) | Retried by itself after 1 minute, then 2 minutes (doubled, at most 15), up to 2 times and within the task's own retry budget. A retried read-only mission uses another agent provider when one can run it (never instead of a provider a person chose for the task). Audited `task.retry.scheduled` and `task.retry.auto`. |
-| The same error after the automatic retries, or any other error (authentication, an output the model could not get right, a failed validation) | The task waits for you, with the reason and `kelvyron task retry`. |
+| The same error after the automatic retries, or any other error (authentication, an output the model could not get right, a failed validation) | The task waits for you, with the reason, a Retry button (Home, the objective and the task) and `kelvyron task retry`. |
 | A task that may have changed files (implementation, operation) | Never retried automatically: you look at it first. |
 | An execution still running beyond its time limit plus 5 minutes | Listed as stalled. |
 | An approval pending for more than 24 hours | Listed again as waiting for long. |

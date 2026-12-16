@@ -27,6 +27,7 @@ import { WebAuthnError, sameString, readAssertionBody } from '../security/webaut
 import { decisionBinding, batchBinding, configBinding, objectiveBinding, deliverableBinding, bindingChallenge, DECISIONS, STEP_UP_MS, BATCH_MAX } from '../security/web-binding.mjs';
 import { setProviderSecret, removeProviderSecret } from '../security/provider-secrets.mjs';
 import { normalizeChange, keyMatches, applySettings, providerSettingsView } from './provider-settings.mjs';
+import { normalizeProjectChange, applyProjectChange, runtimeSettingsView } from './runtime-settings.mjs';
 import { checkEnrollmentCode, enrollmentOpen } from '../security/web-credentials.mjs';
 import { EXECUTION_ID, executionView } from '../core/execution/execution-tracker.mjs';
 import { SessionManager, LoginLimiter, LocalWebAuthority, DaemonWebAuthority, RateLimitedError, parseCookies, WebStatePersistence } from './web-auth.mjs';
@@ -1260,6 +1261,79 @@ export function createWebLayer({ root, served = root, env = process.env, overrid
     return out;
   }
 
+  // ------------------------------------------------------------ project settings
+  // The settings page (runtime/api/runtime-settings.mjs): same rules as provider settings (signed-in
+  // person, passkey step-up over the exact change, single use, refused in an agent session, in
+  // AGENT_FIRST mode or without an enrolled passkey).
+  const projectChangeOf = (rt, body) => {
+    try { return normalizeProjectChange(rt, body.change); } catch (e) {
+      if (e?.code === 'VALIDATION') throw http(422, 'VALIDATION', e.message);
+      if (e?.code === 'CONFLICT') throw http(409, 'AGENT_BUSY', e.message);
+      throw e;
+    }
+  };
+  const projectAudit = (c) => ({ type: c.type, paths: Object.keys(c.values), agents: Object.keys(c.agents) });
+  function settingsWritable(rt) {
+    const w = providerWritable(rt);
+    if (!w.ok) return { ...w, reason: String(w.reason).replace(/provider (configuration|keys and settings|changes)/, 'settings') };
+    return w;
+  }
+  function requireSettingsWritable(rt) {
+    const w = settingsWritable(rt);
+    if (!w.ok) throw http(['AGENT_SESSION', 'APPROVER_DAEMON_REQUIRED'].includes(w.code) ? 403 : 409, w.code, w.reason);
+  }
+
+  function settingsOptions(s, body) {
+    const rt = runtime();
+    requireSettingsWritable(rt);
+    rt.orchestrator.requireProject();
+    const change = projectChangeOf(rt, body);
+    const creds = credentials();
+    const ch = authority.challenge('config');
+    const now = clock();
+    const notAfter = Math.min(now + STEP_UP_MS, Date.parse(ch.expiresAt) || now + STEP_UP_MS);
+    const binding = configBinding({ change, nonce: ch.nonce, rpId: authority.rpId, issuedAt: new Date(now).toISOString(), notAfter: new Date(notAfter).toISOString() });
+    for (const [k, v] of stepUps) if (v.expiresAt <= now) stepUps.delete(k);
+    while (stepUps.size >= WEB.maxStepUps) stepUps.delete(stepUps.keys().next().value);
+    stepUps.set(ch.nonce, { session: s.rec.hash, kind: 'settings', binding, expiresAt: notAfter, root: here() });
+    return { stepUpId: ch.nonce, binding, publicKey: { challenge: bindingChallenge(binding), rpId: authority.rpId, allowCredentials: creds.map((c) => ({ type: 'public-key', id: c.id })), userVerification: 'required', timeout: STEP_UP_MS } };
+  }
+
+  function settingsChange(s, body) {
+    const stepUpId = typeof body.stepUpId === 'string' ? body.stepUpId : '';
+    const p = stepUpOf(stepUpId);
+    stepUps.delete(stepUpId); // single use
+    const rt = runtime();
+    requireSettingsWritable(rt);
+    const change = projectChangeOf(rt, body);
+    if (!p || p.kind !== 'settings' || p.session !== s.rec.hash || p.expiresAt <= clock()) {
+      audit('web.step_up.failed', { purpose: 'settings', ...projectAudit(change), reason: 'missing, expired, reused or foreign step-up' });
+      throw http(401, 'STEP_UP_REQUIRED', 'The passkey confirmation is missing, expired, already used, or belongs to another change or session. Nothing was changed.');
+    }
+    if (canonical(change) !== canonical(p.binding.change)) {
+      audit('web.step_up.failed', { purpose: 'settings', ...projectAudit(change), reason: 'change differs from the confirmed one' });
+      throw http(409, 'BINDING_CHANGED', 'The change differs from the one confirmed with the passkey. Nothing was changed; prepare it again.');
+    }
+    let proof;
+    try { proof = authority.assert({ purpose: 'config', nonce: p.binding.nonce, binding: p.binding, credential: body.assertion }); }
+    catch (e) {
+      audit('web.step_up.failed', { purpose: 'settings', ...projectAudit(change), reason: String(e.message).slice(0, 200) });
+      if (e instanceof WebAuthnError || /passkey refused/i.test(String(e?.message))) throw http(401, 'STEP_UP_REFUSED', `Passkey confirmation refused: ${e.message}. Nothing was changed.`);
+      throw e;
+    }
+    credCache = null;
+    const keyRef = String(proof?.credentialId ?? '').slice(0, 16);
+    let r;
+    try { r = applyProjectChange(rt, change, `web:${principal}`); } catch (e) {
+      if (e?.code === 'VALIDATION') throw http(422, 'VALIDATION', safeMessage(e, env));
+      if (e?.code === 'CONFLICT') throw http(409, 'AGENT_BUSY', safeMessage(e, env));
+      throw e;
+    }
+    audit('web.settings.changed', { paths: Object.keys(change.values), before: r.before, after: change.values, agents: r.agents, keyRef });
+    const fresh = runtime();
+    return redact(runtimeSettingsView(fresh, { writable: settingsWritable(fresh) }), { env });
+  }
+
   // ---------------------------------------------------------------- routing
 
   /** Sign-in, sign-out and the event stream: answered without a project (a server without one). */
@@ -1290,6 +1364,8 @@ export function createWebLayer({ root, served = root, env = process.env, overrid
     if (m) return { kind: 'session', name: m[2] === 'messages' ? 'message' : 'cancel', rawId: m[1], idRe: MISSION_ID, intents: ['mission'] };
     m = /^\/providers\/config(\/options)?$/.exec(path);
     if (m) return { kind: 'session', name: m[1] ? 'providerConfigOptions' : 'providerConfig', intents: ['provider-config'] };
+    m = /^\/settings(\/options)?$/.exec(path);
+    if (m && method === 'POST') return { kind: 'session', name: m[1] ? 'settingsOptions' : 'settingsChange', intents: ['settings'] };
     m = /^\/deliverables\/([^/]+)\/versions\/([1-9][0-9]{0,5})\/approve(\/options)?$/.exec(path);
     if (m) return { kind: 'session', name: m[3] ? 'approveDeliverableOptions' : 'approveDeliverable', rawId: m[1], idRe: DELIVERABLE_ID, version: Number(m[2]), intents: ['deliverable-approval'] };
     if (path === '/security/self-test') return { kind: 'session', name: 'selfTest', intents: ['security-self-test'] };
@@ -1360,6 +1436,8 @@ export function createWebLayer({ root, served = root, env = process.env, overrid
     if (r.name === 'batchDecide') return send(200, await batchDecide(s, body));
     if (r.name === 'providerConfigOptions') return send(200, providerConfigOptions(s, body));
     if (r.name === 'providerConfig') return send(200, providerConfig(s, body));
+    if (r.name === 'settingsOptions') return send(200, settingsOptions(s, body));
+    if (r.name === 'settingsChange') return send(200, settingsChange(s, body));
     if (r.name === 'runTask') { const out = await runTask(s, id); return send(out.status === 'RUNNING' ? 202 : 200, out); }
     if (r.name === 'message') { const out = await message(s, id, body); return send(out.status === 'RUNNING' ? 202 : 200, out); }
     if (r.name === 'answerTask') { const out = await answerTask(s, id, body); return send(out.status === 'RUNNING' ? 202 : 200, out); }
@@ -1392,10 +1470,10 @@ export function createWebLayer({ root, served = root, env = process.env, overrid
   }
 
   return {
-    route, projectFree, dispatch, openProject, readSession, pilotRoots: () => [...pilots].filter(([, p]) => !p.stopped).map(([r]) => r), rescanProjects: () => rescanProjects(), close, sessions, limiter, authority, streams, runs, providerWritable, executionHeld, chainOf,
+    route, projectFree, dispatch, openProject, readSession, pilotRoots: () => [...pilots].filter(([, p]) => !p.stopped).map(([r]) => r), rescanProjects: () => rescanProjects(), close, sessions, limiter, authority, streams, runs, providerWritable, settingsWritable, executionHeld, chainOf,
     setPort(p) { port = p; },
     report() { let n = 0; try { n = credentials().length; } catch { /* unreadable: reported as none */ } return { decisions: decisionsEnabled, credentials: n, mode: authority.mode, approverDaemonRequired: daemonRequired, storeIntegrity: authority.integrity() }; },
-    capabilities: () => ({ events: true, approvalDecisions: decisionsEnabled, missions: true, webAuth: true, agentQuestions: true, usage: true, providerConfig: true, taskRuns: true, executionCancel: true, workflowRuns: true, deliverableExport: true, deliverableApproval: deliverableApprovalOn(), securitySelfTest: !AGENT_ENV.some((k) => env[k]), approverDaemonRequired: daemonRequired }),
+    capabilities: () => ({ events: true, approvalDecisions: decisionsEnabled, missions: true, webAuth: true, agentQuestions: true, usage: true, providerConfig: true, projectSettings: true, taskRuns: true, executionCancel: true, workflowRuns: true, deliverableExport: true, deliverableApproval: deliverableApprovalOn(), securitySelfTest: !AGENT_ENV.some((k) => env[k]), approverDaemonRequired: daemonRequired }),
     errorStatus(e) {
       if (e instanceof HttpError) return e;
       if (e instanceof RateLimitedError) return http(429, 'RATE_LIMITED', e.message, { 'Retry-After': String(e.retryAfter) });

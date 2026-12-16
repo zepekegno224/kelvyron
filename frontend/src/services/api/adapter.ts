@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 import type {
-  ActivityEvent, Agent, Approval, ApprovalDecisionKind, DecidedApproval, WorkflowChainResult, ProviderConfigBinding, ProviderSettings, UsageGroupBy, UsageReport, AttentionSummary, AuditEntry, AuditIntegrity, KnowledgeEntry, PolicySet, DecisionBinding, BatchDecisionBinding, ObjectiveBinding, DeliverableApprovalBinding, SelfTestRun, CreatedObjective, MissionActionResult, MissionDetail, Page, PageQuery, TaskDetail, TaskExecution, TaskGraph, TaskHistoryItem, Project, Provider, RuntimeStatus, SecurityReport, Session, Task, WebAuthState, WorkflowRun,
+  ActivityEvent, Agent, Approval, ApprovalDecisionKind, DecidedApproval, WorkflowChainResult, ProviderConfigBinding, ProviderSettings, ProjectSettings, ProjectSettingsBinding, UsageGroupBy, UsageReport, AttentionSummary, AuditEntry, AuditIntegrity, KnowledgeEntry, PolicySet, DecisionBinding, BatchDecisionBinding, ObjectiveBinding, DeliverableApprovalBinding, SelfTestRun, CreatedObjective, MissionActionResult, MissionDetail, Page, PageQuery, TaskDetail, TaskExecution, TaskGraph, TaskHistoryItem, Project, Provider, RuntimeStatus, SecurityReport, Session, Task, WebAuthState, WorkflowRun,
 } from '../../types/domain';
 import type { RuntimeEvent } from '../../types/events';
 import type { DeliverableContent, DeliverableRecord, ExecutionLog, GeneratedExport, WorkflowDefinition } from '../../types/control';
@@ -104,6 +104,18 @@ export interface PreparedProviderChange {
   request: ProviderChangeRequest;
   stepUpId: string;
   binding: ProviderConfigBinding;
+  publicKey: Record<string, unknown>;
+  /** The binding names exactly the requested change and the challenge is its digest, both checked in this browser. */
+  digestVerified: boolean;
+}
+
+/** A change on the Settings page: settings by path (the task timeout in minutes) and agents to turn on or off. */
+export interface ProjectSettingsChange { values: Record<string, string | number | null>; agents: Record<string, boolean> }
+
+export interface PreparedProjectSettingsChange {
+  request: ProjectSettingsChange;
+  stepUpId: string;
+  binding: ProjectSettingsBinding;
   publicKey: Record<string, unknown>;
   /** The binding names exactly the requested change and the challenge is its digest, both checked in this browser. */
   digestVerified: boolean;
@@ -224,6 +236,10 @@ export interface RuntimeAdapter {
   /** Provider keys and settings: prepare (the runtime returns the binding), show it, confirm with a passkey. */
   prepareProviderChange(request: ProviderChangeRequest): Promise<PreparedProviderChange>;
   confirmProviderChange(prepared: PreparedProviderChange): Promise<ProviderSettings>;
+  /** GET /settings: the project settings the Settings page may change, and the agent roles. */
+  getProjectSettings(): Promise<ProjectSettings>;
+  prepareProjectSettingsChange(change: ProjectSettingsChange): Promise<PreparedProjectSettingsChange>;
+  confirmProjectSettingsChange(prepared: PreparedProjectSettingsChange): Promise<ProjectSettings>;
 
   // Control center read models. The HTTP adapter reads them from the runtime and throws
   // BackendGapError when the runtime predates the endpoint; the demo adapter serves demonstration data.

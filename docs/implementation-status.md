@@ -2,7 +2,7 @@
 
 The configuration format is version 1 (`configVersion` "1"); "2.1", its former name, is still read. Earlier history is in [docs/security-history.md](security-history.md).
 
-Status as of 2026-12-14 for version 0.1.0.
+Status as of 2026-12-16 for version 0.1.0.
 
 Legend:
 - PASS: implemented and covered by a test that was run and passed.
@@ -11,13 +11,13 @@ Legend:
 - UNKNOWN: implemented but never exercised against the real external system.
 - MISSING: not implemented.
 
-Summary (2026-12-14): backend suite 641 of 641 pass (`npm test`, Node 24, Linux); frontend 449 of 449 vitest tests pass; browser end to end (`tests/e2e/web-e2e.mjs`) 17 of 17 steps; CLI 94 commands. Live runs against real providers are listed per capability below.
+Summary (2026-12-16): backend suite 719 tests (`npm test`, Node 24, Linux; all pass); frontend 507 of 507 vitest tests pass; browser end to end (`tests/e2e/web-e2e.mjs`) 17 of 17 steps on 2026-12-14, not run again since; CLI 96 commands. Live runs against real providers are listed per capability below.
 
 ## Core runtime
 
 | Capability | Status | Evidence |
 | --- | --- | --- |
-| CLI (94 commands, exit codes, JSON output) | PASS | tests/acceptance/cli-scenarios.test.mjs, docs/cli-reference.md generated from the command table |
+| CLI (96 commands, exit codes, JSON output) | PASS | tests/acceptance/cli-scenarios.test.mjs, docs/cli-reference.md generated from the command table |
 | Persistent state (atomic writes, locks, revisions, checksums) | PASS | tests/unit/state-task-workflow.test.mjs, tests/recovery/recovery.test.mjs (4 concurrent processes) |
 | Task engine (dependencies, priorities, lifecycle) | PASS | unit and performance tests |
 | Workflow engine (built in and project workflows, sub workflows) | PASS | tests/integration/workflow-execution.test.mjs |
@@ -29,10 +29,16 @@ Summary (2026-12-14): backend suite 641 of 641 pass (`npm test`, Node 24, Linux)
 | Read-only HTTP API control center endpoints (workflow definition, mission index and log, deliverables index, detail and content) | PASS | tests/integration/api-control.test.mjs (auth, id validation, size caps, link refusal, redaction, 404s); frontend tests/control-center.test.tsx. Deliverables are derived from the existing versioned deliverable store; nothing is written over HTTP |
 | HTTP API write side: web sign-in, approval decisions, missions, SSE | PASS | tests/integration/web-auth.test.mjs, web-events.test.mjs, web-missions.test.mjs (fake agent CLIs under bubblewrap), web-daemon.test.mjs (real approverd process), tests/unit/webauthn.test.mjs; software authenticator, no browser. A real browser and hardware authenticator were not exercised |
 | Usage report `GET /usage` | PASS | tests/integration/web-providers-usage.test.mjs, tests/unit/provider-secrets.test.mjs; frontend tests/usage-providers.test.tsx. Ledger rows now carry mission id, cache tokens and provider-reported cost |
+| Project settings and agent roles from the web UI (Settings page: mode, language, retries, task timeout, export organization, color, language and evidence; agents on or off) | PASS | tests/integration/web-project-settings.test.mjs (passkey step-up over the exact change, single use, another change or a provider step-up refused, security settings, the interaction model, commands, network destinations and `deliverables.export.requireApproval` refused, an agent at work cannot be turned off, written to the project config as `config set` and `mode set` do, audited `web.settings.changed`); frontend tests/retry-and-settings.test.tsx (the change checked in the page before the passkey prompt) |
 | Provider keys and settings from the web UI | PASS | tests/integration/web-providers-usage.test.mjs (step-up per change, 0600 store, write-only, no key in any response, log, audit, state or config file, AGENT_FIRST and agent-session refusal), web-daemon.test.mjs (daemon-verified), web-events.test.mjs (store unreadable from a mission sandbox). No real provider was called with a stored key |
 | Visible AI task runs: execution records, attempts, SSE `execution.*`, `GET /executions[/{id}]`, cancel through AbortController | PASS | tests/integration/task-executions.test.mjs (attempt reporting, invalid output then fallback, cancellation back to READY, cross-process cancel refused, INTERRUPTED view), web-task-runs.test.mjs (over HTTP: live progress by SSE, detail and list, cancel needs session, CSRF and intent, audit); frontend tests/c217-task-runs.test.tsx. Scripted provider only: no live model was called |
 | Agent-backed analysis and planning (`providers.ai.useAgentsForAnalysis`) | PASS (mocked) | tests/integration/task-executions.test.mjs with the fake Claude Code CLI under bubblewrap: approval first, then a COLLECTED read-only mission validated against the work schema; invalid output and attempted writes fail; logged-out agent falls back in auto and blocks in always. Not run against the real Claude Code or Codex CLIs |
 | Start control with the precise reason: `startability` in the task detail, 409 `NOT_STARTABLE` on `POST /tasks/{id}/run`, AI and gate tasks startable from the web | PASS | tests/integration/task-executions.test.mjs (codes), web-task-runs.test.mjs (409 with blocking tasks, CLI_ONLY, retry); frontend tests/c217-task-runs.test.tsx (disabled button described by the reason, blocking task and approval links, refused start, retry, read-only token) |
+| Retry of a failed task where it is reported (Home, an objective), as on its ticket | PASS | same request as the task panel (`POST /tasks/{id}/run`, retry within the budget, 409 `NOT_STARTABLE` with the reason otherwise): web-task-runs.test.mjs; frontend tests/retry-and-settings.test.tsx |
+| Deliverable documents generated from the web UI (PDF or HTML, draft when not approved) | PASS | tests/integration/web-deliverable-export.test.mjs, deliverable-publish.test.mjs; frontend tests/deliverable-approve-selftest.test.tsx. PDF printing needs a local Chrome or Chromium |
+| Deliverable version approved from the web UI (passkey over the version and the SHA-256 of its content) | PASS (in-process approver mode) | tests/integration/web-deliverable-approval.test.mjs; with the separate approver identity a deliverable is approved in a terminal (`APPROVE_ON_CLI`) |
+| Isolation self-test (`kelvyron doctor`, Security page) recorded for 7 days | PASS | tests/integration/isolation-self-test.test.mjs (7 tests, the doctor test needs bubblewrap), web-deliverable-approval.test.mjs (from the web, refused in an agent session, one at a time) |
+| Details of a decision gate in its approval (work reviewed, its deliverables, what approving starts) | PASS | tests/integration/api-approval-subject.test.mjs; frontend tests/approval-subject.test.tsx. Checked on the generic-plan workflow only |
 | Web UI sign-in, decision dialog, mission console, usage page, provider configuration | PASS | frontend tests/web-ui.test.tsx, tests/usage-providers.test.tsx, tests/http-adapter.test.ts (jsdom, fake authenticator) |
 | Web decisions need the approver daemon by default; sealed in-process passkey store | PASS | tests/security/remediation-c216.test.mjs (read-only default with install steps, injected passkey or TOTP secret detected, lock after restart, passphrase reseal, opt-in unlock; the documented residual, a same-user passphrase-hash swap, is shown to still win); frontend tests/c216-security.test.tsx |
 | Provider key custody: daemon-held keys with logged, rate-limited releases; in-process AES-256-GCM under a keyring wrapping key, plaintext fallback with a warning, migration | PASS | tests/security/remediation-c216-daemon.test.mjs (real approverd process), remediation-c216.test.mjs (fake secret-tool on PATH, never the real keyring). No real provider was called with a stored key (manual checklist in docs/security.md) |

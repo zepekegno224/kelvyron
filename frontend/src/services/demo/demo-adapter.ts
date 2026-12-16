@@ -129,6 +129,9 @@ export class DemoRuntimeAdapter implements RuntimeAdapter {
   getProviderSettings = async () => clone(data.demoProviderSettings);
   prepareProviderChange = async (_r?: unknown): Promise<never> => this.refuse('change provider keys or settings');
   confirmProviderChange = async (_p?: unknown): Promise<never> => this.refuse('change provider keys or settings');
+  getProjectSettings = async () => clone(data.demoProjectSettings);
+  prepareProjectSettingsChange = async (_c?: unknown): Promise<never> => this.refuse('change settings');
+  confirmProjectSettingsChange = async (_p?: unknown): Promise<never> => this.refuse('change settings');
   getMission = async (missionId: string): Promise<MissionDetail> => {
     const m = data.demoMissions.find((x) => x.id === missionId);
     if (!m) throw new ApiUnavailableError('This mission is not in the demonstration data.', '/missions/{id}');

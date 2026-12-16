@@ -84,11 +84,12 @@ export function isObjectiveBinding(b) {
     && (b.budgetUsd === null || (typeof b.budgetUsd === 'number' && Number.isFinite(b.budgetUsd))) && canonical(b).length <= 4096);
 }
 
-// Provider configuration changes from the web UI (API keys and non-secret provider settings) are
+// Provider configuration changes from the web UI (API keys and non-secret provider settings) and
+// project settings (PROJECT_SETTINGS, runtime/api/runtime-settings.mjs) are
 // confirmed the same way. The binding never holds a key: only its SHA-256, its length and, for keys
 // of 20 characters or more, its last 4 characters, which the page shows before the passkey prompt.
 export const CONFIG_KIND = 'bootstrap.web.provider-config';
-export const CONFIG_CHANGES = Object.freeze(['SET_KEY', 'REMOVE_KEY', 'SETTINGS']);
+export const CONFIG_CHANGES = Object.freeze(['SET_KEY', 'REMOVE_KEY', 'SETTINGS', 'PROJECT_SETTINGS']);
 
 export function configBinding({ change, nonce, rpId, issuedAt, notAfter }) {
   return { v: 1, kind: CONFIG_KIND, rpId: String(rpId), nonce: String(nonce), issuedAt: String(issuedAt), notAfter: String(notAfter), change };

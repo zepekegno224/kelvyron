@@ -16,6 +16,7 @@ Status: implemented. `kelvyron serve` (`runtime/api/server.mjs`, node:http, no d
 | GET /events (SSE) | Implemented: bearer or session, bounded, redacted |
 | GET /usage | Implemented: tokens and money per day, provider, project, task, mission or model, with budgets and alerts. `capabilities.usage`. `scope=all` adds up every project the server knows |
 | GET /providers/settings, POST /providers/config[/options] | Implemented: provider key state (never a key) and editable settings; changes need a human session plus a passkey per change. `capabilities.providerConfig`; key changes are refused with 403 `APPROVER_DAEMON_REQUIRED` in the in-process mode without the opt-in |
+| GET /settings, POST /settings[/options] | Implemented: the project settings of the Settings page (mode, language, retries, task timeout, export organization, color, language and evidence) and which agent roles are on; changes need a human session plus a passkey per change. `capabilities.projectSettings`. Security settings, commands, network destinations and the interaction model are not offered |
 | Answering a question asked by an agent | Implemented: an agent that cannot go on without a person's decision stops and asks (`question` in its result block); the task waits, BLOCKED, and `POST /tasks/{id}/answer` resumes the same agent session with the answer. `capabilities.agentQuestions` is true. A running agent cannot be interrupted or sent a message while it runs: it stops and asks |
 | Built web UI | Served by `kelvyron serve` from `frontend/dist` when it exists (strict CSP header, SPA fallback, no token in the browser) |
 
@@ -48,7 +49,7 @@ Two principals:
 
 - **Bearer token** (read-only, programmatic and dev proxy): `Authorization: Bearer` with the token from `$KELVYRON_HOME/api/token`. Authorizes every GET, never a write.
 - **Human web session**: created by a passkey sign-in (or the opt-in TOTP fallback). Cookie `bootstrap_session` (`__Host-bootstrap_session` with `security.web.secureCookies` behind HTTPS): 256 random bits, only its SHA-256 kept server side, `HttpOnly`, `SameSite=Strict`, `Path=/`, idle timeout 15 minutes, absolute lifetime 8 hours, a new id at every sign-in (no fixation), at most 8 sessions, ended by sign-out, by `kelvyron web sessions revoke`, by revoking a passkey or disabling TOTP. Sessions survive a restart of the server: only the SHA-256 of each session id is kept in `<KELVYRON_HOME>/web/sessions.json` (0600, with an HMAC under `<KELVYRON_HOME>/keys/web-session.key`; a file that fails the check is ignored and every session ends). Two copies of the cookie in one request count as none.
-- **CSRF**: the session view carries `csrfToken` (HMAC of the session id under a key derived from the persistent web session key, so it stays valid across a restart); it is also set as the readable cookie `bootstrap_csrf`. Every session POST must send `X-CSRF-Token` equal to both. Plus an exact `Origin` from the allowed list (default `http://localhost:PORT` and `http://localhost:5173`; `security.web.origins` or `serve --origin`), `Sec-Fetch-Site: same-origin` when the browser sends it, the `X-Bootstrap-Intent` header (`auth`, `approval-decision`, `mission` or `provider-config`) and `Content-Type: application/json`.
+- **CSRF**: the session view carries `csrfToken` (HMAC of the session id under a key derived from the persistent web session key, so it stays valid across a restart); it is also set as the readable cookie `bootstrap_csrf`. Every session POST must send `X-CSRF-Token` equal to both. Plus an exact `Origin` from the allowed list (default `http://localhost:PORT` and `http://localhost:5173`; `security.web.origins` or `serve --origin`), `Sec-Fetch-Site: same-origin` when the browser sends it, the `X-Bootstrap-Intent` header (`auth`, `approval-decision`, `mission`, `provider-config`, `settings`, `deliverable-export`, `deliverable-approval` or `security-self-test`) and `Content-Type: application/json`.
 - `401` means missing or expired session (`SESSION_REQUIRED`) or a refused sign-in or step-up; `403` a refused origin, intent, CSRF token or policy; `429` the sign-in limiter (5 failures in 15 minutes lock sign-in for 15 minutes; 20 attempts per minute), with `Retry-After`.
 - Agent sessions cannot obtain a web session: `kelvyron web enroll` refuses agent sessions and non-interactive terminals, enrollment also needs the approver passphrase, and mission sandboxes have no network route to the serve port (separate network namespace).
 
@@ -98,6 +99,7 @@ List endpoints (`/projects`, `/tasks`, `/workflow-runs`, `/agents`, `/approvals`
 | GET /missions/{id} | MissionDetail | mission records |
 | GET /usage | UsageReport | usage ledger of the ResourceManager, see "Usage" |
 | GET /providers/settings | ProviderSettings | provider registry, last provider check, provider key store (state only), global config |
+| GET /settings | ProjectSettings | effective configuration of the project, agent registry, see "Project settings" |
 | GET /executions | TaskExecution[] (paged, `?status=RUNNING,...`) | execution records of the AI executor, newest first |
 | GET /executions/{id} | TaskExecution | execution record; ids match `exe-[A-Za-z0-9-]{1,80}` (400 otherwise, 404 when unknown) |
 
@@ -416,6 +418,38 @@ POST /providers/config                       X-Bootstrap-Intent: provider-config
 Body: { "change": Change, "stepUpId", "assertion", "value"? (SET_KEY only: the key itself) }
 200: ProviderSettings (after the change)
 
+```
+
+### Project settings
+
+```
+GET  /settings                               (read: bearer or session)
+200: ProjectSettings {
+  settings: [{ path; section: 'project'|'execution'|'deliverables'; label; kind: 'choice'|'int'|'minutes'|'color'|'text';
+               options?; min?; max?; maxLength?; nullable?; value }];   (the task timeout is shown and sent in minutes)
+  agents: [{ id; name; domain; custom; status; on: boolean; busy: boolean }];
+  writable: boolean; notWritableReason: string|null; note }
+
+POST /settings/options                       X-Bootstrap-Intent: settings
+Body: { "change": { "type": "PROJECT_SETTINGS", "values"?: { path: value }, "agents"?: { agentId: boolean } } }
+200: { stepUpId, binding: ProviderConfigBinding (change.type "PROJECT_SETTINGS", values and agents sorted), publicKey }
+
+POST /settings                               X-Bootstrap-Intent: settings
+Body: { "change", "stepUpId", "assertion" }
+200: ProjectSettings (after the change)
+```
+
+The editable paths are `mode`, `language`, `resources.maxRetries` (0 to 10), `resources.taskTimeoutMs` (1 to 1440 minutes),
+`deliverables.export.organization` (one line, at most 120 visible characters), `deliverables.export.accentColor` (`#RRGGBB`),
+`deliverables.export.language` and `deliverables.export.evidence`; any other path is 422. Settings are written to the project
+configuration as `kelvyron config set` and `kelvyron mode set` do (the trust digest of a trusted file is renewed); agents are turned on
+or off as `kelvyron agent activate|deactivate` do, and an agent at work (RUNNING, WAITING, REVIEW) cannot be turned off (409
+`AGENT_BUSY`). Same rules as provider changes: human session and CSRF (the bearer token gets 401), a passkey per change over the
+exact change, single use, bound to the session (a provider step-up is refused here, and a project change on `/providers/config`),
+refused in an agent session, in AGENT_FIRST mode and without an enrolled passkey (`writable` false with the reason). Audited as
+`web.settings.changed` (paths, values before and after, agents); refusals as `web.step_up.failed` with `purpose: "settings"`.
+
+```
 POST /deliverables/{id}/versions/{n}/export   X-Bootstrap-Intent: deliverable-export
 Body: { "format": "pdf"|"html" (default "pdf"), "draft"?: boolean }
 201: GeneratedExport { name; format: 'pdf'|'html'; draft; approved; sizeBytes; fallback: string|null }

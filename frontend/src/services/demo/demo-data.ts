@@ -3,7 +3,7 @@
 // DEMONSTRATION DATA. Not produced by a KELVYRON Runtime.
 // Shapes follow schemas/*.schema.json; agent ids, workflow ids, provider ids and security
 // capability names mirror the real runtime. Values (counts, times, outcomes) are illustrative.
-import type { UsageGroup, ProviderSettings, AttentionWorkItem, AuditEntry, AuditIntegrity, KnowledgeEntry, PolicySet, ApprovalClass,
+import type { UsageGroup, ProviderSettings, ProjectSettings, AttentionWorkItem, AuditEntry, AuditIntegrity, KnowledgeEntry, PolicySet, ApprovalClass,
   ActivityEvent, Agent, Approval, CriterionStatusValue, Deliverable, Mission, Project, Provider, RuntimeStatus, SecurityReport, Task, TaskComment, TaskStatus, WorkflowRun,
 } from '../../types/domain';
 
@@ -20,7 +20,7 @@ export const demoRuntimeStatus: RuntimeStatus = {
   storage: 'sqlite',
   interactionModel: 'CLI_FIRST',
   language: null,
-  capabilities: { events: false, approvalDecisions: false, missions: false, webAuth: false, agentQuestions: false, usage: true, providerConfig: false, taskRuns: false, workflowRuns: false, executionCancel: false, deliverableExport: false, deliverableApproval: false, securitySelfTest: false },
+  capabilities: { events: false, approvalDecisions: false, missions: false, webAuth: false, agentQuestions: false, usage: true, providerConfig: false, projectSettings: false, taskRuns: false, workflowRuns: false, executionCancel: false, deliverableExport: false, deliverableApproval: false, securitySelfTest: false },
   warnings: [
     'Codex missions fail closed on this host: nested sandbox blocked (see the Security page).',
     'Separate system identity for the approval service is not configured.',
@@ -426,4 +426,21 @@ export const demoPolicies: PolicySet = {
   classes: (Object.keys(CLASS_DESC) as ApprovalClass[]).map((c) => ({ class: c, requiresApproval: NEEDS.includes(c), description: CLASS_DESC[c], operations: OPS.filter(([, x]) => x === c).length })),
   operations: [...OPS].sort(([a], [b]) => a.localeCompare(b)).map(([action, cls]) => ({ action, class: cls, requiresApproval: NEEDS.includes(cls) && !PRE.includes(action), preAuthorized: PRE.includes(action) })),
   preAuthorized: PRE,
+};
+
+/** Illustrative project settings (GET /settings). Nothing is changed in demo mode. */
+export const demoProjectSettings: ProjectSettings = {
+  settings: [
+    { path: 'mode', section: 'project', label: 'Operating mode', kind: 'choice', options: ['GENERIC_MODE', 'PROJECT_MODE', 'STARTUP_MODE', 'CUSTOM_MODE'], min: null, max: null, maxLength: null, nullable: false, value: 'PROJECT_MODE' },
+    { path: 'language', section: 'project', label: 'Language of AI output and agent missions', kind: 'choice', options: ['en', 'fr'], min: null, max: null, maxLength: null, nullable: true, value: null },
+    { path: 'resources.maxRetries', section: 'execution', label: 'Retries after a failed task', kind: 'int', options: [], min: 0, max: 10, maxLength: null, nullable: false, value: 2 },
+    { path: 'resources.taskTimeoutMs', section: 'execution', label: 'Task timeout (minutes)', kind: 'minutes', options: [], min: 1, max: 1440, maxLength: null, nullable: false, value: 30 },
+    { path: 'deliverables.export.organization', section: 'deliverables', label: 'Organization on exported documents', kind: 'text', options: [], min: null, max: null, maxLength: 120, nullable: true, value: 'Acme Labs' },
+    { path: 'deliverables.export.accentColor', section: 'deliverables', label: 'Accent color of exported documents', kind: 'color', options: [], min: null, max: null, maxLength: null, nullable: false, value: '#1F6FEB' },
+    { path: 'deliverables.export.language', section: 'deliverables', label: 'Language of exported documents', kind: 'choice', options: ['en', 'fr'], min: null, max: null, maxLength: null, nullable: true, value: null },
+    { path: 'deliverables.export.evidence', section: 'deliverables', label: 'Evidence levels in exported documents', kind: 'choice', options: ['annex', 'inline', 'none'], min: null, max: null, maxLength: null, nullable: false, value: 'annex' },
+  ],
+  agents: demoAgents.slice(0, 8).map((a) => ({ id: a.id, name: a.name, domain: a.domain, custom: false, status: a.status === 'INACTIVE' ? 'REGISTERED' : a.status === 'ACTIVE' ? 'RUNNING' : 'AVAILABLE', on: a.status !== 'INACTIVE', busy: a.status === 'ACTIVE' })),
+  writable: false, notWritableReason: 'Demo mode: nothing is changed.',
+  note: 'Saved in the project configuration, as kelvyron config set and kelvyron mode set do. Security settings, commands, network destinations and the interaction model are changed in a terminal only.',
 };

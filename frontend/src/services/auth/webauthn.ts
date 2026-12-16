@@ -5,7 +5,7 @@
 // SHA-256 digest of a decision binding through SubtleCrypto, and the conversion between the JSON
 // options the runtime sends and navigator.credentials. Nothing here stores a secret: the private key
 // never leaves the authenticator, and no credential material is kept by the page.
-import type { BatchDecisionBinding, DecisionBinding, DeliverableApprovalBinding, ObjectiveBinding, ProviderConfigBinding } from '../../types/domain';
+import type { BatchDecisionBinding, DecisionBinding, DeliverableApprovalBinding, ObjectiveBinding, ProviderConfigBinding, ProjectSettingsBinding } from '../../types/domain';
 
 export function b64urlEncode(bytes: ArrayBuffer | Uint8Array): string {
   const u = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
@@ -34,7 +34,7 @@ export function canonical(value: unknown): string {
 }
 
 /** base64url(SHA-256(canonical(binding))): the WebAuthn challenge of a step-up (decision or provider change). */
-export async function bindingDigest(binding: DecisionBinding | BatchDecisionBinding | ProviderConfigBinding | ObjectiveBinding | DeliverableApprovalBinding): Promise<string> {
+export async function bindingDigest(binding: DecisionBinding | BatchDecisionBinding | ProviderConfigBinding | ProjectSettingsBinding | ObjectiveBinding | DeliverableApprovalBinding): Promise<string> {
   const data = new TextEncoder().encode(canonical(binding));
   return b64urlEncode(await crypto.subtle.digest('SHA-256', data));
 }
