@@ -24,13 +24,15 @@ import { redact } from '../security/secret-redaction.mjs';
 import { WEB_CHANNEL } from '../security/approval-engine.mjs';
 import { grantRefusal } from '../security/decision-policy.mjs';
 import { WebAuthnError, sameString, readAssertionBody } from '../security/webauthn.mjs';
-import { decisionBinding, batchBinding, configBinding, objectiveBinding, bindingChallenge, DECISIONS, STEP_UP_MS, BATCH_MAX } from '../security/web-binding.mjs';
+import { decisionBinding, batchBinding, configBinding, objectiveBinding, deliverableBinding, bindingChallenge, DECISIONS, STEP_UP_MS, BATCH_MAX } from '../security/web-binding.mjs';
 import { setProviderSecret, removeProviderSecret } from '../security/provider-secrets.mjs';
 import { normalizeChange, keyMatches, applySettings, providerSettingsView } from './provider-settings.mjs';
 import { checkEnrollmentCode, enrollmentOpen } from '../security/web-credentials.mjs';
 import { EXECUTION_ID, executionView } from '../core/execution/execution-tracker.mjs';
 import { SessionManager, LoginLimiter, LocalWebAuthority, DaemonWebAuthority, RateLimitedError, parseCookies, WebStatePersistence } from './web-auth.mjs';
 import { approverInstallation } from '../security/approver-names.mjs';
+import { exportDeliverable } from '../../company/deliverables/export.mjs';
+import { runIsolationSelfTest, writeSelfTestRecord, ISOLATION_CAPABILITIES } from '../security/isolation-self-test.mjs';
 
 // Shown by the API and the web UI when web decisions need the separate approver identity
 // (security.web.allowInProcessDecisions false, the default, in in-process mode). The commands name
@@ -56,6 +58,7 @@ const MISSION_ID = /^msn-[A-Za-z0-9-]{1,80}$/;
 const STARTABILITY_KEYS = ['taskId', 'status', 'executor', 'canStart', 'code', 'reason', 'action', 'blockingTasks', 'approvalId', 'executionId', 'missionId', 'command'];
 const APPROVAL_ID = /^apr-[A-Za-z0-9-]{1,80}$/;
 const RUN_ID = /^run-[A-Za-z0-9-]{1,80}$/;
+const DELIVERABLE_ID = /^dlv-[A-Za-z0-9-]{1,80}$/;
 const UNSAFE_ONE = new RegExp(TERMINAL_UNSAFE.source, 'v');
 const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/;
 // Agent-session markers: a serve process started from inside an agent session never changes provider configuration.
@@ -708,6 +711,125 @@ export function createWebLayer({ root, served = root, env = process.env, overrid
     const st = pilotFor().pause(id, `web:${principal}`, 'paused from the web UI');
     return { status: 'PAUSED', runId: id, startedAt: null, readyTaskIds: [], autopilot: st, reason: null };
   }
+  // ---------------------------------------------------------------- deliverable exports
+
+  // A signed-in person generates the publication export of one deliverable version (the same as
+  // "kelvyron deliverable export"): a PDF printed by a local Chrome or Chromium, or HTML. A version
+  // that is not approved is exported as a working draft only (marked on its title page and in its
+  // file name); approving a version stays on the CLI (approver passphrase). The file goes to
+  // <workspace>/exports/ and its sha256 to the protected state, so the download endpoint serves it
+  // only while it is unchanged. One export at a time per server: printing a PDF starts a browser.
+  let exporting = false;
+  async function exportDeliverableWeb(s, id, version, body) {
+    const format = body.format ?? 'pdf';
+    if (format !== 'pdf' && format !== 'html') throw http(422, 'VALIDATION', 'format must be "pdf" or "html".');
+    if (body.draft !== undefined && typeof body.draft !== 'boolean') throw http(422, 'VALIDATION', 'draft must be true or false.');
+    const rt = runtime();
+    const all = rt.deliverables.list();
+    const named = all.find((d) => d.id === id);
+    if (!named) throw http(404, 'NOT_FOUND', 'Deliverable not found.');
+    const rec = all.find((d) => d.slug === named.slug && d.version === version);
+    if (!rec) throw http(404, 'NOT_FOUND', 'Deliverable version not found.');
+    if (exporting) throw http(409, 'BUSY', 'Another document is being generated. Try again in a moment.');
+    exporting = true;
+    let r;
+    try { r = await exportDeliverable({ paths: rt.paths, config: rt.config, rec, format, draft: body.draft === true, env }); } finally { exporting = false; }
+    const by = `web:${principal}`;
+    rt.deliverables.recordExport(rec.id, r, by);
+    rt.audit.record('deliverable.exported', { id: rec.id, slug: rec.slug, version: rec.version, format: r.format, draft: r.draft, file: r.relative, sha256: r.sha256, channel: 'web' }, by);
+    return { name: r.name, format: r.format, draft: r.draft, approved: r.approved, sizeBytes: r.bytes, fallback: r.fallback };
+  }
+
+  // A person approves a deliverable version for publication from the web UI (as "kelvyron deliverable
+  // approve" does in a terminal). Always confirmed with the passkey over a binding that names the
+  // version and the SHA-256 of its content; the store checks the content against that hash again
+  // before recording the approval. Only where web decisions are on and the passkeys are verified in
+  // this process: the approval daemon does not verify this kind of binding, so in daemon mode the
+  // approval stays on the CLI.
+  const deliverableApprovalOn = () => decisionsEnabled && authority.mode === 'in-process';
+  function deliverableVersion(rt, id, version) {
+    const all = rt.deliverables.list();
+    const named = all.find((d) => d.id === id);
+    if (!named) throw http(404, 'NOT_FOUND', 'Deliverable not found.');
+    const rec = all.find((d) => d.slug === named.slug && d.version === version);
+    if (!rec) throw http(404, 'NOT_FOUND', 'Deliverable version not found.');
+    return rec;
+  }
+  function approvalAllowed(rt) {
+    if (!decisionsEnabled) throw decisionsOff();
+    if (authority.mode !== 'in-process' || rt.approvals.remote) throw http(409, 'APPROVE_ON_CLI', 'With the separate approver identity, a deliverable is approved in a terminal: kelvyron deliverable approve SLUG.');
+  }
+  const noteOf = (body) => (body.note === undefined || body.note === '' ? '' : cleanText(body.note, { min: 1, max: 500, what: 'The note' }));
+  function approveDeliverableOptions(s, id, version, body) {
+    const rt = runtime();
+    approvalAllowed(rt);
+    const rec = deliverableVersion(rt, id, version);
+    if (rec.status === 'APPROVED') throw http(409, 'ALREADY_APPROVED', `Version ${rec.version} is already approved.`);
+    const note = noteOf(body);
+    const creds = credentials();
+    if (!creds.length) throw http(409, 'NOT_ENROLLED', 'A passkey is required to approve a deliverable; none is enrolled.');
+    const ch = authority.challenge('deliverable');
+    const now = clock();
+    const notAfter = Math.min(now + STEP_UP_MS, Date.parse(ch.expiresAt) || now + STEP_UP_MS);
+    const binding = deliverableBinding({ deliverable: rec, note, nonce: ch.nonce, rpId: authority.rpId, issuedAt: new Date(now).toISOString(), notAfter: new Date(notAfter).toISOString() });
+    keepStepUp(ch.nonce, { session: s.rec.hash, kind: 'deliverable', binding, expiresAt: notAfter });
+    return { stepUpId: ch.nonce, binding, publicKey: { challenge: bindingChallenge(binding), rpId: authority.rpId, allowCredentials: creds.map((c) => ({ type: 'public-key', id: c.id })), userVerification: 'required', timeout: STEP_UP_MS } };
+  }
+  function approveDeliverable(s, id, version, body) {
+    const stepUpId = typeof body.stepUpId === 'string' ? body.stepUpId : '';
+    const p = stepUpOf(stepUpId);
+    stepUps.delete(stepUpId); // single use
+    const rt = runtime();
+    approvalAllowed(rt);
+    const rec = deliverableVersion(rt, id, version);
+    const note = noteOf(body);
+    const what = { id: rec.id, slug: rec.slug, version: rec.version };
+    if (!p || p.kind !== 'deliverable' || p.session !== s.rec.hash || p.expiresAt <= clock()) {
+      audit('web.step_up.failed', { action: 'deliverable.approve', ...what, reason: 'missing, expired, reused or foreign step-up' });
+      throw http(401, 'STEP_UP_REQUIRED', 'The passkey confirmation is missing, expired, already used, or belongs to another version or session. Nothing was approved.');
+    }
+    const binding = deliverableBinding({ deliverable: rec, note, nonce: p.binding.nonce, rpId: p.binding.rpId, issuedAt: p.binding.issuedAt, notAfter: p.binding.notAfter });
+    if (canonical(binding) !== canonical(p.binding)) {
+      audit('web.step_up.failed', { action: 'deliverable.approve', ...what, reason: 'version or note differs from the confirmed one' });
+      throw http(409, 'BINDING_CHANGED', 'The version or the note changed after the confirmation was prepared. Nothing was approved; confirm again.');
+    }
+    if (rec.status === 'APPROVED') throw http(409, 'ALREADY_APPROVED', `Version ${rec.version} is already approved.`);
+    let proof;
+    try { readAssertionBody(body.assertion); } catch (e) { throw http(422, 'VALIDATION', e.message); }
+    try { proof = authority.assert({ purpose: 'deliverable', nonce: p.binding.nonce, binding, credential: body.assertion }); } catch (e) {
+      audit('web.step_up.failed', { action: 'deliverable.approve', ...what, reason: String(e.message).slice(0, 200) });
+      if (e instanceof WebAuthnError) throw http(401, 'STEP_UP_REFUSED', `Passkey confirmation refused: ${e.message}. Nothing was approved.`);
+      throw e;
+    }
+    credCache = null;
+    const r = rt.deliverables.approve(rec.id, { name: principal, channel: WEB_CHANNEL, kind: 'human' }, { note });
+    audit('web.deliverable.approved', { ...what, contentHash: rec.contentHash, keyRef: proof?.credentialId?.slice(0, 16) ?? null });
+    return { id: r.id, slug: r.slug, version: r.version, status: r.status, approvedBy: r.approvedBy ?? null, approvedAt: r.approvedAt ?? null };
+  }
+
+  // ---------------------------------------------------------------- isolation self-test
+
+  // "Run the self-test" on the Security page: the same checks as "kelvyron doctor" (the real sandbox
+  // with every boundary probe, the workspace manifest, the approval broker), run by this server, which
+  // already starts the sandbox for every mission. The result is recorded keyed (security/self-test.json)
+  // and audited. A measurement, not a decision: a signed-in session is enough, no passkey. Refused
+  // when this server runs inside an agent session. One at a time.
+  let selfTesting = false;
+  async function runSelfTestWeb() {
+    const marker = AGENT_ENV.find((k) => env[k]);
+    if (marker) throw http(403, 'AGENT_SESSION', `This server runs inside an agent session (${marker} is set): run "kelvyron doctor" in a terminal.`);
+    if (selfTesting) throw http(409, 'BUSY', 'The self-test is already running.');
+    selfTesting = true;
+    try {
+      const rt = runtime();
+      const r = await runIsolationSelfTest(rt, { env });
+      const w = writeSelfTestRecord(rt.paths.home, rt.audit.key, r);
+      const results = Object.fromEntries(ISOLATION_CAPABILITIES.map(([cid]) => [cid, r.capabilities[cid].status]));
+      if (w.recorded) rt.audit.record('security.selftest', { at: r.at, kernel: r.kernel, results, channel: 'web' }, `web:${principal}`);
+      return { at: r.at, recorded: w.recorded, detail: w.recorded ? null : w.detail, results };
+    } finally { selfTesting = false; }
+  }
+
   // ---------------------------------------------------------------- objectives
 
   // A person starts an objective from the web UI. With "let the agents decide" (agentsDecide) they
@@ -1168,6 +1290,11 @@ export function createWebLayer({ root, served = root, env = process.env, overrid
     if (m) return { kind: 'session', name: m[2] === 'messages' ? 'message' : 'cancel', rawId: m[1], idRe: MISSION_ID, intents: ['mission'] };
     m = /^\/providers\/config(\/options)?$/.exec(path);
     if (m) return { kind: 'session', name: m[1] ? 'providerConfigOptions' : 'providerConfig', intents: ['provider-config'] };
+    m = /^\/deliverables\/([^/]+)\/versions\/([1-9][0-9]{0,5})\/approve(\/options)?$/.exec(path);
+    if (m) return { kind: 'session', name: m[3] ? 'approveDeliverableOptions' : 'approveDeliverable', rawId: m[1], idRe: DELIVERABLE_ID, version: Number(m[2]), intents: ['deliverable-approval'] };
+    if (path === '/security/self-test') return { kind: 'session', name: 'selfTest', intents: ['security-self-test'] };
+    m = /^\/deliverables\/([^/]+)\/versions\/([1-9][0-9]{0,5})\/export$/.exec(path);
+    if (m) return { kind: 'session', name: 'exportDeliverable', rawId: m[1], idRe: DELIVERABLE_ID, version: Number(m[2]), intents: ['deliverable-export'] };
     if (path === '/events') return { kind: 'events' };
     return null;
   }
@@ -1242,6 +1369,10 @@ export function createWebLayer({ root, served = root, env = process.env, overrid
     if (r.name === 'objectiveOptions') return send(200, objectiveOptions(s, body));
     if (r.name === 'createObjective') return send(201, await createObjective(s, body));
     if (r.name === 'reviseRun') return send(202, await reviseRun(s, id, body));
+    if (r.name === 'exportDeliverable') return send(201, await exportDeliverableWeb(s, id, r.version, body));
+    if (r.name === 'approveDeliverableOptions') return send(200, approveDeliverableOptions(s, id, r.version, body));
+    if (r.name === 'approveDeliverable') return send(200, approveDeliverable(s, id, r.version, body));
+    if (r.name === 'selfTest') return send(200, await runSelfTestWeb());
     return send(200, cancel(s, id));
   }
 
@@ -1264,7 +1395,7 @@ export function createWebLayer({ root, served = root, env = process.env, overrid
     route, projectFree, dispatch, openProject, readSession, pilotRoots: () => [...pilots].filter(([, p]) => !p.stopped).map(([r]) => r), rescanProjects: () => rescanProjects(), close, sessions, limiter, authority, streams, runs, providerWritable, executionHeld, chainOf,
     setPort(p) { port = p; },
     report() { let n = 0; try { n = credentials().length; } catch { /* unreadable: reported as none */ } return { decisions: decisionsEnabled, credentials: n, mode: authority.mode, approverDaemonRequired: daemonRequired, storeIntegrity: authority.integrity() }; },
-    capabilities: () => ({ events: true, approvalDecisions: decisionsEnabled, missions: true, webAuth: true, agentQuestions: true, usage: true, providerConfig: true, taskRuns: true, executionCancel: true, workflowRuns: true, approverDaemonRequired: daemonRequired }),
+    capabilities: () => ({ events: true, approvalDecisions: decisionsEnabled, missions: true, webAuth: true, agentQuestions: true, usage: true, providerConfig: true, taskRuns: true, executionCancel: true, workflowRuns: true, deliverableExport: true, deliverableApproval: deliverableApprovalOn(), securitySelfTest: !AGENT_ENV.some((k) => env[k]), approverDaemonRequired: daemonRequired }),
     errorStatus(e) {
       if (e instanceof HttpError) return e;
       if (e instanceof RateLimitedError) return http(429, 'RATE_LIMITED', e.message, { 'Retry-After': String(e.retryAfter) });

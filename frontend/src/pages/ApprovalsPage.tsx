@@ -88,7 +88,7 @@ export function ApprovalsPage() {
         <PageFooter paged={paged} noun={tr('decided approvals')} shown={filtering ? history.length : undefined} />
       </Card>
       {current && (
-        <DetailPanel title={<span className="font-mono text-[14px]">{current.action}</span>} subtitle={<span className="font-mono">{current.id}</span>} onClose={() => select(null)}>
+        <DetailPanel wide={current.subject?.kind === 'gate'} title={<span className="font-mono text-[14px]">{current.action}</span>} subtitle={<span className="font-mono">{current.id}</span>} onClose={() => select(null)}>
           {current.integrity === 'TAMPERED' && <IntegrityWarning className="" />}
           <div className={`relative overflow-hidden rounded-lg border p-3.5 pl-4 ${current.class === 'DESTRUCTIVE' ? 'border-danger/35 bg-danger/[0.06]' : isHighRisk(current.class) ? 'border-warning/35 bg-warning/[0.06]' : 'border-border bg-surface-2'}`}>
             <div className="flex items-center justify-between gap-2"><RiskTag cls={current.class} size="md" /><StatusBadge status={current.status} /></div>

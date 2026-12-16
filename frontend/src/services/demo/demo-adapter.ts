@@ -160,6 +160,10 @@ export class DemoRuntimeAdapter implements RuntimeAdapter {
     const d = await this.getDeliverable(id);
     return clone(demoContent(d, version));
   };
+  prepareDeliverableApproval = async (_i?: string, _v?: number, _e?: unknown, _n?: string): Promise<never> => this.refuse('approve deliverables');
+  confirmDeliverableApproval = async (_p?: unknown): Promise<never> => this.refuse('approve deliverables');
+  runSecuritySelfTest = async (): Promise<never> => this.refuse('run the self-test');
+  generateDeliverableExport = async (_id?: string, _version?: number, _format?: string, _draft?: boolean): Promise<never> => this.refuse('generate documents');
   downloadDeliverableExport = async (_id: string, _version: number, _name: string): Promise<Blob> => {
     throw new OperationUnavailableError('The demonstration data has no exported files.');
   };

@@ -46,6 +46,9 @@ export function ProgressBar({ value, label }: { value: number; label: string }) 
 }
 
 export function Mono({ children }: { children: ReactNode }) {
-  // A long command wraps (at a space first) instead of running out of its panel.
-  return <code className="box-decoration-clone rounded-[5px] border border-border bg-surface-2 px-1 py-px font-mono text-[12px] text-text">{children}</code>;
+  // A long command wraps at its spaces instead of running out of its panel; a word (an id such as
+  // apr-c4d811) is kept whole, since the browser would otherwise also break it at a hyphen.
+  const text = Array.isArray(children) && children.every((c) => typeof c === 'string' || typeof c === 'number') ? children.join('') : children;
+  const words = typeof text === 'string' ? text.split(/( +)/).map((w, i) => (w.trim() ? <span key={i} className="whitespace-nowrap">{w}</span> : w)) : text;
+  return <code className="box-decoration-clone rounded-[5px] border border-border bg-surface-2 px-1 py-px font-mono text-[12px] text-text">{words}</code>;
 }

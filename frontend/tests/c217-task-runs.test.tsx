@@ -154,7 +154,7 @@ describe('start control', () => {
     const { unmount } = wrap(adapter, <TaskRunControl detail={detail({ task: { id: 'task-3', status: 'BLOCKED', type: 'gate' }, startability: { canStart: false, code: 'APPROVAL_PENDING', reason: 'Waiting for the human decision on approval apr-3.', executor: 'gate', approvalId: 'apr-3', command: 'bootstrap approve apr-3' } })} />);
     expect(screen.getByRole('button', { name: 'Request the decision' })).toBeDisabled();
     expect(screen.getByRole('link', { name: 'Open approval apr-3' })).toHaveAttribute('href', '/approvals?id=apr-3');
-    expect(screen.getByText('bootstrap approve apr-3')).toBeInTheDocument();
+    expect([...document.querySelectorAll('code')].some((c) => c.textContent === 'bootstrap approve apr-3')).toBe(true);
     unmount();
     wrap(adapter, <TaskRunControl detail={detail({ task: { id: 'task-4', status: 'READY', type: 'validation' }, startability: { canStart: false, code: 'CLI_ONLY', reason: 'Validation tasks run their commands on this machine; start them from the CLI.', executor: 'validation', command: 'bootstrap task run task-4' } })} />);
     expect(screen.getByRole('button', { name: 'Start task' })).toBeDisabled();

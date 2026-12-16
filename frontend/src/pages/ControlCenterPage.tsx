@@ -69,7 +69,10 @@ export function escapeSelection(trace: Trace): Partial<Record<keyof Trace, null>
 const HUD_FALLBACK = 136;
 /** Size of the room when it cannot be measured (tests, first paint). */
 const ROOM_FALLBACK = { w: 1200, h: 720 };
-const SHEET_W = 440; const LISTS_W = 400; const EDGE = 12;
+// The inspector sheet is wider on a wide room, so its text (task details, deliverable content,
+// commands) is not squeezed into a narrow column; the canvas keeps at least about 560 px.
+const SHEET_W = 440; const SHEET_W_WIDE = 640; const WIDE_ROOM = 1200; const LISTS_W = 400; const EDGE = 12;
+const sheetWidth = (roomW: number) => (roomW >= WIDE_ROOM ? SHEET_W_WIDE : SHEET_W);
 
 /**
  * Control room: the current facet's visual fills the screen as a pan and zoom canvas (process map,
@@ -131,9 +134,9 @@ export function ControlCenterPage() {
   const drawerOpen = drawer && !!subject;
   const insets = useMemo<Insets>(() => ({
     top: EDGE + hudH + 24, bottom: 88,
-    right: drawerOpen ? SHEET_W + EDGE * 2 + 16 : 24,
+    right: drawerOpen ? sheetWidth(roomSize.w) + EDGE * 2 + 16 : 24,
     left: lists ? LISTS_W + EDGE * 2 + 16 : 24,
-  }), [hudH, drawerOpen, lists]);
+  }), [hudH, drawerOpen, lists, roomSize.w]);
   const room = useMemo<RoomState>(() => ({ lists, setLists, textView, insets, slot, width: roomSize.w, height: roomSize.h }), [lists, textView, insets, slot, roomSize]);
 
   useControlKeys({
@@ -154,7 +157,7 @@ export function ControlCenterPage() {
 
   return (
     <RoomContext.Provider value={room}>
-      <div ref={roomEl} data-theme="dark" data-testid="control-room" data-facet={facet} style={{ '--cr-top': `${EDGE + hudH + 8}px` } as CSSProperties}
+      <div ref={roomEl} data-theme="dark" data-testid="control-room" data-facet={facet} style={{ '--cr-top': `${EDGE + hudH + 8}px`, '--cr-sheet-w': `${sheetWidth(roomSize.w)}px` } as CSSProperties}
         className={`cr-room cr-grid absolute inset-0 overflow-hidden ${reduced ? 'cr-reduced-motion' : ''}`}>
         <div ref={hud} data-testid="room-hud" className="cr-hud pointer-events-auto absolute inset-x-3 top-3 z-20">
           <header className="flex flex-wrap items-center gap-x-2 gap-y-1 px-2 py-2">

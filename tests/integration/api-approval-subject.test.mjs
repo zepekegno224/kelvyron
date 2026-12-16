@@ -38,7 +38,14 @@ before(async () => {
   const review = rt.approvals.request({ action: 'agent.execute', target: `task:${read.id}` });
   const run = rt.workflows.start('generic-plan', { objective: 'Plan the export', mode: 'GENERIC_MODE' });
   const mandate = requestMandate(rt, run.id, { requestedBy: 'an agent session', budgetUsd: 5 });
-  ids = { write: write.id, read: read.id, exec: exec.id, review: review.id, run: run.id, mandate: mandate.id };
+  // A decision gate after work that is done: plan-approval validates clarify and plan.
+  const tm = rt.workflows.getRun(run.id).taskMap;
+  const done = (id, summary) => rt.state.update('tasks', id, (t) => { t.status = 'COMPLETED'; t.completedAt = new Date().toISOString(); t.result = { output: { summary } }; return t; });
+  done(tm.clarify, 'Scope: CSV only.'); done(tm.plan, 'Three tasks, one owner each.');
+  const dlv = rt.deliverables.save({ name: 'Task plan', taskId: tm.plan, workflowRunId: run.id, content: { summary: 'plan', content: '1. export' }, producedBy: 'project-manager' });
+  const gate = rt.approvals.request({ action: 'decision.approve', target: `gate:${run.id}:plan-approval`, reason: 'Decision gate: Human approval of the plan' });
+  const lost = rt.approvals.request({ action: 'decision.approve', target: 'gate:run-gone-1:plan-approval' });
+  ids = { write: write.id, read: read.id, exec: exec.id, review: review.id, run: run.id, mandate: mandate.id, gate: gate.id, lost: lost.id, clarify: tm.clarify, plan: tm.plan, gateTask: tm['plan-approval'], dlv: dlv.id };
   srv = createApiServer({ root: ws.dir, env, token: TOKEN, overrides });
   await new Promise((r) => srv.listen(0, '127.0.0.1', r));
   port = srv.address().port;
@@ -69,4 +76,20 @@ test('a mandate shows its run, its objective and its fixed scope, whatever the r
 test('the task detail lists the agent run approvals of the task', async () => {
   const { json } = await call(`/api/v1/tasks/${ids.write}`);
   assert.ok(json.approvals.some((x) => x.id === ids.exec), JSON.stringify(json.approvals?.map((x) => x.id)));
+});
+
+test('a decision gate shows the work it validates, with its deliverables, and what it starts', async () => {
+  const { json } = await call('/api/v1/approvals?limit=50');
+  const g = json.items.find((x) => x.id === ids.gate).subject;
+  assert.equal(g.kind, 'gate'); assert.equal(g.id, ids.gateTask); assert.equal(g.gate, 'plan-approval');
+  assert.equal(g.title, 'Human approval of the plan'); assert.equal(g.runId, ids.run); assert.equal(g.workflowId, 'generic-plan');
+  assert.equal(g.runObjective, 'Plan the export');
+  assert.deepEqual(g.reviewed.map((t) => t.id).sort(), [ids.clarify, ids.plan].sort());
+  const plan = g.reviewed.find((t) => t.id === ids.plan);
+  assert.equal(plan.summary, 'Three tasks, one owner each.');
+  assert.deepEqual(plan.deliverables, [{ id: ids.dlv, name: 'Task plan', version: 1, status: 'DRAFT' }]);
+  assert.deepEqual(g.reviewed.find((t) => t.id === ids.clarify).deliverables, []);
+  assert.deepEqual(g.unlocks, [], 'nothing follows plan-approval in generic-plan');
+  const lost = json.items.find((x) => x.id === ids.lost).subject;
+  assert.equal(lost.kind, 'gate'); assert.equal(lost.missing, true);
 });

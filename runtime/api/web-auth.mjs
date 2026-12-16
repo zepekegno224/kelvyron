@@ -22,7 +22,7 @@ import { chmodSync } from 'node:fs';
 import { join } from 'node:path';
 import { verifyApproverPassphrase, isApproverConfigured } from '../security/approver-secret.mjs';
 import { verifyRegistration, verifyAssertion, readAssertionBody, readAttestationBody, WebAuthnError, b64u } from '../security/webauthn.mjs';
-import { isBinding, isBatchBinding, isConfigBinding, isObjectiveBinding, bindingChallenge } from '../security/web-binding.mjs';
+import { isBinding, isBatchBinding, isConfigBinding, isObjectiveBinding, isDeliverableBinding, bindingChallenge } from '../security/web-binding.mjs';
 import { readWebStore, mutateWebStore, publicCredential, cleanLabel, WEB_LIMITS, sessionEpoch, webDir, storeIntegrity, sealStore, openSeal, sealError } from '../security/web-credentials.mjs';
 import { loadSigningKey } from '../security/authorization-store.mjs';
 import { globalHome } from '../core/paths.mjs';
@@ -329,12 +329,12 @@ export class LocalWebAuthority {
     });
   }
 
-  /** purpose 'login' (challenge = nonce), 'decision', 'batch', 'objective' or 'config' (challenge = SHA-256 of the binding). */
+  /** purpose 'login' (challenge = nonce), 'decision', 'batch', 'objective', 'config' or 'deliverable' (challenge = SHA-256 of the binding). */
   assert({ purpose, nonce, binding, credential }) {
     this.challenges.take(nonce, purpose);
     let challenge = nonce;
-    if (purpose === 'decision' || purpose === 'config' || purpose === 'batch' || purpose === 'objective') {
-      const shaped = purpose === 'decision' ? isBinding(binding) : purpose === 'batch' ? isBatchBinding(binding) : purpose === 'objective' ? isObjectiveBinding(binding) : isConfigBinding(binding);
+    if (purpose === 'decision' || purpose === 'config' || purpose === 'batch' || purpose === 'objective' || purpose === 'deliverable') {
+      const shaped = purpose === 'decision' ? isBinding(binding) : purpose === 'batch' ? isBatchBinding(binding) : purpose === 'objective' ? isObjectiveBinding(binding) : purpose === 'deliverable' ? isDeliverableBinding(binding) : isConfigBinding(binding);
       if (!shaped || binding.nonce !== nonce || binding.rpId !== this.rpId || !(Date.parse(binding.notAfter) > this.clock())) throw new WebAuthnError(`${purpose} binding is invalid or expired`);
       challenge = bindingChallenge(binding);
     }

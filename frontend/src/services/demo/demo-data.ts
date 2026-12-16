@@ -20,7 +20,7 @@ export const demoRuntimeStatus: RuntimeStatus = {
   storage: 'sqlite',
   interactionModel: 'CLI_FIRST',
   language: null,
-  capabilities: { events: false, approvalDecisions: false, missions: false, webAuth: false, agentQuestions: false, usage: true, providerConfig: false, taskRuns: false, workflowRuns: false, executionCancel: false },
+  capabilities: { events: false, approvalDecisions: false, missions: false, webAuth: false, agentQuestions: false, usage: true, providerConfig: false, taskRuns: false, workflowRuns: false, executionCancel: false, deliverableExport: false, deliverableApproval: false, securitySelfTest: false },
   warnings: [
     'Codex missions fail closed on this host: nested sandbox blocked (see the Security page).',
     'Separate system identity for the approval service is not configured.',

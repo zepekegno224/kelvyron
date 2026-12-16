@@ -157,7 +157,7 @@ export const EVENT_FR: Readonly<Record<string, string>> = Object.freeze({
   'autopilot.chain.start': 'Enchaînement automatique démarré', 'autopilot.chain.end': 'Enchaînement automatique terminé',
   'config.changed': 'Configuration modifiée', 'deliberation.critique': 'Critique des agents', 'deliberation.review': 'Revue des agents',
   'deliberation.revised': 'Proposition révisée', 'deliberation.escalated': 'Décision remontée à une personne', 'deliberation.rework': 'Reprise demandée par les agents',
-  'deliverable.saved': 'Livrable enregistré', 'deliverable.approved': 'Livrable approuvé', 'deliverable.exported': 'Livrable exporté',
+  'deliverable.saved': 'Livrable enregistré', 'deliverable.approved': 'Livrable approuvé', 'deliverable.exported': 'Livrable exporté', 'web.deliverable.approved': 'Livrable approuvé depuis le web',
   'knowledge.added': 'Connaissance ajoutée', 'mission.started': 'Mission démarrée', 'mission.finished': 'Mission terminée', 'mission.cancelled': 'Mission annulée',
   'objective.changes_requested': 'Modifications demandées', 'objective.rework_requested': 'Reprise demandée', 'provider.call': 'Appel à un fournisseur',
   'task.created': 'Tâche créée', 'task.transition': 'Tâche changée d\'état', 'task.failed': 'Tâche en échec', 'task.reviewed': 'Tâche revue',

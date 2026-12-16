@@ -18,8 +18,12 @@ describe('responsive layout', () => {
   });
 
   it('an inline command may wrap instead of running out of its panel', () => {
-    render(<p><Mono>kelvyron approval reject apr-c4d811 --reason TEXT</Mono></p>);
-    expect(screen.getByText(/kelvyron approval reject/).className).not.toMatch(/whitespace-nowrap/);
+    const { container } = render(<p><Mono>kelvyron approval reject apr-c4d811 --reason TEXT</Mono></p>);
+    const code = container.querySelector('code')!;
+    expect(code.textContent).toBe('kelvyron approval reject apr-c4d811 --reason TEXT');
+    // The command wraps at its spaces; a word such as an approval id is never cut at its hyphen.
+    expect(code.className).not.toMatch(/whitespace-nowrap/);
+    expect([...code.querySelectorAll('span')].map((w) => [w.textContent, w.className])).toContainEqual(['apr-c4d811', 'whitespace-nowrap']);
   });
 
   it('the journey of an objective wraps its phases on narrow cards instead of one squeezed row', async () => {

@@ -227,7 +227,7 @@ function DetailBody({ d }: { d: DeliverableRecord }) {
 }
 
 function OriginStep({ label, value, to, current }: { label: string; value: string; to?: string; current?: boolean }) {
-  const body = <><span className="block text-[10.5px] text-faint">{label}</span><span className="block max-w-[180px] truncate">{value}</span></>;
+  const body = <><span className="block text-[10.5px] text-faint">{label}</span><span className="block max-w-[320px] break-words">{value}</span></>;
   return (
     <li className="flex items-center">
       {to ? <Link to={to} className="rounded-md bg-surface-2 px-2.5 py-1 transition-colors hover:bg-surface-3">{body}</Link>

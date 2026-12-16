@@ -2,7 +2,10 @@
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 import { describe, expect, it } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
+import { RuntimeProvider } from '../src/app/providers';
+import { fakeHttp } from './helpers';
 import { mapApproval } from '../src/services/api/mappers';
 import { ApprovalSubjectView } from '../src/components/approvals/ApprovalSubject';
 
@@ -47,5 +50,33 @@ describe('what an approval lets happen', () => {
     expect(mapApproval({ ...base, subject: { ...task, id: '../etc' } }).subject).toBeNull();
     view({ kind: 'task', id: 'task-gone-1', missing: true });
     expect(screen.getByTestId('approval-subject')).toHaveTextContent('is no longer in this project');
+  });
+
+  it('a decision gate shows what it checks, the work to review with readable deliverables, and what it starts', async () => {
+    const gate = { kind: 'gate', id: 'task-mxo2w2ey-6d3d18f0', title: 'Business idea validation', objective: 'Decide whether the idea is worth pursuing',
+      acceptanceCriteria: ['The problem is real and named'], status: 'BLOCKED', runId: 'run-mxo2w2dn-53067a2b', workflowId: 'startup-delivery', runObjective: 'Launch an HR SaaS',
+      reviewed: [
+        { id: 'task-mxo2w2ed-8d5d599e', title: 'Assess the initial idea', type: 'deliverable', status: 'COMPLETED', summary: 'The idea is sound.', deliverables: [{ id: 'dlv-mxo31b1o-ef34950e', name: 'Startup Brief', version: 1, status: 'DRAFT' }, { id: '../x', name: 'bad', version: 1 }] },
+        { id: 'task-mxo2w2eq-78a34193', title: 'Identify the problem and who has it', type: 'deliverable', status: 'COMPLETED', summary: null, deliverables: [] },
+        { id: 'evil', title: 'dropped' },
+      ],
+      unlocks: [{ id: 'task-mxo2w2f7-047d1670', title: 'Plan and synthesize customer discovery', type: 'research' }] };
+    const subject = mapApproval({ ...base, action: 'decision.approve', target: 'gate:run-mxo2w2dn-53067a2b:business-idea-validation', subject: gate }).subject;
+    expect(subject?.reviewed).toHaveLength(2);
+    expect(subject?.reviewed?.[0].deliverables).toHaveLength(1);
+    const { adapter } = fakeHttp({ '/deliverables/dlv-mxo31b1o-ef34950e/versions/1/content': { deliverableId: 'dlv-mxo31b1o-ef34950e', version: 1, contentType: 'text/markdown', text: '# Startup Brief\n\nHR for small firms.' } });
+    render(<MemoryRouter><RuntimeProvider adapter={adapter}><ApprovalSubjectView subject={subject} /></RuntimeProvider></MemoryRouter>);
+    const box = screen.getByTestId('approval-subject');
+    expect(within(box).getByRole('link', { name: 'Business idea validation' })).toHaveAttribute('href', '/tasks?id=task-mxo2w2ey-6d3d18f0');
+    expect(box).toHaveTextContent('Decide whether the idea is worth pursuing');
+    expect(box).toHaveTextContent('The problem is real and named');
+    expect(box).toHaveTextContent('Launch an HR SaaS');
+    const work = screen.getAllByTestId('gate-reviewed-task');
+    expect(work).toHaveLength(2);
+    expect(work[0]).toHaveTextContent('The idea is sound.');
+    expect(work[1]).toHaveTextContent('No deliverable was saved by this task.');
+    expect(within(screen.getByTestId('gate-work')).getByRole('link', { name: 'Plan and synthesize customer discovery' })).toBeInTheDocument();
+    await userEvent.setup().click(within(work[0]).getByRole('button', { name: /Read Startup Brief/ }));
+    expect(await screen.findByTestId('gate-deliverable')).toHaveTextContent('HR for small firms.');
   });
 });
