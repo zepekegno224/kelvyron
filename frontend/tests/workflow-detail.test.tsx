@@ -43,6 +43,27 @@ describe('Workflow run page (restored)', () => {
     expect(page.querySelector('script, img')).toBeNull();
   });
 
+  it('agents per stage: status per cell, the current stage marked, a human gate shown as one merged cell', async () => {
+    renderApp(new DemoRuntimeAdapter(), '/workflows/run-sd-0142');
+    const table = await screen.findByRole('table', { name: /Agent assignments per stage/ });
+    const headers = within(table).getAllByRole('columnheader');
+    const current = headers.find((h) => h.getAttribute('aria-current') === 'step')!;
+    expect(current).toHaveTextContent('Implement');
+    expect(current).toHaveTextContent('current stage');
+    expect(headers.filter((h) => h.getAttribute('aria-current'))).toHaveLength(1);
+    const rows = within(table).getAllByRole('row').slice(1);
+    const lead = rows.find((r) => within(r).queryByRole('button', { name: 'tech-lead' }))!;
+    expect(lead).toHaveTextContent('3 tasks');
+    expect(lead).toHaveTextContent('2 done');
+    expect(within(lead).getAllByText('Completed')).toHaveLength(2);
+    // The plan approval gate has no agent: one cell over every agent row, not empty cells.
+    const gate = within(table).getByText('Decided by a person').closest('td')!;
+    expect(gate).toHaveAttribute('rowspan', String(rows.length));
+    expect(within(table).getAllByText('Decided by a person')).toHaveLength(1);
+    const senior = rows.find((r) => within(r).queryByRole('button', { name: 'senior-engineer' }))!;
+    expect(within(senior).getByText('Running')).toBeInTheDocument();
+  });
+
   it('a task on the run page opens its ticket', async () => {
     const user = userEvent.setup();
     renderApp(new DemoRuntimeAdapter(), '/workflows/run-sd-0142');
