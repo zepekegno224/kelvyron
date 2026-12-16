@@ -31,7 +31,7 @@ export function RootShell() {
   const title = tr(Object.hasOwn(TITLES, pathname) ? TITLES[pathname] : N_('Projects'));
 
   return (
-    <div className="flex h-full flex-col overflow-y-auto">
+    <div className="relative flex h-full flex-col overflow-y-auto">
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-2 focus:top-2 focus:z-[70] focus:rounded-md focus:bg-primary-strong focus:px-3 focus:py-1.5 focus:text-on-primary">{tr('Skip to content')}</a>
       <header className="sticky top-0 z-30 flex h-12 shrink-0 items-center gap-3 border-b border-border bg-bg/85 px-4 backdrop-blur-md lg:px-8">
         <Link to="/" aria-label={tr('All projects')} className="flex items-center"><BrandLogo className="-ml-1 w-[195px]" /></Link>

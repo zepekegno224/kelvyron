@@ -35,7 +35,9 @@ export function AppShell() {
       <div className="flex min-h-0 flex-1 print:block">
         <Sidebar open={open} onNavigate={() => setOpen(false)} compact={room} />
         {open && <div aria-hidden className="anim-fade fixed inset-0 z-30 bg-black/40 lg:hidden" onClick={() => setOpen(false)} />}
-        <div className={`flex min-w-0 flex-1 flex-col print:block print:overflow-visible ${room ? 'overflow-hidden' : 'overflow-y-auto'}`}>
+        {/* relative: visually hidden text (sr-only, absolutely positioned) stays inside the area that
+            scrolls; without it, it is placed against the page and makes the page scroll too. */}
+        <div className={`relative flex min-w-0 flex-1 flex-col print:static print:block print:overflow-visible ${room ? 'overflow-hidden' : 'overflow-y-auto'}`}>
           <Header onMenu={() => setOpen((o) => !o)} sidebarOpen={open} onSearch={() => setPalette(true)} />
           <main id="main" key={pathname} className={room ? 'relative min-h-0 w-full flex-1' : `w-full ${pathname === '/' ? '' : 'max-w-[1680px] '}flex-1 px-4 pb-10 pt-6 lg:px-8 print:p-0`}>
             {!item.ownTitle && <h1 className={isDetail ? 'sr-only' : 'mb-1.5 text-[22px] font-semibold leading-tight tracking-[-0.02em]'}>{tr(item.label)}</h1>}
