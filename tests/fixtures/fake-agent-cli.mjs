@@ -63,6 +63,8 @@ async function work() {
   if (review) {
     if (mode === 'review-writes') writeFileSync('reviewer-was-here.txt', 'x\n');
     const reject = mode === 'review-reject';
+    // review-typography: the criteria come back with typographic apostrophes, in reverse order (seen live with Codex).
+    if (mode === 'review-typography') return { summary: 'Reviewed the change', verdict: 'APPROVE', criteria: criteria.map((c) => ({ criterion: c.replace(/'/g, '\u2019'), met: true, evidence: 'inspected src/feature.txt' })).reverse(), findings: [], filesChanged: [], testsRun: [], limitations: [] };
     return { summary: 'Reviewed the change', verdict: reject ? 'REQUEST_CHANGES' : 'APPROVE', criteria: criteria.map((c) => ({ criterion: c, met: !reject, evidence: reject ? 'src/feature.txt lacks input validation' : 'inspected src/feature.txt' })),
       findings: reject ? [{ severity: 'high', file: 'src/feature.txt', issue: 'no input validation', recommendation: 'validate input' }] : [{ severity: 'low', file: 'src/feature.txt', issue: 'naming', recommendation: 'optional' }], filesChanged: [], testsRun: [], limitations: [] };
   }

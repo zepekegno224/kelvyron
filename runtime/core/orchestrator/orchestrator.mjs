@@ -23,6 +23,7 @@ import { approvalText } from '../../security/approval-engine.mjs';
 import { CONFIG_VERSION, readProjectConfigOnce, writeTrustedProjectConfig, fileDigest } from '../config/config.mjs';
 import { renderActive } from '../reporting/reports.mjs';
 import { outOfScope as outOfScopeOf } from '../validation/scope.mjs';
+import { reportedFor } from '../validation/criteria-text.mjs';
 import { validate as schemaValidate } from '../util/schema.mjs';
 import { ExecutionTracker } from '../execution/execution-tracker.mjs';
 import { mandateFor, deliberationOf, deliberate, applyPendingRevision, coverTask, agentReview, DELIBERATED_GATES, grantMandate, requestMandate, requestChanges, coverParent, scheduleRework, planTechnologies } from './autonomy.mjs';
@@ -1041,7 +1042,7 @@ export class Orchestrator {
       // the implementation is kept as assessedCriteria for consolidation, not used to fail the review.
       const assessed = res.result.criteria ?? [];
       const output = { ...res.result, assessedCriteria: assessed,
-        criteria: task.acceptanceCriteria.map((c) => { const a = assessed.find((x) => String(x.criterion).trim().toLowerCase() === c.trim().toLowerCase()); return { criterion: c, met: Boolean(a), evidence: a ? `assessed by the reviewer as ${a.met ? 'met' : 'NOT met'}: ${a.evidence ?? ''}` : 'not assessed by the reviewer' }; }) };
+        criteria: task.acceptanceCriteria.map((c, i) => { const a = reportedFor(assessed, task.acceptanceCriteria, i, { sameCount: true }); return { criterion: c, met: Boolean(a), evidence: a ? `assessed by the reviewer as ${a.met ? 'met' : 'NOT met'}: ${a.evidence ?? ''}` : 'not assessed by the reviewer' }; }) };
       return { output, verification: { ...v, missionId: mission.id }, provider: { provider: res.mission.provider, selection: res.mission.selection, sessionId: res.mission.sessionId ?? null, usage: res.mission.usage ?? null }, checks };
     }
     const out = { output: { ...res.result, unclaimedChanges: v.unclaimedChanges }, verification: { ...v, missionId: mission.id, worktree: isolation === 'worktree' ? cwd : null }, provider: { provider: res.mission.provider, selection: res.mission.selection, sessionId: res.mission.sessionId ?? null, usage: res.mission.usage ?? null }, checks };

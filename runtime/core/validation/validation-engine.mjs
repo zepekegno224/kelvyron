@@ -6,6 +6,7 @@ import { closeSync, existsSync, fstatSync, lstatSync, openSync, readSync, realpa
 import { relative, resolve, sep } from 'node:path';
 import { validate as schemaValidate } from '../util/schema.mjs';
 import { now } from '../util/ids.mjs';
+import { reportedFor } from './criteria-text.mjs';
 import { containsSecret, redactString } from '../../security/secret-redaction.mjs';
 
 export const RESULT = Object.freeze({ PASS: 'PASS', FAIL: 'FAIL', SKIP: 'SKIP', UNKNOWN: 'UNKNOWN' });
@@ -33,8 +34,8 @@ const METHODS = {
     if (!criteria.length) return record(target, 'acceptance', true, 'SKIP', 'no acceptance criteria defined', ['nothing to evaluate']);
     const reported = Array.isArray(output?.criteria) ? output.criteria : [];
     const missing = []; const unmet = []; const noEvidence = [];
-    for (const c of criteria) {
-      const r = reported.find((x) => x.criterion === c) ?? reported[criteria.indexOf(c)];
+    for (const [i, c] of criteria.entries()) {
+      const r = reportedFor(reported, criteria, i);
       if (!r) missing.push(c);
       else if (r.met !== true) unmet.push(c);
       else if (!r.evidence || String(r.evidence).trim().length < 3) noEvidence.push(c);

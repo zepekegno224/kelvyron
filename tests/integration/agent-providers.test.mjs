@@ -369,3 +369,17 @@ test('scratch directory: a read-only review has none', { skip: !existsSync('/usr
     assert.equal(existsSync(join(c.dir, '.kelvyron-scratch')), false);
   } finally { c.cleanup(); }
 });
+
+// Seen live (todo-md-13, 2026-12-17): Codex assessed every criterion of a review but wrote "L’absence"
+// for "L'absence"; the two criteria were read as not assessed and the review failed.
+test('a review that reports its criteria with other typography and in another order is matched to them', { skip: !existsSync('/usr/bin/bwrap') && 'bwrap not installed' }, async () => {
+  const c = await setup({ env: { FAKE_MODE: 'review-typography', FAKE_PROMPT_LOG: '' } });
+  try {
+    const t = newTask(c.rt, { type: 'code-review', title: 'Review it', files: [], acceptanceCriteria: ["L'absence de dépendance est vérifiée", "Une conclusion dit s'il reste des points bloquants"] });
+    await runApproved(c.rt, t.id);
+    const done = c.rt.tasks.get(t.id);
+    assert.equal(done.status, 'COMPLETED', JSON.stringify(done.result?.output?.criteria));
+    assert.deepEqual(done.result.output.criteria.map((x) => [x.criterion, x.met]), [["L'absence de dépendance est vérifiée", true], ["Une conclusion dit s'il reste des points bloquants", true]]);
+    assert.ok(done.result.output.criteria.every((x) => x.evidence.startsWith('assessed by the reviewer as met')));
+  } finally { c.cleanup(); }
+});
