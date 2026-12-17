@@ -383,3 +383,49 @@ test('a review that reports its criteria with other typography and in another or
     assert.ok(done.result.output.criteria.every((x) => x.evidence.startsWith('assessed by the reviewer as met')));
   } finally { c.cleanup(); }
 });
+
+// A review runs read-only and could not run tests that write files (seen live with Codex: EROFS on
+// /tmp). KELVYRON runs them before the review, in its validation sandbox on a disposable copy, and
+// gives the results to the reviewer.
+test('review: KELVYRON runs the tests of the reviewed task first and gives the results to the reviewer', { skip: !existsSync('/usr/bin/bwrap') && 'bwrap not installed' }, async () => {
+  const c = await setup({ env: { FAKE_MODE: 'review-tests' } });
+  try {
+    const impl = newTask(c.rt, { testCommand: 'test -s src/feature.txt && echo kept > /tmp/probe.txt && echo kept > copy-only.txt' });
+    assert.equal((await runApproved(c.rt, impl.id)).status, 'COMPLETED');
+    const rev = newTask(c.rt, { type: 'code-review', title: 'Review it', files: [], dependencies: [impl.id], acceptanceCriteria: ['The change is readable'] });
+    await runApproved(c.rt, rev.id);
+    const done = c.rt.tasks.get(rev.id);
+    assert.equal(done.status, 'COMPLETED', JSON.stringify(done.result));
+    const cmd = 'test -s src/feature.txt && echo kept > /tmp/probe.txt && echo kept > copy-only.txt';
+    assert.deepEqual(done.result.output.testsRun, [`${cmd} => PASSED`], 'the reviewer got the result in its context');
+    assert.deepEqual(done.result.output.testsRunByKelvyron.map((r) => [r.command, r.result, r.exitCode]), [[cmd, 'PASS', 0]]);
+    assert.equal(existsSync(join(c.dir, 'copy-only.txt')), false, 'the tests ran on a disposable copy');
+  } finally { c.cleanup(); }
+});
+
+test('review: a test that fails before the review is reported to the reviewer and does not fail the review', { skip: !existsSync('/usr/bin/bwrap') && 'bwrap not installed' }, async () => {
+  const c = await setup({ env: { FAKE_MODE: 'review-tests' } });
+  try {
+    const impl = newTask(c.rt, { testCommand: 'test ! -e src/broken.txt' });
+    assert.equal((await runApproved(c.rt, impl.id)).status, 'COMPLETED');
+    writeFileSync(join(c.dir, 'src', 'broken.txt'), 'x\n');
+    const rev = newTask(c.rt, { type: 'code-review', title: 'Review it', files: [], dependencies: [impl.id], acceptanceCriteria: ['The change is readable'] });
+    await runApproved(c.rt, rev.id);
+    const done = c.rt.tasks.get(rev.id);
+    assert.equal(done.status, 'COMPLETED', JSON.stringify(done.result));
+    assert.deepEqual(done.result.output.testsRun, ['test ! -e src/broken.txt => FAILED']);
+    assert.deepEqual(done.result.output.testsRunByKelvyron.map((r) => [r.result, r.exitCode]), [['FAIL', 1]]);
+  } finally { c.cleanup(); }
+});
+
+test('review: without a test command, nothing runs before it', { skip: !existsSync('/usr/bin/bwrap') && 'bwrap not installed' }, async () => {
+  const c = await setup({ env: { FAKE_MODE: 'review-tests' } });
+  try {
+    const rev = newTask(c.rt, { type: 'code-review', title: 'Review it', files: [], acceptanceCriteria: ['The change is readable'] });
+    await runApproved(c.rt, rev.id);
+    const done = c.rt.tasks.get(rev.id);
+    assert.equal(done.status, 'COMPLETED');
+    assert.deepEqual(done.result.output.testsRun, []);
+    assert.equal(done.result.output.testsRunByKelvyron, undefined);
+  } finally { c.cleanup(); }
+});
