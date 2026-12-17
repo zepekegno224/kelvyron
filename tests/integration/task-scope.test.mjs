@@ -49,11 +49,12 @@ test('the scope reaches the model: the AI call of a task and the prompt of an ag
   } finally { t.cleanup(); }
 });
 
-test('a mission with files in scope is told to keep temporary files under /tmp, outside the project', () => {
-  const prompt = missionPrompt({ id: 'msn-x', kind: 'implementation', title: 'T', objective: 'O', acceptanceCriteria: ['done'], files: ['README.md', 'docs/guide.md'] });
-  assert.match(prompt, /\nFILES IN SCOPE: README\.md, docs\/guide\.md\nChange only these files\./);
-  assert.match(prompt, /use a new directory under \/tmp, never the project/);
-  assert.ok(!missionPrompt({ id: 'msn-y', kind: 'implementation', title: 'T', objective: 'O', acceptanceCriteria: ['done'] }).includes('under /tmp'), 'no files in scope, no file rule');
+test('a writing mission is told its files in scope and its scratch directory; without one, no scratch line', () => {
+  const prompt = missionPrompt({ id: 'msn-x', kind: 'implementation', title: 'T', objective: 'O', acceptanceCriteria: ['done'], files: ['README.md', 'docs/guide.md'], scratch: '.kelvyron-scratch' });
+  assert.match(prompt, /\nFILES IN SCOPE: README\.md, docs\/guide\.md\nChange only these files: any other file created or left in the project fails the scope check\./);
+  assert.match(prompt, /\nSCRATCH DIRECTORY: \.kelvyron-scratch\/ in the working directory\. Use it for anything temporary/);
+  assert.doesNotMatch(prompt, /\/tmp/, 'not /tmp: the guard and the provider refuse paths outside the project');
+  assert.ok(!missionPrompt({ id: 'msn-y', kind: 'implementation', title: 'T', objective: 'O', acceptanceCriteria: ['done'] }).includes('SCRATCH'), 'no scratch directory, no scratch line');
 });
 
 // Seen live (todo-md, 2026-12-16): the fix task after a code review said the review's findings were

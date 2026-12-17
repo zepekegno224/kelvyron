@@ -16,7 +16,7 @@
 // recorded (selection.fellBackFrom) and audited.
 import { readUntrustedText } from '../util/fs.mjs';
 import { join } from 'node:path';
-import { existsSync, readFileSync, chmodSync } from 'node:fs';
+import { existsSync, readFileSync, chmodSync, lstatSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { ensureDir, atomicWriteJson } from '../util/fs.mjs';
 import { newId, now } from '../util/ids.mjs';
 import { KelvyronError } from '../util/errors.mjs';
@@ -38,6 +38,38 @@ export const WRITER_LOCK_TRANSIENT = new RegExp(`^${WRITER_LOCK_FILE.replace(/\.
 import { openAgentBoundary } from '../../security/execution-boundary.mjs';
 import { takeManifest, diffManifests } from '../../security/workspace-manifest.mjs';
 import { realpathSync } from 'node:fs';
+
+// The scratch directory of a writing mission (seen live: agents trying their code on sample data had
+// nowhere to put it; the project failed the scope check and anything outside it was refused by the
+// guard and the provider). Created in the mission's working directory, so the guard and the provider
+// accept it; left out of the manifest, so it is not a change; removed when the mission ends. Only a
+// directory KELVYRON made (it holds the marker file) is ever reused or removed: anything else under
+// that name is left alone and the mission runs without a scratch directory.
+export const SCRATCH_DIR = '.kelvyron-scratch';
+const SCRATCH_MARKER = '.made-by-kelvyron';
+function ownScratch(path) {
+  try {
+    const st = lstatSync(path);
+    if (!st.isDirectory() || st.isSymbolicLink()) return false;
+    const m = lstatSync(join(path, SCRATCH_MARKER));
+    return m.isFile() && !m.isSymbolicLink();
+  } catch { return false; }
+}
+export function openScratch(cwd) {
+  const path = join(cwd, SCRATCH_DIR);
+  try {
+    let present = true; try { lstatSync(path); } catch { present = false; } // a dangling link counts
+    if (present) {
+      if (!ownScratch(path)) return null;
+      rmSync(path, { recursive: true, force: true });
+    }
+    mkdirSync(path, { mode: 0o700 });
+    writeFileSync(join(path, SCRATCH_MARKER), 'Scratch directory of a KELVYRON mission, removed when it ends.\n', { mode: 0o600 });
+    return path;
+  } catch { return null; }
+}
+// rmSync removes a link itself, never what it points to.
+export function closeScratch(path) { if (!path) return; try { rmSync(path, { recursive: true, force: true }); } catch { /* best effort, cleaned at the next mission */ } }
 import { outOfScope as outOfScopeOf } from '../validation/scope.mjs';
 import { envNames } from '../util/env.mjs';
 import { languageOf } from '../util/writing.mjs';
@@ -255,7 +287,9 @@ export class MissionService {
     // In a sandboxed read-only mission the whole workspace is read-only (agent-sandbox.mjs), so
     // KELVYRON's own files written meanwhile by the host (hostWritten) are not changes by the agent.
     const atRoot = realOf(mission.cwd) === realOf(this.paths.root);
-    const manifestExclude = [...(atRoot ? [`${this.paths.workspaceDir}/worktrees`] : []), ...(atRoot && mission.readOnly && boundary.sandboxed ? hostWritten(this.paths) : []), ...(lease?.kind === 'workspace' ? [WRITER_LOCK_FILE, WRITER_LOCK_TRANSIENT] : [])];
+    const scratch = mission.readOnly ? null : openScratch(mission.cwd);
+    mission.scratch = scratch ? SCRATCH_DIR : null;
+    const manifestExclude = [...(atRoot ? [`${this.paths.workspaceDir}/worktrees`] : []), ...(atRoot && mission.readOnly && boundary.sandboxed ? hostWritten(this.paths) : []), ...(lease?.kind === 'workspace' ? [WRITER_LOCK_FILE, WRITER_LOCK_TRANSIENT] : []), ...(scratch ? [SCRATCH_DIR] : [])];
     const manifestBefore = takeManifest(mission.cwd, { exclude: manifestExclude });
     this.setStatus(mission.id, 'RUNNING', { startedAt: now() });
     this.audit?.record('mission.started', { id: mission.id, taskId: mission.taskId, provider: provider.id, selection, resume: Boolean(mission.resumeSessionId), readOnly: mission.readOnly, complexity: mission.complexity ?? null, model: tuning?.model ?? null, effort: tuning?.effort ?? null }, actor);
@@ -287,6 +321,8 @@ export class MissionService {
     } finally {
       this.children.delete(mission.id);
       await boundary.close();
+      // Removed while the workspace is still held: the next writing mission makes its own.
+      closeScratch(scratch);
       lease?.release();
     }
     const workspaceDiff = diffManifests(manifestBefore, takeManifest(mission.cwd, { exclude: manifestExclude }), { sensitiveExtra: this.config.security?.sensitiveWorkspacePaths ?? [] });
