@@ -174,3 +174,20 @@ test('Cycle 2.14: file-writing tools are confined to the workspace (outside, .gi
     assert.ok(denied.some((e) => /\.git\//.test(e.data.reason)));
   } finally { t.cleanup(); }
 });
+
+// Seen live (todo-md-12, 2026-12-17): "export TODO_MD_FILE=$D/TODO.md" was refused as a git
+// configuration override. A plain export whose name is written out and is not a git variable is an
+// ordinary command, as NAME=$VALUE before a command; a name from an expansion stays refused.
+test('A413-01: a plain export with a written name and a dynamic value is not a git override; a dynamic or git name still is', () => {
+  for (const c of ['export TODO_MD_FILE=$D/TODO.md', 'export A=${X}', 'export TODO="$D"/x', 'export A=1 B=$X; node x.js']) {
+    assert.equal(classifyCommand(c).action, 'shell.exec', c);
+  }
+  for (const c of ['export $NAME=x; git status', 'export ${N}=v', 'export A${X}B=1', 'export A$(x)=1', 'export A"$X"=1', 'export A[$i]=1',
+    'export GIT_DIR=$D', 'export GIT_CONFIG_PARAMETERS=$X', 'export -n A=$X', 'declare -x A=$X', 'typeset -x A=$X', 'local A=$X', 'readonly A=$X', 'export A=1 $X']) {
+    const r = classifyCommand(c);
+    assert.equal(r.class, 'EXTERNAL', `${c} -> ${r.class} ${r.action}`);
+    assert.equal(r.action, 'git.config.override', c);
+  }
+  // The command inside the value is still classified.
+  assert.equal(classifyCommand('export A=$(rm -rf src)').action, 'fs.delete');
+});

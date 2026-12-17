@@ -274,7 +274,13 @@ function classifyWords(words, depth) {
   if (w.dyn) return [...results, { ...UNRESOLVED, segment: words.slice(i).map((x) => x.text).join(' ') }];
   const name = w.text.replace(/^.*\//, '');
   const rest = words.slice(i + 1);
-  if (ENV_EXPORTERS.has(name)) for (const x of rest) if (x.dyn || isGitEnvOverride(x.text)) { override([name, ...rest.map((y) => y.text)].join(' ')); break; }
+  // A dynamic word may name any variable, so it counts as a git configuration override, except for a
+  // plain export whose name is written out (export NAME=$VALUE): the name is known and is not a git
+  // variable, and only the value comes from an expansion, as for NAME=$VALUE before a command.
+  // declare, typeset, local and readonly keep the strict rule (declare -n makes a reference to any name).
+  const plainExport = name === 'export' && !rest.some((x) => x.text.startsWith('-'));
+  const namedValue = (x) => plainExport && /^[A-Za-z_][A-Za-z0-9_]*=/.test(x.text);
+  if (ENV_EXPORTERS.has(name)) for (const x of rest) if ((x.dyn && !namedValue(x)) || isGitEnvOverride(x.text)) { override([name, ...rest.map((y) => y.text)].join(' ')); break; }
   // A413-02: git's own programs called directly (/usr/lib/git-core/git-push, git-commit,
   // git-send-pack...) are read as "git <sub>".
   if (/^git-[A-Za-z0-9]/.test(name)) return [...results, ...classifyWords([{ text: 'git', dyn: false }, { text: name.slice(4), dyn: false }, ...rest], depth + 1)];

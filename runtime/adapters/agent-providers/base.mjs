@@ -78,7 +78,7 @@ export function missionPrompt(mission) {
     mission.scope ? `SCOPE: ${mission.scope}` : '',
     `ACCEPTANCE CRITERIA:\n${mission.acceptanceCriteria.map((c, i) => `${i + 1}. ${c}`).join('\n')}`,
     mission.files?.length ? `FILES IN SCOPE: ${mission.files.join(', ')}\nChange only these files: any other file created or left in the project fails the scope check.` : '',
-    mission.scratch ? `SCRATCH DIRECTORY: ${mission.scratch}/ in the working directory. Use it for anything temporary (trying a command, sample data, a scratch copy); write nowhere else outside the files in scope (other paths are refused). It is not checked and is deleted when the mission ends, so nothing you need to keep goes there.` : '',
+    mission.scratch ? `SCRATCH DIRECTORY: ${mission.scratch}/ in the working directory. Use it for anything temporary (trying a command, sample data, a scratch copy); write nowhere else outside the files in scope (other paths are refused). It is not checked and is deleted when the mission ends, so nothing you need to keep goes there. To run a sequence of commands (with environment variables, several steps, the outputs and exit codes), write a Node script there and run it with node (for example node ${mission.scratch}/try.mjs, child_process.spawnSync with its env option): shell scripts, bash -c, env and sh may need an approval a mission cannot get.` : '',
     mission.context ? `CONTEXT:\n${mission.context}` : '',
     '',
     `When finished, print exactly one block with this format as the last thing in your answer:`,
