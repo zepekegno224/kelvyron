@@ -31,7 +31,16 @@
       "dependsOn": [],
       "acceptanceCriteria": [
         "Sales Plan produced with evidence levels for every claim"
-      ]
+      ],
+      "translations": {
+        "fr": {
+          "title": "Concevoir le suivi des prospects et le cycle de vente",
+          "deliverable": "Plan commercial",
+          "acceptanceCriteria": [
+            "Livrable « Plan commercial » produit, avec un niveau de preuve pour chaque affirmation"
+          ]
+        }
+      }
     },
     {
       "key": "partnerships",
@@ -44,7 +53,16 @@
       ],
       "acceptanceCriteria": [
         "Partnership Plan produced with evidence levels for every claim"
-      ]
+      ],
+      "translations": {
+        "fr": {
+          "title": "Identifier les partenariats possibles",
+          "deliverable": "Plan de partenariats",
+          "acceptanceCriteria": [
+            "Livrable « Plan de partenariats » produit, avec un niveau de preuve pour chaque affirmation"
+          ]
+        }
+      }
     }
   ],
   "version": "1.0.0",

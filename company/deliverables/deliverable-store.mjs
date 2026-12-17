@@ -8,38 +8,57 @@ import { newId, now, sha256 } from '../../runtime/core/util/ids.mjs';
 import { KelvyronError } from '../../runtime/core/util/errors.mjs';
 import { verifiedContent } from './export.mjs';
 
-export const slugify = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'deliverable';
-const LEVEL_LABEL = { VERIFIED_FACT: 'Verified fact', SOURCE_SUPPORTED_FINDING: 'Source-supported finding', ESTIMATE: 'Estimate', ASSUMPTION: 'Assumption', HYPOTHESIS: 'Hypothesis', RECOMMENDATION: 'Recommendation', UNKNOWN: 'Unknown' };
+// Accents are folded ("Énoncé" gives "enonce"). legacySlug is the form used before: it dropped
+// accented letters ("nonc"); a deliverable first saved under it keeps it (see save).
+export const slugify = (s) => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'deliverable';
+const legacySlug = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'deliverable';
+
+// The Markdown view in the project language (recorded on the deliverable when it is saved).
+const MD = {
+  en: { task: 'Task', run: 'Workflow run', none: 'none', by: 'Produced by', status: 'Status', approvedBy: 'by', summary: 'Summary', findings: 'Findings and evidence',
+    columns: ['Statement', 'Evidence level', 'Source', 'Confidence', 'Limitations'], na: 'n/a', technologies: 'Technology choices', reason: 'Reason', setAside: 'Set aside',
+    assumptions: 'Assumptions', recommendations: 'Recommendations', openQuestions: 'Open questions', researchPlan: 'Research plan (research not yet performed)',
+    footer: '_Generated content. Statements are not established company facts until verified by a human._',
+    levels: { VERIFIED_FACT: 'Verified fact', SOURCE_SUPPORTED_FINDING: 'Source-supported finding', ESTIMATE: 'Estimate', ASSUMPTION: 'Assumption', HYPOTHESIS: 'Hypothesis', RECOMMENDATION: 'Recommendation', UNKNOWN: 'Unknown' } },
+  fr: { task: 'Tâche', run: 'Exécution du workflow', none: 'aucune', by: 'Produit par', status: 'Statut', approvedBy: 'par', summary: 'Synthèse', findings: 'Constats et niveaux de preuve',
+    columns: ['Constat', 'Niveau de preuve', 'Source', 'Confiance', 'Limites'], na: 'n.d.', technologies: 'Choix techniques', reason: 'Raison', setAside: 'Écartés',
+    assumptions: 'Hypothèses retenues', recommendations: 'Recommandations', openQuestions: 'Questions ouvertes', researchPlan: 'Recherches restant à faire',
+    footer: "_Contenu généré. Ses affirmations ne sont pas des faits établis de l'entreprise tant qu'une personne ne les a pas vérifiées._",
+    levels: { VERIFIED_FACT: 'Fait vérifié', SOURCE_SUPPORTED_FINDING: 'Appuyé par une source', ESTIMATE: 'Estimation', ASSUMPTION: 'Supposition', HYPOTHESIS: 'Hypothèse', RECOMMENDATION: 'Recommandation', UNKNOWN: 'Inconnu' } },
+};
 
 export function renderMarkdown(d) {
   const c = d.content;
-  const lines = [`# ${d.name} (v${d.version})`, '', `Task: ${d.taskId} | Workflow run: ${d.workflowRunId ?? 'none'} | Produced by: ${d.producedBy} | Status: ${d.status}${d.approvedBy ? ` (by ${d.approvedBy}, ${d.approvedAt})` : ''}`, ''];
-  if (c.summary) lines.push('## Summary', '', c.summary, '');
+  const t = MD[d.language] ?? MD.en;
+  const lines = [`# ${d.name} (v${d.version})`, '', `${t.task}: ${d.taskId} | ${t.run}: ${d.workflowRunId ?? t.none} | ${t.by}: ${d.producedBy} | ${t.status}: ${d.status}${d.approvedBy ? ` (${t.approvedBy} ${d.approvedBy}, ${d.approvedAt})` : ''}`, ''];
+  if (c.summary) lines.push(`## ${t.summary}`, '', c.summary, '');
   if (c.content) lines.push(c.content, '');
   if (c.findings?.length) {
-    lines.push('## Findings and evidence', '', '| Statement | Evidence level | Source | Confidence | Limitations |', '|---|---|---|---|---|');
-    for (const f of c.findings) lines.push(`| ${String(f.statement).replace(/\|/g, '/')} | ${LEVEL_LABEL[f.level] ?? f.level} | ${f.sourceId ? `${f.source ?? ''} ${f.reference ?? ''} (${f.retrievedAt ?? 'n/a'})` : 'none'} | ${f.confidence ?? 'n/a'} | ${f.limitations ?? ''} |`);
+    lines.push(`## ${t.findings}`, '', `| ${t.columns.join(' | ')} |`, '|---|---|---|---|---|');
+    for (const f of c.findings) lines.push(`| ${String(f.statement).replace(/\|/g, '/')} | ${t.levels[f.level] ?? f.level} | ${f.sourceId ? `${f.source ?? ''} ${f.reference ?? ''} (${f.retrievedAt ?? t.na})` : t.none} | ${f.confidence ?? t.na} | ${f.limitations ?? ''} |`);
     lines.push('');
   }
   // A list the author already wrote as a section of the content is not added a second time (the
   // JSON keeps every field). The findings table is always added: it is the evidence record.
-  const has = (re) => typeof c.content === 'string' && new RegExp(`^#{1,6}[^\\n]*\\b${re}\\b`, 'im').test(c.content);
-  if (c.technologies?.length && !has('technology choices')) lines.push('## Technology choices', '', ...c.technologies.map((t) => `- **${t.name}**: ${t.purpose} Reason: ${t.reason}${t.alternatives?.length ? ` Set aside: ${t.alternatives.join(', ')}.` : ''}`), '');
-  if (c.assumptions?.length && !has('assumptions')) lines.push('## Assumptions', '', ...c.assumptions.map((a) => `- ${a}`), '');
-  if (c.recommendations?.length && !has('recommendations')) lines.push('## Recommendations', '', ...c.recommendations.map((a) => `- ${a}`), '');
-  if (c.openQuestions?.length && !has('open questions')) lines.push('## Open questions', '', ...c.openQuestions.map((a) => `- ${a}`), '');
-  if (c.researchPlan?.length && !has('research plan')) lines.push('## Research plan (research not yet performed)', '', ...c.researchPlan.map((a) => `- ${a}`), '');
-  lines.push('_Generated content. Statements are not established company facts until verified by a human._', '');
+  const has = (re) => typeof c.content === 'string' && new RegExp(`^#{1,6}[^\\n]*(?<![\\p{L}\\p{N}])(?:${re})(?![\\p{L}\\p{N}])`, 'imu').test(c.content);
+  if (c.technologies?.length && !has('technology choices|choix techniques')) lines.push(`## ${t.technologies}`, '', ...c.technologies.map((x) => `- **${x.name}**: ${x.purpose} ${t.reason}: ${x.reason}${x.alternatives?.length ? ` ${t.setAside}: ${x.alternatives.join(', ')}.` : ''}`), '');
+  if (c.assumptions?.length && !has('assumptions|hypothèses')) lines.push(`## ${t.assumptions}`, '', ...c.assumptions.map((a) => `- ${a}`), '');
+  if (c.recommendations?.length && !has('recommendations|recommandations')) lines.push(`## ${t.recommendations}`, '', ...c.recommendations.map((a) => `- ${a}`), '');
+  if (c.openQuestions?.length && !has('open questions|questions ouvertes')) lines.push(`## ${t.openQuestions}`, '', ...c.openQuestions.map((a) => `- ${a}`), '');
+  if (c.researchPlan?.length && !has('research plan|plan de recherche|recherches restant')) lines.push(`## ${t.researchPlan}`, '', ...c.researchPlan.map((a) => `- ${a}`), '');
+  lines.push(t.footer, '');
   return lines.join('\n');
 }
 
 export class DeliverableStore {
-  constructor({ state, paths, audit, approvals }) { this.state = state; this.paths = paths; this.audit = audit; this.approvals = approvals; }
+  constructor({ state, paths, audit, approvals, language = null }) { this.state = state; this.paths = paths; this.audit = audit; this.approvals = approvals; this.language = MD[language] ? language : null; }
   save({ name, taskId, workflowRunId, content, producedBy, evidence = {} }) {
-    const slug = slugify(name);
-    const prior = this.state.list('deliverables', (d) => d.slug === slug).sort((a, b) => b.version - a.version)[0];
+    const latest = (s) => this.state.list('deliverables', (d) => d.slug === s).sort((a, b) => b.version - a.version)[0];
+    let slug = slugify(name);
+    let prior = latest(slug);
+    if (!prior && legacySlug(name) !== slug) { const old = latest(legacySlug(name)); if (old) { slug = old.slug; prior = old; } }
     const version = (prior?.version ?? 0) + 1;
-    const rec = { id: newId('dlv'), slug, name, version, taskId, workflowRunId: workflowRunId ?? null, producedBy, status: 'DRAFT', createdAt: now(),
+    const rec = { id: newId('dlv'), slug, name, version, taskId, workflowRunId: workflowRunId ?? null, producedBy, status: 'DRAFT', createdAt: now(), ...(this.language ? { language: this.language } : {}),
       previous: prior?.id ?? null, evidence: { ...evidence, levels: countLevels(content.findings) }, contentHash: sha256(JSON.stringify(content)),
       files: { json: join('deliverables', slug, `v${version}.json`), markdown: join('deliverables', slug, `v${version}.md`) } };
     atomicWriteJson(join(this.paths.base, rec.files.json), { ...rec, content });

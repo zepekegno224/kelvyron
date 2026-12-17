@@ -21,6 +21,8 @@ Each step writes a versioned deliverable in `.kelvyron/deliverables/<name>/v<N>.
 
 `"language": "fr"` (or `"en"`) in the project or global config asks every AI call and every agent mission to write in that language; JSON field names, evidence levels, identifiers, code and file names stay as specified. Not set: no language rule, the models answer in the language of the request. A value other than `en` or `fr` fails the call or the mission before it runs.
 
+With `"language": "fr"`, the business workflows (`startup-launch`, `marketing-strategy`, `sales-strategy`, `financial-planning`, `operations-setup`, `customer-success-setup`) also create their tasks in French: each step has a translation (`"translations": {"fr": {"title", "deliverable", "acceptanceCriteria"}}` in `company/workflows/*.json`, checked by `schemas/workflow.schema.json`), so the task titles, the criteria and the deliverable names, which are the titles of the exported documents, are French ("Énoncé de positionnement", not "Positioning Statement"). The step keys, types, agents and dependencies do not change. A step without a translation keeps its English text. The Markdown view of a deliverable (`.kelvyron/deliverables/<slug>/vN.md`) uses the project language too (headings, the findings table, the evidence levels). Slugs fold accents (`enonce-de-positionnement`); a deliverable first saved under the former slug, which dropped accented letters, keeps it for its next versions.
+
 ## Exporting a deliverable
 
 A deliverable's Markdown copy is a working record: it names the task, the run and the agent that produced it, and says the text is generated. To publish one, approve the version, then export it:

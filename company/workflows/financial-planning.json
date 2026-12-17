@@ -31,7 +31,16 @@
       "dependsOn": [],
       "acceptanceCriteria": [
         "Financial Model produced with evidence levels for every claim"
-      ]
+      ],
+      "translations": {
+        "fr": {
+          "title": "Construire le modèle des coûts, des revenus et de la trésorerie",
+          "deliverable": "Modèle financier",
+          "acceptanceCriteria": [
+            "Livrable « Modèle financier » produit, avec un niveau de preuve pour chaque affirmation"
+          ]
+        }
+      }
     },
     {
       "key": "budget",
@@ -44,7 +53,16 @@
       ],
       "acceptanceCriteria": [
         "Budget produced with evidence levels for every claim"
-      ]
+      ],
+      "translations": {
+        "fr": {
+          "title": "Préparer le budget à partir du modèle financier",
+          "deliverable": "Budget",
+          "acceptanceCriteria": [
+            "Livrable « Budget » produit, avec un niveau de preuve pour chaque affirmation"
+          ]
+        }
+      }
     }
   ],
   "version": "1.0.0",

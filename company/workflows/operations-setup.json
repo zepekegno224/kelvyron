@@ -30,7 +30,16 @@
       "dependsOn": [],
       "acceptanceCriteria": [
         "Operations Plan produced with evidence levels for every claim"
-      ]
+      ],
+      "translations": {
+        "fr": {
+          "title": "Définir les processus, les procédures et les indicateurs",
+          "deliverable": "Plan des opérations",
+          "acceptanceCriteria": [
+            "Livrable « Plan des opérations » produit, avec un niveau de preuve pour chaque affirmation"
+          ]
+        }
+      }
     }
   ],
   "version": "1.0.0",
