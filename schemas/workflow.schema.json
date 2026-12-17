@@ -33,7 +33,20 @@
           "gate": { "type": "string" },
           "deliverable": { "type": "string" },
           "acceptanceCriteria": { "type": "array", "items": { "type": "string" } },
-          "outputs": { "type": "array", "items": { "type": "string" } }
+          "outputs": { "type": "array", "items": { "type": "string" } },
+          "translations": {
+            "type": "object",
+            "properties": {
+              "fr": {
+                "type": "object",
+                "properties": {
+                  "title": { "type": "string" },
+                  "deliverable": { "type": "string" },
+                  "acceptanceCriteria": { "type": "array", "items": { "type": "string" } }
+                }
+              }
+            }
+          }
         }
       }
     }

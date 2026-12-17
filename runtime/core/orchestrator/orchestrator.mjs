@@ -181,7 +181,7 @@ export class Orchestrator {
     this.requireProject();
     const profile = this.profile() ?? await this.discover({ probeTools: false, checkProviders: false });
     const wf = workflowId ?? this.chooseWorkflow(profile);
-    const run = this.rt.workflows.start(wf, { inputs: { objective, ...inputs }, mode: this.rt.config.mode, profile, objective, startedBy: actor });
+    const run = this.rt.workflows.start(wf, { inputs: { objective, ...inputs }, mode: this.rt.config.mode, profile, objective, startedBy: actor, language: this.rt.config.language ?? null });
     this.rt.state.update('project', 'current', (p) => ({ ...p, objective, activeWorkflowRun: run.id, updatedAt: now() }));
     for (const id of new Set(this.rt.tasks.list({ workflowRunId: run.id }).map((t) => t.assignedAgent).filter(Boolean))) this.rt.agents.activate(id, 'orchestrator');
     // New runs advance by themselves (autopilot.enabledByDefault) unless asked otherwise.

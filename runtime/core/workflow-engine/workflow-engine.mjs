@@ -81,7 +81,10 @@ export class WorkflowEngine {
     return out;
   }
 
-  start(workflowId, { inputs = {}, mode, profile = null, objective, startedBy = 'system' } = {}) {
+  // language: the project language. A step with a translation in it ("translations": {"fr": {title,
+  // deliverable, acceptanceCriteria}}) gets its tasks and deliverables named in that language; the
+  // step key, type, agent and dependencies do not change.
+  start(workflowId, { inputs = {}, mode, profile = null, objective, startedBy = 'system', language = null } = {}) {
     const def = this.get(workflowId);
     // The Company Operating System is optional: its workflows run in STARTUP_MODE or when enabled.
     if (def.company && mode !== 'STARTUP_MODE') {
@@ -99,11 +102,13 @@ export class WorkflowEngine {
     for (const s of steps) {
       const missing = s.deps.filter((k) => !keyToId[k]);
       if (missing.length) throw new KelvyronError('VALIDATION', `Workflow ${workflowId}: step ${s.key} must be declared after its dependencies (${missing.join(', ')})`);
+      const tr = (language && s.step.translations?.[language]) || {};
+      const title = tr.title ?? s.step.title;
       const [t] = this.tasks.createMany([{
-        title: s.step.title, objective: `${s.step.title}${run.objective ? ` (for: ${run.objective})` : ''}`, description: s.step.description ?? '',
+        title, objective: `${title}${run.objective ? ` (for: ${run.objective})` : ''}`, description: s.step.description ?? '',
         type: s.step.type, mode: run.mode, assignedAgent: s.step.agent ?? null, owner: s.step.agent ?? null,
-        dependencies: s.deps.map((k) => keyToId[k]), acceptanceCriteria: s.step.acceptanceCriteria ?? [], expectedOutputs: s.step.outputs ?? [],
-        workflowRunId: runId, workflowKey: s.key, gate: s.step.gate, deliverable: s.step.deliverable, inputs: { ...inputs, ...(s.step.inputs ?? {}) },
+        dependencies: s.deps.map((k) => keyToId[k]), acceptanceCriteria: tr.acceptanceCriteria ?? s.step.acceptanceCriteria ?? [], expectedOutputs: s.step.outputs ?? [],
+        workflowRunId: runId, workflowKey: s.key, gate: s.step.gate, deliverable: s.step.deliverable ? tr.deliverable ?? s.step.deliverable : s.step.deliverable, inputs: { ...inputs, ...(s.step.inputs ?? {}) },
         files: s.step.files ?? [], executionClass: s.step.executionClass, validationRequirements: s.step.validation ?? [], createdBy: startedBy,
         priority: s.step.priority,
         executionPolicy: stepPolicy(s.step, s.key, inputs),

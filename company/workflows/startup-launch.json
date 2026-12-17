@@ -90,7 +90,18 @@
         "Startup Brief produced",
         "Every claim carries an evidence level",
         "No fabricated figures or sources"
-      ]
+      ],
+      "translations": {
+        "fr": {
+          "title": "Évaluer l'idée de départ",
+          "deliverable": "Fiche de présentation du projet",
+          "acceptanceCriteria": [
+            "Livrable « Fiche de présentation du projet » produit",
+            "Chaque affirmation porte un niveau de preuve",
+            "Aucun chiffre ni aucune source inventés"
+          ]
+        }
+      }
     },
     {
       "key": "problem",
@@ -105,7 +116,18 @@
         "Problem Statement produced",
         "Every claim carries an evidence level",
         "No fabricated figures or sources"
-      ]
+      ],
+      "translations": {
+        "fr": {
+          "title": "Identifier le problème et qui le rencontre",
+          "deliverable": "Énoncé du problème",
+          "acceptanceCriteria": [
+            "Livrable « Énoncé du problème » produit",
+            "Chaque affirmation porte un niveau de preuve",
+            "Aucun chiffre ni aucune source inventés"
+          ]
+        }
+      }
     },
     {
       "key": "gate-idea",
@@ -114,7 +136,12 @@
       "gate": "business-idea-validation",
       "dependsOn": [
         "problem"
-      ]
+      ],
+      "translations": {
+        "fr": {
+          "title": "Validation de l'idée"
+        }
+      }
     },
     {
       "key": "customers",
@@ -129,7 +156,18 @@
         "Customer Personas produced",
         "Every claim carries an evidence level",
         "No fabricated figures or sources"
-      ]
+      ],
+      "translations": {
+        "fr": {
+          "title": "Préparer et synthétiser la découverte des clients",
+          "deliverable": "Profils de clients",
+          "acceptanceCriteria": [
+            "Livrable « Profils de clients » produit",
+            "Chaque affirmation porte un niveau de preuve",
+            "Aucun chiffre ni aucune source inventés"
+          ]
+        }
+      }
     },
     {
       "key": "market",
@@ -144,7 +182,18 @@
         "Target Market produced",
         "Every claim carries an evidence level",
         "No fabricated figures or sources"
-      ]
+      ],
+      "translations": {
+        "fr": {
+          "title": "Définir le marché cible",
+          "deliverable": "Marché cible",
+          "acceptanceCriteria": [
+            "Livrable « Marché cible » produit",
+            "Chaque affirmation porte un niveau de preuve",
+            "Aucun chiffre ni aucune source inventés"
+          ]
+        }
+      }
     },
     {
       "key": "research",
@@ -159,7 +208,18 @@
         "Market Research Report produced",
         "Every claim carries an evidence level",
         "No fabricated figures or sources"
-      ]
+      ],
+      "translations": {
+        "fr": {
+          "title": "Étude de marché",
+          "deliverable": "Rapport d'étude de marché",
+          "acceptanceCriteria": [
+            "Livrable « Rapport d'étude de marché » produit",
+            "Chaque affirmation porte un niveau de preuve",
+            "Aucun chiffre ni aucune source inventés"
+          ]
+        }
+      }
     },
     {
       "key": "competitors",
@@ -174,7 +234,18 @@
         "Competitor Analysis produced",
         "Every claim carries an evidence level",
         "No fabricated figures or sources"
-      ]
+      ],
+      "translations": {
+        "fr": {
+          "title": "Analyse de la concurrence",
+          "deliverable": "Analyse de la concurrence",
+          "acceptanceCriteria": [
+            "Livrable « Analyse de la concurrence » produit",
+            "Chaque affirmation porte un niveau de preuve",
+            "Aucun chiffre ni aucune source inventés"
+          ]
+        }
+      }
     },
     {
       "key": "gate-market",
@@ -185,7 +256,12 @@
         "customers",
         "research",
         "competitors"
-      ]
+      ],
+      "translations": {
+        "fr": {
+          "title": "Validation du marché cible"
+        }
+      }
     },
     {
       "key": "value",
@@ -200,7 +276,18 @@
         "Value Proposition produced",
         "Every claim carries an evidence level",
         "No fabricated figures or sources"
-      ]
+      ],
+      "translations": {
+        "fr": {
+          "title": "Proposition de valeur",
+          "deliverable": "Proposition de valeur",
+          "acceptanceCriteria": [
+            "Livrable « Proposition de valeur » produit",
+            "Chaque affirmation porte un niveau de preuve",
+            "Aucun chiffre ni aucune source inventés"
+          ]
+        }
+      }
     },
     {
       "key": "business-model",
@@ -215,7 +302,18 @@
         "Business Model produced",
         "Every claim carries an evidence level",
         "No fabricated figures or sources"
-      ]
+      ],
+      "translations": {
+        "fr": {
+          "title": "Modèle d'affaires",
+          "deliverable": "Modèle d'affaires",
+          "acceptanceCriteria": [
+            "Livrable « Modèle d'affaires » produit",
+            "Chaque affirmation porte un niveau de preuve",
+            "Aucun chiffre ni aucune source inventés"
+          ]
+        }
+      }
     },
     {
       "key": "revenue",
@@ -230,7 +328,18 @@
         "Revenue Model produced",
         "Every claim carries an evidence level",
         "No fabricated figures or sources"
-      ]
+      ],
+      "translations": {
+        "fr": {
+          "title": "Modèle de revenus",
+          "deliverable": "Modèle de revenus",
+          "acceptanceCriteria": [
+            "Livrable « Modèle de revenus » produit",
+            "Chaque affirmation porte un niveau de preuve",
+            "Aucun chiffre ni aucune source inventés"
+          ]
+        }
+      }
     },
     {
       "key": "pricing",
@@ -245,7 +354,18 @@
         "Pricing Strategy produced",
         "Every claim carries an evidence level",
         "No fabricated figures or sources"
-      ]
+      ],
+      "translations": {
+        "fr": {
+          "title": "Stratégie de prix",
+          "deliverable": "Stratégie de prix",
+          "acceptanceCriteria": [
+            "Livrable « Stratégie de prix » produit",
+            "Chaque affirmation porte un niveau de preuve",
+            "Aucun chiffre ni aucune source inventés"
+          ]
+        }
+      }
     },
     {
       "key": "gate-pricing",
@@ -254,7 +374,12 @@
       "gate": "pricing-approval",
       "dependsOn": [
         "pricing"
-      ]
+      ],
+      "translations": {
+        "fr": {
+          "title": "Approbation des prix"
+        }
+      }
     },
     {
       "key": "vision",
@@ -269,7 +394,18 @@
         "Product Vision produced",
         "Every claim carries an evidence level",
         "No fabricated figures or sources"
-      ]
+      ],
+      "translations": {
+        "fr": {
+          "title": "Vision du produit",
+          "deliverable": "Vision du produit",
+          "acceptanceCriteria": [
+            "Livrable « Vision du produit » produit",
+            "Chaque affirmation porte un niveau de preuve",
+            "Aucun chiffre ni aucune source inventés"
+          ]
+        }
+      }
     },
     {
       "key": "mvp",
@@ -284,7 +420,18 @@
         "MVP Specification produced",
         "Every claim carries an evidence level",
         "No fabricated figures or sources"
-      ]
+      ],
+      "translations": {
+        "fr": {
+          "title": "Définition du produit minimum viable",
+          "deliverable": "Spécification du produit minimum viable",
+          "acceptanceCriteria": [
+            "Livrable « Spécification du produit minimum viable » produit",
+            "Chaque affirmation porte un niveau de preuve",
+            "Aucun chiffre ni aucune source inventés"
+          ]
+        }
+      }
     },
     {
       "key": "gate-mvp",
@@ -293,7 +440,12 @@
       "gate": "mvp-scope-approval",
       "dependsOn": [
         "mvp"
-      ]
+      ],
+      "translations": {
+        "fr": {
+          "title": "Approbation du périmètre du produit minimum viable"
+        }
+      }
     },
     {
       "key": "requirements",
@@ -308,7 +460,18 @@
         "Product Requirements produced",
         "Every claim carries an evidence level",
         "No fabricated figures or sources"
-      ]
+      ],
+      "translations": {
+        "fr": {
+          "title": "Exigences du produit",
+          "deliverable": "Exigences du produit",
+          "acceptanceCriteria": [
+            "Livrable « Exigences du produit » produit",
+            "Chaque affirmation porte un niveau de preuve",
+            "Aucun chiffre ni aucune source inventés"
+          ]
+        }
+      }
     },
     {
       "key": "roadmap",
@@ -323,7 +486,18 @@
         "Product Roadmap produced",
         "Every claim carries an evidence level",
         "No fabricated figures or sources"
-      ]
+      ],
+      "translations": {
+        "fr": {
+          "title": "Feuille de route du produit",
+          "deliverable": "Feuille de route du produit",
+          "acceptanceCriteria": [
+            "Livrable « Feuille de route du produit » produit",
+            "Chaque affirmation porte un niveau de preuve",
+            "Aucun chiffre ni aucune source inventés"
+          ]
+        }
+      }
     },
     {
       "key": "feasibility",
@@ -338,7 +512,18 @@
         "Technical Feasibility Report produced",
         "Every claim carries an evidence level",
         "No fabricated figures or sources"
-      ]
+      ],
+      "translations": {
+        "fr": {
+          "title": "Faisabilité technique",
+          "deliverable": "Rapport de faisabilité technique",
+          "acceptanceCriteria": [
+            "Livrable « Rapport de faisabilité technique » produit",
+            "Chaque affirmation porte un niveau de preuve",
+            "Aucun chiffre ni aucune source inventés"
+          ]
+        }
+      }
     },
     {
       "key": "finance",
@@ -348,7 +533,12 @@
       "dependsOn": [
         "gate-pricing",
         "roadmap"
-      ]
+      ],
+      "translations": {
+        "fr": {
+          "title": "Prévisions financières et budget"
+        }
+      }
     },
     {
       "key": "gate-budget",
@@ -357,7 +547,12 @@
       "gate": "budget-approval",
       "dependsOn": [
         "finance"
-      ]
+      ],
+      "translations": {
+        "fr": {
+          "title": "Approbation du budget"
+        }
+      }
     },
     {
       "key": "gtm",
@@ -373,7 +568,18 @@
         "Go-To-Market Plan produced",
         "Every claim carries an evidence level",
         "No fabricated figures or sources"
-      ]
+      ],
+      "translations": {
+        "fr": {
+          "title": "Stratégie de mise sur le marché",
+          "deliverable": "Plan de mise sur le marché",
+          "acceptanceCriteria": [
+            "Livrable « Plan de mise sur le marché » produit",
+            "Chaque affirmation porte un niveau de preuve",
+            "Aucun chiffre ni aucune source inventés"
+          ]
+        }
+      }
     },
     {
       "key": "marketing",
@@ -382,7 +588,12 @@
       "subWorkflow": "marketing-strategy",
       "dependsOn": [
         "gtm"
-      ]
+      ],
+      "translations": {
+        "fr": {
+          "title": "Stratégie marketing"
+        }
+      }
     },
     {
       "key": "sales",
@@ -391,7 +602,12 @@
       "subWorkflow": "sales-strategy",
       "dependsOn": [
         "gtm"
-      ]
+      ],
+      "translations": {
+        "fr": {
+          "title": "Stratégie commerciale et partenariats"
+        }
+      }
     },
     {
       "key": "gate-gtm",
@@ -401,7 +617,12 @@
       "dependsOn": [
         "marketing",
         "sales"
-      ]
+      ],
+      "translations": {
+        "fr": {
+          "title": "Approbation de la mise sur le marché"
+        }
+      }
     },
     {
       "key": "operations",
@@ -410,7 +631,12 @@
       "subWorkflow": "operations-setup",
       "dependsOn": [
         "gate-gtm"
-      ]
+      ],
+      "translations": {
+        "fr": {
+          "title": "Opérations"
+        }
+      }
     },
     {
       "key": "customer-success",
@@ -419,7 +645,12 @@
       "subWorkflow": "customer-success-setup",
       "dependsOn": [
         "gate-gtm"
-      ]
+      ],
+      "translations": {
+        "fr": {
+          "title": "Réussite client"
+        }
+      }
     },
     {
       "key": "risks",
@@ -435,7 +666,18 @@
         "Risk Register produced",
         "Every claim carries an evidence level",
         "No fabricated figures or sources"
-      ]
+      ],
+      "translations": {
+        "fr": {
+          "title": "Évaluation des risques",
+          "deliverable": "Registre des risques",
+          "acceptanceCriteria": [
+            "Livrable « Registre des risques » produit",
+            "Chaque affirmation porte un niveau de preuve",
+            "Aucun chiffre ni aucune source inventés"
+          ]
+        }
+      }
     },
     {
       "key": "launch-prep",
@@ -451,7 +693,18 @@
         "Launch Checklist produced",
         "Every claim carries an evidence level",
         "No fabricated figures or sources"
-      ]
+      ],
+      "translations": {
+        "fr": {
+          "title": "Préparation du lancement",
+          "deliverable": "Liste de contrôle du lancement",
+          "acceptanceCriteria": [
+            "Livrable « Liste de contrôle du lancement » produit",
+            "Chaque affirmation porte un niveau de preuve",
+            "Aucun chiffre ni aucune source inventés"
+          ]
+        }
+      }
     },
     {
       "key": "gate-launch",
@@ -460,7 +713,12 @@
       "gate": "launch-approval",
       "dependsOn": [
         "launch-prep"
-      ]
+      ],
+      "translations": {
+        "fr": {
+          "title": "Approbation du lancement"
+        }
+      }
     },
     {
       "key": "execution-roadmap",
@@ -475,7 +733,18 @@
         "Execution Roadmap produced",
         "Every claim carries an evidence level",
         "No fabricated figures or sources"
-      ]
+      ],
+      "translations": {
+        "fr": {
+          "title": "Feuille de route d'exécution",
+          "deliverable": "Feuille de route d'exécution",
+          "acceptanceCriteria": [
+            "Livrable « Feuille de route d'exécution » produit",
+            "Chaque affirmation porte un niveau de preuve",
+            "Aucun chiffre ni aucune source inventés"
+          ]
+        }
+      }
     },
     {
       "key": "post-launch",
@@ -490,7 +759,18 @@
         "Post-Launch Evaluation produced",
         "Every claim carries an evidence level",
         "No fabricated figures or sources"
-      ]
+      ],
+      "translations": {
+        "fr": {
+          "title": "Plan d'évaluation après le lancement",
+          "deliverable": "Évaluation après le lancement",
+          "acceptanceCriteria": [
+            "Livrable « Évaluation après le lancement » produit",
+            "Chaque affirmation porte un niveau de preuve",
+            "Aucun chiffre ni aucune source inventés"
+          ]
+        }
+      }
     }
   ],
   "version": "1.0.0",

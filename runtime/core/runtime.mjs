@@ -111,7 +111,7 @@ export function createRuntime(root, { env = process.env, overrides = {} } = {}) 
   const sourcesStore = new SourceStore({ state, audit });
   const webResearch = new WebResearch({ config, env: aiEnv, guard, audit, sources: sourcesStore, secrets });
   const knowledge = new KnowledgeStore({ state, audit, approvals });
-  const deliverables = new DeliverableStore({ state, paths, audit, approvals });
+  const deliverables = new DeliverableStore({ state, paths, audit, approvals, language: config.language ?? null });
   const rt = {
     version: VERSION, root: paths.root, paths, env, config, configWarnings: warnings, configSources: sources, home,
     audit, logger, state, approvals, guard, secrets, tasks, workflows, validation, resources, context, recovery, idempotency,

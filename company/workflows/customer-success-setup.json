@@ -30,7 +30,16 @@
       "dependsOn": [],
       "acceptanceCriteria": [
         "Customer Success Plan produced with evidence levels for every claim"
-      ]
+      ],
+      "translations": {
+        "fr": {
+          "title": "Concevoir l'accueil des clients et le support",
+          "deliverable": "Plan de réussite client",
+          "acceptanceCriteria": [
+            "Livrable « Plan de réussite client » produit, avec un niveau de preuve pour chaque affirmation"
+          ]
+        }
+      }
     }
   ],
   "version": "1.0.0",

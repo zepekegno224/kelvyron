@@ -32,7 +32,16 @@
       "dependsOn": [],
       "acceptanceCriteria": [
         "Positioning Statement produced with evidence levels for every claim"
-      ]
+      ],
+      "translations": {
+        "fr": {
+          "title": "Définir le positionnement et la stratégie de marque",
+          "deliverable": "Énoncé de positionnement",
+          "acceptanceCriteria": [
+            "Livrable « Énoncé de positionnement » produit, avec un niveau de preuve pour chaque affirmation"
+          ]
+        }
+      }
     },
     {
       "key": "marketing-plan",
@@ -45,7 +54,16 @@
       ],
       "acceptanceCriteria": [
         "Marketing Plan produced with evidence levels for every claim"
-      ]
+      ],
+      "translations": {
+        "fr": {
+          "title": "Construire le plan marketing : canaux d'acquisition et expériences de croissance",
+          "deliverable": "Plan marketing",
+          "acceptanceCriteria": [
+            "Livrable « Plan marketing » produit, avec un niveau de preuve pour chaque affirmation"
+          ]
+        }
+      }
     },
     {
       "key": "editorial",
@@ -58,7 +76,16 @@
       ],
       "acceptanceCriteria": [
         "Editorial Calendar produced with evidence levels for every claim"
-      ]
+      ],
+      "translations": {
+        "fr": {
+          "title": "Planifier le calendrier éditorial et la relation avec la communauté",
+          "deliverable": "Calendrier éditorial",
+          "acceptanceCriteria": [
+            "Livrable « Calendrier éditorial » produit, avec un niveau de preuve pour chaque affirmation"
+          ]
+        }
+      }
     }
   ],
   "version": "1.0.0",
