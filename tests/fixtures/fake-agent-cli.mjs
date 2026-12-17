@@ -9,7 +9,8 @@
 // rate-limit | no-result | crash | analysis-invalid | analysis-writes. FAKE_AUTH = in | out.
 // FAKE_ARGS_LOG = file receiving argv lines. A read-only ANALYSIS mission answers with
 // the work output of the AI path (summary, content, findings, criteria) and changes nothing.
-// FAKE_PROMPT_LOG = file receiving the mission prompt.
+// FAKE_PROMPT_LOG = file receiving the mission prompt. A read-only JUDGEMENT mission answers with
+// FAKE_JUDGEMENT (JSON), by default a critic that agrees, and FAKE_JUDGEMENT_RETRY once refused.
 import { readFileSync, writeFileSync, appendFileSync, mkdirSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 
@@ -35,11 +36,20 @@ const prompt = readFileSync(0, 'utf8');
 const criteria = [...prompt.matchAll(/^\d+\. (.+)$/gm)].map((m) => m[1]);
 const review = /independent REVIEW/.test(prompt);
 const analysis = /read-only ANALYSIS/.test(prompt);
+// A read-only JUDGEMENT (autonomy critic or author without an API key): FAKE_JUDGEMENT is the JSON
+// answer (default: the critic agrees).
+const judgement = /read-only JUDGEMENT/.test(prompt);
 if (process.env.FAKE_PROMPT_LOG) appendFileSync(process.env.FAKE_PROMPT_LOG, `${prompt}\n----\n`);
 const objective = prompt.match(/OBJECTIVE: (.+)/)?.[1] ?? '';
 
 async function work() {
   if (mode === 'slow') await sleep(30000);
+  if (judgement) {
+    // FAKE_JUDGEMENT_RETRY: the answer once KELVYRON has refused a first one.
+    const again = /YOUR PREVIOUS ANSWER WAS REFUSED/.test(prompt) && process.env.FAKE_JUDGEMENT_RETRY;
+    if (again) return JSON.parse(process.env.FAKE_JUDGEMENT_RETRY);
+    return process.env.FAKE_JUDGEMENT ? JSON.parse(process.env.FAKE_JUDGEMENT) : { verdict: 'agree', summary: 'The work meets the objective', issues: [] };
+  }
   if (analysis) {
     if (mode === 'analysis-writes') writeFileSync('analyst-was-here.txt', 'x\n');
     // analysis-pause: the host writes meanwhile (a parallel task saving its deliverable).

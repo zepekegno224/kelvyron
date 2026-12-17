@@ -44,9 +44,16 @@ const RETRYABLE = new Set(['RATE_LIMIT', 'PROVIDER_ERROR']);
 // provider path requires (core/orchestrator/work-schema.mjs WORK_SCHEMA), validated the same way.
 export const ANALYSIS_RESULT_TEMPLATE = '{"summary": "one paragraph", "content": "the deliverable in Markdown", "findings": [{"statement": "...", "level": "ASSUMPTION", "sourceId": "only when a SOURCES entry supports it", "confidence": "low|medium|high", "limitations": "..."}], "assumptions": ["..."], "recommendations": ["..."], "openQuestions": ["..."], "researchPlan": ["..."], "criteria": [{"criterion": "<criterion text>", "met": true, "evidence": "which section of content shows it"}]}';
 
+// A breakdown answers with the same fields plus the task list (seen live: without it in the template,
+// an agent wrote the tasks only as Markdown in content and the breakdown failed).
+export const BREAKDOWN_RESULT_TEMPLATE = ANALYSIS_RESULT_TEMPLATE.replace(/\}$/, ', "tasks": [{"key": "lowercase-hyphenated-id", "title": "...", "type": "implementation", "objective": "...", "acceptanceCriteria": ["..."], "dependsOn": ["keys"], "files": ["relative paths, implementation tasks only"]}]}');
+
 export function missionPrompt(mission) {
   const review = mission.kind === 'review';
   const analysis = mission.kind === 'analysis';
+  // A judgement: the autonomy critic (or the author revising a plan) run as a read-only mission when
+  // no AI provider has an API key. The caller gives its instructions and the JSON it expects.
+  const judgement = mission.kind === 'judgement';
   return [
     'You are executing a mission dispatched by KELVYRON. KELVYRON enforces governance; follow these rules:',
     '- Work only within the stated scope and working directory.',
@@ -57,22 +64,24 @@ export function missionPrompt(mission) {
     review ? '- This is an independent REVIEW. Do not modify any file. Inspect the work and report findings.' : '',
     analysis ? '- This is a read-only ANALYSIS. Do not modify, create or delete any file and do not run commands that change anything. Read what you need and write the deliverable in the result block only.' : '',
     analysis && mission.evidenceRules ? mission.evidenceRules : '',
-    !review && !analysis ? '- If you cannot go on without a decision only the person can make (a choice between options, a missing fact), do not guess: stop, report the work done so far, and add "question": "<one plain-text question>" to the result block. The person\'s answer resumes this session.' : '',
+    judgement ? '- This is a read-only JUDGEMENT. Do not modify, create or delete any file and do not run commands that change anything. Read what you need and answer in the result block only.' : '',
+    judgement && mission.instructions ? `INSTRUCTIONS: ${mission.instructions}` : '',
+    !review && !analysis && !judgement ? '- If you cannot go on without a decision only the person can make (a choice between options, a missing fact), do not guess: stop, report the work done so far, and add "question": "<one plain-text question>" to the result block. The person\'s answer resumes this session.' : '',
     analysis ? (mission.researchAvailable ? '- SOURCES are provided in the context as sourceId entries. Only those may be cited.' : '- No research sources are available. You MUST NOT use VERIFIED_FACT or SOURCE_SUPPORTED_FINDING. Provide a researchPlan describing what must be researched and how.') : '',
     analysis && mission.taskType ? `TASK TYPE: ${mission.taskType}` : '',
     '',
     `MISSION ID: ${mission.id}`,
     `TASK: ${mission.title}`,
-    `OBJECTIVE: ${mission.objective}`,
+    judgement ? `REQUEST:\n${mission.objective}` : `OBJECTIVE: ${mission.objective}`,
     mission.description ? `DETAILS: ${mission.description}` : '',
     mission.scope ? `SCOPE: ${mission.scope}` : '',
     `ACCEPTANCE CRITERIA:\n${mission.acceptanceCriteria.map((c, i) => `${i + 1}. ${c}`).join('\n')}`,
-    mission.files?.length ? `FILES IN SCOPE: ${mission.files.join(', ')}` : '',
+    mission.files?.length ? `FILES IN SCOPE: ${mission.files.join(', ')}\nChange only these files. For anything temporary (trying a command, sample data, a scratch copy), use a new directory under /tmp, never the project: any other file created or left in the project fails the scope check.` : '',
     mission.context ? `CONTEXT:\n${mission.context}` : '',
     '',
     `When finished, print exactly one block with this format as the last thing in your answer:`,
     RESULT_BEGIN,
-    analysis ? ANALYSIS_RESULT_TEMPLATE : review
+    judgement ? (mission.resultTemplate ?? '{}') : analysis ? (mission.taskType === 'breakdown' ? BREAKDOWN_RESULT_TEMPLATE : ANALYSIS_RESULT_TEMPLATE) : review
       ? '{"summary": "what you reviewed", "verdict": "APPROVE or REQUEST_CHANGES", "criteria": [{"criterion": "<criterion text>", "met": true, "evidence": "what you checked"}], "findings": [{"severity": "high|medium|low", "file": "path", "issue": "...", "recommendation": "..."}], "filesChanged": [], "testsRun": [{"command": "...", "exitCode": 0}], "limitations": ["..."]}'
       : '{"summary": "what you did", "criteria": [{"criterion": "<criterion text>", "met": true, "evidence": "how you verified it"}], "filesChanged": ["path"], "testsRun": [{"command": "...", "exitCode": 0}], "limitations": ["..."]}',
     RESULT_END,
@@ -85,7 +94,25 @@ export function parseResultBlock(text) {
   const i = text.lastIndexOf(RESULT_BEGIN);
   const j = text.lastIndexOf(RESULT_END);
   if (i < 0 || j < i) return null;
-  try { return JSON.parse(text.slice(i + RESULT_BEGIN.length, j).replace(/```(json)?/g, '').trim()); } catch { return null; }
+  const body = text.slice(i + RESULT_BEGIN.length, j).replace(/```(json)?/g, '').trim();
+  try { return JSON.parse(body); } catch { /* below */ }
+  // Seen live: an agent left a raw line break inside a JSON string. Control characters inside a
+  // string are escaped and the block is read again; nothing else is repaired.
+  try { return JSON.parse(escapeRawControls(body)); } catch { return null; }
+}
+
+function escapeRawControls(json) {
+  let out = ''; let inString = false; let escaped = false;
+  for (const c of json) {
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (c === '\\') escaped = true;
+      else if (c === '"') inString = false;
+      else if (c < ' ') { out += c === '\n' ? '\\n' : c === '\r' ? '\\r' : c === '\t' ? '\\t' : `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`; continue; }
+    } else if (c === '"') inString = true;
+    out += c;
+  }
+  return out;
 }
 
 // Runs a short command (version, auth status). Never uses a shell.

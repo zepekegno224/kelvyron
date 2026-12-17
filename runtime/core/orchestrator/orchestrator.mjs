@@ -19,6 +19,7 @@ import { checkFindingSources, researchCapability } from '../../adapters/research
 import { missionPrompt } from '../../adapters/agent-providers/base.mjs';
 import { terminalText } from '../util/terminal.mjs';
 import { redactString } from '../../security/secret-redaction.mjs';
+import { approvalText } from '../../security/approval-engine.mjs';
 import { CONFIG_VERSION, readProjectConfigOnce, writeTrustedProjectConfig, fileDigest } from '../config/config.mjs';
 import { renderActive } from '../reporting/reports.mjs';
 import { outOfScope as outOfScopeOf } from '../validation/scope.mjs';
@@ -28,6 +29,13 @@ import { mandateFor, deliberationOf, deliberate, applyPendingRevision, coverTask
 
 const AI_TYPES = new Set(['analysis', 'planning', 'document', 'deliverable', 'research', 'review', 'breakdown']);
 const AGENT_TYPES = new Set(['implementation', 'code-change', 'test-fix', 'refactor', 'operation', 'code-review']);
+// A review's verdict and findings, for the tasks that depend on it (a fix task must see what to fix).
+const reviewText = (o) => {
+  const f = Array.isArray(o.findings) ? o.findings.filter((x) => x && typeof x === 'object' && typeof x.issue === 'string').slice(0, 30) : [];
+  if (!f.length && typeof o.verdict !== 'string') return '';
+  const line = (x) => `- [${String(x.severity ?? '?').slice(0, 10)}] ${String(x.file ?? '').slice(0, 200)}: ${x.issue.slice(0, 600)}${typeof x.recommendation === 'string' ? ` Recommendation: ${x.recommendation.slice(0, 400)}` : ''}`;
+  return `${typeof o.verdict === 'string' ? `\nREVIEW VERDICT: ${o.verdict.slice(0, 40)}` : ''}${f.length ? `\nREVIEW FINDINGS:\n${f.map(line).join('\n')}` : ''}`;
+};
 // The one human decision of objective delivery 2.0.0: the plan and its tasks (and their agent runs).
 const ONE_DECISION_GATE = 'plan-and-tasks-approval';
 // Complexity of a task by type: it chooses the model tier of AI calls, and the model and effort of
@@ -424,7 +432,7 @@ export class Orchestrator {
     const rt = this.rt;
     if (e.code === 'PROVIDER' && e.details?.kind === 'CANCELLED') return this.cancelled(task, `execution cancelled: ${e.message}`.slice(0, 300), actor);
     if (e.code === 'UNAUTHORIZED' && e.details?.action) {
-      const req = rt.approvals.request({ action: e.details.action, target: e.details.target, environment: 'local', reason: `Required to run task ${task.id}: ${task.title}`, requestedBy: actor });
+      const req = rt.approvals.request({ action: e.details.action, target: e.details.target, environment: 'local', reason: approvalText(`Required to run task ${task.id}: ${task.title}`), requestedBy: actor });
       rt.tasks.block(task.id, `awaiting approval ${req.id} (${e.details.action} on ${e.details.target})`, actor);
       return { taskId: task.id, status: 'BLOCKED', reason: `awaiting approval ${req.id}`, approval: req.id };
     }
@@ -573,7 +581,7 @@ export class Orchestrator {
     if (mandate && DELIBERATED_GATES.has(task.gate) && !pendingHuman && !deliberationOf(rt.workflows.getRun(run.id), task.gate)?.escalated) {
       const d = await deliberate(this, task, rt.workflows.getRun(run.id), mandate, actor);
       if (d.agreed) {
-        const g = rt.approvals.request({ action: 'decision.approve', target, environment: 'local', scope: task.title, reason: `Decided by the agents: ${d.record.summary}`.slice(0, 1000), requestedBy: actor });
+        const g = rt.approvals.request({ action: 'decision.approve', target, environment: 'local', scope: task.title, reason: approvalText(`Decided by the agents: ${d.record.summary}`), requestedBy: actor });
         rt.approvals.grantDerived(g.id, { parentId: mandate.id, runId: run.id, by: actor, deliberation: d.record });
         return this.gateApproved(task, rt.approvals.consume(g.id, actor));
       }
@@ -591,7 +599,7 @@ export class Orchestrator {
     } else if (mandate && deliberationOf(rt.workflows.getRun(run.id), task.gate)?.escalated) {
       escalation = ` The agents did not agree: see the deliberation.`;
     }
-    const req = rt.approvals.request({ action: 'decision.approve', target, environment: 'local', scope: task.title, reason: `Decision gate: ${task.title}${escalation}${this.gateSummary(task)}`.slice(0, 1000), requestedBy: actor });
+    const req = rt.approvals.request({ action: 'decision.approve', target, environment: 'local', scope: task.title, reason: approvalText(`Decision gate: ${task.title}${escalation}${this.gateSummary(task)}`), requestedBy: actor });
     return { blocked: `awaiting approval ${req.id} (decision gate ${task.gate})` };
   }
 
@@ -688,7 +696,7 @@ export class Orchestrator {
     try {
       for (const c of agentTasks) {
         const target = `task:${c.taskId}`;
-        const req = rt.approvals.request({ action: 'agent.execute', target, environment: 'local', reason: `Agent run of "${c.title}", covered by the approval of the plan and its tasks (${parentId})`.slice(0, 1000), requestedBy: actor });
+        const req = rt.approvals.request({ action: 'agent.execute', target, environment: 'local', reason: approvalText(`Agent run of "${c.title}", covered by the approval of the plan and its tasks (${parentId})`), requestedBy: actor });
         rt.approvals.grantDerived(req.id, { parentId, runId: run.id, by: actor });
         granted.push({ taskId: c.taskId, approvalId: req.id });
       }
@@ -777,7 +785,7 @@ export class Orchestrator {
     for (const depId of task.dependencies) {
       const d = rt.tasks.get(depId);
       const o = d.result?.output;
-      if (o) items.push({ ref: `task:${depId}`, kind: 'dependency', priority: 4, text: `${d.title}\n${o.summary ?? ''}\n${typeof o.content === 'string' ? o.content : ''}` });
+      if (o) items.push({ ref: `task:${depId}`, kind: 'dependency', priority: 4, text: `${d.title}\n${o.summary ?? ''}\n${typeof o.content === 'string' ? o.content : ''}${reviewText(o)}` });
     }
     if (task.inputs?.parentTask) { const p = rt.tasks.get(task.inputs.parentTask); items.push({ ref: `task:${p.id}`, kind: 'parent', priority: 4, text: `${p.title}: ${p.objective}` }); }
     for (const s of rt.sources.list()) items.push({ ref: `source:${s.id}`, kind: 'source', priority: 5, text: `sourceId=${s.id}\ntitle=${s.title}\nreference=${s.reference}\nretrieved=${s.retrievedAt}\nexcerpt=${s.excerpt}` });

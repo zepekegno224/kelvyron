@@ -35,8 +35,9 @@ export const BREAKDOWN_LIMITS = Object.freeze({ maxTasks: 12, maxCriteria: 8, ma
 export const BREAKDOWN_RULES = `Task breakdown rules (mandatory for this task):
 - Put the tasks in a "tasks" array in the JSON object, in addition to the usual fields. In "content", present the same tasks as a readable Markdown list for the person who approves them.
 - 1 to ${BREAKDOWN_LIMITS.maxTasks} tasks that together deliver the plan, small enough to verify one by one.
-- Each task: {"key": "lowercase-hyphenated-id", "title": "...", "type": one of ${BREAKDOWN_TYPES.join(', ')}, "objective": "what must be produced", "acceptanceCriteria": ["1 to ${BREAKDOWN_LIMITS.maxCriteria} checkable criteria"], "dependsOn": ["keys of tasks that must finish first"], "files": ["relative paths it may change, for implementation tasks"], "agent": "optional preferred agent id"}.
-- Use "implementation" for any change to files of the project (code, tests, configuration) and "code-review" to review such a change. Use the other types for written work.
+- Each task: {"key": "lowercase-hyphenated-id", "title": "...", "type": one of ${BREAKDOWN_TYPES.join(', ')}, "objective": "what must be produced", "acceptanceCriteria": ["1 to ${BREAKDOWN_LIMITS.maxCriteria} checkable criteria, each at most 500 characters"], "dependsOn": ["keys of tasks that must finish first"], "files": ["relative paths it may change, for implementation tasks"], "agent": "optional preferred agent id"}.
+- Use "implementation" for any change to files of the project (code, tests, configuration, and documentation kept in the project such as README.md or docs/) and "code-review" to review such a change. The other types run read-only: they cannot write or change a file, nor run the project; use them for written work delivered as a document.
+- KELVYRON checks two kinds of criteria itself, so write them exactly in these English forms, whatever the language of the project: \`<command>\` passes (for example \`node --test\` passes: KELVYRON runs it in a sandbox on a copy of the project) and <path> contains "<text>". Use them for tests and required content instead of asking the agent to prove an exit code or a file content.
 - No circular dependencies; dependsOn only names keys of this list. Independent tasks have no dependency between them, so they can run in parallel.
 - Do not include deployment, publication, payment or any external action: those stay with the person.`;
 
@@ -67,6 +68,8 @@ export function breakdownIssues(tasks, { match } = {}) {
     if (t.files !== undefined) {
       const ok = Array.isArray(t.files) && t.files.length <= BREAKDOWN_LIMITS.maxFiles && t.files.every((f) => str(f, 300) && !f.startsWith('/') && !f.startsWith('~') && !/(^|[\\/])\.\.([\\/]|$)/.test(f) && !/[\0\r\n]/.test(f));
       if (!ok) issues.push(`${at}: files must be at most ${BREAKDOWN_LIMITS.maxFiles} relative paths inside the project`);
+      // Only implementation tasks change files; any other type runs read-only and would fail its criteria.
+      else if (t.files.length && t.type !== 'implementation') issues.push(`${at}: only "implementation" tasks change files; a "${t.type}" task runs read-only (use "implementation" to write ${t.files.slice(0, 3).join(', ')})`);
     }
     if (t.agent !== undefined && !(typeof t.agent === 'string' && KEY_RE.test(t.agent))) issues.push(`${at}: agent must be an agent id`);
   }
