@@ -24,6 +24,7 @@ export function renderMarkdown(d) {
   // A list the author already wrote as a section of the content is not added a second time (the
   // JSON keeps every field). The findings table is always added: it is the evidence record.
   const has = (re) => typeof c.content === 'string' && new RegExp(`^#{1,6}[^\\n]*\\b${re}\\b`, 'im').test(c.content);
+  if (c.technologies?.length && !has('technology choices')) lines.push('## Technology choices', '', ...c.technologies.map((t) => `- **${t.name}**: ${t.purpose} Reason: ${t.reason}${t.alternatives?.length ? ` Set aside: ${t.alternatives.join(', ')}.` : ''}`), '');
   if (c.assumptions?.length && !has('assumptions')) lines.push('## Assumptions', '', ...c.assumptions.map((a) => `- ${a}`), '');
   if (c.recommendations?.length && !has('recommendations')) lines.push('## Recommendations', '', ...c.recommendations.map((a) => `- ${a}`), '');
   if (c.openQuestions?.length && !has('open questions')) lines.push('## Open questions', '', ...c.openQuestions.map((a) => `- ${a}`), '');

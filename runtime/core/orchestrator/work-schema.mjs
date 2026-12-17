@@ -14,6 +14,8 @@ export const WORK_SCHEMA = {
     recommendations: { type: 'array', items: { type: 'string' } },
     openQuestions: { type: 'array', items: { type: 'string' } },
     researchPlan: { type: 'array', items: { type: 'string' } },
+    technologies: { type: 'array', items: { type: 'object', required: ['name', 'purpose', 'reason'], properties: {
+      name: { type: 'string' }, purpose: { type: 'string' }, reason: { type: 'string' }, alternatives: { type: 'array', items: { type: 'string' } } } } },
     criteria: { type: 'array', items: { type: 'object', required: ['criterion', 'met', 'evidence'], properties: { criterion: { type: 'string' }, met: { type: 'boolean' }, evidence: { type: 'string' } } } },
   },
 };
@@ -26,6 +28,37 @@ export const EVIDENCE_RULES = `Evidence rules (mandatory):
 - For each acceptance criterion, report met=true only if your output actually satisfies it, with concrete evidence (which section shows it).
 - Put findings, assumptions, recommendations, open questions and the research plan only in their own fields: KELVYRON adds them to the document, so do not repeat them as sections of content.
 - Write content and summary for the readers of the deliverable: do not describe how it was produced (no mention of agents, tasks, runs, missions, prompts or yourself). A missing source is stated as a limit of the evidence.`;
+
+// Technology choices of a plan: what the work will use or add, decided by a person with the plan
+// (under a mandate too: the agents never approve them alone, see autonomy.mjs).
+export const TECHNOLOGY_LIMITS = Object.freeze({ maxTechnologies: 15, maxAlternatives: 5 });
+export const TECHNOLOGY_RULES = `Technology choices (mandatory for a plan):
+- List in a "technologies" array every technology the work will use or add: language, runtime, framework, library, database or storage, test tool, external service. Each: {"name": "at most 100 characters", "purpose": "what it is used for", "reason": "why this one", "alternatives": ["options considered and set aside"]}. At most ${TECHNOLOGY_LIMITS.maxTechnologies}.
+- Keep what the objective or the existing project already imposes, and say so in "reason". Prefer what the project already uses and the standard library over a new dependency.
+- A person approves these choices with the plan, and the tasks use nothing else. An objective that needs no technology has an empty list.
+- Do not repeat the list as a section of content: KELVYRON adds it to the document.`;
+
+/** Problems with the technology choices of a plan (empty when valid or absent). */
+export function technologyIssues(list) {
+  if (list === undefined) return [];
+  if (!Array.isArray(list)) return ['"technologies" must be a list'];
+  if (list.length > TECHNOLOGY_LIMITS.maxTechnologies) return [`at most ${TECHNOLOGY_LIMITS.maxTechnologies} technologies (got ${list.length})`];
+  const issues = [];
+  const names = new Set();
+  for (const [i, t] of list.entries()) {
+    const at = `technology ${i + 1}`;
+    if (!t || typeof t !== 'object' || Array.isArray(t)) { issues.push(`${at} is not an object`); continue; }
+    if (!str(t.name, 100)) issues.push(`${at}: name is required (at most 100 characters)`);
+    else if (names.has(t.name.trim().toLowerCase())) issues.push(`${at}: ${t.name} is listed twice`); else names.add(t.name.trim().toLowerCase());
+    if (!str(t.purpose, 300)) issues.push(`${at}: purpose is required (at most 300 characters)`);
+    if (!str(t.reason, 500)) issues.push(`${at}: reason is required (at most 500 characters)`);
+    if (t.alternatives !== undefined && !(Array.isArray(t.alternatives) && t.alternatives.length <= TECHNOLOGY_LIMITS.maxAlternatives && t.alternatives.every((a) => str(a, 200)))) issues.push(`${at}: alternatives must be at most ${TECHNOLOGY_LIMITS.maxAlternatives} short texts`);
+  }
+  return issues;
+}
+
+/** One line per technology, for approval requests and the context of the tasks. */
+export const technologyLine = (t) => `${t.name} (${t.purpose})`;
 
 // Task breakdown (objective-delivery workflow): a "breakdown" task turns the plan into the
 // tasks that do the work. The proposal travels in the usual work output (field "tasks"), is shown

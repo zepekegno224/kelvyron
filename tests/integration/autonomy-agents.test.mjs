@@ -70,7 +70,7 @@ test('the critic agrees through a read-only Codex mission: gate decided by the a
     assert.equal(derived.approver.derivedFrom, mandate.id, 'the mission runs on a grant derived from the mandate');
     const prompt = readFileSync(join(s.logDir, 'prompt.log'), 'utf8');
     assert.match(prompt, /This is a read-only JUDGEMENT\. Do not modify/);
-    assert.match(prompt, /INSTRUCTIONS: You act as the .*Review the plan and the task list/s);
+    assert.match(prompt, /INSTRUCTIONS: You act as the .*Review the plan, its technology choices and the task list/s);
     assert.match(prompt, /\nREQUEST:\nOBJECTIVE: Write an onboarding guide\n\nPLAN:\n## Plan/);
     assert.match(prompt, /\{"verdict":"agree or revise","summary":"\.\.\. \(at most 1500 characters\)","issues":\["\.\.\. \(at most 500 characters\)"\]\}/, 'the expected JSON, from the schema, with its limits');
     assert.doesNotMatch(prompt, /"question"/, 'a judgement does not ask the person');
