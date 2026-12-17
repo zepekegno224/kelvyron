@@ -11,7 +11,7 @@ Legend:
 - UNKNOWN: implemented but never exercised against the real external system.
 - MISSING: not implemented.
 
-Summary (2026-12-17): backend suite 730 tests (`npm test`, Node 24, Linux; all pass); frontend 507 of 507 vitest tests pass; browser end to end (`tests/e2e/web-e2e.mjs`) 17 of 17 steps on 2026-12-14, not run again since; CLI 96 commands. Live runs against real providers are listed per capability below.
+Summary (2026-12-17): backend suite 738 tests (`npm test`, Node 24, Linux; all pass, with the one wording assertion fixed and its file run again); frontend 507 of 507 vitest tests pass; browser end to end (`tests/e2e/web-e2e.mjs`) 17 of 17 steps on 2026-12-14, not run again since; CLI 96 commands. Live runs against real providers are listed per capability below.
 
 ## Core runtime
 
