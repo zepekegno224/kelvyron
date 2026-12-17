@@ -50,6 +50,8 @@ Every task of a run gets a scope note (`SCOPE:` in the prompt of the AI call and
 
 The mission reuses the read-only mission path: workspace mounted read-only, Claude Code in `plan` permission mode, Codex with `--sandbox read-only`, the same sandbox boundary, guard hook and workspace manifest. The prompt asks for an analysis (no file change) and for the result block to hold the same JSON as the AI path (`summary`, `content`, `claims`, `sources`, `confidence`, `openQuestions`, `risks`), which is validated against the same schema and evidence rules. A missing or invalid result, or any file change, fails the task with errorClass `INVALID_OUTPUT`. The deliverable is saved as for an AI run, noted "via <provider> (read-only mission <id>)".
 
+The same rule chooses who answers the deliberation of "Let the agents decide" (the critic, and the author revising a plan): a read-only mission of type `judgement` when no AI provider has an API key, on another agent provider than the author's when there is a choice (docs/objective-delivery.md, "Who the critic is").
+
 Governance does not change: the mission needs its `agent.execute` approval on `task:<id>` (the first run asks for it and blocks the task, exactly like an agent task), counts against `resources.maxAgentSessions` and the per-provider concurrency, and every guard rule applies. The executor, the provider and the reason are recorded on the task (`provider.selectionReason`), on the execution record, in the audit (`task.executor.selected`) and shown in the web UI. Settable from the web UI provider settings (`providers.ai.useAgentsForAnalysis`, passkey step-up) or the config file:
 
 ```json

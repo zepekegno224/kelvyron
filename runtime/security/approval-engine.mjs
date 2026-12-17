@@ -262,6 +262,15 @@ const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u20
 // A411-03: every character the terminal filter treats as unsafe (invisible format
 // characters, Unicode tags...) is refused as well, so no requester text can hide words from the human.
 const UNSAFE_ONE = new RegExp(TERMINAL_UNSAFE.source, 'v');
+/**
+ * Text from agents or models (a critic's summary, a task title from a breakdown) made fit for an
+ * approval field: one line, every character checkFields refuses replaced by a space, at most max
+ * characters. The checks themselves are unchanged: a requester's raw text is still refused.
+ */
+export function approvalText(s, max = 1000) {
+  const t = String(s ?? '').replace(new RegExp(CONTROL.source, 'g'), ' ').replace(new RegExp(TERMINAL_UNSAFE.source, 'gv'), ' ').replace(/\s+/g, ' ').trim();
+  return t.length > max ? `${t.slice(0, max - 3)}...` : t;
+}
 export function checkFields({ action, target, environment, scope, reason, requestedBy }) {
   if (!/^[a-z][a-z0-9_.-]{0,99}$/.test(String(action))) throw new KelvyronError('VALIDATION', 'Invalid action name');
   for (const [k, v, max] of [['target', target, 300], ['environment', environment, 50], ['scope', scope, 300], ['reason', reason, 1000], ['requestedBy', requestedBy, 120]]) {

@@ -33,7 +33,9 @@
 // chose with the comment, then the work is accepted again (by the agents under a mandate, or by the
 // person). A person can do so at most MAX_PERSON_REWORKS times per objective.
 import { KelvyronError } from '../util/errors.mjs';
+import { validate as schemaValidate } from '../util/schema.mjs';
 import { now } from '../util/ids.mjs';
+import { approvalText } from '../../security/approval-engine.mjs';
 
 export const MAX_REVISIONS = 2;
 export const MAX_REWORKS = 2;
@@ -129,7 +131,7 @@ export function coverParent(rt, task) {
 function derive(rt, parent, task, { action, target, context = null, deliberation = null }, actor) {
   if (rt.guard.check({ action, target, ...(context ? { context } : {}) }).allowed && action !== 'decision.approve') return null;
   const via = parent.action === 'run.autonomy' ? 'the autonomy mandate' : 'the approval of the plan and its tasks';
-  const req = rt.approvals.request({ action, target, environment: 'local', reason: `Covered by ${via} (${parent.id}): ${task.title}`.slice(0, 1000), requestedBy: actor, ...(context ? { context } : {}) });
+  const req = rt.approvals.request({ action, target, environment: 'local', reason: approvalText(`Covered by ${via} (${parent.id}): ${task.title}`), requestedBy: actor, ...(context ? { context } : {}) });
   return rt.approvals.grantDerived(req.id, { parentId: parent.id, runId: task.workflowRunId, by: actor, deliberation });
 }
 
@@ -204,10 +206,12 @@ export function currentWork(rt, runId) {
 
 // ---------------------------------------------------------------- the critic and the author
 
-/** The AI provider the critic uses: another one than the author's when one is configured. */
+/** The AI provider the critic uses: another one than the author's when one is configured; null when none can be planned. */
 async function criticProvider(rt, authorProvider) {
   if (!rt.ai.registry.discovered.size) await rt.ai.refresh();
-  const sel = rt.ai.plan({ needsStructured: true, complexity: 'high' });
+  let sel;
+  // No usable AI provider: the call goes to an agent provider (judgementAgent) or fails with the reason.
+  try { sel = rt.ai.plan({ needsStructured: true, complexity: 'high' }); } catch { return null; }
   const chain = [sel.primary, ...(sel.escalation ?? []), ...(sel.fallbacks ?? [])].filter(Boolean).map((m) => m.provider);
   return chain.find((p) => p !== authorProvider) ?? null;
 }
@@ -219,8 +223,57 @@ function contractText(rt, id) {
   } catch { return 'You are a careful reviewer working inside KELVYRON.'; }
 }
 
-async function invoke(orc, gateTask, parent, { agent, provider, system, user, schema, validateOutput, actor }) {
+/**
+ * Who answers a deliberation call (providers.ai.useAgentsForAnalysis, as for analysis tasks): an AI
+ * provider with an API key when one is configured ("auto") or always ("never"); otherwise a usable,
+ * authenticated agent provider that supports read-only missions, another one than the author's
+ * (avoid) when there is a choice. Returns null for the AI provider layer.
+ */
+export function judgementAgent(orc, avoid = null) {
+  const mode = orc.analysisMode();
+  if (mode === 'never' || (mode === 'auto' && orc.aiInventory().keyed.length)) return null;
+  const ms = orc.rt.missions;
+  const usable = [];
+  for (const id of ms.providers.keys()) {
+    try { if (ms.health(id).usable && ms.providers.get(id).supports('readOnlyMode')) usable.push(id); } catch { /* not usable */ }
+  }
+  return usable.find((id) => id !== avoid) ?? usable[0] ?? null;
+}
+
+// The JSON a judgement mission must print, from the schema of the call (field names and types).
+function templateOf(schema) {
+  const ex = (s) => (s?.enum ? s.enum.join(' or ') : s?.type === 'array' ? [ex(s.items)] : s?.type === 'object' ? Object.fromEntries(Object.entries(s.properties ?? {}).map(([k, v]) => [k, ex(v)])) : s?.type === 'string' ? (s.maxLength ? `... (at most ${s.maxLength} characters)` : '...') : s?.type === 'boolean' ? true : s?.type === 'number' || s?.type === 'integer' ? 0 : '...');
+  return JSON.stringify(ex(schema));
+}
+
+// A deliberation call run as a read-only sandbox mission of the agent provider (no file change, the
+// answer in the result block), validated against the same schema and rules as the AI path. An answer
+// outside them gets one more attempt with the problems listed (the AI path escalates likewise).
+export const JUDGEMENT_ATTEMPTS = 2;
+async function invokeAgent(orc, gateTask, parent, { agent, provider, system, user, schema, template, validateOutput, actor }) {
   const rt = orc.rt;
+  if (parent) await coverTask(orc, gateTask, 'agent', actor);
+  const task = { ...gateTask, acceptanceCriteria: ['Answer with the JSON object described below, every required field filled'], executionPolicy: { ...(gateTask.executionPolicy ?? {}), requiredCapabilities: ['readOnlyMode'] } };
+  let refused = null;
+  for (let attempt = 1; ; attempt++) {
+    const message = refused ? `${user}\n\nYOUR PREVIOUS ANSWER WAS REFUSED: ${refused.join('; ')}\nAnswer again with the corrected JSON object.` : user;
+    const mission = rt.missions.create(task, { cwd: rt.root, isolation: 'none', kind: 'judgement', readOnly: true, provider, message, complexity: 'high' });
+    Object.assign(mission, { instructions: `${contractText(rt, agent)}\n${system}`, resultTemplate: template ?? templateOf(schema) });
+    const res = await rt.missions.execute(mission, { actor, task, preferredProvider: provider });
+    if (res.status !== 'COLLECTED') throw new KelvyronError('PROVIDER', `read-only ${provider} mission ${mission.id} ${res.status}: ${res.mission.history.at(-1)?.reason ?? ''}`.slice(0, 400));
+    const json = res.result;
+    const issues = [...schemaValidate(schema, json), ...(validateOutput?.({ json }) ?? [])];
+    if (!issues.length) return { json, provider, model: 'read-only mission', missionId: mission.id };
+    rt.audit.record('deliberation.answer.refused', { taskId: gateTask.id, missionId: mission.id, provider, attempt, issues: issues.slice(0, 5).map((i) => String(i).slice(0, 200)) }, actor);
+    if (attempt >= JUDGEMENT_ATTEMPTS) throw new KelvyronError('PROVIDER', `the ${provider} read-only mission ${mission.id} answered outside the expected format: ${issues.slice(0, 3).join('; ')}`.slice(0, 400));
+    refused = issues.slice(0, 10).map((i) => String(i).slice(0, 300));
+  }
+}
+
+async function invoke(orc, gateTask, parent, { agent, provider, avoid = null, system, user, schema, template, validateOutput, actor }) {
+  const rt = orc.rt;
+  const viaAgent = judgementAgent(orc, avoid);
+  if (viaAgent) return invokeAgent(orc, gateTask, parent, { agent, provider: viaAgent, system, user, schema, template, validateOutput, actor });
   const requirements = { complexity: 'high', ...(provider ? { provider } : {}) };
   if (parent) await coverTask(orc, gateTask, 'gate', actor, requirements);
   const res = await rt.ai.invoke({ purpose: `deliberation:${agent}`, taskId: gateTask.id, actor, schema, requirements, system: `${contractText(rt, agent)}\n\n${system}`,
@@ -237,9 +290,10 @@ function planMaterial(rt, run) {
 async function critiquePlan(orc, gateTask, run, parent, actor) {
   const rt = orc.rt;
   const m = planMaterial(rt, run);
-  const provider = await criticProvider(rt, m.plan?.result?.provider?.provider ?? null);
+  const author = m.plan?.result?.provider?.provider ?? null;
+  const provider = await criticProvider(rt, author);
   const res = await invoke(orc, gateTask, parent, {
-    agent: 'product-owner', provider, schema: CRITIC_SCHEMA, actor,
+    agent: 'product-owner', provider, avoid: author, schema: CRITIC_SCHEMA, actor,
     system: 'Review the plan and the task list proposed for the objective. Answer "agree" when they deliver the objective with checkable tasks and sensible dependencies, even if you would phrase things differently. Answer "revise" only for problems that matter: a missing part of the objective, a wrong order, an unverifiable task, an unrealistic scope. List each problem in "issues" as an instruction the author can apply. Respond only with the JSON object.',
     user: `OBJECTIVE: ${run.objective}\n\nPLAN:\n${clip(m.planText, 12000)}\n\nTASKS:\n${clip(JSON.stringify(m.tasks, null, 2), 12000)}`,
   });
@@ -252,10 +306,11 @@ async function critiqueWork(orc, gateTask, run, parent, actor) {
   const code = work.some((t) => AGENT_TYPES.has(t.type));
   const agent = code ? 'qa-engineer' : 'product-owner';
   const authors = new Set(work.map((t) => t.result?.provider?.provider).filter(Boolean));
-  const provider = await criticProvider(rt, authors.size === 1 ? [...authors][0] : null);
+  const author = authors.size === 1 ? [...authors][0] : null;
+  const provider = await criticProvider(rt, author);
   const parts = work.map((t) => `## [${workBase(t.workflowKey)}] ${t.title} (${t.status})\nCriteria: ${t.acceptanceCriteria.join('; ')}\nValidation: ${t.validation?.status ?? 'UNKNOWN'}\n${clip(contentOf(t) || t.result?.output?.summary || '(no written output)', 4000)}`);
   const res = await invoke(orc, gateTask, parent, {
-    agent, provider, schema: WORK_CRITIC_SCHEMA, actor,
+    agent, provider, avoid: author, schema: WORK_CRITIC_SCHEMA, actor,
     system: 'Review the delivered work against the objective and each task\'s acceptance criteria. Answer "agree" when the objective is delivered and every criterion is met with evidence. Answer "revise" when something required is missing or wrong, list each problem in "issues" as an instruction the author of the task can apply, and list in "redo" the keys (shown in brackets) of the tasks that must be redone, including a task that must change because a task it depends on changes. Respond only with the JSON object.',
     user: `OBJECTIVE: ${run.objective}\n\nDELIVERED WORK:\n${clip(parts.join('\n\n'), 24000)}`,
   });
@@ -268,7 +323,7 @@ export async function revisePlan(orc, gateTask, run, { feedback, from }, parent,
   const m = planMaterial(rt, run);
   if (!m.plan || !m.breakdown) throw new KelvyronError('VALIDATION', 'This run has no plan and task breakdown to revise');
   const res = await invoke(orc, gateTask, parent, {
-    agent: 'project-manager', provider: null, schema: REVISION_SCHEMA, actor,
+    agent: 'project-manager', provider: null, schema: REVISION_SCHEMA, template: REVISION_TEMPLATE, actor,
     system: `Revise the plan and the task list with the feedback below. Keep what is right; change what the feedback asks. "plan" is the full revised plan in Markdown; "tasks" is the full revised task list; "summary" says what changed and, when you disagree with part of the feedback, why.\n\n${BREAKDOWN_RULES_HINT}`,
     user: `OBJECTIVE: ${run.objective}\n\nFEEDBACK (${from}):\n${clip(feedback, 6000)}\n\nCURRENT PLAN:\n${clip(m.planText, 12000)}\n\nCURRENT TASKS:\n${clip(JSON.stringify(m.tasks, null, 2), 12000)}`,
     validateOutput: (r) => orc.breakdownIssues(r.json?.tasks),
@@ -285,7 +340,9 @@ export async function revisePlan(orc, gateTask, run, { feedback, from }, parent,
   rt.audit.record('deliberation.revised', { runId: run.id, from, tasks: tasks.length }, actor);
   return { summary, tasks: tasks.length, provider: res.provider };
 }
-const BREAKDOWN_RULES_HINT = 'Each task: {"key": "lowercase-hyphenated-id", "title": "...", "type": one of analysis, research, document, deliverable, planning, review, implementation, code-review, "objective": "...", "acceptanceCriteria": ["1 to 8 checkable criteria"], "dependsOn": ["keys"], "files": ["relative paths, implementation tasks only"]}. 1 to 12 tasks, no cycle.';
+const BREAKDOWN_RULES_HINT = 'Each task: {"key": "lowercase-hyphenated-id", "title": "at most 200 characters", "type": one of analysis, research, document, deliverable, planning, review, implementation, code-review, "objective": "at most 2000 characters", "acceptanceCriteria": ["1 to 8 checkable criteria, each at most 500 characters"], "dependsOn": ["keys"], "files": ["relative paths, implementation tasks only"]}. 1 to 12 tasks, no cycle. Any change to files of the project (code, tests, configuration, README.md, docs/) is an "implementation" task. KELVYRON checks two criteria forms itself, written in English whatever the project language: `<command>` passes (for example `node --test` passes) and <path> contains "<text>".';
+// What the author revising a plan as a read-only mission must print (the task list in full).
+const REVISION_TEMPLATE = JSON.stringify({ plan: 'the full revised plan in Markdown', tasks: [{ key: 'lowercase-hyphenated-id', title: '...', type: 'implementation', objective: '...', acceptanceCriteria: ['1 to 8 criteria, each at most 500 characters'], dependsOn: ['keys'], files: ['relative paths, implementation tasks only'] }], summary: '... (at most 1500 characters)' });
 
 /**
  * The deliberation of a gate under a mandate. Returns { agreed, record } when the critic agrees,
@@ -480,9 +537,10 @@ export async function agentReview(orc, task, actor) {
   const agent = AGENT_TYPES.has(task.type) ? 'qa-engineer' : 'product-owner';
   let res;
   try {
-    const provider = await criticProvider(rt, task.result?.provider?.provider ?? null);
+    const author = task.result?.provider?.provider ?? null;
+    const provider = await criticProvider(rt, author);
     res = await invoke(orc, task, parent, {
-      agent, provider, schema: CRITIC_SCHEMA, actor,
+      agent, provider, avoid: author, schema: CRITIC_SCHEMA, actor,
       system: 'The automatic checks could not decide whether this result meets its acceptance criteria. Answer "agree" when every criterion is met with evidence, "revise" otherwise, listing what is missing in "issues". Respond only with the JSON object.',
       user: `TASK: ${task.title}\nOBJECTIVE: ${task.objective}\nCRITERIA:\n${task.acceptanceCriteria.map((c, i) => `${i + 1}. ${c}`).join('\n')}\n\nRESULT:\n${clip(contentOf(task) || task.result?.output?.summary || '(no written output)', 16000)}`,
     });

@@ -48,3 +48,44 @@ test('the scope reaches the model: the AI call of a task and the prompt of an ag
     assert.match(prompt, /\nSCOPE: Produce only the deliverable "X"\./);
   } finally { t.cleanup(); }
 });
+
+test('a mission with files in scope is told to keep temporary files under /tmp, outside the project', () => {
+  const prompt = missionPrompt({ id: 'msn-x', kind: 'implementation', title: 'T', objective: 'O', acceptanceCriteria: ['done'], files: ['README.md', 'docs/guide.md'] });
+  assert.match(prompt, /\nFILES IN SCOPE: README\.md, docs\/guide\.md\nChange only these files\./);
+  assert.match(prompt, /use a new directory under \/tmp, never the project/);
+  assert.ok(!missionPrompt({ id: 'msn-y', kind: 'implementation', title: 'T', objective: 'O', acceptanceCriteria: ['done'] }).includes('under /tmp'), 'no files in scope, no file rule');
+});
+
+// Seen live (todo-md, 2026-12-16): the fix task after a code review said the review's findings were
+// not available; only its summary reached the context.
+test('a task after a code review gets the review verdict and findings in its context', async () => {
+  const t = tempDir();
+  try {
+    const rt = makeRuntime(t.dir, scriptedEnv(t.dir, []));
+    await rt.orchestrator.init({ mode: 'GENERIC_MODE' });
+    const review = rt.tasks.create({ title: 'Review the CLI', objective: 'review', type: 'code-review', acceptanceCriteria: ['reviewed'] });
+    rt.tasks.setResult(review.id, { output: { summary: 'Ten minor remarks', verdict: 'APPROVE', findings: [
+      { severity: 'low', file: 'docs/guide.md:35', issue: 'Missing accent on Ecrire', recommendation: 'Write Écrire' },
+      { severity: 'medium', file: 'src/todo.js:43', issue: 'parseNumber message is misleading' }, 'not an object', { severity: 'low' }] } });
+    const fix = rt.tasks.create({ title: 'Apply the review', objective: 'fix what the review found', type: 'implementation', acceptanceCriteria: ['fixed'], dependencies: [review.id] });
+    const { text } = rt.orchestrator.buildContext(fix);
+    assert.match(text, /REVIEW VERDICT: APPROVE/);
+    assert.match(text, /REVIEW FINDINGS:\n- \[low\] docs\/guide\.md:35: Missing accent on Ecrire Recommendation: Write Écrire\n- \[medium\] src\/todo\.js:43: parseNumber message is misleading/);
+    assert.doesNotMatch(text, /not an object/, 'malformed findings are left out');
+    const plain = rt.tasks.create({ title: 'Outline', objective: 'outline', type: 'document', acceptanceCriteria: ['done'] });
+    rt.tasks.setResult(plain.id, { output: { summary: 'An outline', content: '## Outline' } });
+    const next = rt.tasks.create({ title: 'Draft', objective: 'draft', type: 'document', acceptanceCriteria: ['done'], dependencies: [plain.id] });
+    assert.doesNotMatch(rt.orchestrator.buildContext(next).text, /REVIEW/, 'no review section for other work');
+  } finally { t.cleanup(); }
+});
+
+// Seen live (todo-md, 2026-12-17): a breakdown mission wrote its tasks only as Markdown and failed
+// with "tasks must list at least one task"; its result template did not show the field.
+test('a breakdown mission is shown the tasks field in its result template; other analyses are not', () => {
+  const at = (taskType) => missionPrompt({ id: 'msn-x', kind: 'analysis', taskType, title: 'T', objective: 'O', acceptanceCriteria: ['done'] });
+  const block = (p) => JSON.parse(p.split('KELVYRON_RESULT_BEGIN\n').at(-1).split('\nKELVYRON_RESULT_END')[0]);
+  const bd = block(at('breakdown'));
+  assert.ok(Array.isArray(bd.tasks) && bd.tasks[0].key && bd.tasks[0].acceptanceCriteria, 'the task list and its fields');
+  assert.ok(bd.summary && bd.content && bd.criteria, 'with the usual work fields');
+  assert.equal(block(at('analysis')).tasks, undefined);
+});

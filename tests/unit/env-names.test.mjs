@@ -73,3 +73,13 @@ test('an agent result block is read under the current and the former markers; th
   assert.deepEqual(parseResultBlock('done\nBOOTSTRAP_RESULT_BEGIN\n{"summary":"b"}\nBOOTSTRAP_RESULT_END'), { summary: 'b' });
   assert.equal(parseResultBlock('no block here'), null);
 });
+
+// Seen live (2026-12-17): Claude Code left a raw line break inside a JSON string of its result block
+// and the clarify step failed with "no result block".
+test('a result block with raw control characters inside its strings is read; other broken JSON is not', () => {
+  const B = 'KELVYRON_RESULT_BEGIN\n'; const E = '\nKELVYRON_RESULT_END';
+  assert.deepEqual(parseResultBlock(`${B}{"content": "## Contraintes\n| a |\tb |\\n", "summary": "said \\"ok\\""}${E}`), { content: '## Contraintes\n| a |\tb |\n', summary: 'said "ok"' });
+  assert.deepEqual(parseResultBlock(`${B}{\n  "a": [1, 2]\n}${E}`), { a: [1, 2] }, 'line breaks between tokens were always fine');
+  assert.equal(parseResultBlock(`${B}{"a": 1,}${E}`), null, 'nothing else is repaired');
+  assert.equal(parseResultBlock(`${B}{"a": "unterminated}${E}`), null);
+});

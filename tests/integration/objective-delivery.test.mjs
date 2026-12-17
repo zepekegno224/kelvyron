@@ -11,7 +11,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { tempDir, scriptedEnv, makeRuntime, grantAll, cli, WORK_OK, HUMAN } from '../helpers.mjs';
 import { Autopilot } from '../../runtime/core/orchestrator/autopilot.mjs';
-import { breakdownIssues, BREAKDOWN_LIMITS } from '../../runtime/core/orchestrator/work-schema.mjs';
+import { breakdownIssues, BREAKDOWN_LIMITS, BREAKDOWN_RULES } from '../../runtime/core/orchestrator/work-schema.mjs';
+import { criterionCommand } from '../../runtime/core/validation/quality-gates.mjs';
 import { createApiServer } from '../../runtime/api/server.mjs';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -51,6 +52,14 @@ test('validation of a proposed breakdown: structure, dependencies, paths and age
   for (const f of ['../etc/passwd', '/etc/passwd', '~/.ssh/id_rsa', 'src/../../x', 'a\nb'])
     assert.match(issues([task('a', 'implementation', [], { files: [f] })]), /relative paths inside the project/, f);
   assert.deepEqual(breakdownIssues([task('a', 'implementation', [], { files: ['src/app.ts', 'docs/'] })]), []);
+  assert.match(issues([task('a', 'document', [], { files: ['README.md', 'docs/guide.md'] })]), /only "implementation" tasks change files; a "document" task runs read-only/);
+  assert.match(issues([task('a', 'code-review', [], { files: ['src/app.ts'] })]), /only "implementation" tasks change files/);
+  assert.deepEqual(breakdownIssues([task('a', 'document', [], { files: [] })]), [], 'an empty list changes nothing');
+  // The planner is told the criteria forms KELVYRON verifies itself (seen live: a French plan asked the
+  // agent to prove the exit code of its tests, which it could not, and the task failed).
+  const form = BREAKDOWN_RULES.match(/for example `([^`]+)` passes/);
+  assert.equal(criterionCommand(`\`${form[1]}\` passes`), 'node --test', 'the example is a form the parser verifies');
+  assert.match(BREAKDOWN_RULES, /whatever the language of the project/);
   assert.match(issues([task('a', 'deliverable')], { match }), /no agent can execute "deliverable" tasks/);
   assert.match(issues([null]), /not an object/);
 });
