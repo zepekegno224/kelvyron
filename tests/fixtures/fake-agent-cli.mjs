@@ -6,7 +6,7 @@
 // codex 0.153.x exec --json JSONL events), and performs real file changes so verification can be
 // tested. It is NOT the real provider. First argument: "claude" or "codex".
 // Behavior: FAKE_MODE = ok | review-approve | review-reject | review-writes | slow | auth-error |
-// rate-limit | no-result | crash | analysis-invalid | analysis-writes. FAKE_AUTH = in | out.
+// rate-limit | no-result | crash | analysis-invalid | analysis-writes | scratch. FAKE_AUTH = in | out.
 // FAKE_ARGS_LOG = file receiving argv lines. A read-only ANALYSIS mission answers with
 // the work output of the AI path (summary, content, findings, criteria) and changes nothing.
 // FAKE_PROMPT_LOG = file receiving the mission prompt. A read-only JUDGEMENT mission answers with
@@ -76,6 +76,12 @@ async function work() {
   }
   mkdirSync('src', { recursive: true });
   writeFileSync('src/feature.txt', `implemented: ${objective}\n`);
+  // scratch: tries the feature on sample data in the scratch directory named in the prompt.
+  if (mode === 'scratch') {
+    const dir = prompt.match(/^SCRATCH DIRECTORY: (\S+)\//m)?.[1];
+    if (dir) { mkdirSync(`${dir}/sample`, { recursive: true }); writeFileSync(`${dir}/sample/TODO.md`, '- [ ] try\n'); }
+    if (process.env.FAKE_ARGS_LOG) appendFileSync(process.env.FAKE_ARGS_LOG, `${JSON.stringify({ kind: 'scratch', dir: dir ?? null })}\n`);
+  }
   return { summary: 'Added src/feature.txt', criteria: criteria.map((c) => ({ criterion: c, met: true, evidence: 'src/feature.txt written' })), filesChanged: ['src/feature.txt'], testsRun: [], limitations: [] };
 }
 const block = (r) => `Done.\nKELVYRON_RESULT_BEGIN\n${JSON.stringify(r)}\nKELVYRON_RESULT_END`;

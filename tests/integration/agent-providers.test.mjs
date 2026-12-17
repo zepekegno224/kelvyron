@@ -337,3 +337,35 @@ test('parallel execution across providers: one session per provider, both provid
     assert.match(plan.deferred[0].reason, /agent:claude-code limit/);
   } finally { s.cleanup(); }
 });
+
+// Seen live (todo-md, 2026-12-17): an agent asked to try its CLI on a real TODO.md had nowhere to
+// write sample data (the project failed the scope check, /tmp was refused by the guard and the CLI).
+test('scratch directory: a writing mission uses it freely, it is not a change and is removed; a directory KELVYRON did not make is left alone', { skip: !existsSync('/usr/bin/bwrap') && 'bwrap not installed' }, async () => {
+  const c = await setup({ env: { FAKE_MODE: 'scratch' } });
+  try {
+    const t = newTask(c.rt);
+    const o = await runApproved(c.rt, t.id);
+    assert.equal(o.status, 'COMPLETED', JSON.stringify(o));
+    assert.deepEqual(c.calls().filter((x) => x.kind === 'scratch').map((x) => x.dir), ['.kelvyron-scratch'], 'the prompt named it and the agent wrote there');
+    const m = c.rt.missions.list().find((x) => x.taskId === t.id && x.status === 'COLLECTED');
+    assert.deepEqual(m.verification.observedChanges, ['src/feature.txt'], 'the scratch files are not changes');
+    assert.equal(existsSync(join(c.dir, '.kelvyron-scratch')), false, 'removed when the mission ends');
+    // A directory of the same name that KELVYRON did not make: kept as is, and no scratch line.
+    mkdirSync(join(c.dir, '.kelvyron-scratch')); writeFileSync(join(c.dir, '.kelvyron-scratch', 'mine.txt'), 'keep\n');
+    const t2 = newTask(c.rt, { title: 'Second feature' });
+    await runApproved(c.rt, t2.id);
+    assert.equal(readFileSync(join(c.dir, '.kelvyron-scratch', 'mine.txt'), 'utf8'), 'keep\n');
+    assert.deepEqual(c.calls().filter((x) => x.kind === 'scratch').map((x) => x.dir), ['.kelvyron-scratch', null]);
+  } finally { c.cleanup(); }
+});
+
+test('scratch directory: a read-only review has none', { skip: !existsSync('/usr/bin/bwrap') && 'bwrap not installed' }, async () => {
+  const c = await setup({ env: { FAKE_MODE: 'review-approve', FAKE_PROMPT_LOG: '' } });
+  try {
+    const t = newTask(c.rt, { type: 'code-review', title: 'Review it', files: [] });
+    await runApproved(c.rt, t.id);
+    const m = c.rt.missions.list().find((x) => x.taskId === t.id && x.status === 'COLLECTED');
+    assert.equal(m.readOnly, true);
+    assert.equal(existsSync(join(c.dir, '.kelvyron-scratch')), false);
+  } finally { c.cleanup(); }
+});
