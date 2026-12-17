@@ -429,3 +429,23 @@ test('review: without a test command, nothing runs before it', { skip: !existsSy
     assert.equal(done.result.output.testsRunByKelvyron, undefined);
   } finally { c.cleanup(); }
 });
+
+// Seen live (xconflict-1, 2026-12-17): in a French project Codex wrote the criteria of its review in
+// French; consolidation compared the exact text and escalated two "criterion-not-assessed" conflicts.
+for (const [mode, expected] of [['review-translated', []], ['review-translated-not', ['criterion-disagreement']]]) {
+  test(`cross-provider consolidation matches criteria a reviewer translated (${mode})`, { skip: !existsSync('/usr/bin/bwrap') && 'bwrap not installed' }, async () => {
+    const s = await setup({ env: { FAKE_MODE: 'ok' } });
+    try {
+      const { run } = await s.rt.orchestrator.plan('Add feature file', { workflowId: 'cross-provider-review', inputs: { providers: { implement: 'claude-code', review: 'codex' } } });
+      await s.rt.orchestrator.runWorkflow(run.id); grantAll(s.rt);
+      await s.rt.orchestrator.runWorkflow(run.id);
+      s.rt.agentProviders.get('codex').env = { ...s.rt.agentProviders.get('codex').env, FAKE_MODE: mode };
+      for (let i = 0; i < 3; i++) { await s.rt.orchestrator.runWorkflow(run.id); grantAll(s.rt, (a) => a.action === 'agent.execute'); }
+      const byKey = Object.fromEntries(s.rt.tasks.list({ workflowRunId: run.id }).map((t) => [t.workflowKey, t]));
+      assert.equal(byKey.review.status, 'COMPLETED', JSON.stringify(byKey.review.history.at(-1)));
+      const report = byKey.consolidate.result.output;
+      assert.deepEqual(report.conflicts.map((c) => c.kind), expected, JSON.stringify(report.conflicts));
+      assert.equal(byKey.consolidate.status, expected.length ? 'BLOCKED' : 'COMPLETED');
+    } finally { s.cleanup(); }
+  });
+}

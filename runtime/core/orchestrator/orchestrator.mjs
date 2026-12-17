@@ -727,10 +727,14 @@ export class Orchestrator {
     if (!impl || !rev) return { failed: 'consolidation needs a completed implementation task and a completed review task' };
     const io = impl.result.output; const ro = rev.result.output;
     const implProvider = impl.result.provider?.provider ?? null; const revProvider = rev.result.provider?.provider ?? null;
-    const norm = (s) => String(s ?? '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    // The reviewer's assessment of each implementation criterion, matched like a review's criteria
+    // (runtime/core/validation/criteria-text.mjs): up to typography, else at the same position when
+    // the reviewer assessed as many criteria (seen live: Codex wrote the criteria in French).
+    const implCriteria = (io.criteria ?? []).map((c) => c.criterion);
+    const assessedOf = (i) => reportedFor(ro.assessedCriteria ?? ro.criteria ?? [], implCriteria, i, { sameCount: true });
     const conflicts = [];
-    for (const c of io.criteria ?? []) {
-      const r = (ro.assessedCriteria ?? ro.criteria ?? []).find((x) => norm(x.criterion) === norm(c.criterion));
+    for (const [i, c] of (io.criteria ?? []).entries()) {
+      const r = assessedOf(i);
       if (r && c.met === true && r.met === false) conflicts.push({ kind: 'criterion-disagreement', criterion: c.criterion, implementer: c.evidence ?? 'met', reviewer: r.evidence ?? 'not met' });
     }
     // M2: agreement must be explicit. A missing or unrecognized verdict, an implementation criterion
@@ -738,7 +742,7 @@ export class Orchestrator {
     const verdict = String(ro.verdict ?? '').toUpperCase();
     if (verdict === 'REQUEST_CHANGES') conflicts.push({ kind: 'review-verdict', detail: `reviewer (${revProvider}) requested changes` });
     else if (verdict !== 'APPROVE') conflicts.push({ kind: 'missing-verdict', detail: `reviewer (${revProvider}) gave no explicit APPROVE verdict (${ro.verdict == null ? 'none' : JSON.stringify(String(ro.verdict).slice(0, 40))})` });
-    for (const c of io.criteria ?? []) if (!(ro.assessedCriteria ?? ro.criteria ?? []).some((x) => norm(x.criterion) === norm(c.criterion))) conflicts.push({ kind: 'criterion-not-assessed', criterion: c.criterion });
+    for (const [i, c] of (io.criteria ?? []).entries()) if (!assessedOf(i)) conflicts.push({ kind: 'criterion-not-assessed', criterion: c.criterion });
     if (implProvider && revProvider && implProvider === revProvider) conflicts.push({ kind: 'same-provider-review', detail: `implementation and review both by ${implProvider}: not an independent review` });
     for (const f of ro.findings ?? []) if (String(f.severity).toLowerCase() === 'high') conflicts.push({ kind: 'high-severity-finding', file: f.file ?? null, issue: f.issue, recommendation: f.recommendation ?? null });
     const independent = Boolean(implProvider && revProvider && implProvider !== revProvider);
