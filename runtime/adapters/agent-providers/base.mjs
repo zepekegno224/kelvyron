@@ -62,7 +62,7 @@ export function missionPrompt(mission) {
     '- Do not read secret files (.env, keys, credentials).',
     '- Report honestly. Never claim a test passed unless you ran it.',
     ...writingRules(mission.language).split('\n').map((r) => `- ${r}`),
-    review ? '- This is an independent REVIEW. Do not modify any file. Inspect the work and report findings.' : '',
+    review ? '- This is an independent REVIEW. Do not modify any file. Inspect the work and report findings. When the context holds TESTS RUN BY KELVYRON BEFORE THIS REVIEW, use those results and say they were run by KELVYRON; list in testsRun only what you ran yourself.' : '',
     analysis ? '- This is a read-only ANALYSIS. Do not modify, create or delete any file and do not run commands that change anything. Read what you need and write the deliverable in the result block only.' : '',
     analysis && mission.evidenceRules ? mission.evidenceRules : '',
     judgement ? '- This is a read-only JUDGEMENT. Do not modify, create or delete any file and do not run commands that change anything. Read what you need and answer in the result block only.' : '',

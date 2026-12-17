@@ -11,7 +11,7 @@ import { WORKSPACE_DIRS, WORKSPACE_DIR_RECORD } from '../paths.mjs';
 import { now, newId } from '../util/ids.mjs';
 import { atomicWriteJson, readJson } from '../util/fs.mjs';
 import { discover } from '../../discovery/discovery-engine.mjs';
-import { gatesForTask } from '../validation/quality-gates.mjs';
+import { gatesForTask, reviewTestCommands } from '../validation/quality-gates.mjs';
 import { autopilotConfig, setAutopilot } from './autopilot.mjs';
 import { planBatch, runPool } from '../parallelism/scheduler.mjs';
 import { WORK_SCHEMA, EVIDENCE_RULES, BREAKDOWN_RULES, TECHNOLOGY_RULES, breakdownIssues, technologyIssues, technologyLine } from './work-schema.mjs';
@@ -786,9 +786,9 @@ export class Orchestrator {
     return { output, checks: [], verification: preview };
   }
 
-  buildContext(task) {
+  buildContext(task, extra = []) {
     const rt = this.rt;
-    const items = [];
+    const items = [...extra];
     const profile = this.profile();
     if (profile) items.push({ ref: 'state:profile', kind: 'profile', priority: 3, text: JSON.stringify({ name: profile.identity.name.value, classification: profile.classification.types, purpose: profile.purpose.value, stack: Object.fromEntries(Object.entries(profile.stack).map(([k, v]) => [k, v.map((x) => x.name)])), risks: profile.risks.map((r) => r.value), missing: profile.missingCapabilities }, null, 1) });
     for (const depId of task.dependencies) {
@@ -1021,16 +1021,35 @@ export class Orchestrator {
       if (realpathSync(wt) !== wt) throw new KelvyronError('UNAUTHORIZED', `worktree ${wt} resolved elsewhere; refused`);
       cwd = wt; isolation = 'worktree';
     }
-    const ctx = this.buildContext(task);
     const review = task.type === 'code-review';
+    const tests = review ? await this.reviewTests(task, cwd) : null;
+    const ctx = this.buildContext(task, tests?.item ? [tests.item] : []);
     const mission = rt.missions.create(task, { context: ctx, cwd, isolation, kind: review ? 'review' : 'implementation', readOnly: review || task.executionPolicy?.readOnly === true, complexity: this.complexityOf(task) });
     mission.scope = this.scopeOf(task);
     const res = await rt.missions.execute(mission, { actor, signal, timeoutMs: task.timeoutMs, task });
-    return this.agentOutcome(task, res, { cwd, isolation, review });
+    return this.agentOutcome(task, res, { cwd, isolation, review, tests: tests?.results ?? null });
+  }
+
+  // Before a code review, KELVYRON runs the tests itself, like the validation of a task: in the
+  // validation sandbox on a disposable copy of the project, never on the host. The reviewer runs
+  // read-only and cannot run tests that write files; it gets these results in its context. A test
+  // that cannot run is reported as such; it never fails the review.
+  async reviewTests(task, cwd) {
+    const rt = this.rt;
+    const reviewed = (task.dependencies ?? []).map((id) => rt.tasks.get(id)).filter((d) => AGENT_TYPES.has(d.type) && d.type !== 'code-review');
+    const commands = reviewTestCommands(task, reviewed, this.profile());
+    if (!commands.length) return null;
+    const run = await rt.validation.run(`task:${task.id}:review-tests`, commands.map((command, i) => ({ method: 'command', command, cwd, writable: 'copy', gateId: `review:test:${i + 1}` })), null);
+    const results = run.results.map((r, i) => ({ command: commands[i], result: r.result, exitCode: r.evidence?.exitCode ?? null, outputTail: typeof r.evidence?.outputTail === 'string' ? r.evidence.outputTail : null,
+      note: r.result === 'PASS' || r.result === 'FAIL' ? null : [r.limitations?.[0], typeof r.evidence === 'string' ? r.evidence : r.evidence?.security ?? r.evidence?.error].filter(Boolean).join(': ').slice(0, 300) || 'not run' }));
+    rt.audit.record('review.tests', { taskId: task.id, results: results.map(({ command, result, exitCode }) => ({ command, result, exitCode })) });
+    const line = (r) => `- \`${r.command}\`: ${r.result === 'PASS' ? 'PASSED (exit code 0)' : r.result === 'FAIL' ? `FAILED (exit code ${r.exitCode})` : `NOT RUN (${r.note})`}${r.outputTail ? `\n  Output (end):\n${r.outputTail.slice(-1500).split('\n').map((l) => `    ${l}`).join('\n')}` : ''}`;
+    const text = `TESTS RUN BY KELVYRON BEFORE THIS REVIEW (in its validation sandbox, on a disposable copy of the project in its current state). You review read-only and may be unable to run tests that write files: rely on these results, and cite them as run by KELVYRON.\n${results.map(line).join('\n')}`;
+    return { results, item: { ref: `task:${task.id}:review-tests`, kind: 'tests', priority: 6, text } };
   }
 
   /** What a finished implementation or review mission gives the task (shared with answerQuestion). */
-  agentOutcome(task, res, { cwd, isolation, review }) {
+  agentOutcome(task, res, { cwd, isolation, review, tests = null }) {
     const mission = res.mission;
     if (res.status === 'CANCELLED') return { failed: 'mission cancelled' };
     if (res.status === 'BUDGET_EXCEEDED') return { failed: `mission ${mission.id} BUDGET_EXCEEDED: ${res.mission.history.at(-1)?.reason ?? ''}`, output: res.result ?? null, budgetExceeded: true };
@@ -1041,7 +1060,7 @@ export class Orchestrator {
       // A review succeeds when it was carried out and reported, whatever it found. Its judgement of
       // the implementation is kept as assessedCriteria for consolidation, not used to fail the review.
       const assessed = res.result.criteria ?? [];
-      const output = { ...res.result, assessedCriteria: assessed,
+      const output = { ...res.result, assessedCriteria: assessed, ...(tests ? { testsRunByKelvyron: tests } : {}),
         criteria: task.acceptanceCriteria.map((c, i) => { const a = reportedFor(assessed, task.acceptanceCriteria, i, { sameCount: true }); return { criterion: c, met: Boolean(a), evidence: a ? `assessed by the reviewer as ${a.met ? 'met' : 'NOT met'}: ${a.evidence ?? ''}` : 'not assessed by the reviewer' }; }) };
       return { output, verification: { ...v, missionId: mission.id }, provider: { provider: res.mission.provider, selection: res.mission.selection, sessionId: res.mission.sessionId ?? null, usage: res.mission.usage ?? null }, checks };
     }

@@ -6,7 +6,7 @@
 // codex 0.153.x exec --json JSONL events), and performs real file changes so verification can be
 // tested. It is NOT the real provider. First argument: "claude" or "codex".
 // Behavior: FAKE_MODE = ok | review-approve | review-reject | review-writes | slow | auth-error |
-// rate-limit | no-result | crash | analysis-invalid | analysis-writes | scratch. FAKE_AUTH = in | out.
+// rate-limit | no-result | crash | analysis-invalid | analysis-writes | scratch | review-tests. FAKE_AUTH = in | out.
 // FAKE_ARGS_LOG = file receiving argv lines. A read-only ANALYSIS mission answers with
 // the work output of the AI path (summary, content, findings, criteria) and changes nothing.
 // FAKE_PROMPT_LOG = file receiving the mission prompt. A read-only JUDGEMENT mission answers with
@@ -64,6 +64,9 @@ async function work() {
     if (mode === 'review-writes') writeFileSync('reviewer-was-here.txt', 'x\n');
     const reject = mode === 'review-reject';
     // review-typography: the criteria come back with typographic apostrophes, in reverse order (seen live with Codex).
+    // review-tests: reports the test results KELVYRON put in its context (one line per command).
+    if (mode === 'review-tests') return { summary: 'Reviewed the change', verdict: 'APPROVE', criteria: criteria.map((c) => ({ criterion: c, met: true, evidence: 'inspected src/feature.txt' })), findings: [], filesChanged: [],
+      testsRun: /^### task:.*:review-tests$/m.test(prompt) ? [...prompt.matchAll(/^- `([^`]+)`: (PASSED|FAILED|NOT RUN)/gm)].map((m) => `${m[1]} => ${m[2]}`) : [], limitations: [] };
     if (mode === 'review-typography') return { summary: 'Reviewed the change', verdict: 'APPROVE', criteria: criteria.map((c) => ({ criterion: c.replace(/'/g, '\u2019'), met: true, evidence: 'inspected src/feature.txt' })).reverse(), findings: [], filesChanged: [], testsRun: [], limitations: [] };
     return { summary: 'Reviewed the change', verdict: reject ? 'REQUEST_CHANGES' : 'APPROVE', criteria: criteria.map((c) => ({ criterion: c, met: !reject, evidence: reject ? 'src/feature.txt lacks input validation' : 'inspected src/feature.txt' })),
       findings: reject ? [{ severity: 'high', file: 'src/feature.txt', issue: 'no input validation', recommendation: 'validate input' }] : [{ severity: 'low', file: 'src/feature.txt', issue: 'naming', recommendation: 'optional' }], filesChanged: [], testsRun: [], limitations: [] };

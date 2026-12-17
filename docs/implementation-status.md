@@ -11,7 +11,7 @@ Legend:
 - UNKNOWN: implemented but never exercised against the real external system.
 - MISSING: not implemented.
 
-Summary (2026-12-17): backend suite 743 tests (`npm test`, Node 24, Linux; all pass); frontend 507 of 507 vitest tests pass; browser end to end (`tests/e2e/web-e2e.mjs`) 17 of 17 steps on 2026-12-14, not run again since; CLI 96 commands. Live runs against real providers are listed per capability below.
+Summary (2026-12-17): backend suite 748 tests (`npm test`, Node 24, Linux; all pass); frontend 507 of 507 vitest tests pass; browser end to end (`tests/e2e/web-e2e.mjs`) 17 of 17 steps on 2026-12-14, not run again since; CLI 96 commands. Live runs against real providers are listed per capability below.
 
 ## Core runtime
 
@@ -125,7 +125,7 @@ Summary (2026-12-17): backend suite 743 tests (`npm test`, Node 24, Linux; all p
 | xAI API (Grok) | PARTIAL | implemented 2026-12-14 on the OpenAI compatible adapter; fake server tests pass (tests/unit/xai-provider.test.mjs, 8 tests); live test tests/live/xai.live.mjs written, not run yet (waiting for a key) |
 | Claude Code agent missions | PASS (LIVE, with /home, /opt, /var, /snap masked) | mocked: tests/integration/agent-providers.test.mjs; LIVE inside the current sandbox (network namespace, egress proxy, private home, access token only): mission, live events, session continuation, guard hook |
 | Codex agent missions | PASS (LIVE 2026-12-13, ChatGPT login, inside the current sandbox with the dedicated bwrap) | mocked tests pass; LIVE (tests/live/codex.live.mjs): mission COLLECTED, task REVIEW, validation PASS, 14 JSONL events, result block present, observed changes equal claimed; continuation `codex exec resume` COLLECTED on the same session. Egress used: chatgpt.com only (ab.chatgpt.com and *.oaiusercontent.com denied, not needed). Requires the dedicated AppArmor profile on hosts that restrict user namespaces; without it, fails closed with PERMISSION_DENIED |
-| Cross-provider review workflow | PARTIAL | mocked (agreement and conflict escalation) PASS; the earlier live run predates the current sandbox and has not been repeated (Codex alone is live-verified again since 2026-12-13; the cross-provider run also needs a Claude Code live run) |
+| Cross-provider review workflow | PARTIAL | mocked (agreement and conflict escalation) PASS; 2026-12-17 live, a Codex review of a Claude Code change got the project tests run by KELVYRON before it (`npm test` PASS in the validation sandbox), approved and cited them as run by KELVYRON (its own `node --test` still fails on the read-only `/tmp`); the earlier live run predates the current sandbox and has not been repeated (Codex alone is live-verified again since 2026-12-13; the cross-provider run also needs a Claude Code live run) |
 | Interactive agent sessions | UNKNOWN | `kelvyron mission interactive` implemented; needs a terminal, not tested automatically |
 | Codex native hooks | MISSING (deliberately) | checked on codex-cli 0.177.3 (2026-12-14): `hooks.json` with `PreToolUse`, `PermissionRequest` and other events, feature `hooks` stable; a hook runs only once its hash is recorded as trusted in `config.toml` (internal, undocumented `trusted_hash` format) or with `--dangerously-bypass-hook-trust`, which would also run unchecked any project hook an agent wrote. Neither is used; Codex missions rely on its sandbox, the KELVYRON sandbox and post-run verification (docs/security.md) |
 | Claude Agent SDK / Codex SDK | NOT_APPLICABLE | not installed; KELVYRON uses the CLI protocols directly |

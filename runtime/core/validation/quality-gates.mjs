@@ -47,3 +47,20 @@ export function criterionCommand(criterion) {
   const m = /^\s*(?:(?:the\s+)?command\s+|running\s+)?`([^`\n]{1,500})`\s+(?:passes|succeeds|exits\s+(?:with\s+)?(?:code\s+)?0)\s*\.?\s*$/i.exec(String(criterion ?? ''));
   return m && m[1].trim() ? m[1].trim() : null;
 }
+
+/**
+ * The commands KELVYRON runs before a code review, so the reviewer gets test results it could not
+ * produce itself (a review runs read-only: tests that write files fail there). Taken from the review
+ * task and the tasks it reviews: their test command and their "`<command>` passes" criteria; when
+ * none is declared, the test commands detected in the project. At most `max`, without duplicates.
+ */
+export function reviewTestCommands(task, reviewed = [], profile = null, { max = 3 } = {}) {
+  const out = [];
+  const add = (c) => { const s = typeof c === 'string' ? c.trim() : ''; if (s && s.length <= 500 && !out.includes(s)) out.push(s); };
+  for (const t of [task, ...reviewed]) {
+    add(t?.validation?.testCommand);
+    for (const c of t?.acceptanceCriteria ?? []) add(criterionCommand(c));
+  }
+  if (!out.length) for (const c of profile?.stack?.testCommands ?? []) add(c?.name);
+  return out.slice(0, max);
+}
