@@ -13,7 +13,8 @@
 // (agent.execute), call the AI providers for them (ai.invoke.remote, bound to the task), decide the
 // gates of the run when the author and the critic agree, and settle a result the checks left
 // undecided. Never: destructive operations, push, deploy or any other external operation, executable
-// configuration changes, or a task that asks for a human review by policy. In daemon mode (separate
+// configuration changes, the technology choices of a plan (when the critic agrees with a plan that
+// lists technologies, the person decides), or a task that asks for a human review by policy. In daemon mode (separate
 // approver identity) the person signs the mandate with the approval daemon (passphrase or passkey), and
 // the daemon itself signs every grant derived from it, after checking the same limits in its own ledger.
 //
@@ -36,6 +37,7 @@ import { KelvyronError } from '../util/errors.mjs';
 import { validate as schemaValidate } from '../util/schema.mjs';
 import { now } from '../util/ids.mjs';
 import { approvalText } from '../../security/approval-engine.mjs';
+import { technologyIssues, technologyLine, TECHNOLOGY_LIMITS } from './work-schema.mjs';
 
 export const MAX_REVISIONS = 2;
 export const MAX_REWORKS = 2;
@@ -47,7 +49,7 @@ const AGENT_TYPES = new Set(['implementation', 'code-change', 'test-fix', 'refac
 
 export const MANDATE_SCOPE = 'The agents may run the tasks of this objective in the sandbox and within its budget, call the AI providers for them, '
   + 'decide its plan, task list and acceptance when the author and the critic agree, and settle results the checks left undecided. '
-  + 'They may not delete or overwrite, push, deploy or take any other external action, nor accept executable configuration changes: those still ask you. '
+  + 'They may not delete or overwrite, push, deploy or take any other external action, nor accept executable configuration changes or the technology choices of the plan: those still ask you. '
   + 'You are asked whenever they do not agree.';
 
 const CRITIC_SCHEMA = {
@@ -68,6 +70,7 @@ const REVISION_SCHEMA = {
   properties: {
     plan: { type: 'string', minLength: 1, maxLength: 40000 },
     tasks: { type: 'array' },
+    technologies: { type: 'array' },
     summary: { type: 'string', minLength: 1, maxLength: 1500 },
   },
 };
@@ -284,8 +287,12 @@ async function invoke(orc, gateTask, parent, { agent, provider, avoid = null, sy
 function planMaterial(rt, run) {
   const plan = run.taskMap?.plan ? rt.tasks.get(run.taskMap.plan) : null;
   const breakdown = run.taskMap?.breakdown ? rt.tasks.get(run.taskMap.breakdown) : null;
-  return { plan, breakdown, planText: contentOf(plan), tasks: breakdown?.result?.output?.tasks ?? [] };
+  const technologies = plan?.result?.output?.technologies;
+  return { plan, breakdown, planText: contentOf(plan), tasks: breakdown?.result?.output?.tasks ?? [], technologies: Array.isArray(technologies) ? technologies : [] };
 }
+/** The technology choices of the plan of a run (empty when none). */
+export const planTechnologies = (rt, run) => planMaterial(rt, run).technologies;
+const techBlock = (list) => (list.length ? `\n\nTECHNOLOGIES:\n${clip(JSON.stringify(list, null, 2), 6000)}` : '');
 
 async function critiquePlan(orc, gateTask, run, parent, actor) {
   const rt = orc.rt;
@@ -294,8 +301,8 @@ async function critiquePlan(orc, gateTask, run, parent, actor) {
   const provider = await criticProvider(rt, author);
   const res = await invoke(orc, gateTask, parent, {
     agent: 'product-owner', provider, avoid: author, schema: CRITIC_SCHEMA, actor,
-    system: 'Review the plan and the task list proposed for the objective. Answer "agree" when they deliver the objective with checkable tasks and sensible dependencies, even if you would phrase things differently. Answer "revise" only for problems that matter: a missing part of the objective, a wrong order, an unverifiable task, an unrealistic scope. List each problem in "issues" as an instruction the author can apply. Respond only with the JSON object.',
-    user: `OBJECTIVE: ${run.objective}\n\nPLAN:\n${clip(m.planText, 12000)}\n\nTASKS:\n${clip(JSON.stringify(m.tasks, null, 2), 12000)}`,
+    system: 'Review the plan, its technology choices and the task list proposed for the objective. Answer "agree" when they deliver the objective with checkable tasks and sensible dependencies, even if you would phrase things differently. Answer "revise" only for problems that matter: a missing part of the objective, a wrong order, an unverifiable task, an unrealistic scope, a technology that does not fit the objective or the project, or a task that needs a technology the plan does not list. List each problem in "issues" as an instruction the author can apply. Respond only with the JSON object.',
+    user: `OBJECTIVE: ${run.objective}\n\nPLAN:\n${clip(m.planText, 12000)}${techBlock(m.technologies)}\n\nTASKS:\n${clip(JSON.stringify(m.tasks, null, 2), 12000)}`,
   });
   return { ...res.json, agent: 'product-owner', provider: res.provider };
 }
@@ -324,14 +331,16 @@ export async function revisePlan(orc, gateTask, run, { feedback, from }, parent,
   if (!m.plan || !m.breakdown) throw new KelvyronError('VALIDATION', 'This run has no plan and task breakdown to revise');
   const res = await invoke(orc, gateTask, parent, {
     agent: 'project-manager', provider: null, schema: REVISION_SCHEMA, template: REVISION_TEMPLATE, actor,
-    system: `Revise the plan and the task list with the feedback below. Keep what is right; change what the feedback asks. "plan" is the full revised plan in Markdown; "tasks" is the full revised task list; "summary" says what changed and, when you disagree with part of the feedback, why.\n\n${BREAKDOWN_RULES_HINT}`,
-    user: `OBJECTIVE: ${run.objective}\n\nFEEDBACK (${from}):\n${clip(feedback, 6000)}\n\nCURRENT PLAN:\n${clip(m.planText, 12000)}\n\nCURRENT TASKS:\n${clip(JSON.stringify(m.tasks, null, 2), 12000)}`,
-    validateOutput: (r) => orc.breakdownIssues(r.json?.tasks),
+    system: `Revise the plan and the task list with the feedback below. Keep what is right; change what the feedback asks. "plan" is the full revised plan in Markdown; "technologies" is the full revised list of technology choices; "tasks" is the full revised task list; "summary" says what changed and, when you disagree with part of the feedback, why.\n\n${BREAKDOWN_RULES_HINT}\n\n${TECHNOLOGY_HINT}`,
+    user: `OBJECTIVE: ${run.objective}\n\nFEEDBACK (${from}):\n${clip(feedback, 6000)}\n\nCURRENT PLAN:\n${clip(m.planText, 12000)}\n\nCURRENT TECHNOLOGIES:\n${clip(JSON.stringify(m.technologies, null, 2), 6000)}\n\nCURRENT TASKS:\n${clip(JSON.stringify(m.tasks, null, 2), 12000)}`,
+    validateOutput: (r) => [...orc.breakdownIssues(r.json?.tasks), ...technologyIssues(r.json?.technologies)],
   });
   const { plan: planText, tasks, summary } = res.json;
+  // A revision that leaves out the list keeps the current one.
+  const technologies = Array.isArray(res.json.technologies) ? res.json.technologies : m.technologies;
   const list = ['## Tasks', '', ...tasks.map((t) => `- **${t.title}** (${t.type})${t.dependsOn?.length ? `, after ${t.dependsOn.join(', ')}` : ''}: ${t.objective ?? ''}`)].join('\n');
   const by = `project-manager via ${res.provider}/${res.model} (revision)`;
-  const planOut = { ...(m.plan.result?.output ?? {}), content: planText, summary: `Revised: ${summary}`.slice(0, 1000) };
+  const planOut = { ...(m.plan.result?.output ?? {}), content: planText, technologies, summary: `Revised: ${summary}`.slice(0, 1000) };
   const bdOut = { ...(m.breakdown.result?.output ?? {}), content: list, tasks, summary: `Revised: ${summary}`.slice(0, 1000) };
   const planDlv = rt.deliverables.save({ name: m.plan.deliverable ?? m.plan.title, taskId: m.plan.id, workflowRunId: run.id, content: planOut, producedBy: by, evidence: { revision: from } });
   const bdDlv = rt.deliverables.save({ name: m.breakdown.deliverable ?? m.breakdown.title, taskId: m.breakdown.id, workflowRunId: run.id, content: bdOut, producedBy: by, evidence: { revision: from } });
@@ -341,8 +350,9 @@ export async function revisePlan(orc, gateTask, run, { feedback, from }, parent,
   return { summary, tasks: tasks.length, provider: res.provider };
 }
 const BREAKDOWN_RULES_HINT = 'Each task: {"key": "lowercase-hyphenated-id", "title": "at most 200 characters", "type": one of analysis, research, document, deliverable, planning, review, implementation, code-review, "objective": "at most 2000 characters", "acceptanceCriteria": ["1 to 8 checkable criteria, each at most 500 characters"], "dependsOn": ["keys"], "files": ["relative paths, implementation tasks only"]}. 1 to 12 tasks, no cycle. Any change to files of the project (code, tests, configuration, README.md, docs/) is an "implementation" task. KELVYRON checks two criteria forms itself, written in English whatever the project language: `<command>` passes (for example `node --test` passes) and <path> contains "<text>".';
+const TECHNOLOGY_HINT = `Each technology: {"name": "at most 100 characters", "purpose": "what it is used for", "reason": "why this one", "alternatives": ["options set aside"]}, at most ${TECHNOLOGY_LIMITS.maxTechnologies}: every language, runtime, framework, library, storage, test tool or external service the work uses or adds, and nothing the tasks do not need.`;
 // What the author revising a plan as a read-only mission must print (the task list in full).
-const REVISION_TEMPLATE = JSON.stringify({ plan: 'the full revised plan in Markdown', tasks: [{ key: 'lowercase-hyphenated-id', title: '...', type: 'implementation', objective: '...', acceptanceCriteria: ['1 to 8 criteria, each at most 500 characters'], dependsOn: ['keys'], files: ['relative paths, implementation tasks only'] }], summary: '... (at most 1500 characters)' });
+const REVISION_TEMPLATE = JSON.stringify({ plan: 'the full revised plan in Markdown', technologies: [{ name: '...', purpose: '...', reason: '...', alternatives: ['...'] }], tasks: [{ key: 'lowercase-hyphenated-id', title: '...', type: 'implementation', objective: '...', acceptanceCriteria: ['1 to 8 criteria, each at most 500 characters'], dependsOn: ['keys'], files: ['relative paths, implementation tasks only'] }], summary: '... (at most 1500 characters)' });
 
 /**
  * The deliberation of a gate under a mandate. Returns { agreed, record } when the critic agrees,
@@ -365,7 +375,17 @@ export async function deliberate(orc, gateTask, run, parent, actor) {
     st = state(rt, run.id, gate);
     save(rt, run.id, gate, { critiques: st.critiques + 1, add: [entry] });
     rt.audit.record('deliberation.critique', { runId: run.id, gate, verdict: c.verdict, agent: c.agent, provider: c.provider }, actor);
-    if (c.verdict === 'agree') return { agreed: true, record: { runId: run.id, gate, critic: c.agent, provider: c.provider, critiques: st.critiques + 1, revisions: st.revisions, summary: entry.summary } };
+    if (c.verdict === 'agree') {
+      // The technology choices of a plan are always the person's: the agents agree, the person decides.
+      const tech = gate === 'plan-and-tasks-approval' ? planTechnologies(rt, rt.workflows.getRun(run.id)) : [];
+      if (tech.length) {
+        const summary = `The agents agree on the plan and its tasks (${c.agent}: ${entry.summary}). The technology choices are yours to approve: ${tech.map(technologyLine).join('; ')}.`;
+        save(rt, run.id, gate, { escalated: true, add: [{ at: now(), role: 'system', summary: 'The technology choices go to you.' }] });
+        rt.audit.record('deliberation.escalated', { runId: run.id, gate, reason: 'technologies', technologies: tech.length }, actor);
+        return { escalate: true, summary: clip(summary, 900) };
+      }
+      return { agreed: true, record: { runId: run.id, gate, critic: c.agent, provider: c.provider, critiques: st.critiques + 1, revisions: st.revisions, summary: entry.summary } };
+    }
     // The delivered work: the agents redo the tasks the critic names, at most MAX_REWORKS times.
     let redo = [];
     if (gate === 'delivery-acceptance') {

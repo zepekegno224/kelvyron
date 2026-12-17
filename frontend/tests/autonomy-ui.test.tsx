@@ -178,7 +178,7 @@ describe('Objectives pages', () => {
     await user.click(await screen.findByTestId('new-objective-open'));
     const form = screen.getByTestId('new-objective');
     expect(within(form).getByTestId('agents-decide')).toBeChecked();
-    expect(form).toHaveTextContent(/Deleting, pushing, deploying and executable configuration changes still ask you/);
+    expect(form).toHaveTextContent(/Deleting, pushing, deploying, executable configuration changes and the technology choices of the plan still ask you/);
     await waitFor(() => expect(within(form).queryByTestId('new-objective-why')).toBeNull());
     await user.type(within(form).getByTestId('objective-input'), OBJECTIVE);
     await user.click(within(form).getByTestId('objective-start'));

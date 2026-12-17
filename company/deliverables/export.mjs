@@ -29,10 +29,12 @@ export const EVIDENCE_MODES = Object.freeze(['annex', 'inline', 'none']);
 const LABELS = {
   en: { version: 'Version', date: 'Date', summary: 'Summary', draft: 'Working draft, not approved', annex: 'Annex: evidence and open points', findings: 'Findings and evidence level', statement: 'Statement', level: 'Evidence level',
     confidence: 'Confidence', limitations: 'Limitations', assumptions: 'Assumptions', recommendations: 'Recommendations', openQuestions: 'Open questions', researchPlan: 'Research still to do',
+    technologies: 'Technology choices', reason: 'Reason', setAside: 'Set aside',
     levels: { VERIFIED_FACT: 'Verified fact', SOURCE_SUPPORTED_FINDING: 'Supported by a source', ESTIMATE: 'Estimate', ASSUMPTION: 'Assumption', HYPOTHESIS: 'Hypothesis', RECOMMENDATION: 'Recommendation', UNKNOWN: 'Unknown' },
     confidenceValues: { low: 'low', medium: 'medium', high: 'high' } },
   fr: { version: 'Version', date: 'Date', summary: 'Synthèse', draft: 'Version de travail, non approuvée', annex: 'Annexe : niveaux de preuve et points ouverts', findings: 'Constats et niveau de preuve', statement: 'Constat', level: 'Niveau de preuve',
     confidence: 'Confiance', limitations: 'Limites', assumptions: 'Hypothèses retenues', recommendations: 'Recommandations', openQuestions: 'Questions ouvertes', researchPlan: 'Recherches restant à faire',
+    technologies: 'Choix techniques', reason: 'Raison', setAside: 'Écartés',
     levels: { VERIFIED_FACT: 'Fait vérifié', SOURCE_SUPPORTED_FINDING: 'Appuyé par une source', ESTIMATE: 'Estimation', ASSUMPTION: 'Supposition', HYPOTHESIS: 'Hypothèse', RECOMMENDATION: 'Recommandation', UNKNOWN: 'Inconnu' },
     confidenceValues: { low: 'faible', medium: 'moyenne', high: 'élevée' } },
 };
@@ -157,6 +159,7 @@ export function renderExportHtml({ deliverable, content, settings = {}, date, lo
   const has = (re) => new RegExp(`^#{1,6}[^\\n]*\\b${re}\\b`, 'im').test(content.content ?? '');
   const summary = content.summary && !has('(summary|synth[eè]se)') ? `<h1>${escapeHtml(t.summary)}</h1><p>${inline(noEmDash(content.summary))}</p>` : '';
   const recommendations = has('(recommendations|recommandations)') ? '' : listSection(t.recommendations, content.recommendations);
+  const technologies = has('(technology choices|choix techniques)') || !Array.isArray(content.technologies) ? '' : listSection(t.technologies, content.technologies.map((x) => `**${x.name}**: ${x.purpose} ${t.reason}: ${x.reason}${x.alternatives?.length ? ` ${t.setAside}: ${x.alternatives.join(', ')}.` : ''}`));
   let annex = '';
   if (evidence === 'annex') {
     const rows = (content.findings ?? []).map((f) => `<tr><td>${inline(noEmDash(f.statement))}</td><td>${escapeHtml(t.levels[f.level] ?? f.level)}</td><td>${escapeHtml(t.confidenceValues[f.confidence] ?? f.confidence ?? '')}</td><td>${inline(noEmDash(f.limitations ?? ''))}</td></tr>`).join('');
@@ -204,7 +207,7 @@ a { color: ${accent}; } hr { border: 0; border-top: 1px solid #ddd; margin: 5mm 
 <body>
 <section class="cover">${logo}${org}<h1>${escapeHtml(noEmDash(deliverable.name))}</h1>${draft ? `<p class="draft">${escapeHtml(t.draft)}</p>` : ''}<p class="meta">${escapeHtml(t.version)} ${escapeHtml(String(deliverable.version))} | ${escapeHtml(t.date)} ${escapeHtml(date)}</p></section>
 <main>
-${summary}${markdownToHtml(body)}${recommendations}
+${summary}${markdownToHtml(body)}${technologies}${recommendations}
 </main>
 ${annex}
 </body>

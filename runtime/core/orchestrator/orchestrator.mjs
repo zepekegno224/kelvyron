@@ -14,7 +14,7 @@ import { discover } from '../../discovery/discovery-engine.mjs';
 import { gatesForTask } from '../validation/quality-gates.mjs';
 import { autopilotConfig, setAutopilot } from './autopilot.mjs';
 import { planBatch, runPool } from '../parallelism/scheduler.mjs';
-import { WORK_SCHEMA, EVIDENCE_RULES, BREAKDOWN_RULES, breakdownIssues } from './work-schema.mjs';
+import { WORK_SCHEMA, EVIDENCE_RULES, BREAKDOWN_RULES, TECHNOLOGY_RULES, breakdownIssues, technologyIssues, technologyLine } from './work-schema.mjs';
 import { checkFindingSources, researchCapability } from '../../adapters/research/research.mjs';
 import { missionPrompt } from '../../adapters/agent-providers/base.mjs';
 import { terminalText } from '../util/terminal.mjs';
@@ -25,7 +25,7 @@ import { renderActive } from '../reporting/reports.mjs';
 import { outOfScope as outOfScopeOf } from '../validation/scope.mjs';
 import { validate as schemaValidate } from '../util/schema.mjs';
 import { ExecutionTracker } from '../execution/execution-tracker.mjs';
-import { mandateFor, deliberationOf, deliberate, applyPendingRevision, coverTask, agentReview, DELIBERATED_GATES, grantMandate, requestMandate, requestChanges, coverParent, scheduleRework } from './autonomy.mjs';
+import { mandateFor, deliberationOf, deliberate, applyPendingRevision, coverTask, agentReview, DELIBERATED_GATES, grantMandate, requestMandate, requestChanges, coverParent, scheduleRework, planTechnologies } from './autonomy.mjs';
 
 const AI_TYPES = new Set(['analysis', 'planning', 'document', 'deliverable', 'research', 'review', 'breakdown']);
 const AGENT_TYPES = new Set(['implementation', 'code-change', 'test-fix', 'refactor', 'operation', 'code-review']);
@@ -36,6 +36,11 @@ const reviewText = (o) => {
   const line = (x) => `- [${String(x.severity ?? '?').slice(0, 10)}] ${String(x.file ?? '').slice(0, 200)}: ${x.issue.slice(0, 600)}${typeof x.recommendation === 'string' ? ` Recommendation: ${x.recommendation.slice(0, 400)}` : ''}`;
   return `${typeof o.verdict === 'string' ? `\nREVIEW VERDICT: ${o.verdict.slice(0, 40)}` : ''}${f.length ? `\nREVIEW FINDINGS:\n${f.map(line).join('\n')}` : ''}`;
 };
+// The technology choices of a plan, in the context of the tasks that follow it.
+const techText = (o) => (Array.isArray(o.technologies) && o.technologies.length
+  ? `\nTECHNOLOGY CHOICES OF THE PLAN (use these; adding another technology needs the person's approval): ${o.technologies.slice(0, 15).map((t) => `${String(t.name).slice(0, 100)}: ${String(t.purpose).slice(0, 300)}`).join('; ')}` : '');
+// The rules added to the prompt of a task, by type.
+const rulesFor = (type) => (type === 'breakdown' ? [BREAKDOWN_RULES] : type === 'planning' ? [TECHNOLOGY_RULES] : []);
 // The one human decision of objective delivery 2.0.0: the plan and its tasks (and their agent runs).
 const ONE_DECISION_GATE = 'plan-and-tasks-approval';
 // Complexity of a task by type: it chooses the model tier of AI calls, and the model and effort of
@@ -626,7 +631,10 @@ export class Orchestrator {
     const covers = task.gate === ONE_DECISION_GATE
       ? ` Approving also lets the agents run ${agents ? `the ${agents} task${agents === 1 ? '' : 's'} that run as agent missions` : 'these tasks'} inside the sandbox and the run budget, without asking again; destructive operations, pushes and deploys still ask`
       : '';
-    return `. Approving creates ${proposal.tasks.length} task${proposal.tasks.length === 1 ? '' : 's'} that then run by themselves: ${list}.${covers}`;
+    // The technology choices are part of what the person approves at the plan gate.
+    const tech = task.gate === ONE_DECISION_GATE && task.workflowRunId ? planTechnologies(this.rt, this.rt.workflows.getRun(task.workflowRunId)) : [];
+    const techs = tech.length ? `. Technology choices: ${tech.map((t) => t.name).join(', ')}` : '';
+    return `${techs}. Approving creates ${proposal.tasks.length} task${proposal.tasks.length === 1 ? '' : 's'} that then run by themselves: ${list}.${covers}`;
   }
 
   // The completed breakdown a task depends on, directly or through a gate, with its proposed tasks.
@@ -785,7 +793,7 @@ export class Orchestrator {
     for (const depId of task.dependencies) {
       const d = rt.tasks.get(depId);
       const o = d.result?.output;
-      if (o) items.push({ ref: `task:${depId}`, kind: 'dependency', priority: 4, text: `${d.title}\n${o.summary ?? ''}\n${typeof o.content === 'string' ? o.content : ''}${reviewText(o)}` });
+      if (o) items.push({ ref: `task:${depId}`, kind: 'dependency', priority: 4, text: `${d.title}\n${o.summary ?? ''}\n${typeof o.content === 'string' ? o.content : ''}${techText(o)}${reviewText(o)}` });
     }
     if (task.inputs?.parentTask) { const p = rt.tasks.get(task.inputs.parentTask); items.push({ ref: `task:${p.id}`, kind: 'parent', priority: 4, text: `${p.title}: ${p.objective}` }); }
     for (const s of rt.sources.list()) items.push({ ref: `source:${s.id}`, kind: 'source', priority: 5, text: `sourceId=${s.id}\ntitle=${s.title}\nreference=${s.reference}\nretrieved=${s.retrievedAt}\nexcerpt=${s.excerpt}` });
@@ -902,7 +910,7 @@ export class Orchestrator {
     const system = [
       contract ? `You act as the ${contract.name}. Mission: ${contract.mission}\nResponsibilities: ${contract.responsibilities.join('; ')}\nRestrictions: ${contract.restrictions.join('; ')}\nQuality criteria: ${contract.qualityCriteria.join('; ')}` : 'You are a careful analyst working inside KELVYRON.',
       EVIDENCE_RULES,
-      ...(task.type === 'breakdown' ? [BREAKDOWN_RULES] : []),
+      ...rulesFor(task.type),
       research.available ? `SOURCES are provided in the context as sourceId entries. Only those may be cited.` : 'No research sources are available. You MUST NOT use VERIFIED_FACT or SOURCE_SUPPORTED_FINDING. Provide a researchPlan describing what must be researched and how.',
       'Respond only with the JSON object requested. Write the main deliverable in Markdown in "content".',
     ].join('\n\n');
@@ -940,7 +948,8 @@ export class Orchestrator {
   workIssues(json, research, task = null) {
     const rt = this.rt;
     return [...checkFindingSources(json?.findings, rt.sources), ...(!research.available && json?.findings?.some((f) => ['VERIFIED_FACT', 'SOURCE_SUPPORTED_FINDING'].includes(f.level)) ? ['sourced findings are not allowed without research sources'] : []),
-      ...(task?.type === 'breakdown' ? this.breakdownIssues(json?.tasks) : [])];
+      ...(task?.type === 'breakdown' ? this.breakdownIssues(json?.tasks) : []),
+      ...(task?.type === 'planning' ? technologyIssues(json?.technologies) : [])];
   }
 
   breakdownIssues(tasks) { return breakdownIssues(tasks, { match: (type, preferred) => this.rt.agents.match(type, { preferred }) }); }
@@ -954,7 +963,7 @@ export class Orchestrator {
     const ctx = this.buildContext(task);
     const research = researchCapability({ sources: rt.sources });
     const mission = rt.missions.create(task, { context: ctx, cwd: rt.root, isolation: 'none', kind: 'analysis', readOnly: true, provider: plan.provider, complexity: this.complexityOf(task) });
-    Object.assign(mission, { scope: this.scopeOf(task), evidenceRules: task.type === 'breakdown' ? `${EVIDENCE_RULES}\n\n${BREAKDOWN_RULES}` : EVIDENCE_RULES, researchAvailable: research.available, taskType: task.type });
+    Object.assign(mission, { scope: this.scopeOf(task), evidenceRules: [EVIDENCE_RULES, ...rulesFor(task.type)].join('\n\n'), researchAvailable: research.available, taskType: task.type });
     if (executionId) this.executions.linkMission(executionId, mission.id, actor);
     const attempt = (ev) => { if (executionId) this.executions.attempt(executionId, { attempt: 1, provider: plan.provider, model: 'read-only mission', role: 'primary', ...ev }, actor); };
     // The attempt is shown only once the mission can run: without its agent.execute approval the
@@ -984,7 +993,7 @@ export class Orchestrator {
       return { failed: `the ${providerInfo.provider} read-only mission ${mission.id} returned output that does not match the required work schema: ${issues.slice(0, 3).join('; ')}`, output: json ?? null, provider: providerInfo, errorClass: 'INVALID_OUTPUT' };
     }
     attempt({ phase: 'end', status: 'succeeded', durationMs: Date.now() - t0 });
-    const keep = ['summary', 'content', 'findings', 'assumptions', 'recommendations', 'openQuestions', 'researchPlan', 'criteria', ...(task.type === 'breakdown' ? ['tasks'] : [])];
+    const keep = ['summary', 'content', 'findings', 'assumptions', 'recommendations', 'openQuestions', 'researchPlan', 'criteria', ...(task.type === 'breakdown' ? ['tasks'] : []), ...(task.type === 'planning' ? ['technologies'] : [])];
     const output = Object.fromEntries(keep.filter((k) => json[k] !== undefined).map((k) => [k, json[k]]));
     output.findings = (output.findings ?? []).map((f) => {
       const src = f.sourceId ? rt.sources.get(f.sourceId) : null;
