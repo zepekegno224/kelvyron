@@ -410,7 +410,10 @@ export class MissionService {
   // every exit path. The session is spawned asynchronously so the broker and proxy (served by this
   // event loop) stay alive; a supervisor ends the session if either stops answering.
   async runInteractive(mission, { provider, command, actor = 'human', stdio = 'inherit', signal, hostEnv = process.env, superviseMs = 1000 } = {}) {
-    this.guard.authorize({ action: 'agent.execute', target: `task:${mission.taskId}` }, actor);
+    // A refused session ends FAILED (PERMISSION_DENIED) like a managed mission, instead of staying CREATED.
+    try {
+      this.guard.authorize({ action: 'agent.execute', target: `task:${mission.taskId}` }, actor);
+    } catch (e) { this.setStatus(mission.id, 'FAILED', { reason: 'not authorized', errorClass: 'PERMISSION_DENIED', interactive: true }); throw e; }
     this.setStatus(mission.id, 'VALIDATED', { provider: provider.id, interactive: true });
     const boundary = await openAgentBoundary({ config: this.config, paths: this.paths, audit: this.audit, guard: this.guard, mission, provider, hostEnv, readOnly: Boolean(mission.readOnly) })
       .catch((e) => { this.setStatus(mission.id, 'FAILED', { reason: e.message.slice(0, 300), errorClass: 'PERMISSION_DENIED' }); throw e; });

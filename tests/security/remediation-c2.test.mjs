@@ -337,6 +337,17 @@ async function interactiveProject(mode, marker) {
   const mission = rt.missions.create(task, { provider: 'iact', cwd: t.dir, kind: 'interactive' });
   return { t, rt, provider, mission, run: (opts = {}) => rt.missions.runInteractive(mission, { provider, command: { command: process.execPath, args: [IACT] }, stdio: 'ignore', hostEnv: env, ...opts }) };
 }
+test('N-06: an interactive session refused by the guard ends FAILED (not left CREATED), and nothing is started', async () => {
+  const p = await interactiveProject('live', `bs-iact-${process.pid}-refused`);
+  try {
+    for (const a of p.rt.approvals.list({ status: 'APPROVED' })) p.rt.approvals.decide(a.id, 'REVOKED', { approver: (await import('../helpers.mjs')).HUMAN, reason: 'refused' });
+    await assert.rejects(p.run(), /agent\.execute denied/);
+    const m = p.rt.state.get('missions', p.mission.id);
+    assert.equal(m.status, 'FAILED'); assert.equal(m.errorClass, 'PERMISSION_DENIED'); assert.equal(m.reason, 'not authorized');
+    assert.ok(!existsSync(join(p.t.dir, 'report.json')), 'the session never ran');
+  } finally { p.t.cleanup(); }
+});
+
 async function untilRunning(p) {
   for (let i = 0; i < 300; i++) { if (p.rt.state.get('missions', p.mission.id)?.status === 'RUNNING') return; await new Promise((ok) => setTimeout(ok, 50)); }
   throw new Error('session never reached RUNNING');
