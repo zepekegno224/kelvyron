@@ -73,12 +73,31 @@ Create a key at https://api.search.brave.com (a free plan exists), then either s
 SearXNG (an instance you run or trust):
 
 ```json
-{ "research": { "searchProvider": "searxng", "searxngUrl": "http://localhost:8080" } }
+{ "research": { "searchProvider": "searxng", "searxngUrl": "http://127.0.0.1:8888" },
+  "security": { "allowPrivateResearchHosts": true } }
 ```
 
 - KELVYRON calls `<searxngUrl>/search?q=...&format=json`: the instance must serve JSON (`search: formats: [html, json]` in its `settings.yml`) and be at the root of its address (a path in `searxngUrl` is not kept).
-- Public instances do not work in practice: on 2026-12-18, none of the 37 public instances listed on searx.space with a working search answered a JSON request (rate limits, bot protection, or JSON disabled). Use your own instance, for example the official container (`docker run -d -p 8080:8080 searxng/searxng`, then enable `json` in its `settings.yml` and restart it), or Brave.
-- A local address such as `localhost` is a private address: allow it with `"security": { "allowPrivateResearchHosts": true }` in the same global file. This also lets research read pages on private addresses of your network (each host still needs its approval); leave it false otherwise.
+- Public instances do not work in practice: on 2026-12-18, none of the 37 public instances listed on searx.space with a working search answered a JSON request (rate limits, bot protection, or JSON disabled). Use your own instance, or Brave. With Docker, for example (checked on 2026-12-18 with the `searxng/searxng` image):
+
+  ```sh
+  mkdir -p ~/searxng-local
+  cat > ~/searxng-local/settings.yml <<EOF
+  use_default_settings: true
+  server:
+    secret_key: "$(openssl rand -hex 32)"
+    limiter: false
+    image_proxy: false
+  search:
+    formats: [html, json]
+  EOF
+  docker run -d --name searxng-kelvyron --restart unless-stopped \
+    -p 127.0.0.1:8888:8080 -v ~/searxng-local:/etc/searxng searxng/searxng
+  curl -s "http://127.0.0.1:8888/search?q=test&format=json" | head -c 200
+  ```
+
+  `127.0.0.1:8888` keeps the instance reachable from this machine only (pick another port if 8888 is taken). The limiter is off because only you use it. Then set `"searxngUrl": "http://127.0.0.1:8888"`. Stop it with `docker stop searxng-kelvyron`, remove it with `docker rm -f searxng-kelvyron`.
+- A local address such as `127.0.0.1` is a private address, hence `"allowPrivateResearchHosts": true` above. This also lets research read pages on private addresses of your network (each host still needs its approval); leave it false otherwise.
 
 Then, for both:
 
