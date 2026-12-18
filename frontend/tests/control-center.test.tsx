@@ -321,6 +321,16 @@ describe('Control center: one page, four facets (demo)', () => {
       'Agents across the process', 'Validation results', 'Execution events', 'Process template',
     ]);
     expect(sheet.querySelector('details')).toBeNull();
+    // Agents: a compact list fits the narrow sheet (the full table per stage is on the run page).
+    const agents = within(sheet).getByRole('region', { name: 'Agents across the process' });
+    expect(within(agents).queryByRole('table')).toBeNull();
+    const list = within(agents).getByRole('list', { name: /^Agents of / });
+    const first = within(list).getAllByRole('button')[0];
+    expect(first).toHaveAttribute('aria-pressed', 'false');
+    expect(first.textContent).toMatch(/tasks done|assigned/);
+    await user.click(first);
+    expect(within(list).getAllByRole('button')[0]).toHaveAttribute('aria-pressed', 'true');
+    expect(within(agents).getByRole('link', { name: 'Full table of agents per stage, on the run page' })).toHaveAttribute('href', '/workflows/run-sd-0142');
   });
 
   it('switches facets by click, arrow keys and the 1 to 4 shortcuts, keeping the selection', async () => {

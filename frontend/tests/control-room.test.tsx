@@ -218,6 +218,12 @@ describe('control room text alternative and motion', () => {
     const text = screen.getByTestId('room-text-view');
     const stages = within(text).getByRole('list', { name: 'Stages of Software delivery, in order' });
     expect(stages.children).toHaveLength(6);
+    // It starts below the HUD (its measured height, not a fixed margin) and keeps clear of an open sheet.
+    expect(text.style.paddingTop).toBe('calc(var(--cr-top, 176px) + 16px)');
+    expect(parseInt(text.style.paddingLeft, 10)).toBeLessThan(100);
+    await user.click(screen.getByRole('button', { name: 'Run details' }));
+    expect(parseInt(screen.getByTestId('room-text-view').style.paddingLeft, 10)).toBeGreaterThanOrEqual(400);
+    await user.click(screen.getByRole('button', { name: 'Close run details' }));
     await user.click(within(text).getByRole('button', { name: /Implement invoice export endpoint/ }));
     expect(screen.getByRole('complementary', { name: 'Inspector' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Text view' })).toHaveAttribute('aria-pressed', 'true');
