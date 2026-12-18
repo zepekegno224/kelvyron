@@ -8,7 +8,7 @@ import { selectors, useResource } from '../../../hooks/useResource';
 import { pagedSelectors, usePaged } from '../../../hooks/usePaged';
 import { StatusBadge } from '../../shared/StatusBadge';
 import { ErrorState, Loading } from '../../shared/states';
-import { AgentMatrix, DefinitionPanel, RunEventsPanel, ValidationList } from '../../workflows/RunPanels';
+import { DefinitionPanel, RunEventsPanel, ValidationList } from '../../workflows/RunPanels';
 import { ProcessScene, fitProcessLayout, processFocusRect, processMini, type DeliverableMark, type ProcessMode } from '../ProcessCanvas';
 import { Viewport } from '../room/Viewport';
 import { CanvasNotice, CanvasSkeleton, ContextLine, ProcessText, SlideOver, TextSurface, useRoom } from '../room/RoomUi';
@@ -151,14 +151,62 @@ function RunDetails({ run, tasks, trace, onSelectAgent }: { run: WorkflowRun; ta
   return (
     <div>
       <div className="pb-3"><RunChain run={run} /></div>
-      <Section title={tr('Agents across the process')} meta={tr('{n} agents', { n: new Set(run.stages.flatMap((s) => s.agents)).size })}>
-        <AgentMatrix run={run} tasks={tasks} onSelectAgent={onSelectAgent} selectedAgent={trace.agent ?? null} />
+      <Section title={tr('Agents across the process')} meta={tr('{n} agents', { n: runAgents(run, tasks).length })}>
+        <AgentList run={run} tasks={tasks} onSelectAgent={onSelectAgent} selectedAgent={trace.agent ?? null} />
       </Section>
       <Section title={tr('Validation results')} meta={run.validation.length ? `${run.validation.length}` : tr('none yet')}><ValidationList run={run} /></Section>
       <Section title={tr('Execution events')}><div className="-mx-1 overflow-hidden rounded-md border border-[var(--cr-line)]"><RunEventsPanel run={run} pageSize={10} /></div></Section>
       <Section title={tr('Process template')} meta={run.workflowId}><DefinitionPanel run={run} /></Section>
       <p className="pt-2 text-xs"><Link to={`/workflows/${encodeURIComponent(run.id)}`} className="text-[var(--cr-accent)] underline-offset-2 hover:underline">{tr('Stage graph, timeline and every task on the run page')}</Link></p>
     </div>
+  );
+}
+
+/** The agents of a run: those its stages name, then those assigned to its tasks. */
+function runAgents(run: WorkflowRun, tasks: Task[]) {
+  return [...new Set([...run.stages.flatMap((s) => s.agents), ...tasks.map((t) => t.assignedAgent).filter((a): a is string => !!a)])];
+}
+
+/**
+ * The agents of the run as a compact list for the narrow sheet: one line per agent with its tasks
+ * done out of its tasks, and the stage it works on now. The map already shows the agents of each
+ * stage; the full table per stage is on the run page, where it has room.
+ */
+function AgentList({ run, tasks, selectedAgent, onSelectAgent }: { run: WorkflowRun; tasks: Task[]; selectedAgent: string | null; onSelectAgent: (id: string) => void }) {
+  const agents = runAgents(run, tasks);
+  if (!agents.length) return <p className="text-[13px] text-[var(--cr-muted)]">{tr('No agent assigned in this run.')}</p>;
+  const inRun = (t: Task) => run.stages.some((s) => s.taskIds.includes(t.id));
+  return (
+    <>
+      <ul aria-label={tr('Agents of {name}', { name: run.name })} className="space-y-0.5">
+        {agents.map((a) => {
+          const mine = tasks.filter((t) => t.assignedAgent === a && inRun(t));
+          const done = mine.filter((t) => t.status === 'COMPLETED').length;
+          const failed = mine.filter((t) => t.status === 'FAILED').length;
+          const running = mine.find((t) => t.status === 'RUNNING');
+          const stage = running ? run.stages.find((s) => s.taskIds.includes(running.id)) : undefined;
+          const selected = selectedAgent === a;
+          const initials = a.split(/[-_\s.]+/).filter(Boolean).slice(0, 2).map((p) => p[0]).join('').toUpperCase() || '?';
+          return (
+            <li key={a}>
+              <button type="button" onClick={() => onSelectAgent(a)} aria-pressed={selected}
+                className={`flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left hover:bg-[var(--cr-ink)]/5 ${selected ? 'bg-[var(--cr-accent)]/10' : ''}`}>
+                <span aria-hidden className="grid size-7 shrink-0 place-items-center rounded-full bg-[var(--cr-ink)]/10 text-[10.5px] font-semibold text-[var(--cr-muted)]">{initials}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-mono text-[12.5px] font-medium">{a}</span>
+                  <span className="block truncate text-[11.5px] text-[var(--cr-muted)]">
+                    {mine.length ? tr('{done} of {n} tasks done', { done, n: mine.length }) : tr('assigned')}
+                    {failed > 0 && <span className="text-[var(--cr-hold)]">{tr(', {n} failed', { n: failed })}</span>}
+                    {stage && <>{tr(', now at {stage}', { stage: stage.title })}</>}
+                  </span>
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      <p className="mt-2 text-xs"><Link to={`/workflows/${encodeURIComponent(run.id)}`} className="text-[var(--cr-accent)] underline-offset-2 hover:underline">{tr('Full table of agents per stage, on the run page')}</Link></p>
+    </>
   );
 }
 
