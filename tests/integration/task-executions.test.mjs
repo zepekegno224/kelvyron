@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { tempDir, scriptedEnv, bareEnv, makeRuntime, grantAll, initRepo, REPO, TEST_ENV_PASSTHROUGH } from '../helpers.mjs';
+import { tempDir, scriptedEnv, bareEnv, makeRuntime, grantAll, HUMAN, initRepo, REPO, TEST_ENV_PASSTHROUGH } from '../helpers.mjs';
 import { AIService } from '../../runtime/adapters/ai-providers/ai-service.mjs';
 import { missionPrompt } from '../../runtime/adapters/agent-providers/base.mjs';
 import { auditToEvent } from '../../runtime/api/web-layer.mjs';
@@ -223,9 +223,37 @@ test('agent-backed analysis output is validated like the AI path: invalid output
       assert.match(o.reason, re, mode);
       const exe = s.rt.state.get('executions', o.executionId);
       assert.equal(exe.status, 'FAILED', mode);
-      if (cls) { assert.equal(exe.errorClass, cls); assert.equal(exe.attempts[0].status, 'invalid-output'); }
+      // The approval allowed one run: the answer is not asked again (that would need another use).
+      if (cls) { assert.equal(exe.errorClass, cls); assert.deepEqual(exe.attempts.map((x) => x.status), ['invalid-output']); }
+      assert.equal(s.rt.missions.list().length, 1, `${mode}: not asked again`);
       assert.equal(s.rt.orchestrator.startability(task.id).code, 'RETRY');
       assert.ok(!existsSync(join(s.dir, 'analyst-was-here.txt')), 'nothing written in the workspace');
+    } finally { s.cleanup(); }
+  }
+});
+
+test('an agent analysis answer refused (work schema, or no result block) is asked once more with the reason, and the corrected answer completes the task', { skip: noBwrap }, async () => {
+  // Seen live: a plan step failed on an invalid finding level, and a critic ended without its result
+  // block; each failed at once and needed a person to retry it.
+  for (const [mode, reason] of [['analysis-invalid-once', /YOUR PREVIOUS ANSWER WAS REFUSED BY KELVYRON: .*content/], ['no-result-once', /YOUR PREVIOUS ANSWER WAS REFUSED BY KELVYRON: no result block: end the answer with exactly one result block/]]) {
+    const s = agentSetup({ fake: { FAKE_MODE: mode } });
+    try {
+      await s.rt.orchestrator.init({ mode: 'GENERIC_MODE' });
+      const task = s.rt.tasks.create({ title: 'Clarify', objective: 'Clarify scope', type: 'analysis', acceptanceCriteria: ['scope listed'] });
+      // Two uses, as a grant derived from the plan approval or the mandate gives (DERIVED_MAX_USES).
+      const req = s.rt.approvals.request({ action: 'agent.execute', target: `task:${task.id}` }); s.rt.approvals.grant(req.id, { approver: HUMAN, maxUses: 2 });
+      const o = await s.rt.orchestrator.runTask(task.id);
+      assert.equal(o.status, 'COMPLETED', `${mode}: ${JSON.stringify(o)}`);
+      const ms = s.rt.missions.list().filter((m) => m.taskId === task.id);
+      assert.equal(ms.length, 2, mode); assert.ok(ms.every((m) => m.kind === 'analysis' && m.readOnly), mode);
+      const t = s.rt.tasks.get(task.id);
+      assert.equal(t.result.provider.missionId, ms[1].id, 'the result is the corrected answer');
+      const exe = s.rt.state.get('executions', o.executionId);
+      assert.deepEqual(exe.attempts.map((x) => [x.attempt, x.status]), [[1, 'invalid-output'], [2, 'succeeded']], mode);
+      const prompts = readFileSync(join(s.logDir, 'prompt.log'), 'utf8').split('\n----\n').filter((p) => /read-only ANALYSIS/.test(p));
+      assert.doesNotMatch(prompts[0], /PREVIOUS ANSWER WAS REFUSED/); assert.match(prompts[1], reason);
+      const [refused] = s.rt.audit.read({ type: 'analysis.answer.refused' });
+      assert.equal(refused.data.attempt, 1); assert.equal(refused.data.missionId, ms[0].id);
     } finally { s.cleanup(); }
   }
 });

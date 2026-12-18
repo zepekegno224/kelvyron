@@ -70,6 +70,7 @@ export function missionPrompt(mission) {
     !review && !analysis && !judgement ? '- If you cannot go on without a decision only the person can make (a choice between options, a missing fact), do not guess: stop, report the work done so far, and add "question": "<one plain-text question>" to the result block. The person\'s answer resumes this session.' : '',
     analysis ? (mission.researchAvailable ? '- SOURCES are provided in the context as sourceId entries. Only those may be cited.' : '- No research sources are available. You MUST NOT use VERIFIED_FACT or SOURCE_SUPPORTED_FINDING. Provide a researchPlan describing what must be researched and how.') : '',
     analysis && mission.taskType ? `TASK TYPE: ${mission.taskType}` : '',
+    analysis && mission.refused?.length ? `YOUR PREVIOUS ANSWER WAS REFUSED BY KELVYRON: ${mission.refused.join('; ')}\nDo the work again and correct this: the result block must follow the format below exactly.` : '',
     '',
     `MISSION ID: ${mission.id}`,
     `TASK: ${mission.title}`,

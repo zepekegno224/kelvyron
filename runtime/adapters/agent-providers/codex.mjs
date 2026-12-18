@@ -8,13 +8,13 @@
 // undocumented format) or with --dangerously-bypass-hook-trust, which would also run any project
 // hook an agent wrote. Protection relies on the Codex sandbox inside the KELVYRON sandbox, the
 // mission rules, git hooks, and KELVYRON's post-execution verification of observed changes.
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
 import { DEFAULT_EGRESS } from '../../security/egress-proxy.mjs';
 import { AgentProvider, detectCommand, runProcess, missionPrompt, readText, missionFiles, runQuick, agentEnv, classifyFromText, errorInfo, unsupported } from './base.mjs';
 import { redactString } from '../../security/secret-redaction.mjs';
-import { agentTuning, EFFORT_LEVELS } from '../tuning.mjs';
+import { agentTuning, EFFORT_LEVELS, MODEL_NAME } from '../tuning.mjs';
 
 export const CODEX_SANDBOXES = ['read-only', 'workspace-write', 'danger-full-access'];
 // Refused unless the global security config sets security.allowAgentPermissionBypass.
@@ -86,11 +86,26 @@ export class CodexProvider extends AgentProvider {
   tuningSupport() { return { models: true, efforts: EFFORT_LEVELS.codex }; }
   tuning(mission) { return agentTuning(this.config, mission?.complexity, { id: this.id }); }
 
+  // The model of the person's own Codex configuration (the top-level "model" of
+  // $CODEX_HOME/config.toml, read only, never written). A mission runs with a private CODEX_HOME
+  // without that file, so without a model set in KELVYRON it got the Codex default (seen live on
+  // 2026-12-18: "gpt-6.3-astra", refused for a ChatGPT account, so every Codex mission failed).
+  // A model set in KELVYRON (providers.agents.codex.model or .models) comes first.
+  userModel(hostEnv = this.env) {
+    try {
+      const home = hostEnv.CODEX_HOME || join(hostEnv.HOME || homedir(), '.codex');
+      const top = readFileSync(join(home, 'config.toml'), 'utf8').split(/^\s*\[/m)[0];
+      const m = top.match(/^\s*model\s*=\s*"([^"\n]*)"\s*(?:#.*)?$/m);
+      return m && MODEL_NAME.test(m[1]) ? m[1] : null;
+    } catch { return null; }
+  }
+
   args(mission, { cwd, lastFile, resumeSessionId, readOnly }) {
     const sb = this.sandbox(readOnly);
     const common = ['--json', '--skip-git-repo-check', '-o', lastFile];
     if (this.config.sessionPersistence === false) common.push('--ephemeral');
-    const { model, effort } = this.tuning(mission);
+    const { model: tuned, effort } = this.tuning(mission);
+    const model = tuned ?? this.userModel();
     if (model) common.push('-m', model);
     // A TOML string; the effort is one of a fixed list of words (checked by agentTuning).
     if (effort) common.push('-c', `model_reasoning_effort="${effort}"`);

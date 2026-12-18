@@ -55,6 +55,8 @@ const COMPLEXITY = { planning: 'high', breakdown: 'high', analysis: 'medium', re
 // orchestrator for the AI path, and a sandboxed agent has no network.
 // Research too: its web sources are gathered first whatever runs it (gatherWebSources), and an agent
 // mission gets them in its context like the AI path (seen live: a startup run blocked without an API key).
+// A read-only analysis mission whose answer is refused (no result block, work schema) is asked once more.
+export const ANALYSIS_ATTEMPTS = 2;
 export const AGENT_ANALYSIS_TYPES = new Set(['analysis', 'planning', 'review', 'document', 'deliverable', 'breakdown', 'research']);
 export const ANALYSIS_MODES = ['auto', 'always', 'never'];
 // Executors a signed-in web session may start. Discovery, validation (workspace
@@ -1011,37 +1013,48 @@ export class Orchestrator {
     if (task.type === 'research') await this.gatherWebSources(task, actor);
     const ctx = this.buildContext(task);
     const research = researchCapability({ sources: rt.sources });
-    const mission = rt.missions.create(task, { context: ctx, cwd: rt.root, isolation: 'none', kind: 'analysis', readOnly: true, provider: plan.provider, complexity: this.complexityOf(task) });
-    Object.assign(mission, { scope: this.scopeOf(task), evidenceRules: [EVIDENCE_RULES, ...rulesFor(task.type)].join('\n\n'), researchAvailable: research.available, taskType: task.type });
-    if (executionId) this.executions.linkMission(executionId, mission.id, actor);
-    const attempt = (ev) => { if (executionId) this.executions.attempt(executionId, { attempt: 1, provider: plan.provider, model: 'read-only mission', role: 'primary', ...ev }, actor); };
-    // The attempt is shown only once the mission can run: without its agent.execute approval the
-    // mission service refuses it (the task then waits for the approval, as for any mission).
-    const authorized = rt.guard.check({ action: 'agent.execute', target: `task:${task.id}` }).allowed;
-    if (authorized) attempt({ phase: 'start', maxAttempts: 1 });
-    const t0 = Date.now();
-    let res;
-    try {
-      res = await rt.missions.execute(mission, { actor, signal, timeoutMs: task.timeoutMs, task, preferredProvider: plan.provider });
-    } catch (e) {
-      if (authorized) attempt({ phase: 'end', status: 'failed', errorKind: e.details?.kind ?? e.code ?? 'UNKNOWN', error: e.message, durationMs: Date.now() - t0 });
-      throw e;
+    // An answer without a result block, or one that fails the work schema, is asked once more in a
+    // new mission that is told what was refused (ANALYSIS_ATTEMPTS), when its agent.execute approval
+    // still allows it. Any other failure ends the task attempt at once.
+    let refused = null; let mission; let res; let json; let providerInfo; let t0;
+    for (let n = 1; ; n++) {
+      mission = rt.missions.create(task, { context: ctx, cwd: rt.root, isolation: 'none', kind: 'analysis', readOnly: true, provider: plan.provider, complexity: this.complexityOf(task) });
+      Object.assign(mission, { scope: this.scopeOf(task), evidenceRules: [EVIDENCE_RULES, ...rulesFor(task.type)].join('\n\n'), researchAvailable: research.available, taskType: task.type, ...(refused ? { refused } : {}) });
+      if (executionId) this.executions.linkMission(executionId, mission.id, actor);
+      const attempt = (ev) => { if (executionId) this.executions.attempt(executionId, { attempt: n, provider: plan.provider, model: 'read-only mission', role: n === 1 ? 'primary' : 'reask', ...ev }, actor); };
+      // The attempt is shown only once the mission can run: without its agent.execute approval the
+      // mission service refuses it (the task then waits for the approval, as for any mission).
+      const authorized = rt.guard.check({ action: 'agent.execute', target: `task:${task.id}` }).allowed;
+      if (authorized) attempt({ phase: 'start', maxAttempts: ANALYSIS_ATTEMPTS });
+      t0 = Date.now();
+      try {
+        res = await rt.missions.execute(mission, { actor, signal, timeoutMs: task.timeoutMs, task, preferredProvider: plan.provider });
+      } catch (e) {
+        if (authorized) attempt({ phase: 'end', status: 'failed', errorKind: e.details?.kind ?? e.code ?? 'UNKNOWN', error: e.message, durationMs: Date.now() - t0 });
+        throw e;
+      }
+      providerInfo = { provider: res.mission.provider ?? plan.provider, executor: 'agent', missionId: mission.id, readOnly: true, selection: res.mission.selection ?? null, selectionReason: plan.reason, mode: plan.mode, sessionId: res.mission.sessionId ?? null, usage: res.mission.usage ?? null };
+      if (res.status === 'CANCELLED') { attempt({ phase: 'end', status: 'cancelled', errorKind: 'CANCELLED', error: 'mission cancelled', durationMs: Date.now() - t0 }); return { cancelled: true, reason: `read-only mission ${mission.id} cancelled` }; }
+      const again = n < ANALYSIS_ATTEMPTS && !signal?.aborted && rt.guard.check({ action: 'agent.execute', target: `task:${task.id}` }).allowed;
+      let issues;
+      if (res.status !== 'COLLECTED') {
+        const why = res.mission.history.at(-1)?.reason ?? '';
+        const invalid = res.mission.errorClass === 'INVALID_OUTPUT';
+        attempt({ phase: 'end', status: invalid ? 'invalid-output' : 'failed', errorKind: res.mission.errorClass ?? res.status, error: why || res.status, durationMs: Date.now() - t0 });
+        // Only a mission that ended without its result block is asked again (not a timeout, an
+        // agent error or a read-only violation).
+        if (!(invalid && res.status === 'FAILED' && why === 'no result block' && !res.verification?.readOnlyViolation && again)) return { failed: `read-only ${providerInfo.provider} mission ${mission.id} ${res.status}: ${why}`, output: res.result ?? null, provider: providerInfo, errorClass: res.mission.errorClass ?? res.status, ...(res.status === 'BUDGET_EXCEEDED' ? { budgetExceeded: true } : {}) };
+        issues = [`${why || 'no result block'}: end the answer with exactly one result block in the required format`];
+      } else {
+        json = res.result;
+        issues = [...schemaValidate(WORK_SCHEMA, json), ...this.workIssues(json, research, task)];
+        if (!issues.length) { attempt({ phase: 'end', status: 'succeeded', durationMs: Date.now() - t0 }); break; }
+        attempt({ phase: 'end', status: 'invalid-output', errorKind: 'INVALID_OUTPUT', issues, error: `output rejected: ${issues.slice(0, 3).join('; ')}`, durationMs: Date.now() - t0 });
+        if (!again) return { failed: `the ${providerInfo.provider} read-only mission ${mission.id} returned output that does not match the required work schema: ${issues.slice(0, 3).join('; ')}`, output: json ?? null, provider: providerInfo, errorClass: 'INVALID_OUTPUT' };
+      }
+      refused = issues.slice(0, 10).map((i) => String(i).slice(0, 300));
+      rt.audit.record('analysis.answer.refused', { taskId: task.id, missionId: mission.id, provider: providerInfo.provider, attempt: n, issues: refused.slice(0, 5) }, actor);
     }
-    const providerInfo = { provider: res.mission.provider ?? plan.provider, executor: 'agent', missionId: mission.id, readOnly: true, selection: res.mission.selection ?? null, selectionReason: plan.reason, mode: plan.mode, sessionId: res.mission.sessionId ?? null, usage: res.mission.usage ?? null };
-    if (res.status === 'CANCELLED') { attempt({ phase: 'end', status: 'cancelled', errorKind: 'CANCELLED', error: 'mission cancelled', durationMs: Date.now() - t0 }); return { cancelled: true, reason: `read-only mission ${mission.id} cancelled` }; }
-    if (res.status !== 'COLLECTED') {
-      const why = res.mission.history.at(-1)?.reason ?? '';
-      const invalid = res.mission.errorClass === 'INVALID_OUTPUT';
-      attempt({ phase: 'end', status: invalid ? 'invalid-output' : 'failed', errorKind: res.mission.errorClass ?? res.status, error: why || res.status, durationMs: Date.now() - t0 });
-      return { failed: `read-only ${providerInfo.provider} mission ${mission.id} ${res.status}: ${why}`, output: res.result ?? null, provider: providerInfo, errorClass: res.mission.errorClass ?? res.status, ...(res.status === 'BUDGET_EXCEEDED' ? { budgetExceeded: true } : {}) };
-    }
-    const json = res.result;
-    const issues = [...schemaValidate(WORK_SCHEMA, json), ...this.workIssues(json, research, task)];
-    if (issues.length) {
-      attempt({ phase: 'end', status: 'invalid-output', errorKind: 'INVALID_OUTPUT', issues, error: `output rejected: ${issues.slice(0, 3).join('; ')}`, durationMs: Date.now() - t0 });
-      return { failed: `the ${providerInfo.provider} read-only mission ${mission.id} returned output that does not match the required work schema: ${issues.slice(0, 3).join('; ')}`, output: json ?? null, provider: providerInfo, errorClass: 'INVALID_OUTPUT' };
-    }
-    attempt({ phase: 'end', status: 'succeeded', durationMs: Date.now() - t0 });
     const keep = ['summary', 'content', 'findings', 'assumptions', 'recommendations', 'openQuestions', 'researchPlan', 'criteria', ...(task.type === 'breakdown' ? ['tasks'] : []), ...(task.type === 'planning' ? ['technologies'] : [])];
     const output = Object.fromEntries(keep.filter((k) => json[k] !== undefined).map((k) => [k, json[k]]));
     output.findings = (output.findings ?? []).map((f) => {

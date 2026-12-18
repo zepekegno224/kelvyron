@@ -213,6 +213,26 @@ test('helpers: a long page keeps its best passages, apart and in page order', ()
   assert.equal(htmlToText('<p>branchCoverage &#x3C;number&#x3E; and &#60;x&#62; then &#xD800; &#99999999;</p>').text, 'branchCoverage <number> and <x> then &#xD800; &#99999999;');
 });
 
+test('helpers: on a long reference page, a rare option outweighs the words found everywhere, and the sections of the options named are kept', () => {
+  // Seen live on the Node.js CLI reference: the --watch section was never kept; windows full of
+  // "Node.js", "option" and "mode" (on every section of the page) won, and the --watch window
+  // overlapped the --watch-path one just after it.
+  const option = (name, i) => `--${name} #\nAdded in: v20.${i}.0\nStability: 2 - Stable\nThis Node.js CLI option sets the ${name} mode of the Node.js process when Node.js starts.\nUse this option with other options of the Node.js command line, as for every option mode.${i % 50 === 0 ? '\nThis flag cannot be combined with --check , --eval , --watch , --watch-path or --interactive .' : ''}`;
+  const before = Array.from({ length: 120 }, (_, i) => option(`opt-${i}`, i));
+  const after = Array.from({ length: 120 }, (_, i) => option(`late-${i}`, i));
+  const watch = '--watch #\nAdded in: v18.11.0, v16.19.0\nHistory\nVersion Changes\nv22.0.0, v20.13.0\nWatch mode is now stable.\nStarts Node.js in watch mode.\nWhen in watch mode, changes in the watched files cause the Node.js process to restart.\nBy default, watch mode will watch the entry point and any required or imported module.\nUse --watch-path to specify what paths to watch. This flag cannot be combined with --check , --eval , --interactive , or the REPL.';
+  const watchPath = '--watch-path #\nAdded in: v18.11.0, v16.19.0\nStarts Node.js in watch mode and specifies what paths to watch.\nWhen in watch mode, changes in the watched paths cause the Node.js process to restart.\nThis will turn off watching of required or imported modules, even when used in combination with --watch .';
+  const page = [...before, watch, watchPath, ...after].join('\n');
+  for (const query of ['Node.js CLI --watch-path option watch mode stability Consultez la section officielle `--watch` de la Command-line API', 'Node.js documentation --watch --watch-path']) {
+    const excerpt = selectExcerpts(page, query, { size: 1200, count: 3 });
+    for (const fact of ['Watch mode is now stable.', 'Starts Node.js in watch mode.', 'Use --watch-path to specify what paths to watch.', 'specifies what paths to watch', 'even when used in combination with --watch']) assert.ok(excerpt.includes(fact), `${query}: ${fact}`);
+    assert.equal(excerpt.split('Starts Node.js in watch mode.').length, 2, 'passages do not overlap');
+  }
+  // One passage for --watch-path alone: its own section, not the --watch one before it.
+  const only = selectExcerpts(page, '--watch-path', { size: 1200, count: 1 });
+  assert.ok(only.includes('specifies what paths to watch'), only.slice(0, 60));
+});
+
 test('helpers: addresses a task cites, and a short search query from its technical terms', () => {
   assert.deepEqual(citedUrls('Selon https://nodejs.org/en/about/previous-releases, puis (https://nodejs.org/api/test.html). Encore https://nodejs.org/api/test.html; ftp://x/y'), ['https://nodejs.org/en/about/previous-releases', 'https://nodejs.org/api/test.html']);
   assert.deepEqual(citedUrls('a https://a.example/1 b https://b.example/2', 1), ['https://a.example/1']);

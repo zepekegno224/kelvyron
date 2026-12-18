@@ -81,6 +81,32 @@ const REVISION_SCHEMA = {
 const clip = (s, n) => { const t = String(s ?? ''); return t.length > n ? `${t.slice(0, n)}\n[...]` : t; };
 const contentOf = (task) => (task?.result?.output?.content ?? '');
 
+// The delivered work as the critic reads it. The final deliverables (the tasks no other task of the
+// run depends on, and what such a review checks: the note and its review) come first and whole, up to 12 000 characters each; the
+// intermediate work shares what is left of 24 000 characters. Seen live: the work was cut at 24 000
+// characters in task order, the research came first, and the critic sent the run back twice because
+// "the note does not appear in the work provided".
+export const DELIVERED_LIMITS = Object.freeze({ total: 24000, finalMax: 12000, finalMin: 4000, otherMin: 600 });
+// A task counts by its key (a rework replaces the task it redoes): `all` (every task of the run, older
+// versions included) maps a dependency on an older version to its key.
+export function deliveredWork(work, { all = work, limits = DELIVERED_LIMITS } = {}) {
+  const part = (t, n) => `## [${workBase(t.workflowKey)}] ${t.title} (${t.status})\nCriteria: ${t.acceptanceCriteria.join('; ')}\nValidation: ${t.validation?.status ?? 'UNKNOWN'}\n${clip(contentOf(t) || t.result?.output?.summary || '(no written output)', n)}`;
+  const baseOf = new Map(all.map((t) => [t.id, workBase(t.workflowKey)]));
+  const depsOf = (t) => (t.dependencies ?? []).map((d) => baseOf.get(d)).filter((k) => k && k !== workBase(t.workflowKey));
+  const needed = new Set(all.filter((t) => baseOf.has(t.id) && t.workflowKey?.startsWith('work:')).flatMap(depsOf));
+  // The leaves, and what a leaf review checks (the note a review reads is a final deliverable too).
+  const leaves = work.filter((t) => !needed.has(workBase(t.workflowKey)));
+  const reviewed = new Set(all.filter((t) => ['review', 'code-review'].includes(t.type) && leaves.some((l) => workBase(l.workflowKey) === workBase(t.workflowKey))).flatMap(depsOf));
+  const isFinal = (t) => !needed.has(workBase(t.workflowKey)) || reviewed.has(workBase(t.workflowKey));
+  const finals = work.filter(isFinal);
+  const others = work.filter((t) => !isFinal(t));
+  const perFinal = Math.max(limits.finalMin, Math.min(limits.finalMax, Math.floor((limits.total * 2) / 3 / Math.max(1, finals.length))));
+  const finalText = finals.map((t) => part(t, perFinal)).join('\n\n');
+  const perOther = Math.max(limits.otherMin, Math.floor((limits.total - finalText.length) / Math.max(1, others.length)) - 200);
+  const otherText = others.map((t) => part(t, perOther)).join('\n\n');
+  return ['DELIVERED WORK:', `FINAL DELIVERABLES (the work the objective asked for):\n${finalText}`, ...(others.length ? [`INTERMEDIATE WORK (what the final deliverables are built on, shortened):\n${otherText}`] : [])].join('\n');
+}
+
 /** The valid autonomy mandate of a run (human, trusted channel, not expired), or null. */
 export function mandateFor(rt, runId) {
   if (!runId) return null;
@@ -266,9 +292,13 @@ async function invokeAgent(orc, gateTask, parent, { agent, provider, system, use
     const mission = rt.missions.create(task, { cwd: rt.root, isolation: 'none', kind: 'judgement', readOnly: true, provider, message, complexity: 'high' });
     Object.assign(mission, { instructions: `${contractText(rt, agent)}\n${system}`, resultTemplate: template ?? templateOf(schema) });
     const res = await rt.missions.execute(mission, { actor, task, preferredProvider: provider });
-    if (res.status !== 'COLLECTED') throw new KelvyronError('PROVIDER', `read-only ${provider} mission ${mission.id} ${res.status}: ${res.mission.history.at(-1)?.reason ?? ''}`.slice(0, 400));
-    const json = res.result;
-    const issues = [...schemaValidate(schema, json), ...(validateOutput?.({ json }) ?? [])];
+    // A mission that ended without its result block is asked again like a refused answer; any other
+    // failure ends the deliberation step at once.
+    const why = res.mission.history.at(-1)?.reason ?? '';
+    const noBlock = res.status === 'FAILED' && res.mission.errorClass === 'INVALID_OUTPUT' && why === 'no result block' && !res.verification?.readOnlyViolation;
+    if (res.status !== 'COLLECTED' && !(noBlock && attempt < JUDGEMENT_ATTEMPTS)) throw new KelvyronError('PROVIDER', `read-only ${provider} mission ${mission.id} ${res.status}: ${why}`.slice(0, 400));
+    const json = res.status === 'COLLECTED' ? res.result : null;
+    const issues = res.status === 'COLLECTED' ? [...schemaValidate(schema, json), ...(validateOutput?.({ json }) ?? [])] : ['no result block: end the answer with exactly one result block holding the JSON object'];
     if (!issues.length) return { json, provider, model: 'read-only mission', missionId: mission.id };
     rt.audit.record('deliberation.answer.refused', { taskId: gateTask.id, missionId: mission.id, provider, attempt, issues: issues.slice(0, 5).map((i) => String(i).slice(0, 200)) }, actor);
     if (attempt >= JUDGEMENT_ATTEMPTS) throw new KelvyronError('PROVIDER', `the ${provider} read-only mission ${mission.id} answered outside the expected format: ${issues.slice(0, 3).join('; ')}`.slice(0, 400));
@@ -318,11 +348,10 @@ async function critiqueWork(orc, gateTask, run, parent, actor) {
   const authors = new Set(work.map((t) => t.result?.provider?.provider).filter(Boolean));
   const author = authors.size === 1 ? [...authors][0] : null;
   const provider = await criticProvider(rt, author);
-  const parts = work.map((t) => `## [${workBase(t.workflowKey)}] ${t.title} (${t.status})\nCriteria: ${t.acceptanceCriteria.join('; ')}\nValidation: ${t.validation?.status ?? 'UNKNOWN'}\n${clip(contentOf(t) || t.result?.output?.summary || '(no written output)', 4000)}`);
   const res = await invoke(orc, gateTask, parent, {
     agent, provider, avoid: author, schema: WORK_CRITIC_SCHEMA, actor,
     system: 'Review the delivered work against the objective and each task\'s acceptance criteria. Answer "agree" when the objective is delivered and every criterion is met with evidence (a criterion that applies only under a condition is met when the condition does not arise). Answer "revise" when something required is missing or wrong, list each problem in "issues" as an instruction the author of the task can apply, and list in "redo" the keys (shown in brackets) of the tasks that must be redone, including a task that must change because a task it depends on changes. Respond only with the JSON object.',
-    user: `OBJECTIVE: ${run.objective}\n\nDELIVERED WORK:\n${clip(parts.join('\n\n'), 24000)}`,
+    user: `OBJECTIVE: ${run.objective}\n\n${deliveredWork(work, { all: rt.tasks.list({ workflowRunId: run.id }) })}`,
   });
   return { ...res.json, agent, provider: res.provider };
 }
