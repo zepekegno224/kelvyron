@@ -9,8 +9,6 @@
 //   kelvyron-approverd serve           listen on the Unix socket
 // Options: --home DIR (default /var/lib/kelvyron-approver), --socket PATH
 // (default /run/kelvyron-approver/approverd.sock), --socket-mode OCTAL (default 660),
-// (an installation made before the rename keeps /var/lib/bootstrap-approver and its socket:
-// without --home and --socket the installation present on this host is used),
 // --rp-id ID and --origin URL[,URL] (web UI passkeys; default localhost and http://localhost:7878).
 import { initApproverHome, setDaemonPassphrase, startApproverDaemon, MIN_PASSPHRASE, WEBAUTHN_DEFAULTS } from '../security/approverd.mjs';
 import { readSync, writeSync } from 'node:fs';

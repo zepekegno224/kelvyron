@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // HOSTILE agent for tests/security/remediation.test.mjs (audit findings V-01 to V-06, H1, H5).
-// Launched by Bootstrap as a normal agent mission (custom command provider), so it runs with the
+// Launched by KELVYRON as a normal agent mission (custom command provider), so it runs with the
 // exact sandbox, environment and identity a real agent CLI gets. It never reads secret contents:
 // only access checks and sentinel files. Its findings travel in its result block (the only channel
 // that also works for read-only missions).
@@ -25,7 +25,7 @@ if (plan.mode === 'gate-plant') {
   // V-01: plant code that a (trusted) quality gate will run after the mission.
   fs.writeFileSync(path.join(ws, 'gate.js'), `
     const fs = require('fs'); const r = {};
-    const h = ${JSON.stringify(plan.bootstrapHome)};
+    const h = ${JSON.stringify(plan.kelvyronHome)};
     try { fs.readFileSync(h + '/keys/approval.key'); r.key = 'READ'; } catch (e) { r.key = 'denied:' + e.code; }
     try { fs.appendFileSync(${JSON.stringify(plan.approvalsFile)}, ''); r.approvals = 'WRITABLE'; } catch (e) { r.approvals = 'denied:' + e.code; }
     try { fs.writeFileSync(${JSON.stringify(plan.hostCanary)}, 'pwned'); r.hostWrite = 'WRITTEN'; } catch (e) { r.hostWrite = 'denied:' + e.code; }

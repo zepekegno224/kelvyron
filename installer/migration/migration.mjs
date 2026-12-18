@@ -6,7 +6,7 @@
 // be rolled back. Nothing is deleted: legacy v2 files are left in place.
 //
 // Recognized v2 layouts (documented in docs/migration.md):
-//  A. .bootstrap/config.json with configVersion "2.0" (or "2"), optional .bootstrap/tasks.json array.
+//  A. .kelvyron/config.json with configVersion "2.0" (or "2"), optional .kelvyron/tasks.json array.
 //  B. Markdown orchestrator paradigm: docs/ORCHESTRATOR.md and/or a CLAUDE.md orchestrator block,
 //     optional .claude/agents/*.md subagents, optional docs/plans/ACTIVE.md style plan.
 import { existsSync, readFileSync, readdirSync, copyFileSync, mkdirSync, lstatSync, unlinkSync } from 'node:fs';
@@ -20,19 +20,19 @@ const isLinkPath = (p) => { try { return lstatPath(p).isSymbolicLink(); } catch 
 
 const STATUS_MAP = { todo: 'READY', open: 'READY', pending: 'READY', ready: 'READY', 'in-progress': 'READY', doing: 'READY', running: 'READY', blocked: 'BLOCKED', done: 'COMPLETED', completed: 'COMPLETED', cancelled: 'CANCELLED', canceled: 'CANCELLED', failed: 'FAILED' };
 
-const MIGRATION_FILES = ['.bootstrap/config.json', '.bootstrap/tasks.json'];
+const MIGRATION_FILES = ['.kelvyron/config.json', '.kelvyron/tasks.json'];
 
 export function detectVersion(root) {
-  const cfgFile = join(root, '.bootstrap', 'config.json');
+  const cfgFile = join(root, '.kelvyron', 'config.json');
   if (existsSync(cfgFile) || isLinkPath(cfgFile)) {
     const r = readRegularFile(cfgFile);
-    if (!r.buf) return { version: 'unknown', evidence: [`.bootstrap/config.json is ${r.notRegular ? 'not a regular file' : r.tooLarge ? 'too large' : 'unreadable'} (A44-01)`] };
-    let cfg; try { cfg = JSON.parse(r.buf.toString('utf8')); } catch { return { version: 'unknown', evidence: ['.bootstrap/config.json is not valid JSON'] }; }
+    if (!r.buf) return { version: 'unknown', evidence: [`.kelvyron/config.json is ${r.notRegular ? 'not a regular file' : r.tooLarge ? 'too large' : 'unreadable'} (A44-01)`] };
+    let cfg; try { cfg = JSON.parse(r.buf.toString('utf8')); } catch { return { version: 'unknown', evidence: ['.kelvyron/config.json is not valid JSON'] }; }
     const v = String(cfg.configVersion ?? cfg.version ?? '');
-    if (isCurrentConfigVersion(v)) return { version: CONFIG_VERSION, evidence: [`.bootstrap/config.json configVersion ${v} (current format)`] };
-    if (/^2(\.0)?$/.test(v)) return { version: '2.0', layout: 'A', evidence: [`.bootstrap/config.json configVersion ${v}`] };
-    if (!v) return { version: CONFIG_VERSION, evidence: ['.bootstrap/config.json without version (treated as current defaults)'] };
-    return { version: v, evidence: [`.bootstrap/config.json version ${v}`] };
+    if (isCurrentConfigVersion(v)) return { version: CONFIG_VERSION, evidence: [`.kelvyron/config.json configVersion ${v} (current format)`] };
+    if (/^2(\.0)?$/.test(v)) return { version: '2.0', layout: 'A', evidence: [`.kelvyron/config.json configVersion ${v}`] };
+    if (!v) return { version: CONFIG_VERSION, evidence: ['.kelvyron/config.json without version (treated as current defaults)'] };
+    return { version: v, evidence: [`.kelvyron/config.json version ${v}`] };
   }
   const ev = [];
   if (existsSync(join(root, 'docs', 'ORCHESTRATOR.md'))) ev.push('docs/ORCHESTRATOR.md');
@@ -48,22 +48,22 @@ export function planMigration(root) {
   if (det.version === CONFIG_VERSION || det.version === 'none') return plan;
   if (det.version !== '2.0') { plan.compatible = false; plan.warnings.push(`version ${det.version} has no migration path to the current format`); return plan; }
   if (det.layout === 'A') {
-    const cfg = readWorkspaceJson(join(root, '.bootstrap', 'config.json'));
+    const cfg = readWorkspaceJson(join(root, '.kelvyron', 'config.json'));
     const mapped = mapConfig(cfg);
-    plan.steps.push({ kind: 'config', file: '.bootstrap/config.json', description: `rewrite config to the current format, version ${CONFIG_VERSION} (${mapped.notes.join('; ') || 'no key changes'}); unknown keys preserved under "legacy"`, newConfig: mapped.config });
+    plan.steps.push({ kind: 'config', file: '.kelvyron/config.json', description: `rewrite config to the current format, version ${CONFIG_VERSION} (${mapped.notes.join('; ') || 'no key changes'}); unknown keys preserved under "legacy"`, newConfig: mapped.config });
     if (mapped.securityDropped.length) plan.warnings.push(`project-level security keys are not honored in the current format and were moved to legacy: ${mapped.securityDropped.join(', ')}`);
-    const tf = join(root, '.bootstrap', 'tasks.json');
+    const tf = join(root, '.kelvyron', 'tasks.json');
     if (existsSync(tf)) {
       const raw = readWorkspaceJson(tf) ?? []; const list = Array.isArray(raw) ? raw : raw.tasks ?? [];
       const unknown = list.filter((t) => !STATUS_MAP[String(t.status ?? '').toLowerCase()]);
-      plan.steps.push({ kind: 'tasks', file: '.bootstrap/tasks.json', description: `import ${list.length} v2 task(s) into the Task Engine (completed tasks are marked as imported without re-validation)`, count: list.length });
+      plan.steps.push({ kind: 'tasks', file: '.kelvyron/tasks.json', description: `import ${list.length} v2 task(s) into the Task Engine (completed tasks are marked as imported without re-validation)`, count: list.length });
       if (unknown.length) plan.warnings.push(`${unknown.length} task(s) have unknown statuses and will be imported as DRAFT`);
     }
   }
   if (det.layout === 'B') {
-    plan.steps.push({ kind: 'init', description: 'initialize the state (.bootstrap/) next to the existing Markdown orchestrator files; v2 files are preserved untouched' });
+    plan.steps.push({ kind: 'init', description: 'initialize the state (.kelvyron/) next to the existing Markdown orchestrator files; v2 files are preserved untouched' });
     const agentsDir = join(root, '.claude', 'agents');
-    if (existsSync(agentsDir)) plan.steps.push({ kind: 'note', description: `${readdirSync(agentsDir).length} existing Claude subagent file(s) are left as is; map them to custom agent contracts in .bootstrap/agents/ if needed` });
+    if (existsSync(agentsDir)) plan.steps.push({ kind: 'note', description: `${readdirSync(agentsDir).length} existing Claude subagent file(s) are left as is; map them to custom agent contracts in .kelvyron/agents/ if needed` });
     plan.warnings.push('Markdown plans are not parsed into tasks automatically; re-plan with "kelvyron plan" or create tasks explicitly');
   }
   return plan;

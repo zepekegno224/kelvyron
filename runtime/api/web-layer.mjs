@@ -5,7 +5,7 @@
 // docs/security.md "Web authentication and decisions" and docs/frontend-api-contract.md.
 //
 // Every write endpoint requires: an allowed exact Origin, Sec-Fetch-Site same-origin when sent, the
-// X-Bootstrap-Intent header, a JSON body of at most 16 KiB, and (except the sign-in ceremonies) a
+// X-Kelvyron-Intent header, a JSON body of at most 16 KiB, and (except the sign-in ceremonies) a
 // human session cookie plus a CSRF token bound to that session sent both as a header and a cookie.
 // The bearer token is read-only and never authorizes a write.
 import { openSync, fstatSync, readSync, closeSync, lstatSync, constants as fsConstants } from 'node:fs';
@@ -37,13 +37,13 @@ import { runIsolationSelfTest, writeSelfTestRecord, ISOLATION_CAPABILITIES } fro
 
 // Shown by the API and the web UI when web decisions need the separate approver identity
 // (security.web.allowInProcessDecisions false, the default, in in-process mode). The commands name
-// the approver identity present on this host (one installed before the rename keeps its names).
+// the approver identity of this host.
 const APPROVER_HOST = approverInstallation();
 export const APPROVER_INSTALL_STEPS = Object.freeze([
   'scripts/install-approver-identity.sh --dry-run --client-user "$USER"',
   'sudo scripts/install-approver-identity.sh --client-user "$USER"',
   APPROVER_HOST.setPassphrase,
-  `log out and back in (group ${APPROVER_HOST.group}), then add to the global config.json (~/.kelvyron, or ~/.bootstrap for an existing installation): "security": { "approver": { "mode": "daemon" } }`,
+  `log out and back in (group ${APPROVER_HOST.group}), then add to the global config.json (~/.kelvyron): "security": { "approver": { "mode": "daemon" } }`,
   'restart "kelvyron serve" and enroll a passkey again (the daemon holds the passkeys)',
 ]);
 const DAEMON_REQUIRED = 'Web approval decisions and provider key changes need the separate approver identity (security.approver.mode = "daemon"): in the default in-process mode any program running as your account could add its own passkey. Install the approver identity (docs/security.md, "Separate approver identity"), or decide in your terminal with "kelvyron approval grant ID". To accept the in-process risk instead, set security.web.allowInProcessDecisions to true in the global config.';
@@ -63,7 +63,7 @@ const DELIVERABLE_ID = /^dlv-[A-Za-z0-9-]{1,80}$/;
 const UNSAFE_ONE = new RegExp(TERMINAL_UNSAFE.source, 'v');
 const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/;
 // Agent-session markers: a serve process started from inside an agent session never changes provider configuration.
-const AGENT_ENV = ['KELVYRON_SANDBOX', 'BOOTSTRAP_SANDBOX', 'KELVYRON_BROKER_SOCKET', 'BOOTSTRAP_BROKER_SOCKET', 'CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'KELVYRON_MISSION_ID', 'BOOTSTRAP_MISSION_ID', 'KELVYRON_AGENT_SESSION', 'BOOTSTRAP_AGENT_SESSION', 'CODEX_SANDBOX', 'CODEX_SANDBOX_NETWORK_DISABLED', 'CODEX_THREAD_ID'];
+const AGENT_ENV = ['KELVYRON_SANDBOX', 'KELVYRON_BROKER_SOCKET', 'CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'KELVYRON_MISSION_ID', 'KELVYRON_AGENT_SESSION', 'CODEX_SANDBOX', 'CODEX_SANDBOX_NETWORK_DISABLED', 'CODEX_THREAD_ID'];
 
 export class HttpError extends Error {
   // body: extra top-level fields of the error answer (the startability of a task that
@@ -215,7 +215,7 @@ export function createWebLayer({ root, served = root, env = process.env, overrid
     if (typeof origin !== 'string' || !allowedOrigins().includes(origin)) throw http(403, 'ORIGIN_REFUSED', 'Write requests must come from the KELVYRON web UI origin.');
     const site = req.headers['sec-fetch-site'];
     if (site !== undefined && site !== 'same-origin') throw http(403, 'ORIGIN_REFUSED', 'Cross-site write requests are refused.');
-    if (!intents.includes(req.headers['x-bootstrap-intent'])) throw http(403, 'INTENT_REQUIRED', 'The X-Bootstrap-Intent header is missing or wrong.');
+    if (!intents.includes(req.headers['x-kelvyron-intent'])) throw http(403, 'INTENT_REQUIRED', 'The X-Kelvyron-Intent header is missing or wrong.');
   }
   function humanSession(req, markAuthed) {
     const raw = sessions.rawFrom(req);
@@ -264,7 +264,7 @@ export function createWebLayer({ root, served = root, env = process.env, overrid
     const creds = credentials();
     return {
       challenge: nonce, rp: { id: authority.rpId, name: 'KELVYRON' },
-      user: { id: authority.userHandle(), name: 'bootstrap-owner', displayName: principal },
+      user: { id: authority.userHandle(), name: 'kelvyron-owner', displayName: principal },
       pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -8 }, { type: 'public-key', alg: -257 }],
       authenticatorSelection: { userVerification: 'required', residentKey: 'preferred' }, attestation: 'none', timeout: 120_000,
       excludeCredentials: creds.map((c) => ({ type: 'public-key', id: c.id })),
@@ -1389,7 +1389,7 @@ export function createWebLayer({ root, served = root, env = process.env, overrid
     if (r.kind === 'events') {
       if (req.method !== 'GET') throw http(405, 'METHOD_NOT_ALLOWED', 'Only GET is allowed.', { Allow: 'GET' });
       const raw = sessions.rawFrom(req);
-      if (!tokenOk && !(raw && sessions.lookup(raw))) throw http(401, 'UNAUTHORIZED', 'A valid bearer token or a signed-in session is required.', { 'WWW-Authenticate': 'Bearer realm="bootstrap"' });
+      if (!tokenOk && !(raw && sessions.lookup(raw))) throw http(401, 'UNAUTHORIZED', 'A valid bearer token or a signed-in session is required.', { 'WWW-Authenticate': 'Bearer realm="kelvyron"' });
       markAuthed();
       return openStream(req, res, url, () => res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store', Connection: 'keep-alive', 'X-Accel-Buffering': 'no', 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer', 'Cross-Origin-Resource-Policy': 'same-origin' }));
     }

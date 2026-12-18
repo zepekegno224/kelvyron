@@ -112,7 +112,7 @@ describe('sealed in-process passkey store', () => {
   });
   it('a decision refused because the store is locked offers to unlock it with the passphrase', async () => {
     const user = userEvent.setup();
-    const binding: DecisionBinding = { v: 1, kind: 'bootstrap.web.decision', rpId: 'localhost', nonce: 'n1', issuedAt: '2026-12-13T10:00:00.000Z', notAfter: '2026-12-13T10:02:00.000Z', decision: 'REJECT', approval: { id: 'apr-1', action: 'git.push', target: 'origin/main', environment: 'local', scope: 'origin/main', class: 'EXTERNAL', context: null }, grant: null, reason: 'not now please' };
+    const binding: DecisionBinding = { v: 1, kind: 'kelvyron.web.decision', rpId: 'localhost', nonce: 'n1', issuedAt: '2026-12-13T10:00:00.000Z', notAfter: '2026-12-13T10:02:00.000Z', decision: 'REJECT', approval: { id: 'apr-1', action: 'git.push', target: 'origin/main', environment: 'local', scope: 'origin/main', class: 'EXTERNAL', context: null }, grant: null, reason: 'not now please' };
     const STATUS = { ...READ_ONLY_STATUS, capabilities: { ...READ_ONLY_STATUS.capabilities, approvalDecisions: true, approverDaemonRequired: false } };
     const { adapter, posts } = live({
       '/runtime/status': STATUS, '/session': { ...HUMAN, canDecide: true }, '/auth/status': { ...AUTH_RO, approverDaemonRequired: false, installSteps: [], decisions: true }, '/approvals': [APPROVAL],

@@ -62,7 +62,7 @@ export function verifyTotp(secretB32, code, { nowMs, lastCounter = -1, window = 
   return matched;
 }
 
-export function otpauthUri(secretB32, { issuer = 'KELVYRON', account = 'bootstrap-owner' } = {}) {
+export function otpauthUri(secretB32, { issuer = 'KELVYRON', account = 'kelvyron-owner' } = {}) {
   const label = encodeURIComponent(`${issuer}:${account}`);
   return `otpauth://totp/${label}?secret=${secretB32}&issuer=${encodeURIComponent(issuer)}&algorithm=SHA1&digits=${TOTP.digits}&period=${TOTP.stepSeconds}`;
 }

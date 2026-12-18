@@ -124,7 +124,7 @@ describe('provider configuration', () => {
       '/providers/settings': () => jsonResponse(SETTINGS(stored)),
       '/providers/config/options': async (init?: RequestInit) => {
         const change = JSON.parse(String(init?.body)).change;
-        binding = { v: 1, kind: 'bootstrap.web.provider-config', rpId: 'localhost', nonce: 'N1', issuedAt: '2026-12-13T10:00:00Z', notAfter: '2026-12-13T10:02:00Z', change: { ...change, variable: 'ANTHROPIC_API_KEY' } };
+        binding = { v: 1, kind: 'kelvyron.web.provider-config', rpId: 'localhost', nonce: 'N1', issuedAt: '2026-12-13T10:00:00Z', notAfter: '2026-12-13T10:02:00Z', change: { ...change, variable: 'ANTHROPIC_API_KEY' } };
         return jsonResponse({ stepUpId: 'N1', binding, publicKey: { challenge: await bindingDigest(binding), rpId: 'localhost', allowCredentials: [], userVerification: 'required' } });
       },
       '/providers/config': () => { stored = true; return jsonResponse(SETTINGS(true)); },
@@ -143,7 +143,7 @@ describe('provider configuration', () => {
     const prep = posts().find((p) => p.path === '/providers/config/options')!;
     expect(prep.text).not.toContain(KEY);
     expect(prep.body.change).toEqual({ type: 'SET_KEY', provider: 'anthropic', valueSha256: await sha256Hex(KEY), length: KEY.length, last4: 'WXYZ' });
-    expect(prep.headers['X-Bootstrap-Intent']).toBe('provider-config'); expect(prep.headers['X-CSRF-Token']).toBe(CSRF);
+    expect(prep.headers['X-Kelvyron-Intent']).toBe('provider-config'); expect(prep.headers['X-CSRF-Token']).toBe(CSRF);
     await user.click(within(dialog).getByRole('button', { name: /Confirm with passkey/ }));
     expect(await screen.findByRole('status')).toHaveTextContent('The runtime stored the anthropic key.');
     expect(passkeys.get).toHaveBeenCalledWith(expect.objectContaining({ challenge: await bindingDigest(binding!) }));
@@ -173,7 +173,7 @@ describe('provider configuration', () => {
     const { adapter, passkeys } = live({
       '/runtime/status': STATUS, '/session': HUMAN, '/providers': [], '/providers/settings': SETTINGS(false),
       '/providers/config/options': async () => {
-        const binding = { v: 1, kind: 'bootstrap.web.provider-config', rpId: 'localhost', nonce: 'N2', issuedAt: 'a', notAfter: 'b', change: { type: 'SET_KEY', provider: 'gemini', variable: 'GEMINI_API_KEY', valueSha256: 'f'.repeat(64), length: KEY.length, last4: 'WXYZ' } };
+        const binding = { v: 1, kind: 'kelvyron.web.provider-config', rpId: 'localhost', nonce: 'N2', issuedAt: 'a', notAfter: 'b', change: { type: 'SET_KEY', provider: 'gemini', variable: 'GEMINI_API_KEY', valueSha256: 'f'.repeat(64), length: KEY.length, last4: 'WXYZ' } };
         return jsonResponse({ stepUpId: 'N2', binding, publicKey: { challenge: await bindingDigest(binding as ProviderConfigBinding) } });
       },
     });

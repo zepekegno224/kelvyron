@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Versioned, layered configuration. Precedence (lowest to highest):
-//   defaults < global (~/.bootstrap/config.json) < project (.bootstrap/config.json) < runtime overrides.
+//   defaults < global (~/.kelvyron/config.json) < project (.kelvyron/config.json) < runtime overrides.
 // Exception: the "security" section is taken from defaults + global only. A project file cannot
 // weaken security; its security keys are ignored and reported as warnings, except protectedBranches,
 // which project config may only extend.
@@ -61,8 +61,7 @@ export const DEFAULTS = Object.freeze({
   qualityGates: { requireAcceptanceCriteria: true },
   // Autopilot (docs/autopilot.md): new workflow runs advance by themselves while "kelvyron serve"
   // (or "kelvyron autopilot watch") runs; each run stops at gates, reviews and failures, and is
-  // paused when its spend reaches budgetUsd (reported or estimated cost of its calls). Not settable
-  // from an untrusted project file (not in UNTRUSTED_ALLOW).
+  // paused when its spend reaches budgetUsd (reported or estimated cost of its calls).
   // retry: passing provider errors (rate limit, timeout, unavailable) of tasks that change nothing
   // are retried by the supervisor after baseDelayMs, doubled each time (docs/autopilot.md).
   autopilot: { enabledByDefault: true, budgetUsd: 5, intervalMs: 5000, maxIdleChains: 3, idleBackoffMs: 30000, maxParallelRuns: 2,
@@ -100,7 +99,7 @@ export function readProjectConfigOnce(root, env = process.env) {
   let cfg = null;
   try { cfg = JSON.parse(r.buf.toString('utf8')); } catch { cfg = null; }
   const digest = createHash('sha256').update(r.buf).digest('hex');
-  const trusted = pp.layout === 'protected' && trustRecordDigest(pp) === digest;
+  const trusted = trustRecordDigest(pp) === digest;
   return { cfg, trusted, digest };
 }
 // Writes the project config and trusts exactly the bytes written (audit A42-02). The digest is
@@ -111,7 +110,6 @@ export function writeTrustedProjectConfig(root, env, data) {
   const text = `${JSON.stringify(data, null, 2)}\n`;
   const digest = createHash('sha256').update(text).digest('hex');
   atomicWrite(pp.config, text);
-  if (pp.layout !== 'protected') return null;
   ensureDir(dirname(pp.configIntegrity));
   atomicWriteJson(pp.configIntegrity, { digest, trustedAt: new Date().toISOString() }, 0o600);
   return digest;
@@ -120,7 +118,6 @@ export function writeTrustedProjectConfig(root, env, data) {
 // if the file changed after it was shown, nothing is trusted.
 export function trustProjectConfig(root, env = process.env, expectedDigest = undefined) {
   const pp = projectPaths(root, env);
-  if (pp.layout !== 'protected') return null;
   const digest = fileDigest(pp.config);
   if (expectedDigest !== undefined && digest !== expectedDigest) throw new KelvyronError('CONFLICT', 'The project config changed after it was shown for review; nothing was trusted. Run the command again.');
   ensureDir(dirname(pp.configIntegrity));
@@ -128,11 +125,8 @@ export function trustProjectConfig(root, env = process.env, expectedDigest = und
   return digest;
 }
 export function isProjectConfigTrusted(root, env = process.env) {
-  const pp = projectPaths(root, env);
   const once = readProjectConfigOnce(root, env);
   if (once.missing) return true;
-  // A workspace-layout file has no trust record: it is never trusted (only its allowlist is read).
-  if (pp.layout !== 'protected') return false;
   return once.trusted;
 }
 // Keys that choose a network destination or the host variable a credential is read from (audit
@@ -151,55 +145,11 @@ function stripDestinations(cfg) {
 // Trust levels (audit C41-01):
 //   internal  DEFAULTS above, shipped with KELVYRON.
 //   user      the global config in KELVYRON_HOME, written by the human owner.
-//   trusted   a project file in the protected layout whose digest a human trusted ("config trust",
-//             passphrase) or that "kelvyron init" itself created. Network destinations and
-//             security settings are still taken from internal + user only.
-//   untrusted every other project file: protected layout with a changed digest (ignored entirely,
-//             except protectedBranches), and every workspace-layout (legacy) file, which has no trust
-//             record and may come from a cloned repository. For the latter only the allowlist
-//             below is kept; everything else (commands, arguments, environment, custom providers,
-//             quality gates, permission modes, research, interaction...) is dropped.
-// An allowlist, not a denylist: new executable settings are untrusted by default.
-const UNTRUSTED_ALLOW = {
-  configVersion: true, mode: true,
-  storage: { backend: true },
-  companyOs: { enabled: true, domains: true },
-  language: true,
-  deliverables: { export: { organization: true, logo: true, accentColor: true, language: true, evidence: true } },
-  resources: { maxConcurrency: true, maxAgentSessions: true, taskTimeoutMs: true, maxRetries: true, contextBudgetChars: true },
-  security: { protectedBranches: true },
-  providers: { agents: { order: true, default: true, assignments: true, fallback: true } },
-};
-function pickAllowed(cfg, allow, path, dropped) {
-  if (!cfg || typeof cfg !== 'object' || Array.isArray(cfg)) return undefined;
-  const out = {};
-  for (const [k, v] of Object.entries(cfg)) {
-    const rule = allow[k];
-    const here = path ? `${path}.${k}` : k;
-    if (rule === true) out[k] = v;
-    else if (rule && v && typeof v === 'object' && !Array.isArray(v)) { const sub = pickAllowed(v, rule, here, dropped); if (sub && Object.keys(sub).length) out[k] = sub; }
-    else dropped.push(here);
-  }
-  return out;
-}
-// Provider selection keys may only name providers; values are strings or arrays of strings.
-function selectionOnly(cfg, dropped) {
-  const a = cfg.providers?.agents;
-  if (!a) return;
-  for (const k of ['assignments', 'fallback']) {
-    const m = a[k];
-    if (m === undefined) continue;
-    if (!m || typeof m !== 'object' || Array.isArray(m) || !Object.values(m).every((v) => typeof v === 'string' || (Array.isArray(v) && v.every((x) => typeof x === 'string')))) { delete a[k]; dropped.push(`providers.agents.${k}`); }
-  }
-  if (a.order !== undefined && !(Array.isArray(a.order) && a.order.every((x) => typeof x === 'string'))) { delete a.order; dropped.push('providers.agents.order'); }
-  if (a.default !== undefined && a.default !== null && typeof a.default !== 'string') { delete a.default; dropped.push('providers.agents.default'); }
-}
-export function sanitizeUntrusted(cfg) {
-  const dropped = [];
-  const out = pickAllowed(cfg, UNTRUSTED_ALLOW, '', dropped) ?? {};
-  selectionOnly(out, dropped);
-  return { config: out, dropped };
-}
+//   trusted   a project file whose digest a human trusted ("config trust", passphrase) or that
+//             "kelvyron init" itself created. Network destinations and security settings are still
+//             taken from internal + user only.
+//   untrusted every other project file (a changed digest, or one that came with a cloned
+//             repository): ignored entirely, except protectedBranches, which can only add protection.
 
 export function loadConfig(root, { env = process.env, overrides = {}, ignoreProject = false, priorWarnings = null } = {}) {
   const schema = loadSchema('config');
@@ -217,24 +167,18 @@ export function loadConfig(root, { env = process.env, overrides = {}, ignoreProj
     projectCfg = once.cfg ?? {};
     if (!projectCfg || typeof projectCfg !== 'object' || Array.isArray(projectCfg)) { warnings.push('project config is not a JSON object: it is ignored'); projectCfg = {}; }
   }
-  if (pp.layout === 'protected' && !once.missing) {
+  if (!once.missing) {
     if (!once.trusted) {
       // Fail closed (audit N-01): an untrusted project file has no effect at all until the human
       // reviews it and runs "kelvyron config trust" (refused inside agent sessions).
-      if (Object.keys(projectCfg).length) warnings.push('project config changed since a human last trusted it: the whole file is ignored. Review the project config.json (.kelvyron/ or .bootstrap/), then run "kelvyron config trust".');
+      if (Object.keys(projectCfg).length) warnings.push('untrusted project config (never trusted by a person, or changed since): the whole file is ignored. Review the project config.json (.kelvyron/), then run "kelvyron config trust".');
       // Only settings that can solely add protection survive: protected branches.
       const pb = projectCfg.security?.protectedBranches;
       if (projectCfg.configVersion && !isCurrentConfigVersion(projectCfg.configVersion)) warnings.push(`project config version ${projectCfg.configVersion} differs from ${CONFIG_VERSION}; it is not applied until migrated ("kelvyron update")`);
       projectCfg = Array.isArray(pb) ? { security: { protectedBranches: pb.filter((b) => typeof b === 'string') } } : {};
     }
   }
-  const projectTrust = pp.layout === 'protected' && once.trusted ? 'trusted' : 'untrusted';
-  // Workspace (legacy) layout: no trust record can exist, so only the allowlist applies (C2-01, C41-01).
-  if (pp.layout !== 'protected') {
-    const { config: kept, dropped } = sanitizeUntrusted(projectCfg);
-    if (dropped.length) warnings.push(`untrusted project config (workspace layout): ${dropped.join(', ')} ignored. Only descriptive settings are read from it; set commands in the global config, or run "kelvyron security relocate" and "kelvyron config trust"`);
-    projectCfg = kept;
-  }
+  const projectTrust = once.trusted ? 'trusted' : 'untrusted';
   const destinations = stripDestinations(projectCfg);
   if (destinations.length) warnings.push(`project config cannot choose network destinations or credential variables: ${destinations.join(', ')} ignored (set them in the global config)`);
   for (const [label, cfg] of [['global', globalCfg], ['project', projectCfg]]) {

@@ -3,7 +3,6 @@
 import { readFileSync, existsSync, mkdirSync, renameSync, readdirSync } from 'node:fs';
 import { runtime, requireArg, intFlag, table, humanApprover, agentContext } from './util.mjs';
 import { MANDATE_SCOPE, MANDATE_DAYS } from '../../core/orchestrator/autonomy.mjs';
-import { planRelocation, relocate } from '../../security/relocate.mjs';
 import { statusSummary, buildReport, reportToMarkdown, renderActive } from '../../core/reporting/reports.mjs';
 import { getPath, setProjectConfig, trustProjectConfig, readRegularFile, describeExecutableSettings, MODES } from '../../core/config/config.mjs';
 import { KelvyronError } from '../../core/util/errors.mjs';
@@ -241,21 +240,7 @@ export const coreCommands = {
       await humanApprover(ctx, 'trust', `Project config ${rt.paths.config} (sha256 ${shown ?? 'none'}):\n${terminalVisible(raw)}\n${terminalVisible(describeExecutableSettings(raw))}\nInvisible, format and control characters (other than newline and tab) are shown as \\u{HEX}. Trust this file, including every command it defines?`);
       const digest = trustProjectConfig(ctx.cwd, ctx.env, shown);
       rt.audit.record('config.trusted', { digest }, 'human');
-      return { data: { digest }, text: digest ? `Trusted project config (sha256 ${digest.slice(0, 16)})` : 'Nothing to trust: legacy workspace layout (run "kelvyron security relocate" first)' };
-    },
-  },
-  'security relocate': {
-    group: 'Project', class: 'SENSITIVE', summary: 'Move protected data (state, approvals, audit, missions) out of the workspace (human, interactive terminal only)', usage: 'kelvyron security relocate [--dry-run]',
-    details: 'Required before agent missions can run on a project created with the legacy layout. Copies, verifies, then moves the workspace originals to .bootstrap/backups/relocated-<time>/. Nothing is deleted.',
-    async run(ctx) {
-      const plan = planRelocation(ctx.cwd, ctx.env);
-      if (!plan.needed) return { data: plan, text: 'Protected layout already active; nothing to relocate.' };
-      const summary = `Relocate ${plan.items.join(', ')}\nfrom ${plan.source}\nto   ${plan.target}`;
-      if (ctx.flags['dry-run']) return { data: plan, text: `${summary}\n(dry run: nothing changed)` };
-      await humanApprover(ctx, 'relocate', summary);
-      const r = relocate(ctx.cwd, ctx.env);
-      runtime(ctx).audit.record('security.relocated', { items: r.items, backup: r.backup }, 'human');
-      return { data: r, text: `Relocated ${r.items.length} items to ${r.target}. Workspace originals moved to ${r.backup}. Executable project config settings stay disabled until you review the file and run \"kelvyron config trust\".` };
+      return { data: { digest }, text: digest ? `Trusted project config (sha256 ${digest.slice(0, 16)})` : 'Nothing to trust' };
     },
   },
   doctor: {

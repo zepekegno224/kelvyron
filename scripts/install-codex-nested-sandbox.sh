@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
-# Installs the dedicated bubblewrap copy and the bootstrap_bwrap AppArmor profile that let Codex
+# Installs the dedicated bubblewrap copy and the kelvyron_bwrap AppArmor profile that let Codex
 # start its own bubblewrap sandbox inside KELVYRON's sandbox. See docs/security.md,
 # "Codex nested sandbox (dedicated AppArmor profile)".
 #
@@ -21,12 +21,12 @@
 set -euo pipefail
 
 SRC_BWRAP=/usr/bin/bwrap
-DEST_DIR=/usr/local/lib/bootstrap
+DEST_DIR=/usr/local/lib/kelvyron
 DEST_BWRAP=$DEST_DIR/bwrap
-PROFILE_NAME=bootstrap_bwrap
-PROFILE_DEST=/etc/apparmor.d/bootstrap-bwrap
+PROFILE_NAME=kelvyron_bwrap
+PROFILE_DEST=/etc/apparmor.d/kelvyron-bwrap
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-PROFILE_SRC=${KELVYRON_AA_PROFILE_SRC:-${BOOTSTRAP_AA_PROFILE_SRC:-$SCRIPT_DIR/../installer/apparmor/bootstrap-bwrap}}
+PROFILE_SRC=${KELVYRON_AA_PROFILE_SRC:-$SCRIPT_DIR/../installer/apparmor/kelvyron-bwrap}
 PARSER=$(command -v apparmor_parser || echo /sbin/apparmor_parser)
 
 DRY_RUN=0; SELF_TEST=0; GROUP=root
@@ -116,7 +116,7 @@ say "== done$([ "$DRY_RUN" = 1 ] && echo ' (dry run: nothing was changed)')"
 cat <<MSG
 Next steps (as your normal user):
   1. Self-test:  $SCRIPT_DIR/install-codex-nested-sandbox.sh --self-test     (must print PASS)
-  2. Add to the GLOBAL KELVYRON config (KELVYRON_HOME/config.json; KELVYRON_HOME is ~/.kelvyron, or ~/.bootstrap for an existing installation), inside "security":
+  2. Add to the GLOBAL KELVYRON config (KELVYRON_HOME/config.json; KELVYRON_HOME is ~/.kelvyron), inside "security":
        "sandbox": { "bwrapPath": "$DEST_BWRAP" }
      Project config cannot set it. KELVYRON refuses to start sandboxes if the file is not
      root-owned, writable by group/other, or a symbolic link.

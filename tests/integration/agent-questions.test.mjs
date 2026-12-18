@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Agent questions: an agent that cannot go on without a decision of the person stops and asks
 // ("question" in its result block). The task waits, BLOCKED, with the question shown in the task and
-// in what needs attention; the person answers from the web (or "bootstrap task answer"), and the
+// in what needs attention; the person answers from the web (or "kelvyron task answer"), and the
 // agent's session goes on in a new mission with the answer, validated like any run. The agent is the
 // MOCK Claude Code CLI (tests/fixtures/fake-agent-cli.mjs, FAKE_MODE=ask) in the real mission sandbox.
 import { test, before, after } from 'node:test';
@@ -109,7 +109,7 @@ test('the agent asks, the task waits for the person; the answer from the web res
   assert.ok(!JSON.stringify(audit.filter((e) => e.type.startsWith('task.question'))).includes('bonjour'), 'the audit records sizes, not the text');
 });
 
-test('"bootstrap task answer": refused inside an agent session and for a task that waits for nothing; answered, the run goes on', { skip }, async () => {
+test('"kelvyron task answer": refused inside an agent session and for a task that waits for nothing; answered, the run goes on', { skip }, async () => {
   const task = newTask('Greeting feature, from the terminal');
   let o = await rt().orchestrator.runTask(task.id);
   assert.equal(o.status, 'BLOCKED'); assert.ok(o.approval);

@@ -34,8 +34,7 @@ DRAFT, READY, BLOCKED, RUNNING, REVIEW, COMPLETED, FAILED, CANCELLED. COMPLETED 
 
 Paths are built in `core/paths.mjs`.
 
-Workspace, `.kelvyron/` in the project (`.bootstrap/` for existing projects), not trusted for security decisions: `config.json`, `ACTIVE.md`, `deliverables/<slug>/v<N>.{json,md}`, `reports/`, `knowledge/`, `logs/runtime.jsonl`, `worktrees/`, `workspace-lock/` (projects without git), optional `workflows/` and `agents/` for custom definitions.
+Workspace, `.kelvyron/` in the project (`.kelvyron/` for existing projects), not trusted for security decisions: `config.json`, `ACTIVE.md`, `deliverables/<slug>/v<N>.{json,md}`, `reports/`, `knowledge/`, `logs/runtime.jsonl`, `worktrees/`, `workspace-lock/` (projects without git), optional `workflows/` and `agents/` for custom definitions.
 
 Protected, `<KELVYRON_HOME>/projects/<projectId>/` (out of reach of sandboxed agents): `state/` or `state.db`, `audit/audit.jsonl`, `governance/approvals.json`, `governance/config-integrity.json`, `missions/<id>/`, `checkpoints/`, `locks/`, `backups/`, `install-manifest.json`.
 
-Projects in the legacy layout keep both parts in the workspace `.bootstrap/` until `kelvyron security relocate` moves the protected part out.

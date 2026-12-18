@@ -7,7 +7,7 @@ import { COMPLEXITIES } from '../../adapters/tuning.mjs';
 import { join } from 'node:path';
 import { existsSync, writeFileSync, mkdirSync, chmodSync, realpathSync, lstatSync } from 'node:fs';
 import { KelvyronError } from '../util/errors.mjs';
-import { WORKSPACE_DIRS, WORKSPACE_DIR_RECORD } from '../paths.mjs';
+import { WORKSPACE_DIR } from '../paths.mjs';
 import { now, newId } from '../util/ids.mjs';
 import { atomicWriteJson, readJson } from '../util/fs.mjs';
 import { discover } from '../../discovery/discovery-engine.mjs';
@@ -64,7 +64,7 @@ const PROVIDER_RE = /^provider unavailable/i;
 // real directory owned by this user (never a symbolic link an agent could have planted), the
 // task id is a plain name, and the target does not exist yet. Returns the canonical path.
 function safeWorktreePath(root, taskId, workspaceDir) {
-  if (!WORKSPACE_DIRS.includes(workspaceDir)) throw new KelvyronError('INVALID_INPUT', `unknown workspace folder ${workspaceDir}`);
+  if (workspaceDir !== WORKSPACE_DIR) throw new KelvyronError('INVALID_INPUT', `unknown workspace folder ${workspaceDir}`);
   if (!/^[A-Za-z0-9_.-]+$/.test(taskId) || taskId.startsWith('.')) throw new KelvyronError('INVALID_INPUT', `invalid task id for a worktree: ${taskId}`);
   const base = realpathSync(root);
   let cur = base;
@@ -99,7 +99,7 @@ export class Orchestrator {
     const chosen = mode ?? (quick.classification.types.includes('EMPTY_WORKSPACE') ? 'GENERIC_MODE' : quick.recommendedMode);
     if (!['GENERIC_MODE', 'PROJECT_MODE', 'STARTUP_MODE', 'CUSTOM_MODE'].includes(chosen)) throw new KelvyronError('VALIDATION', `Unknown mode ${chosen}`);
     mkdirSync(rt.paths.base, { recursive: true });
-    if (rt.paths.layout === 'protected') markProtectedBase(rt.paths);
+    markProtectedBase(rt.paths);
     // Created now, so it is mounted read-only in every main-workspace mission (audit N-10).
     // Two processes may initialize the same workspace at once: an existing real directory is fine,
     // anything else (a link, a file) is refused.
@@ -128,7 +128,7 @@ export class Orchestrator {
     }
     if (initWarning) rt.audit.record('config.untrusted_at_init', { file: rt.paths.config, digest: fileDigest(rt.paths.config) }, 'system');
     rt.config.mode = chosen;
-    const project = rt.state.setSingleton('project', { name: name ?? quick.identity.name.value, root: rt.root, mode: chosen, objective: objective ?? null, activeWorkflowRun: null, bootstrapVersion: rt.version, createdAt: now(), updatedAt: now() });
+    const project = rt.state.setSingleton('project', { name: name ?? quick.identity.name.value, root: rt.root, mode: chosen, objective: objective ?? null, activeWorkflowRun: null, kelvyronVersion: rt.version, createdAt: now(), updatedAt: now() });
     rt.audit.record('project.initialized', { mode: chosen, classification: quick.classification.types }, actor);
     this.refreshActive();
     return { project, created: true, classification: quick.classification, ...(initWarning ? { warnings: [initWarning] } : {}) };
@@ -1123,7 +1123,7 @@ export class Orchestrator {
     let isolation = 'none';
     if (task.executionPolicy?.isolation === 'worktree' && pre.repository) {
       const wt = safeWorktreePath(rt.root, task.id, rt.paths.workspaceDir);
-      rt.git.addWorktree(wt, `bootstrap/${task.id}`, actor);
+      rt.git.addWorktree(wt, `kelvyron/${task.id}`, actor);
       // The created worktree must be exactly where it was planned (no link followed on the way).
       if (realpathSync(wt) !== wt) throw new KelvyronError('UNAUTHORIZED', `worktree ${wt} resolved elsewhere; refused`);
       cwd = wt; isolation = 'worktree';
@@ -1258,8 +1258,4 @@ export function markProtectedBase(paths) {
   try { chmodSync(paths.protectedBase, 0o700); chmodSync(join(paths.protectedBase, '..'), 0o700); } catch { /* best effort */ }
   const marker = join(paths.protectedBase, 'project-root');
   if (!existsSync(marker)) writeFileSync(marker, `${paths.root}\n`, { mode: 0o600 });
-  // Which workspace folder this project uses (.kelvyron, or .bootstrap for a project registered
-  // before the rename): recorded here, out of reach of agents, so the workspace never decides it.
-  const record = join(paths.protectedBase, WORKSPACE_DIR_RECORD);
-  if (!existsSync(record)) writeFileSync(record, `${paths.workspaceDir}\n`, { mode: 0o600 });
 }

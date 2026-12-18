@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
-// Acceptance criteria Bootstrap checks itself (runtime/core/validation/quality-gates.mjs): besides
-// "<path> exists", "<path> contains "<text>"" is read by Bootstrap (a regular file inside the
+// Acceptance criteria KELVYRON checks itself (runtime/core/validation/quality-gates.mjs): besides
+// "<path> exists", "<path> contains "<text>"" is read by KELVYRON (a regular file inside the
 // workspace, no link followed, never echoed) and "`<command>` passes" runs like the task test
 // command, in the validation sandbox on a disposable copy, never on the host.
 import { test } from 'node:test';
@@ -14,7 +14,7 @@ import { gatesForTask, criterionCommand, criterionContains } from '../../runtime
 
 const FAKE = join(REPO, 'tests', 'fixtures', 'fake-agent-cli.mjs');
 
-test('criteria Bootstrap can check are recognised; anything else stays reported by the agent', () => {
+test('criteria KELVYRON can check are recognised; anything else stays reported by the agent', () => {
   assert.deepEqual(criterionContains('README.md contains "Hello"'), { path: 'README.md', text: 'Hello' });
   assert.deepEqual(criterionContains("`docs/a.md` contains 'two words'"), { path: 'docs/a.md', text: 'two words' });
   for (const c of ['../x contains "a"', '/etc/passwd contains "root"', 'a/../../b contains "x"', 'README.md mentions "Hello"']) assert.equal(criterionContains(c), null, c);
@@ -74,7 +74,7 @@ async function runApproved(rt, taskId) {
 }
 const newTask = (rt, criteria, title = 'Add feature file') => rt.tasks.create({ title, objective: 'Create src/feature.txt', type: 'implementation', assignedAgent: 'senior-engineer', files: ['src/'], acceptanceCriteria: criteria });
 
-test('a mission: criteria Bootstrap checks pass only when true, whatever the agent reports (real validation sandbox)', async () => {
+test('a mission: criteria KELVYRON checks pass only when true, whatever the agent reports (real validation sandbox)', async () => {
   const s = await setup();
   try {
     // The (mocked) agent writes "implemented: Create src/feature.txt" and reports every criterion met.
@@ -86,7 +86,7 @@ test('a mission: criteria Bootstrap checks pass only when true, whatever the age
     assert.equal(has?.result, 'PASS', JSON.stringify(has));
     assert.equal(cmd?.result, 'PASS', JSON.stringify(cmd)); assert.equal(cmd.evidence.sandboxed, true);
     assert.equal(o.status, 'COMPLETED', JSON.stringify(o));
-    // The agent says met, Bootstrap finds otherwise: the task fails.
+    // The agent says met, KELVYRON finds otherwise: the task fails.
     const bad = newTask(s.rt, ['src/feature.txt contains "not written by the agent"', '`test -f src/other.txt` passes'], 'Add feature file again');
     const ob = await runApproved(s.rt, bad.id);
     const rb = s.rt.tasks.get(bad.id).validation.results;

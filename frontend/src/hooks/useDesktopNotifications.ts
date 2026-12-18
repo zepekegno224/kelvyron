@@ -7,7 +7,7 @@ import { visibleText } from '../utils/visible';
 import { tr } from '../i18n';
 
 /** Browser preference (no credential): "on" when the person turned desktop notifications on. */
-export const NOTIFICATIONS_KEY = 'bootstrap.notifications';
+export const NOTIFICATIONS_KEY = 'kelvyron.notifications';
 
 export const notificationsSupported = (): boolean => typeof window !== 'undefined' && 'Notification' in window;
 export function notificationsWanted(): boolean { try { return window.localStorage.getItem(NOTIFICATIONS_KEY) === 'on'; } catch { return false; } }

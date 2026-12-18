@@ -10,11 +10,10 @@
 import { createPublicKey, verify as edVerify, sign as edSign, createHash } from 'node:crypto';
 import { canonical } from '../core/util/ids.mjs';
 
-export const PROTOCOL = 'bootstrap-approver/1';
-// The protocol name keeps its former spelling: a daemon and a runtime of different versions still talk.
+export const PROTOCOL = 'kelvyron-approver/1';
 export const MAX_LINE = 16 * 1024;
-export const GRANT_KIND = 'bootstrap.grant';
-export const USE_KIND = 'bootstrap.use';
+export const GRANT_KIND = 'kelvyron.grant';
+export const USE_KIND = 'kelvyron.use';
 export const OPS = Object.freeze(['hello', 'pubkey', 'authenticate', 'grant', 'derive', 'consume', 'revoke', 'webauthn-challenge', 'webauthn-credentials', 'webauthn-register', 'webauthn-assert', 'webauthn-revoke-credential', 'secret-describe', 'secret-set', 'secret-remove', 'secret-release']);
 
 const B64U = /^[A-Za-z0-9_-]{1,8192}$/;

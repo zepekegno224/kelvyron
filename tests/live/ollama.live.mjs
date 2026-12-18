@@ -10,7 +10,7 @@ test('real provider: Ollama performs a validated analysis task through the orche
   const d = tempDir();
   try {
     const env = { ...liveEnv(d.dir), OLLAMA_HOST: process.env.OLLAMA_HOST ?? 'http://127.0.0.1:11434' };
-    const rt = makeRuntime(d.dir, env, { providers: { ai: { preferredModel: process.env.BOOTSTRAP_LIVE_MODEL ?? 'qwen3:8b' } } });
+    const rt = makeRuntime(d.dir, env, { providers: { ai: { preferredModel: process.env.KELVYRON_LIVE_MODEL ?? 'qwen3:8b' } } });
     const health = await rt.aiProviders.get('ollama').health();
     if (health.status !== 'HEALTHY') { t.skip(`Ollama unavailable: ${health.detail}`); return; }
     writeTree(d.dir, { 'README.md': '# Invoicer\n\nInvoicer is a command line tool that generates PDF invoices for freelancers from a YAML file of billable hours.\n', 'package.json': { name: 'invoicer', dependencies: { pdfkit: '0.15', yaml: '2' } }, 'src/cli.js': '', 'src/render.js': '', 'src/parse.js': '' });

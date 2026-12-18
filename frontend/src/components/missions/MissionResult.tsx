@@ -31,8 +31,8 @@ export function ofMission(list: readonly Deliverable[], missionId: string): (Del
   return mine.sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? '') || b.version - a.version)[0] ?? null;
 }
 
-// KELVYRON_RESULT_BEGIN, or BOOTSTRAP_RESULT_BEGIN (its former name) in older missions.
-const RESULT_BEGIN = /\b(KELVYRON|BOOTSTRAP)_RESULT_BEGIN\b/;
+// The result block the agent prints (KELVYRON_RESULT_BEGIN).
+const RESULT_BEGIN = /\bKELVYRON_RESULT_BEGIN\b/;
 
 /**
  * A line of the agent's output, for a person: the result block the agent ends with (raw JSON, cut by

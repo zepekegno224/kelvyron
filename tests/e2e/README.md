@@ -66,7 +66,7 @@ Steps (one screenshot each, plus the two confirmation dialogs and the open proje
 15. `two-projects-switcher`: `/` lists both projects; in the first one (`/p/<id>/tasks`) the header
     project switcher opens a menu of the projects (screenshot `project-switcher-open`), choosing the
     second one moves to `/p/<second id>/`, and reads follow the project named by
-    `x-bootstrap-project` (the fixture task is listed in the first project, none in the second).
+    `x-kelvyron-project` (the fixture task is listed in the first project, none in the second).
 16. `usage-all-projects`: `/usage` outside any project adds up every project the server knows (2).
 17. `expired-session-goes-to-sign-in`: with the session cookie cleared (as when the session expires),
     opening the approvals page leads to the sign-in page (`/p/<id>/login?next=...`) and shows no

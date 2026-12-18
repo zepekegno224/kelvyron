@@ -45,10 +45,10 @@ function live(routes: Record<string, Route>, passkeys = { create: vi.fn(async ()
 
 describe('browser WebAuthn helpers', () => {
   it('canonical JSON and the binding digest match the runtime (sorted keys, SHA-256, base64url)', async () => {
-    const binding = { v: 1, kind: 'bootstrap.web.decision', rpId: 'localhost', nonce: 'n', issuedAt: 'a', notAfter: 'b', decision: 'REJECT', approval: { id: 'apr-1', action: 'x', target: 'y', environment: 'local', scope: 'y', class: 'SENSITIVE', context: null }, grant: null, reason: 'r' } as DecisionBinding;
+    const binding = { v: 1, kind: 'kelvyron.web.decision', rpId: 'localhost', nonce: 'n', issuedAt: 'a', notAfter: 'b', decision: 'REJECT', approval: { id: 'apr-1', action: 'x', target: 'y', environment: 'local', scope: 'y', class: 'SENSITIVE', context: null }, grant: null, reason: 'r' } as DecisionBinding;
     expect(canonical({ b: 1, a: { d: 2, c: [3, { f: 1, e: 2 }] } })).toBe('{"a":{"c":[3,{"e":2,"f":1}],"d":2},"b":1}');
     // Independent expectation: the runtime's canonical text, hashed with Web Crypto.
-    const text = '{"approval":{"action":"x","class":"SENSITIVE","context":null,"environment":"local","id":"apr-1","scope":"y","target":"y"},"decision":"REJECT","grant":null,"issuedAt":"a","kind":"bootstrap.web.decision","nonce":"n","notAfter":"b","reason":"r","rpId":"localhost","v":1}';
+    const text = '{"approval":{"action":"x","class":"SENSITIVE","context":null,"environment":"local","id":"apr-1","scope":"y","target":"y"},"decision":"REJECT","grant":null,"issuedAt":"a","kind":"kelvyron.web.decision","nonce":"n","notAfter":"b","reason":"r","rpId":"localhost","v":1}';
     expect(canonical(binding)).toBe(text);
     const expected = b64urlEncode(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));
     expect(await bindingDigest(binding)).toBe(expected);
@@ -81,7 +81,7 @@ describe('sign-in page', () => {
     await user.click(await screen.findByRole('button', { name: /Sign in with a passkey/ }));
     await waitFor(() => expect(passkeys.get).toHaveBeenCalledWith(expect.objectContaining({ challenge: 'L1' })));
     expect(posts().map((p) => p.path)).toEqual(['/auth/login/options', '/auth/login']);
-    expect(posts()[1].headers['X-Bootstrap-Intent']).toBe('auth');
+    expect(posts()[1].headers['X-Kelvyron-Intent']).toBe('auth');
     await waitFor(() => expect(replace).toHaveBeenCalledWith(`/p/${TEST_PROJECT}/approvals?id=apr-1`));
     replace.mockRestore();
   });
@@ -121,7 +121,7 @@ describe('sign-in page', () => {
 describe('approval decision dialog', () => {
   async function prepared(binding: DecisionBinding) { return { stepUpId: 'n1', binding, publicKey: { challenge: await bindingDigest(binding), rpId: 'localhost', allowCredentials: [{ type: 'public-key', id: 'Y3JlZA' }] } }; }
   const bindingFor = (over: Partial<DecisionBinding> = {}): DecisionBinding => ({
-    v: 1, kind: 'bootstrap.web.decision', rpId: 'localhost', nonce: 'n1', issuedAt: '2026-12-13T10:00:00.000Z', notAfter: '2026-12-13T10:02:00.000Z', decision: 'APPROVE',
+    v: 1, kind: 'kelvyron.web.decision', rpId: 'localhost', nonce: 'n1', issuedAt: '2026-12-13T10:00:00.000Z', notAfter: '2026-12-13T10:02:00.000Z', decision: 'APPROVE',
     approval: { id: 'apr-1', action: 'git.push', target: 'origin/main', environment: 'local', scope: 'origin/main', class: 'EXTERNAL', context: null },
     grant: { expiresInMinutes: 60, maxUses: 1 }, reason: 'release reviewed', ...over,
   });
@@ -180,7 +180,7 @@ describe('approval decision dialog', () => {
     const mk = (id: string, cls: string, action = 'agent.execute') => ({ ...APPROVAL, id, class: cls, action, target: `task:${id}` });
     const list = [mk('apr-a', 'SENSITIVE'), mk('apr-b', 'SENSITIVE'), mk('apr-d', 'DESTRUCTIVE', 'fs.delete')];
     const ap = (id: string) => ({ id, action: 'agent.execute', target: `task:${id}`, environment: 'local', scope: `task:${id}`, class: 'SENSITIVE', context: null });
-    const binding = { v: 1, kind: 'bootstrap.web.batch-decision', rpId: 'localhost', nonce: 'n9', issuedAt: 'a', notAfter: 'b', decision: 'APPROVE', approvals: [ap('apr-a'), ap('apr-b')], grant: { expiresInMinutes: 60, maxUses: 1 }, reason: 'Approved together in the web console after review' };
+    const binding = { v: 1, kind: 'kelvyron.web.batch-decision', rpId: 'localhost', nonce: 'n9', issuedAt: 'a', notAfter: 'b', decision: 'APPROVE', approvals: [ap('apr-a'), ap('apr-b')], grant: { expiresInMinutes: 60, maxUses: 1 }, reason: 'Approved together in the web console after review' };
     const { adapter, passkeys, posts } = live({
       '/runtime/status': STATUS, '/session': HUMAN, '/approvals': list,
       '/attention': { pendingApprovals: list, pendingTotal: 3, failedChecks: [], failedTotal: 0, truncated: false },
@@ -253,12 +253,12 @@ describe('mission console', () => {
     await user.click(screen.getByRole('button', { name: 'Send' }));
     expect(await screen.findByRole('link', { name: 'Open approval apr-9' })).toHaveAttribute('href', `/p/${TEST_PROJECT}/approvals?id=apr-9`);
     const sent = posts().find((p) => p.path === '/missions/msn-1/messages')!;
-    expect(sent.body).toEqual({ text: 'Also add a newline' }); expect(sent.headers['X-Bootstrap-Intent']).toBe('mission');
+    expect(sent.body).toEqual({ text: 'Also add a newline' }); expect(sent.headers['X-Kelvyron-Intent']).toBe('mission');
     expect(screen.getByText(/A running agent is not interrupted: when it needs a decision from you, it stops and asks/)).toBeInTheDocument();
   });
 
   it('the agent\'s result block is not shown as raw JSON: the output points to the formatted result of this mission', async () => {
-    const block = 'Nothing was changed.\n\nBOOTSTRAP_RESULT_BEGIN\n{"summary": "Market model", "content": "# Market size\\n\\n| Code | Parameter |';
+    const block = 'Nothing was changed.\n\nKELVYRON_RESULT_BEGIN\n{"summary": "Market model", "content": "# Market size\\n\\n| Code | Parameter |';
     const log = { ...LOG, lines: [...LOG.lines, { seq: 1, at: '2026-12-13T09:01:00Z', stream: 'stdout', level: 'info', text: block }] };
     const { adapter } = live({
       '/runtime/status': STATUS, '/session': HUMAN, '/missions/msn-1': MISSION, '/missions/msn-1/log': log,
@@ -272,7 +272,7 @@ describe('mission console', () => {
     renderApp(adapter, '/missions/msn-1');
     expect(await screen.findByText('Nothing was changed.')).toBeInTheDocument();
     expect(screen.getByTestId('output-result-pointer')).toHaveTextContent(/shown, formatted, under Result/);
-    expect(screen.queryByText(/BOOTSTRAP_RESULT_BEGIN/)).toBeNull();
+    expect(screen.queryByText(/KELVYRON_RESULT_BEGIN/)).toBeNull();
     const result = await screen.findByTestId('mission-result');
     expect(result).toHaveTextContent('Market model, version 2');
     expect(within(result).getByRole('heading', { name: 'Market size in Abidjan' })).toBeInTheDocument();

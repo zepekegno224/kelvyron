@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Workspaces: every project of the runtime has its own address (/p/<id>/...), and the pages under it
-// read and act on that project only. The adapter names it on every request (X-Bootstrap-Project) and
+// read and act on that project only. The adapter names it on every request (X-Kelvyron-Project) and
 // on the event stream (?project=). "/" lists the projects; an address without a project (an old
 // link) opens the project last opened, else the served one. The header shows the project and links
 // to the others. The backend is a route table that answers per project.
@@ -29,7 +29,7 @@ function twoProjects() {
   const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input).replace('/api/v1', '');
     const headers = (init?.headers ?? {}) as Record<string, string>;
-    const named = headers['X-Bootstrap-Project'] ?? null;
+    const named = headers['X-Kelvyron-Project'] ?? null;
     calls.push({ path, project: named });
     const inBeta = named === BETA;
     const p = path.split('?')[0];

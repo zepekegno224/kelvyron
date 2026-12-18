@@ -26,8 +26,8 @@ export function inspectTarget(path, strategy, ourContent, { installedSha = null 
     return { exists: true, owner: 'user', conflict: null, action: 'merge-json' };
   }
   if (strategy === 'create' || strategy === 'chain-hook') {
-    if (text === ourContent) return { exists: true, owner: 'bootstrap', conflict: null, action: 'none' };
-    if (installedSha && createHash('sha256').update(text).digest('hex') === installedSha) return { exists: true, owner: 'bootstrap', conflict: null, action: 'update' };
+    if (text === ourContent) return { exists: true, owner: 'kelvyron', conflict: null, action: 'none' };
+    if (installedSha && createHash('sha256').update(text).digest('hex') === installedSha) return { exists: true, owner: 'kelvyron', conflict: null, action: 'update' };
     return { exists: true, owner: 'user', conflict: strategy === 'chain-hook' ? 'an existing hook is present; KELVYRON will not replace it (see manual chaining instructions)' : 'a different file already exists; KELVYRON will not overwrite it', action: 'skip' };
   }
   return { exists: true, owner: 'user', conflict: `unknown strategy ${strategy}`, action: 'skip' };

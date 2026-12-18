@@ -19,7 +19,7 @@ console.log(`wrote ${Object.keys(COMMANDS).length} commands`);
 // Agent reference from the contract files.
 import { AgentRegistry } from '../runtime/agents/registry.mjs';
 const reg = new AgentRegistry({ state: { get: () => null } });
-const al = ['# Agent reference', '', 'Generated from the contract files in `runtime/agents/<domain>/`. Agents are inactive until a workflow or a human activates them. Custom agents: add contract JSON files (schema `schemas/agent.schema.json`) under `.kelvyron/agents/` (`.bootstrap/agents/` in a project created before the rename).', '',
+const al = ['# Agent reference', '', 'Generated from the contract files in `runtime/agents/<domain>/`. Agents are inactive until a workflow or a human activates them. Custom agents: add contract JSON files (schema `schemas/agent.schema.json`) under `.kelvyron/agents/`.', '',
   'Lifecycle: CREATED, REGISTERED, AVAILABLE, ASSIGNED, RUNNING, WAITING, REVIEW, COMPLETED, FAILED, DISABLED (transitions in `runtime/agents/registry.mjs`).', ''];
 for (const c of [...reg.contracts().values()].sort((a, b) => a.domain.localeCompare(b.domain))) {
   al.push(`## ${c.name} (\`${c.id}\`, ${c.domain}, v${c.version})`, '', c.mission, '', `- Scope (task types): ${c.scope.taskTypes.join(', ')}`, `- Responsibilities: ${c.responsibilities.join('; ')}`, `- Outputs: ${c.outputs.join('; ')}`,

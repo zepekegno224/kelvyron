@@ -48,14 +48,14 @@ Typed source of truth on the frontend side: `frontend/src/types/domain.ts`, `fro
 Two principals:
 
 - **Bearer token** (read-only, programmatic and dev proxy): `Authorization: Bearer` with the token from `$KELVYRON_HOME/api/token`. Authorizes every GET, never a write.
-- **Human web session**: created by a passkey sign-in (or the opt-in TOTP fallback). Cookie `bootstrap_session` (`__Host-bootstrap_session` with `security.web.secureCookies` behind HTTPS): 256 random bits, only its SHA-256 kept server side, `HttpOnly`, `SameSite=Strict`, `Path=/`, idle timeout 15 minutes, absolute lifetime 8 hours, a new id at every sign-in (no fixation), at most 8 sessions, ended by sign-out, by `kelvyron web sessions revoke`, by revoking a passkey or disabling TOTP. Sessions survive a restart of the server: only the SHA-256 of each session id is kept in `<KELVYRON_HOME>/web/sessions.json` (0600, with an HMAC under `<KELVYRON_HOME>/keys/web-session.key`; a file that fails the check is ignored and every session ends). Two copies of the cookie in one request count as none.
-- **CSRF**: the session view carries `csrfToken` (HMAC of the session id under a key derived from the persistent web session key, so it stays valid across a restart); it is also set as the readable cookie `bootstrap_csrf`. Every session POST must send `X-CSRF-Token` equal to both. Plus an exact `Origin` from the allowed list (default `http://localhost:PORT` and `http://localhost:5173`; `security.web.origins` or `serve --origin`), `Sec-Fetch-Site: same-origin` when the browser sends it, the `X-Bootstrap-Intent` header (`auth`, `approval-decision`, `mission`, `provider-config`, `settings`, `deliverable-export`, `deliverable-approval` or `security-self-test`) and `Content-Type: application/json`.
+- **Human web session**: created by a passkey sign-in (or the opt-in TOTP fallback). Cookie `kelvyron_session` (`__Host-kelvyron_session` with `security.web.secureCookies` behind HTTPS): 256 random bits, only its SHA-256 kept server side, `HttpOnly`, `SameSite=Strict`, `Path=/`, idle timeout 15 minutes, absolute lifetime 8 hours, a new id at every sign-in (no fixation), at most 8 sessions, ended by sign-out, by `kelvyron web sessions revoke`, by revoking a passkey or disabling TOTP. Sessions survive a restart of the server: only the SHA-256 of each session id is kept in `<KELVYRON_HOME>/web/sessions.json` (0600, with an HMAC under `<KELVYRON_HOME>/keys/web-session.key`; a file that fails the check is ignored and every session ends). Two copies of the cookie in one request count as none.
+- **CSRF**: the session view carries `csrfToken` (HMAC of the session id under a key derived from the persistent web session key, so it stays valid across a restart); it is also set as the readable cookie `kelvyron_csrf`. Every session POST must send `X-CSRF-Token` equal to both. Plus an exact `Origin` from the allowed list (default `http://localhost:PORT` and `http://localhost:5173`; `security.web.origins` or `serve --origin`), `Sec-Fetch-Site: same-origin` when the browser sends it, the `X-Kelvyron-Intent` header (`auth`, `approval-decision`, `mission`, `provider-config`, `settings`, `deliverable-export`, `deliverable-approval` or `security-self-test`) and `Content-Type: application/json`.
 - `401` means missing or expired session (`SESSION_REQUIRED`) or a refused sign-in or step-up; `403` a refused origin, intent, CSRF token or policy; `429` the sign-in limiter (5 failures in 15 minutes lock sign-in for 15 minutes; 20 attempts per minute), with `Retry-After`.
 - Agent sessions cannot obtain a web session: `kelvyron web enroll` refuses agent sessions and non-interactive terminals, enrollment also needs the approver passphrase, and mission sandboxes have no network route to the serve port (separate network namespace).
 
 ## Projects (multi-project)
 
-One server shows every project of its KELVYRON home (`runtime/core/projects-registry.mjs`). A request names the project it acts on by its id (the 20 hexadecimal characters of the hash of its folder): the `X-Bootstrap-Project` header on every request, or the `project` query parameter on `GET /events` (a browser opens an event stream without headers). Without it, a request acts on the project the server was started in. A project id the server does not know answers `404 PROJECT_NOT_FOUND`; a folder path is never accepted. Reads, web writes, passkey step-ups (a confirmation prepared in one project is refused in another), the autopilot and the event stream all follow the project named. Sessions, passkeys and the decision window belong to the server, not to a project.
+One server shows every project of its KELVYRON home (`runtime/core/projects-registry.mjs`). A request names the project it acts on by its id (the 20 hexadecimal characters of the hash of its folder): the `X-Kelvyron-Project` header on every request, or the `project` query parameter on `GET /events` (a browser opens an event stream without headers). Without it, a request acts on the project the server was started in. A project id the server does not know answers `404 PROJECT_NOT_FOUND`; a folder path is never accepted. Reads, web writes, passkey step-ups (a confirmation prepared in one project is refused in another), the autopilot and the event stream all follow the project named. Sessions, passkeys and the decision window belong to the server, not to a project.
 
 A server started with `kelvyron serve --no-project` has no project of its own. Without a project named, it answers only sign-in (`/auth/*`), `GET /session`, `GET /projects`, its own audit log (`GET /audit`, `GET /audit/integrity`: sign-ins, sign-outs and sessions made outside any project) and its own event stream; anything else answers `400 PROJECT_REQUIRED`. What belongs to the server itself (the global configuration it reads, the audit of sign-ins made without a project) is kept in `<KELVYRON_HOME>/server`, which is never listed as a project. With the periodic pass on (the default of `kelvyron serve`), every project has its autopilot from the start; a project registered later gets it within a minute.
 
@@ -181,7 +181,7 @@ PolicySet = { unknownClass: "SENSITIVE", neverPreauthorizable: ["DESTRUCTIVE"],
 
 All read-only, behind the bearer token, with the same Host, Origin, Connection, limits and error format as every other endpoint. Ids are validated after one URL decoding and are never echoed (400 `VALIDATION`); unknown ids answer 404 `NOT_FOUND`. Dot segments (`..`, `%2e%2e`) are resolved by URL parsing before routing and never reach an id. Endpoints without paging refuse any query parameter (400). Every body is redacted like the CLI output, and text written by agents or read from the workspace is terminal-safe (control, format and invisible characters become `?`).
 
-- `GET /workflows/{id}/definition` (id `[a-z][a-z0-9-]{0,79}`): `{ id, name, version, description, source, stages: [{ key, title, kind: "SEQUENTIAL"|"PARALLEL", dependsOn, gate, roles, expectedOutputs, purpose }], stagesTotal, truncated }`. At most 500 stages. `source` is a relative label (`builtin/<file>`, `company/workflows/<file>`, or `<workspace folder>/workflows/<file>` where the workspace folder is `.kelvyron` or, for a project registered before the rename, `.bootstrap`), never an absolute path. `roles` is the step's agent, `expectedOutputs` its outputs plus its deliverable name, `purpose` its description.
+- `GET /workflows/{id}/definition` (id `[a-z][a-z0-9-]{0,79}`): `{ id, name, version, description, source, stages: [{ key, title, kind: "SEQUENTIAL"|"PARALLEL", dependsOn, gate, roles, expectedOutputs, purpose }], stagesTotal, truncated }`. At most 500 stages. `source` is a relative label (`builtin/<file>`, `company/workflows/<file>`, or `<workspace folder>/workflows/<file>` where the workspace folder is `.kelvyron` or, for a project registered before the rename, `.kelvyron`), never an absolute path. `roles` is the step's agent, `expectedOutputs` its outputs plus its deliverable name, `purpose` its description.
 - `GET /missions`: paged (`limit`, `cursor`, no `status`), newest created first. Items `{ id, taskId, title, status, kind, provider, agentRole, readOnly, isolation, reason, errorClass, events, createdAt, startedAt, updatedAt }`. Objectives, context, working directory, process ids and results are never returned.
 - `GET /missions/{id}/log` (id `msn-[A-Za-z0-9-]{1,80}`, query `limit` 1 to 2000, default 500, and `cursor`): `{ missionId, lines: [{ seq, at, stream: "stdout"|"system", level, text }], nextCursor, truncated }`. Lines come from the mission's normalized event log (written redacted by the provider adapters, read without following links): agent messages are `stdout`, tool, session and result events are `system` one-line summaries (tool inputs are not returned). The newest `limit` lines are returned, oldest first; `nextCursor` (an opaque signed cursor bound to the mission) pages towards older lines. `seq` is the byte offset of the line in the log, stable while the log grows. One request reads at most 256 KiB of the log; a line longer than that is skipped and `truncated` is true. Each text is at most 2000 characters. A mission without output answers `lines: []`.
 - `GET /deliverables`: paged (`limit`, `cursor`, no `status`), most recently updated first, one item per deliverable.
@@ -189,7 +189,7 @@ All read-only, behind the bearer token, with the same Host, Origin, Connection, 
 - `GET /deliverables/{id}/versions/{n}/content` (n `[1-9][0-9]{0,5}`): `{ deliverableId, version, contentType: "text/markdown", text, truncated, sizeBytes }`. At most 512 KiB is returned (`truncated: true` beyond, cut on a character boundary). Content with a NUL byte answers 415 `UNSUPPORTED_MEDIA_TYPE`. A missing file answers 404; a file or store that is a link, or a store outside the project, answers 500 `INTEGRITY` without content.
 - `GET /deliverables/{id}/versions/{n}/exports/{name}` (name `SLUG-vN[-draft].pdf|html`, no query): the bytes of an export, with `Content-Type: application/pdf` (or `text/html; charset=utf-8`), `Content-Disposition: attachment`, `X-Content-Type-Options: nosniff` and `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'; sandbox`. Only a name recorded for that version in the protected state is served (another file in `exports/` answers 404). The file is read from `<workspace>/exports/` without following a link, at most 64 MiB, and served only while its sha256 matches the one recorded when it was written: the workspace is writable by agents, so a changed file answers 500 `INTEGRITY` without content, and a missing one 404 (export it again). `HEAD` answers the headers only.
 
-Deliverables model: the runtime stores one record per version (`DeliverableStore`, collection `deliverables`). A deliverable is the group of versions sharing a slug. Its `id` is the id of its first version; every version id of the group is accepted by `GET /deliverables/{id}` and the content endpoint (task detail lists version ids). `stageKey` is the workflow step that created the task, `missionId` comes from the version's recorded evidence when present (else null), `sha256` is the store's hash of the canonical JSON content (not of the Markdown view). Content is the rendered Markdown view `<root>/<workspace folder>/deliverables/<slug>/v<n>.md` (`.kelvyron/`, or `.bootstrap/` for a project registered before the rename): the path is rebuilt from the stored slug (`[a-z0-9-]`, checked) and the version number, must match the stored file name, is confined to the workspace store (no link in any component, store resolved inside the project) and is opened with `O_NOFOLLOW`. The API never writes deliverables.
+Deliverables model: the runtime stores one record per version (`DeliverableStore`, collection `deliverables`). A deliverable is the group of versions sharing a slug. Its `id` is the id of its first version; every version id of the group is accepted by `GET /deliverables/{id}` and the content endpoint (task detail lists version ids). `stageKey` is the workflow step that created the task, `missionId` comes from the version's recorded evidence when present (else null), `sha256` is the store's hash of the canonical JSON content (not of the Markdown view). Content is the rendered Markdown view `<root>/<workspace folder>/deliverables/<slug>/v<n>.md` (`.kelvyron/`, or `.kelvyron/` for a project registered before the rename): the path is rebuilt from the stored slug (`[a-z0-9-]`, checked) and the version number, must match the stored file name, is confined to the workspace store (no link in any component, store resolved inside the project) and is opened with `O_NOFOLLOW`. The API never writes deliverables.
 
 ## Task detail, history and graph
 
@@ -218,7 +218,7 @@ Session { authenticated: boolean; principal: string|null; expiresAt: string|null
 WebAuthState { mode: 'in-process'|'daemon'; rpId; enrolled; credentials: number; enrollmentOpen; totp; passphraseConfigured; decisions; signedIn;
                storeIntegrity: 'VALID'|'LOCKED'|'TAMPERED'|'UNSEALED'|'EMPTY'|'DAEMON'; storeLocked: boolean;
                approverDaemonRequired: boolean; readOnlyReason: string|null; installSteps: string[] }
-DecisionBinding { v: 1; kind: 'bootstrap.web.decision'; rpId; nonce; issuedAt; notAfter; decision: 'APPROVE'|'REJECT'|'REVOKE';
+DecisionBinding { v: 1; kind: 'kelvyron.web.decision'; rpId; nonce; issuedAt; notAfter; decision: 'APPROVE'|'REJECT'|'REVOKE';
   approval: { id; action; target; environment; scope; class; context: { taskId?, missionId? }|null };
   grant: { expiresInMinutes; maxUses }|null; reason }
 MissionActionResult { status: 'APPROVAL_REQUIRED'|'RUNNING'|'COMPLETED'|'REVIEW'|'FAILED'|'BLOCKED'|'COLLECTED'|...; taskId?; missionId; approvalId?; parentMissionId?; reason }
@@ -264,7 +264,7 @@ ActivityEvent { id; type; category; severity: 'info'|'warning'|'error'|'critical
 
 ## Sign-in endpoints
 
-All POST bodies are JSON objects (at most 16 KiB); WebAuthn fields are base64url strings. Pre-session ceremonies need the browser checks (Origin, Sec-Fetch-Site, `X-Bootstrap-Intent: auth`) but no session.
+All POST bodies are JSON objects (at most 16 KiB); WebAuthn fields are base64url strings. Pre-session ceremonies need the browser checks (Origin, Sec-Fetch-Site, `X-Kelvyron-Intent: auth`) but no session.
 
 | Endpoint | Body | Result |
 | --- | --- | --- |
@@ -286,12 +286,12 @@ Session POSTs: human session cookie first (else 401 `SESSION_REQUIRED`, even wit
 ### Approval decisions
 
 ```
-POST /approvals/{id}/decision/options          X-Bootstrap-Intent: approval-decision
+POST /approvals/{id}/decision/options          X-Kelvyron-Intent: approval-decision
 Body: { "decision": "APPROVE"|"REJECT"|"REVOKE", "reason": string (3..500, no control or invisible characters),
         "expiresInMinutes": 1..1440 (APPROVE, default 60), "maxUses": 1..10 (APPROVE, default 1) }
 200: { stepUpId, binding: DecisionBinding, publicKey: { challenge, rpId, allowCredentials, userVerification: "required", timeout } }
 
-POST /approvals/{id}/decision                  X-Bootstrap-Intent: approval-decision
+POST /approvals/{id}/decision                  X-Kelvyron-Intent: approval-decision
 Body: the same fields plus { "stepUpId", "assertion": { id, response: { clientDataJSON, authenticatorData, signature } } }
 200: Approval (the state after the decision, as stored)
 401 STEP_UP_REQUIRED (missing, expired, reused, foreign session or approval), 401 STEP_UP_REFUSED (assertion refused),
@@ -302,13 +302,13 @@ Body: the same fields plus { "stepUpId", "assertion": { id, response: { clientDa
 Decision window (in-process approver mode only): when a passkey assertion was made in this session less than `security.web.decisionWindowMinutes` ago (global config, default 15, 0 to 60, 0 turns it off; a sign-in with a passkey or a decision confirmed with one opens it) and the request is SENSITIVE, `/decision/options` answers `{ stepUpId, binding, windowed: true, windowExpiresAt }` without `publicKey`, and `/decision` is sent without `assertion`. DESTRUCTIVE and EXTERNAL requests always get `windowed: false` and a `publicKey`. A decision the window allowed does not extend it; logout or a restart closes it. 401 `WINDOW_CLOSED` when it closed between the two calls (nothing decided). The audit entry `web.decision` has `confirmedBy: "window"` or `"passkey"`. `GET /auth/status` gives `decisionWindowMinutes` (0 when off or in daemon mode) and `decisionWindowUntil` (this session, or null).
 
 ```
-POST /approvals/batch/options                  X-Bootstrap-Intent: approval-decision      (in-process mode only)
+POST /approvals/batch/options                  X-Kelvyron-Intent: approval-decision      (in-process mode only)
 Body: { "ids": [1..20 distinct approval ids], "reason", "expiresInMinutes", "maxUses" }   (APPROVE only)
 200: { stepUpId, binding: BatchDecisionBinding, windowed, publicKey? }
-     BatchDecisionBinding = { v: 1, kind: "bootstrap.web.batch-decision", rpId, nonce, issuedAt, notAfter, decision: "APPROVE",
+     BatchDecisionBinding = { v: 1, kind: "kelvyron.web.batch-decision", rpId, nonce, issuedAt, notAfter, decision: "APPROVE",
                               approvals: [the identity fields of each, in order], grant: { expiresInMinutes, maxUses }, reason }
 
-POST /approvals/batch/decide                   X-Bootstrap-Intent: approval-decision
+POST /approvals/batch/decide                   X-Kelvyron-Intent: approval-decision
 Body: the same fields plus { "stepUpId", "assertion"? }
 200: { decided: Approval[], workflowsResumed: runId[], stopped?: { id, message } }
 403 BATCH_REFUSED (a DESTRUCTIVE request: decided one by one), 409 BATCH_UNAVAILABLE (daemon mode), 401 STEP_UP_REQUIRED
@@ -322,10 +322,10 @@ Every request of a batch is checked (decidable, policy, not DESTRUCTIVE) before 
 ### Missions
 
 ```
-POST /tasks/{id}/run                X-Bootstrap-Intent: mission   Body: {}
-POST /tasks/{id}/answer             X-Bootstrap-Intent: mission   Body: { "text": string (1..4000, no control or invisible characters) }
-POST /missions/{id}/messages        X-Bootstrap-Intent: mission   Body: { "text": string (1..4000, no control or invisible characters) }
-POST /missions/{id}/cancel          X-Bootstrap-Intent: mission   Body: {}
+POST /tasks/{id}/run                X-Kelvyron-Intent: mission   Body: {}
+POST /tasks/{id}/answer             X-Kelvyron-Intent: mission   Body: { "text": string (1..4000, no control or invisible characters) }
+POST /missions/{id}/messages        X-Kelvyron-Intent: mission   Body: { "text": string (1..4000, no control or invisible characters) }
+POST /missions/{id}/cancel          X-Kelvyron-Intent: mission   Body: {}
 GET  /missions/{id}                 (read: bearer or session)
 ```
 
@@ -338,7 +338,7 @@ GET  /missions/{id}                 (read: bearer or session)
 ### Task runs
 
 ```
-POST /executions/{id}/cancel        X-Bootstrap-Intent: mission   Body: {}
+POST /executions/{id}/cancel        X-Kelvyron-Intent: mission   Body: {}
 200: TaskExecution (cancelRequested set)
 401 SESSION_REQUIRED (bearer token or no session), 403 CSRF_REFUSED / ORIGIN_REFUSED / INTENT_REQUIRED,
 400 VALIDATION (bad id), 404, 409 CONFLICT (not running), 409 NOT_CANCELLABLE (run by another process: the CLI or another server)
@@ -349,10 +349,10 @@ Cancel aborts the provider call through its `AbortController` (the HTTP request 
 ### Autopilot of a run
 
 ```
-POST /workflow-runs/{id}/run        X-Bootstrap-Intent: mission   Body: {}
+POST /workflow-runs/{id}/run        X-Kelvyron-Intent: mission   Body: {}
 202: { status: "RUNNING", runId, startedAt, reason: null, autopilot }     a chain started
 200: { status: "WAITING", runId, startedAt: null, reason, autopilot }     on, nothing ready yet (reason says why)
-POST /workflow-runs/{id}/stop       X-Bootstrap-Intent: mission   Body: {}
+POST /workflow-runs/{id}/stop       X-Kelvyron-Intent: mission   Body: {}
 200: { status: "PAUSED", runId, startedAt: null, reason: null, autopilot }
 401 SESSION_REQUIRED, 403 CSRF_REFUSED / ORIGIN_REFUSED / INTENT_REQUIRED, 400 VALIDATION (bad id), 404,
 409 NOT_STARTABLE (the run is finished), 409 AGENT_FIRST
@@ -361,16 +361,16 @@ POST /workflow-runs/{id}/stop       X-Bootstrap-Intent: mission   Body: {}
 ### Objectives from the web UI
 
 ```
-POST /objectives/options            X-Bootstrap-Intent: mission   (only when agentsDecide is true)
+POST /objectives/options            X-Kelvyron-Intent: mission   (only when agentsDecide is true)
 Body: { "objective": string (3..2000), "agentsDecide": true, "budgetUsd": number (0 < x <= 10000) | null }
 200: { stepUpId, binding: ObjectiveBinding, windowed, windowExpiresAt?, publicKey? }   (in-process approver mode)
 200: { confirmAfter: true, mode: "daemon" }   (daemon mode: nothing to sign before the objective exists)
-     ObjectiveBinding = { v: 1, kind: "bootstrap.web.objective-mandate", rpId, nonce, issuedAt, notAfter, action: "run.autonomy",
+     ObjectiveBinding = { v: 1, kind: "kelvyron.web.objective-mandate", rpId, nonce, issuedAt, notAfter, action: "run.autonomy",
                           objective: { sha256 (hex, of the trimmed text with \n line endings), length }, budgetUsd }
-POST /objectives                    X-Bootstrap-Intent: mission
+POST /objectives                    X-Kelvyron-Intent: mission
 Body: { objective, agentsDecide, budgetUsd? } plus { stepUpId, assertion? } when agentsDecide is true (in-process mode only)
 201: { runId, workflowId, autonomy: { approvalId, status: "ACTIVE" | "PENDING", until } | null, started: chain result | null, warning? }
-POST /workflow-runs/{id}/revise     X-Bootstrap-Intent: mission   Body: { "feedback": string (3..4000), "tasks"?: string[] (1..12 task keys) }
+POST /workflow-runs/{id}/revise     X-Kelvyron-Intent: mission   Body: { "feedback": string (3..4000), "tasks"?: string[] (1..12 task keys) }
 202: { runId, status: "REVISING" (the plan goes back to the author) | "REWORKING" (the delivered work goes back to the agents), started }
 401 SESSION_REQUIRED / STEP_UP_REQUIRED / STEP_UP_REFUSED / WINDOW_CLOSED, 403 POLICY_REFUSED / DECISIONS_DISABLED,
 409 BINDING_CHANGED (another objective or budget than the one signed), 409 NOT_INITIALIZED,
@@ -410,11 +410,11 @@ GET  /providers/settings                     (read: bearer or session)
   storeWarning: string|null (keys kept unencrypted: no usable keyring); keyStorage: string (where keys are kept);
   warning?: string|null (POST result only: the change was stored unencrypted) }
 
-POST /providers/config/options               X-Bootstrap-Intent: provider-config
+POST /providers/config/options               X-Kelvyron-Intent: provider-config
 Body: { "change": Change }
 200: { stepUpId, binding: ProviderConfigBinding, publicKey: { challenge, rpId, allowCredentials, userVerification: "required", timeout } }
 
-POST /providers/config                       X-Bootstrap-Intent: provider-config
+POST /providers/config                       X-Kelvyron-Intent: provider-config
 Body: { "change": Change, "stepUpId", "assertion", "value"? (SET_KEY only: the key itself) }
 200: ProviderSettings (after the change)
 
@@ -430,11 +430,11 @@ GET  /settings                               (read: bearer or session)
   agents: [{ id; name; domain; custom; status; on: boolean; busy: boolean }];
   writable: boolean; notWritableReason: string|null; note }
 
-POST /settings/options                       X-Bootstrap-Intent: settings
+POST /settings/options                       X-Kelvyron-Intent: settings
 Body: { "change": { "type": "PROJECT_SETTINGS", "values"?: { path: value }, "agents"?: { agentId: boolean } } }
 200: { stepUpId, binding: ProviderConfigBinding (change.type "PROJECT_SETTINGS", values and agents sorted), publicKey }
 
-POST /settings                               X-Bootstrap-Intent: settings
+POST /settings                               X-Kelvyron-Intent: settings
 Body: { "change", "stepUpId", "assertion" }
 200: ProjectSettings (after the change)
 ```
@@ -450,7 +450,7 @@ refused in an agent session, in AGENT_FIRST mode and without an enrolled passkey
 `web.settings.changed` (paths, values before and after, agents); refusals as `web.step_up.failed` with `purpose: "settings"`.
 
 ```
-POST /deliverables/{id}/versions/{n}/export   X-Bootstrap-Intent: deliverable-export
+POST /deliverables/{id}/versions/{n}/export   X-Kelvyron-Intent: deliverable-export
 Body: { "format": "pdf"|"html" (default "pdf"), "draft"?: boolean }
 201: GeneratedExport { name; format: 'pdf'|'html'; draft; approved; sizeBytes; fallback: string|null }
 Same as `kelvyron deliverable export`: writes `<workspace>/exports/SLUG-vN[-draft].pdf|html`, records its sha256 on the version (so
@@ -460,16 +460,16 @@ marked as such) while `deliverables.export.requireApproval` is true. Without Chr
 runtime host a PDF request writes the HTML (`format: "html"`, `fallback` says so). One export at a time per server (409 `BUSY`).
 404 for an unknown deliverable or version, 422 for a bad body. `capabilities.deliverableExport`.
 
-POST /deliverables/{id}/versions/{n}/approve/options   X-Bootstrap-Intent: deliverable-approval
+POST /deliverables/{id}/versions/{n}/approve/options   X-Kelvyron-Intent: deliverable-approval
 Body: { "note"?: string (1 to 500 characters) }
 200: { stepUpId; binding: DeliverableApprovalBinding; publicKey (WebAuthn request options) }
-DeliverableApprovalBinding { v: 1; kind: "bootstrap.web.deliverable-approval"; rpId; nonce; issuedAt; notAfter;
+DeliverableApprovalBinding { v: 1; kind: "kelvyron.web.deliverable-approval"; rpId; nonce; issuedAt; notAfter;
   action: "deliverable.approve"; deliverable { id; slug; version; name; contentSha256 }; note }
 `publicKey.challenge` is base64url(SHA-256(canonical JSON of the binding)). Before any passkey prompt the UI checks that the binding
 names the version it shows, the content SHA-256 it read (`sha256` of the version) and the note typed, and that the challenge is the
 digest of that binding; otherwise nothing is signed or sent.
 
-POST /deliverables/{id}/versions/{n}/approve   X-Bootstrap-Intent: deliverable-approval
+POST /deliverables/{id}/versions/{n}/approve   X-Kelvyron-Intent: deliverable-approval
 Body: { "note"?: string; "stepUpId"; "assertion" }
 200: ApprovedDeliverable { id; slug; version; status: "APPROVED"; approvedBy; approvedAt }
 Same as `kelvyron deliverable approve`, with the person signed in as approver (channel `web-webauthn`); the stored content must
@@ -480,7 +480,7 @@ approver mode with web decisions on: 403 `APPROVER_DAEMON_REQUIRED` or `DECISION
 with the separate approver identity. Audited as `web.deliverable.approved`; refusals as `web.step_up.failed`.
 `capabilities.deliverableApproval`.
 
-POST /security/self-test   X-Bootstrap-Intent: security-self-test
+POST /security/self-test   X-Kelvyron-Intent: security-self-test
 Body: {}
 200: SelfTestRun { at; recorded: boolean; detail: string|null; results: { [capability]: "PASS"|"FAIL"|"SKIP" } }
 The isolation self-test of `kelvyron doctor` (real sandbox with every boundary probe, workspace manifest, approval broker), run by
@@ -491,7 +491,7 @@ inside an agent session, 409 `BUSY` while one runs. `capabilities.securitySelfTe
 Change = { type: 'SET_KEY', provider: 'anthropic'|'openai'|'gemini'|'xai'|'brave', valueSha256: hex SHA-256 of the key, length: 8..512, last4: last 4 characters when length >= 20, else null }
        | { type: 'REMOVE_KEY', provider }
        | { type: 'SETTINGS', values: { [path]: value } }   (1 to 12 paths from settings[].path; null = none or default)
-ProviderConfigBinding { v: 1; kind: 'bootstrap.web.provider-config'; rpId; nonce; issuedAt; notAfter; change: Change (+ variable for keys, values normalized) }
+ProviderConfigBinding { v: 1; kind: 'kelvyron.web.provider-config'; rpId; nonce; issuedAt; notAfter; change: Change (+ variable for keys, values normalized) }
 ```
 
 - A key is never returned by any endpoint: only `stored`, at most `last4` (keys of 20 characters or more) and `updatedAt`. The binding signed by the passkey holds the key's SHA-256, length and last 4, never the key. The key is sent once, in the confirmation, and must match the confirmed digest, length and ending (else 409 `BINDING_CHANGED`, nothing stored). Key charset: letters, digits and `. _ ~ + / = : -`.

@@ -161,7 +161,7 @@ test('daemon mode: a provider key change is confirmed by a daemon-verified passk
   // goes through webauthn-assert (the daemon stores the key itself through secret-set).
   const remote = rt().approvals.remote;
   const ch = remote.webauthnChallenge('config');
-  assert.throws(() => remote.webauthnAssert({ purpose: 'config', nonce: ch.nonce, binding: { kind: 'bootstrap.web.decision', change: { type: 'SETTINGS' } }, assertion: {} }), /passkey refused: config binding is invalid/);
+  assert.throws(() => remote.webauthnAssert({ purpose: 'config', nonce: ch.nonce, binding: { kind: 'kelvyron.web.decision', change: { type: 'SETTINGS' } }, assertion: {} }), /passkey refused: config binding is invalid/);
   assert.throws(() => remote.webauthnAssert({ purpose: 'config', nonce: remote.webauthnChallenge('config').nonce, binding: { change: { type: 'SET_KEY' } }, assertion: {} }), /only SETTINGS proofs/);
 });
 

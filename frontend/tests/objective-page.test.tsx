@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // The Objective page reads one run as the journey of what a person asked for: Understand,
 // Plan, Tasks, Work, Acceptance, with the one thing that matters now (a decision to take with what
-// to read first, a review, a failure, a pause, or what Bootstrap is doing).
+// to read first, a review, a failure, a pause, or what KELVYRON is doing).
 import { describe, expect, it } from 'vitest';
 import { screen, within, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';

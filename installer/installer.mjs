@@ -4,10 +4,10 @@
 // (see migration/), REPAIR and UNINSTALL. Existing user files are never overwritten: KELVYRON
 // appends marked blocks, merges JSON additively, or refuses and reports the conflict. Every applied
 // change is backed up and recorded in the install manifest for rollback.
-import { existsSync, readFileSync, readdirSync, mkdirSync, chmodSync, rmdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, mkdirSync, chmodSync } from 'node:fs';
 import { join, dirname, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { atomicWrite, readWorkspaceText, readWorkspaceJson, confinedPath, confinedWrite, confinedUnlink } from '../runtime/core/util/fs.mjs';
+import { atomicWrite, readWorkspaceText, readWorkspaceJson, confinedPath, confinedWrite } from '../runtime/core/util/fs.mjs';
 import { readRegularFile } from '../runtime/core/config/config.mjs';
 import { sha256, now } from '../runtime/core/util/ids.mjs';
 import { KelvyronError } from '../runtime/core/util/errors.mjs';
@@ -19,11 +19,9 @@ import { BLOCK_BEGIN, BLOCK_END, findBlock, hasBlock, readManifest, loadManifest
 const KELVYRON_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const tpl = (p) => readFileSync(join(KELVYRON_ROOT, p), 'utf8').replaceAll('{{KELVYRON_ROOT}}', KELVYRON_ROOT);
 const SKILL_PATH = '.claude/skills/kelvyron/SKILL.md';
-const LEGACY_SKILL_PATH = '.claude/skills/bootstrap-orchestrator/SKILL.md';
 const HOOK_CMD = `node ${join(KELVYRON_ROOT, 'integrations/claude-code/hooks/pretooluse-guard.mjs')}`;
 
 function block(kind, body) { return `${BLOCK_BEGIN(kind)}\n${body.trim()}\n${BLOCK_END(kind)}\n`; }
-// A block under the former markers (before the rename) is replaced or removed the same way.
 function replaceBlock(text, kind, body) {
   const at = findBlock(text, kind);
   if (!at) return `${text.replace(/\s*$/, '\n\n')}${block(kind, body)}`;
@@ -35,7 +33,7 @@ function removeBlock(text, kind) {
   return `${text.slice(0, at.start).replace(/\n+$/, '\n')}${text.slice(at.end).replace(/^\n+/, '')}`;
 }
 
-const CLAUDE_BLOCK = `## KELVYRON\n\nThis workspace is governed by KELVYRON. Use the \`kelvyron\` skill and the \`kelvyron\` CLI (\`bootstrap\` is the same command under its former name) for planning, task tracking, approvals and reports. Do not create a separate orchestration system. Protected operations require a human approval (see \`kelvyron approval list\`).`;
+const CLAUDE_BLOCK = `## KELVYRON\n\nThis workspace is governed by KELVYRON. Use the \`kelvyron\` skill and the \`kelvyron\` CLI for planning, task tracking, approvals and reports. Do not create a separate orchestration system. Protected operations require a human approval (see \`kelvyron approval list\`).`;
 
 export class Installer {
   constructor(rt) { this.rt = rt; this.root = rt.root; }
@@ -46,24 +44,13 @@ export class Installer {
     const wd = this.rt.paths.workspaceDir;
     const hooksDir = this.rt.git.isRepo() ? join(this.rt.git.topLevel(), '.git', 'hooks') : null;
     return {
-      root: r, bootstrap: { initialized: has(`${wd}/state/project.json`) || has(`${wd}/state.db`), configVersion: has(`${wd}/config.json`) ? (() => { const f = readRegularFile(join(r, wd, 'config.json')); try { return f.buf ? JSON.parse(f.buf.toString('utf8'))?.configVersion ?? 'unknown' : 'unreadable'; } catch { return 'invalid'; } })() : null, manifest: loadManifest(this.rt.paths, { allowWorkspace: true }).manifest },
+      root: r, kelvyron: { initialized: has(`${wd}/state/project.json`) || has(`${wd}/state.db`), configVersion: has(`${wd}/config.json`) ? (() => { const f = readRegularFile(join(r, wd, 'config.json')); try { return f.buf ? JSON.parse(f.buf.toString('utf8'))?.configVersion ?? 'unknown' : 'unreadable'; } catch { return 'invalid'; } })() : null, manifest: loadManifest(this.rt.paths, { allowWorkspace: true }).manifest },
       instructions: ['CLAUDE.md', 'AGENTS.md', 'GEMINI.md', '.cursorrules'].filter(has),
       claude: { settings: has('.claude/settings.json'), localSettings: has('.claude/settings.local.json'), skills: has('.claude/skills') ? readdirSync(join(r, '.claude/skills')) : [] },
       codex: { projectConfig: has('.codex/config.toml') },
       gitHooks: hooksDir && existsSync(hooksDir) ? readdirSync(hooksDir).filter((f) => !f.endsWith('.sample')) : [],
       workflows: has('.github/workflows') ? readdirSync(join(r, '.github/workflows')) : [],
     };
-  }
-
-  legacySkill() {
-    const abs = join(this.root, LEGACY_SKILL_PATH);
-    if (!existsSync(abs)) return null;
-    let text; try { text = readWorkspaceText(abs); } catch { text = undefined; }
-    const entry = loadManifest(this.rt.paths).manifest?.files.find((f) => f.path === LEGACY_SKILL_PATH);
-    const ours = text !== undefined && entry && entry.sha256 === sha256(text);
-    return ours
-      ? { path: LEGACY_SKILL_PATH, strategy: 'remove-legacy', action: 'remove', owner: 'bootstrap', conflict: null, note: 'skill installed under its former name; replaced by the kelvyron skill (backed up first)', content: null }
-      : { path: LEGACY_SKILL_PATH, strategy: 'remove-legacy', action: 'skip', owner: 'user', conflict: null, note: 'skill under the former name, changed or not installed by KELVYRON: left in place; remove it yourself once the kelvyron skill replaces it', content: null };
   }
 
   // Planned changes; every item says what would happen and whether it conflicts.
@@ -78,10 +65,6 @@ export class Installer {
     };
     if (claudeCode) {
       add(SKILL_PATH, 'create', tpl('integrations/claude-code/SKILL.md'), 'Claude Code skill');
-      // The skill under its former name: removed (after a backup) only when this installer wrote it and
-      // it is unchanged since; otherwise it is left in place and reported.
-      const legacy = this.legacySkill();
-      if (legacy) items.push(legacy);
       add('.claude/settings.json', 'merge-json', null, 'adds the KELVYRON PreToolUse guard hook; existing settings preserved');
       add('CLAUDE.md', 'append-block', block('md', CLAUDE_BLOCK), 'appends a marked KELVYRON section; existing content preserved');
     }
@@ -96,7 +79,7 @@ export class Installer {
       if (pre.some((m) => (m.hooks ?? []).some((h) => h.command === HOOK_CMD))) i.action = 'none';
       else i.action = existsSync(join(this.root, i.path)) ? 'merge-json' : 'create';
     }
-    return { root: this.root, existing: loadManifest(this.rt.paths, { allowWorkspace: true }).manifest?.bootstrapVersion ?? null, items: items.map(({ content, ...x }) => x), _items: items };
+    return { root: this.root, existing: loadManifest(this.rt.paths, { allowWorkspace: true }).manifest?.kelvyronVersion ?? null, items: items.map(({ content, ...x }) => x), _items: items };
   }
 
   apply(components, { repair = false, actor = 'installer' } = {}) {
@@ -107,20 +90,12 @@ export class Installer {
     const plan = this.plan(components);
     const stamp = now().replace(/[:.]/g, '-');
     const backupDir = join(this.rt.paths.backups, `install-${stamp}`);
-    const manifest = loadManifest(this.rt.paths).manifest ?? { bootstrapVersion: this.rt.version, installedAt: now(), files: [] };
+    const manifest = loadManifest(this.rt.paths).manifest ?? { kelvyronVersion: this.rt.version, installedAt: now(), files: [] };
     const applied = [];
     for (const item of plan._items) {
       if (item.action === 'skip' || item.action === 'none') continue;
       const abs = join(this.root, item.path);
       const backup = backupFile(this.root, backupDir, abs, this.rt.paths.backups);
-      if (item.strategy === 'remove-legacy') {
-        // Not recorded for rollback: an uninstall must not bring the former skill back (its backup stays in backupDir).
-        confinedUnlink(this.root, item.path);
-        try { rmdirSync(dirname(abs)); } catch { /* not empty, or already gone */ }
-        manifest.files = manifest.files.filter((f) => f.path !== item.path);
-        applied.push(item.path);
-        continue;
-      }
       let content;
       if (item.strategy === 'create' || item.strategy === 'chain-hook') content = item.content;
       else if (item.strategy === 'append-block') content = readWorkspaceText(abs) !== undefined ? replaceBlock(readWorkspaceText(abs), 'md', item.content.split('\n').slice(1, -2).join('\n')) : item.content;
@@ -137,7 +112,7 @@ export class Installer {
       manifest.files.push({ path: item.path, strategy: item.strategy, sha256: sha256(content), backup });
       applied.push(item.path);
     }
-    const written = writeManifest(this.rt.paths.installManifest, { ...manifest, bootstrapVersion: this.rt.version });
+    const written = writeManifest(this.rt.paths.installManifest, { ...manifest, kelvyronVersion: this.rt.version });
     const verification = this.verify(written);
     this.rt.audit.record('install.applied', { applied, repair, verification: verification.status }, actor);
     return { plan: { ...plan, _items: undefined }, applied, backupDir: applied.length ? backupDir : null, verification };

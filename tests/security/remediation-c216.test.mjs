@@ -41,7 +41,7 @@ async function serve(opts = {}) {
   const s = createApiServer({ root: ws.dir, env, token: TOKEN, clock, web: { origins: [ORIGIN] }, ...opts });
   await new Promise((r) => s.listen(0, '127.0.0.1', r));
   servers.add(s);
-  const l = s.bootstrapWeb.limiter; l.failures = []; l.attempts = []; l.lockedUntil = 0;
+  const l = s.kelvyronWeb.limiter; l.failures = []; l.attempts = []; l.lockedUntil = 0;
   return s;
 }
 async function stop(s) { servers.delete(s); s.closeAllConnections?.(); await new Promise((r) => s.close(r)); }
@@ -110,7 +110,7 @@ test('in-process seal: a passkey added to the store without the passphrase break
   const store = readWebStore(env);
   assert.ok(store.seal?.mac, 'the store is sealed at enrollment');
   assert.ok(!JSON.stringify(store).includes(PASS));
-  assert.equal(s.bootstrapWeb.authority.integrity(), 'VALID');
+  assert.equal(s.kelvyronWeb.authority.integrity(), 'VALID');
   const attacker = new SoftAuthenticator({ origin: ORIGIN });
   injectCredential(attacker);
   for (const a of [attacker, auth]) {
@@ -200,7 +200,7 @@ test('opt-in in-process decisions: a persisted session survives a restart; step-
   assert.equal(locked.status, 423, locked.text); assert.equal(locked.json.error.code, 'PASSKEY_STORE_LOCKED');
   assert.equal(rt().approvals.list().find((x) => x.id === id).status, 'PENDING', 'nothing decided');
   assert.equal((await c.post('/api/v1/auth/unlock', { passphrase: 'not the passphrase at all' }, 'auth')).status, 401);
-  b.bootstrapWeb.limiter.failures = [];
+  b.kelvyronWeb.limiter.failures = [];
   assert.equal((await c.post('/api/v1/auth/unlock', { passphrase: PASS }, 'auth')).status, 200);
   const ok = await decide();
   assert.equal(ok.status, 200, ok.text);
@@ -214,7 +214,7 @@ test('sessions: survive a restart with only hashed ids on disk (0600), CSRF stil
   const a = await serve();
   const c = client(a);
   assert.equal((await login(c, { passphrase: PASS })).status, 200);
-  const raw = c.jar.get('bootstrap_session');
+  const raw = c.jar.get('kelvyron_session');
   const file = join(webDir(env), 'sessions.json');
   assert.equal(statSync(file).mode & 0o777, 0o600);
   const text = readFileSync(file, 'utf8');
@@ -229,7 +229,7 @@ test('sessions: survive a restart with only hashed ids on disk (0600), CSRF stil
   assert.equal((await c.post('/api/v1/auth/logout', {}, 'auth')).status, 200);
   await stop(b);
   const d = await serve();
-  const stale = client(d); stale.jar.set('bootstrap_session', raw);
+  const stale = client(d); stale.jar.set('kelvyron_session', raw);
   assert.equal((await stale.call('/api/v1/session')).status, 401, 'a signed-out session stays revoked after a restart');
   await stop(d);
 });
@@ -256,7 +256,7 @@ test('sessions: idle and absolute expiry still apply after a restart; an epoch r
     a = await serve();
     c.port = a.address().port;
     assert.equal((await c.call('/api/v1/session')).status, 401, 'absolute expiry after restart');
-    // Epoch revocation (bootstrap web sessions revoke) stays revoked across a restart.
+    // Epoch revocation (kelvyron web sessions revoke) stays revoked across a restart.
     c = client(a);
     assert.equal((await login(c, { passphrase: PASS })).status, 200);
     bumpSessionEpoch(env);
@@ -285,7 +285,7 @@ test('sessions: a tampered sessions file is rejected (every session ends) and au
   writeFileSync(file, JSON.stringify({ version: 1, sessions: [{ hash: 'a'.repeat(64), principal: 'x', method: 'webauthn', credentialId: null, createdAt: now, lastSeenAt: now, epoch: 0 }], limiter: null, mac: '0'.repeat(64) }), { mode: 0o600 });
   await stop(b);
   const d = await serve();
-  assert.equal(d.bootstrapWeb.sessions.sessions.size, 0);
+  assert.equal(d.kelvyronWeb.sessions.sessions.size, 0);
   await stop(d);
 });
 
@@ -340,28 +340,6 @@ test('keyring: keys are AES-256-GCM encrypted with a wrapping key held by secret
     const ct = Buffer.from(j.secrets.openai.ct, 'base64'); ct[0] ^= 1;
     writeFileSync(file, JSON.stringify({ ...j, secrets: { openai: { ...j.secrets.openai, ct: ct.toString('base64') } } }), { mode: 0o600 });
     assert.throws(() => createSecretSource({ env: h.env }).value('openai'), /authentication check/);
-  } finally { forgetKeyringCache(); h.cleanup(); }
-});
-
-test('keyring: a wrapping key stored under the former service name "bootstrap-orchestrator" is still read, copied under "kelvyron", the old entry kept', () => {
-  const h = keyringHome();
-  try {
-    setProviderSecret(h.env, 'openai', KEY);
-    // The entry as an installation from before the rename left it: only under the former name.
-    const [[name, value]] = Object.entries(h.keyring());
-    const legacyName = name.replace('"service":"kelvyron"', '"service":"bootstrap-orchestrator"');
-    assert.notEqual(legacyName, name);
-    writeFileSync(h.env.FAKE_SECRET_TOOL_STORE, JSON.stringify({ [legacyName]: value }), { mode: 0o600 });
-    forgetKeyringCache();
-    assert.equal(createSecretSource({ env: h.env }).value('openai'), KEY, 'the stored key is still readable');
-    const after = h.keyring();
-    assert.equal(after[legacyName], value, 'the old entry is kept');
-    assert.equal(after[name], value, 'the same key is now under the current name');
-    // Next time it is found under the current name directly.
-    forgetKeyringCache();
-    writeFileSync(h.env.FAKE_SECRET_TOOL_LOG, '');
-    assert.equal(createSecretSource({ env: h.env }).value('openai'), KEY);
-    assert.ok(!h.log().includes('bootstrap-orchestrator'), 'the former name is no longer looked up');
   } finally { forgetKeyringCache(); h.cleanup(); }
 });
 

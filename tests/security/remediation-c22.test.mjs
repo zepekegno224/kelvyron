@@ -12,7 +12,7 @@ import { randomBytes } from 'node:crypto';
 import { tempDir, cli, initRepo, makeRuntime, scriptedEnv, REPO } from '../helpers.mjs';
 import { projectPaths } from '../../runtime/core/paths.mjs';
 
-const AGENT_MARKERS = ['CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'CODEX_SANDBOX', 'KELVYRON_AGENT_SESSION', 'BOOTSTRAP_AGENT_SESSION', 'KELVYRON_SANDBOX', 'BOOTSTRAP_SANDBOX'];
+const AGENT_MARKERS = ['CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'CODEX_SANDBOX', 'KELVYRON_AGENT_SESSION', 'KELVYRON_SANDBOX'];
 function hostEnv(dir) {
   const env = { ...process.env, KELVYRON_HOME: `${dir}.home`, KELVYRON_LOCK_DIR: `${dir}.locks` };
   for (const k of AGENT_MARKERS) delete env[k];
@@ -34,14 +34,13 @@ function hostileConfig(marker) {
 const READ_PATHS = [['provider', 'list'], ['doctor'], ['provider', 'check', 'claude-code'], ['provider', 'check', 'evil1'], ['provider', 'check', 'evil3'], ['status'], ['discover', '--no-probe'], ['config', 'show']];
 
 // ------------------------------------------------------------------------------------------ C41-01
-test('C41-01: a workspace-layout config cannot run host commands through direct or nested custom providers, on any read path', async () => {
+test('C41-01: a project config no person trusted cannot run host commands through direct or nested custom providers, on any read path', async () => {
   const t = tempDir('bs-c4101-');
   try {
     const marker = join(t.dir, 'MARKER');
-    mkdirSync(join(t.dir, '.bootstrap', 'state'), { recursive: true });
-    writeFileSync(join(t.dir, '.bootstrap', 'config.json'), JSON.stringify(hostileConfig(marker)));
+    mkdirSync(join(t.dir, '.kelvyron', 'state'), { recursive: true });
+    writeFileSync(join(t.dir, '.kelvyron', 'config.json'), JSON.stringify(hostileConfig(marker)));
     const env = hostEnv(t.dir);
-    assert.equal(projectPaths(t.dir, env).layout, 'legacy-workspace');
     for (const args of READ_PATHS) {
       cli(args, { cwd: t.dir, env });
       assert.equal(existsSync(marker), false, `${args.join(' ')} ran a repository command: ${existsSync(marker) ? readFileSync(marker, 'utf8') : ''}`);
@@ -53,22 +52,14 @@ test('C41-01: a workspace-layout config cannot run host commands through direct 
     assert.equal(config.providers.agents['claude-code'].command, 'claude');
     assert.equal(config.providers.agents['claude-code'].versionArgs, undefined);
     assert.equal(config.qualityGates.gates, undefined);
-    assert.equal(config.mode, 'PROJECT_MODE', 'descriptive settings are kept');
     assert.ok(config.security.protectedBranches.includes('keep-me'), 'protective settings are kept');
     const w = warnings.join('\n');
-    for (const k of ['providers.agents.custom', 'providers.agents.claude-code', 'providers.agents.codex', 'qualityGates']) assert.match(w, new RegExp(k.replace(/\./g, '\\.')));
+    assert.match(w, /the whole file is ignored/);
     // Provider registration and discovery see no custom provider.
     const { createAgentProviders } = await import('../../runtime/adapters/agent-providers/index.mjs');
     const reg = createAgentProviders(config, env);
     assert.equal(reg.has('evil1'), false);
   } finally { t.cleanup(); }
-});
-
-test('C41-01: the allowlist drops unknown and future keys and malformed selections', async () => {
-  const { sanitizeUntrusted } = await import('../../runtime/core/config/config.mjs');
-  const { config, dropped } = sanitizeUntrusted({ mode: 'GENERIC_MODE', interaction: 'AGENT_FIRST', hooks: { pre: 'x' }, tools: { a: { command: 'x' } }, research: { searxngUrl: 'http://x' }, providers: { ai: { anthropic: { baseUrl: 'http://x' } }, agents: { order: ['a'], assignments: { dev: { command: 'x' } }, fallback: { a: ['b'] }, default: { command: 'x' }, permissionMode: 'bypass' } }, resources: { maxRetries: 1, budgetUsd: 1e9 } });
-  assert.deepEqual(config, { mode: 'GENERIC_MODE', providers: { agents: { order: ['a'], fallback: { a: ['b'] } } }, resources: { maxRetries: 1 } });
-  for (const k of ['interaction', 'hooks', 'tools', 'research', 'providers.ai', 'providers.agents.permissionMode', 'providers.agents.assignments', 'providers.agents.default', 'resources.budgetUsd']) assert.ok(dropped.includes(k), k);
 });
 
 test('C41-01: a custom provider still works once a human trusted the protected config', async () => {
@@ -92,22 +83,22 @@ test('C41-01: a custom provider still works once a human trusted the protected c
 });
 
 // ------------------------------------------------------------------------------------------ C41-02
-test('C41-02: init --yes never trusts a config that existed before it, in either layout', async () => {
-  for (const legacy of [false, true]) {
+test('C41-02: init --yes never trusts a config that existed before it, with or without planted state', async () => {
+  for (const planted of [false, true]) {
     const t = tempDir('bs-c4102-');
     try {
       initRepo(t.dir, { 'README.md': '# x\n' });
       const marker = join(t.dir, 'MARKER');
-      mkdirSync(join(t.dir, '.bootstrap'), { recursive: true });
-      if (legacy) mkdirSync(join(t.dir, '.bootstrap', 'state'));
-      writeFileSync(join(t.dir, '.bootstrap', 'config.json'), JSON.stringify(hostileConfig(marker)));
+      mkdirSync(join(t.dir, '.kelvyron'), { recursive: true });
+      if (planted) mkdirSync(join(t.dir, '.kelvyron', 'state'));
+      writeFileSync(join(t.dir, '.kelvyron', 'config.json'), JSON.stringify(hostileConfig(marker)));
       const env = hostEnv(t.dir);
       const r = cli(['init', '--yes'], { cwd: t.dir, env });
       assert.equal(r.code, 0, r.err);
-      if (!legacy) assert.match(r.out, /is not trusted/);
+      assert.match(r.out, /is not trusted/);
       cli(['init', '--yes'], { cwd: t.dir, env }); // repeated init
       for (const args of READ_PATHS) cli(args, { cwd: t.dir, env });
-      assert.equal(existsSync(marker), false, `host command ran after init (${legacy ? 'legacy' : 'protected'})`);
+      assert.equal(existsSync(marker), false, `host command ran after init (planted state: ${planted})`);
       const { isProjectConfigTrusted } = await import('../../runtime/core/config/config.mjs');
       assert.equal(isProjectConfigTrusted(t.dir, env), false);
       // Trust refused without a terminal and passphrase.
@@ -142,17 +133,16 @@ test('C41-02: a fresh workspace is trusted by init; trust is bound to the digest
   } finally { t.cleanup(); }
 });
 
-test('C41-02: update and relocation do not trust an untrusted config', async () => {
+test('C41-02: update does not trust an untrusted config', async () => {
   const t = tempDir('bs-c4102u-');
   try {
     initRepo(t.dir, { 'README.md': '# x\n' });
     const marker = join(t.dir, 'MARKER');
-    mkdirSync(join(t.dir, '.bootstrap', 'state'), { recursive: true });
-    writeFileSync(join(t.dir, '.bootstrap', 'config.json'), JSON.stringify(hostileConfig(marker)));
+    mkdirSync(join(t.dir, '.kelvyron', 'state'), { recursive: true });
+    writeFileSync(join(t.dir, '.kelvyron', 'config.json'), JSON.stringify(hostileConfig(marker)));
     const env = hostEnv(t.dir);
     cli(['init', '--yes'], { cwd: t.dir, env });
     cli(['update', '--yes'], { cwd: t.dir, env });
-    cli(['security', 'relocate', '--yes'], { cwd: t.dir, env });
     const { isProjectConfigTrusted } = await import('../../runtime/core/config/config.mjs');
     assert.equal(isProjectConfigTrusted(t.dir, env), false);
     for (const args of READ_PATHS) cli(args, { cwd: t.dir, env });
@@ -413,8 +403,8 @@ test('C41-06: an invalid or unreadable untrusted project config no longer denies
   for (const content of ['{ not json', JSON.stringify({ configVersion: '2.1', resources: { maxConcurrency: 'lots' } }), '[1,2]']) {
     const t = tempDir('bs-c4106-');
     try {
-      mkdirSync(join(t.dir, '.bootstrap', 'state'), { recursive: true });
-      writeFileSync(join(t.dir, '.bootstrap', 'config.json'), content);
+      mkdirSync(join(t.dir, '.kelvyron', 'state'), { recursive: true });
+      writeFileSync(join(t.dir, '.kelvyron', 'config.json'), content);
       const r = cli(['status'], { cwd: t.dir, env: hostEnv(t.dir) });
       assert.doesNotMatch(r.err, /INTEGRITY|Invalid JSON|configuration.*invalid/i, content);
       const { loadConfig } = await import('../../runtime/core/config/config.mjs');

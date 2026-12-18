@@ -1,6 +1,6 @@
 ---
 name: kelvyron
-description: Use the KELVYRON runtime (formerly Bootstrap Orchestrator) to inspect, plan, track and govern work in this workspace (software, business or startup). Use when the user asks to use KELVYRON or Bootstrap, plan or track work through it, run its workflows, or check approvals.
+description: Use the KELVYRON runtime to inspect, plan, track and govern work in this workspace (software, business or startup). Use when the user asks to use KELVYRON, plan or track work through it, run its workflows, or check approvals.
 ---
 
 # KELVYRON (AGENT_FIRST)
@@ -22,6 +22,6 @@ KELVYRON is the orchestration and governance system for this workspace. You are 
 ## Rules
 
 - Protected operations are blocked by the KELVYRON PreToolUse hook unless a matching, unexpired, human approval exists for that exact action and target.
-- Do not edit files under `.kelvyron/` (or `.bootstrap/`, its former name) directly.
+- Do not edit files under `.kelvyron/` directly.
 - Commit messages describe the change only. Never mention an agent, model, AI provider or tool.
 - If a provider is missing, say so. Do not simulate results.

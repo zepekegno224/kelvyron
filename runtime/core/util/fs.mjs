@@ -65,7 +65,7 @@ export function confinedPath(root, rel) {
   const parts = rel.split(/[\\/]+/).filter((p) => p && p !== '.');
   if (!parts.length || parts.some((p) => p === '..')) throw new KelvyronError('VALIDATION', `refused path ${JSON.stringify(rel)}: it leaves ${root}`);
   // Callers anchor the check at a trusted root (the project root, or a directory of KELVYRON_HOME);
-  // every component below it, including intermediate directories such as .bootstrap/backups, is
+  // every component below it, including intermediate directories such as .kelvyron/backups, is
   // checked (audit A47-06). The root is resolved, so a project reached through a link still works.
   try { root = realpathSync(root); } catch { /* not created yet */ }
   let cur = root;
@@ -140,7 +140,7 @@ export function confinedUnlink(root, rel, { afterPin, afterCheck } = {}) {
   const target = confinedPath(root, rel);
   return inPinnedParent(root, target, (name, verify) => { afterCheck?.(target); unlinkSync(name); verify(); return target; }, afterPin);
 }
-// A file that must be a regular file when present (audit logs in the legacy layout, A47-08):
+// A file that must be a regular file when present (A47-08):
 // a FIFO, socket, device or link is refused instead of blocking an open for read or append.
 export function assertRegularIfPresent(file) {
   let st; try { st = lstatSync(file); } catch { return false; }
@@ -308,7 +308,7 @@ export function withLock(lockFile, fn, opts) {
 
 export async function walk(root, { maxFiles = 5000, maxDepth = 8, ignore = [] } = {}) {
   const out = [];
-  const skip = new Set(['.git', 'node_modules', 'vendor', '.kelvyron', '.bootstrap', 'dist', 'build', '.venv', 'venv', '__pycache__', 'target', '.next', ...ignore]);
+  const skip = new Set(['.git', 'node_modules', 'vendor', '.kelvyron', '.kelvyron', 'dist', 'build', '.venv', 'venv', '__pycache__', 'target', '.next', ...ignore]);
   async function rec(dir, depth) {
     if (out.length >= maxFiles || depth > maxDepth) return;
     let entries;

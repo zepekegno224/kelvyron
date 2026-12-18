@@ -312,7 +312,7 @@ async function main() {
     const m = await waitFor('the mission', `fetch('/api/v1/missions/${x.missionId}', { credentials: 'same-origin' }).then((r) => r.json()).then((m) => m.status ? m : null)`, 20000);
     await sleep(800);
     const filesAfter = spawnSync('git', ['status', '--porcelain'], { cwd: dirs.project, encoding: 'utf8' }).stdout;
-    const changed = filesAfter.split('\n').filter((l) => l && !/\.(kelvyron|bootstrap)\b/.test(l));
+    const changed = filesAfter.split('\n').filter((l) => l && !/\.kelvyron\b/.test(l));
     if (changed.length && filesBefore !== filesAfter) throw new Error(`the read-only mission changed project files: ${changed.join(', ')}`);
     await goto('/usage');
     await waitFor('usage page', `document.body.innerText.length > 200 && !document.body.innerText.includes('Loading')`);

@@ -56,7 +56,7 @@ test('approval: offered, passkey over the exact version, recorded with the web c
   assert.equal(caps.deliverableApproval, true); assert.equal(caps.securitySelfTest, true);
   const o = await c.post(`${base(d.id, 1)}/options`, { note: 'read and fine' }, 'deliverable-approval');
   assert.equal(o.status, 200, o.text);
-  assert.equal(o.json.binding.kind, 'bootstrap.web.deliverable-approval');
+  assert.equal(o.json.binding.kind, 'kelvyron.web.deliverable-approval');
   assert.deepEqual(o.json.binding.deliverable, { id: d.id, slug: 'launch-plan', version: 1, name: 'Launch Plan', contentSha256: d.contentHash });
   const r = await c.post(base(d.id, 1), { note: 'read and fine', stepUpId: o.json.stepUpId, assertion: auth.get({ challenge: o.json.publicKey.challenge }) }, 'deliverable-approval');
   assert.equal(r.status, 200, r.text);

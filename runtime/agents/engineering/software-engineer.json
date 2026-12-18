@@ -28,7 +28,7 @@
     "fs.write"
   ],
   "tools": [
-    "bootstrap-cli",
+    "kelvyron-cli",
     "agent-execution-provider"
   ],
   "restrictions": [

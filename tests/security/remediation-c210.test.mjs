@@ -19,8 +19,7 @@ async function project(prefix) {
   const t = tempDir(prefix);
   const ws = join(t.dir, 'ws'); mkdirSync(ws);
   initRepo(ws, { 'README.md': '# x\n' });
-  // Migration rollback concerns projects from before the rename: their workspace folder is .bootstrap.
-  mkdirSync(join(ws, '.bootstrap'));
+  mkdirSync(join(ws, '.kelvyron'));
   const env = bareEnv(ws);
   const rt = makeRuntime(ws, env);
   await rt.orchestrator.init({ mode: 'PROJECT_MODE' });
@@ -91,12 +90,12 @@ test('A49-04: a confined write keeps the permission bits of the file it replaces
 test('A49-03: a migration rollback that fails on the second file puts the first one back', async () => {
   const { t, ws, rt } = await project('c210-mig-');
   try {
-    const cfg = join(ws, '.bootstrap', 'config.json'); const before = readFileSync(cfg, 'utf8');
+    const cfg = join(ws, '.kelvyron', 'config.json'); const before = readFileSync(cfg, 'utf8');
     const cp = rt.state.checkpoint('pre');
-    const bdir = join(rt.paths.backups, 'b1'); mkdirSync(join(bdir, '.bootstrap'), { recursive: true });
-    writeFileSync(join(bdir, '.bootstrap', 'config.json'), '{"configVersion":"2.1","marker":"FROM-BACKUP"}');
-    writeFileSync(join(bdir, '.bootstrap', 'tasks.json'), '[]');
-    writeFileSync(join(bdir, 'backup.json'), JSON.stringify({ files: ['.bootstrap/config.json', '.bootstrap/tasks.json'], stateCheckpoint: cp.id }));
+    const bdir = join(rt.paths.backups, 'b1'); mkdirSync(join(bdir, '.kelvyron'), { recursive: true });
+    writeFileSync(join(bdir, '.kelvyron', 'config.json'), '{"configVersion":"2.1","marker":"FROM-BACKUP"}');
+    writeFileSync(join(bdir, '.kelvyron', 'tasks.json'), '[]');
+    writeFileSync(join(bdir, 'backup.json'), JSON.stringify({ files: ['.kelvyron/config.json', '.kelvyron/tasks.json'], stateCheckpoint: cp.id }));
     rt.approvals.request({ action: 'migration.apply', target: `workspace:${ws}:rollback:b1` }); grantAll(rt);
     let calls = 0;
     const writeFile = (root, rel, text) => { calls += 1; if (calls === 2) throw new Error('disk full (simulated)'); return confinedWrite(root, rel, text); };
@@ -106,7 +105,7 @@ test('A49-03: a migration rollback that fails on the second file puts the first 
     const ev = rt.audit.read({ limit: 50 }).find((e) => e.type === 'migration.rollback_failed');
     assert.ok(ev, 'the failure is audited');
     const data = ev.data ?? ev.details ?? ev;
-    assert.deepEqual(data.reverted, ['.bootstrap/config.json']);
+    assert.deepEqual(data.reverted, ['.kelvyron/config.json']);
     assert.deepEqual(data.revertFailed, []);
     assert.equal(data.stateReverted, true);
   } finally { t.cleanup(); }
@@ -185,9 +184,9 @@ test('N25: readHead returns nothing for a device, even through a link', () => {
 });
 
 test('read-only command classification covers only commands that cannot write', () => {
-  for (const c of ['bootstrap task list', 'bootstrap task show task-1', 'bootstrap mission show m-1', 'git status', 'git branch -a', 'ls -la']) assert.equal(classifyCommand(c).class, 'READ_ONLY', c);
-  for (const c of ['bootstrap task create --title x', 'bootstrap task due task-1 2026-01-01', 'bootstrap task comment task-1 --text x', 'bootstrap mission continue m-1',
-    'bootstrap workflow cancel w', 'bootstrap plan', 'bootstrap report --out f', 'git branch evil', 'ls && touch x', 'cat a > b', 'echo $(id)', 'find . -delete', 'git status; touch x']) {
+  for (const c of ['kelvyron task list', 'kelvyron task show task-1', 'kelvyron mission show m-1', 'git status', 'git branch -a', 'ls -la']) assert.equal(classifyCommand(c).class, 'READ_ONLY', c);
+  for (const c of ['kelvyron task create --title x', 'kelvyron task due task-1 2026-01-01', 'kelvyron task comment task-1 --text x', 'kelvyron mission continue m-1',
+    'kelvyron workflow cancel w', 'kelvyron plan', 'kelvyron report --out f', 'git branch evil', 'ls && touch x', 'cat a > b', 'echo $(id)', 'find . -delete', 'git status; touch x']) {
     assert.notEqual(classifyCommand(c).class, 'READ_ONLY', c);
   }
 });
@@ -195,7 +194,7 @@ test('read-only command classification covers only commands that cannot write', 
 test('A49-08: serve refuses unknown options such as --allow-remote instead of ignoring them', async () => {
   const { t, ws, env } = await project('c210-serve-');
   try {
-    const clean = { ...env }; for (const k of Object.keys(clean)) if (/^(CLAUDECODE|CLAUDE_CODE_|CODEX_|BOOTSTRAP_(SANDBOX|BROKER_SOCKET|MISSION_ID|AGENT_SESSION)$)/.test(k)) delete clean[k];
+    const clean = { ...env }; for (const k of Object.keys(clean)) if (/^(CLAUDECODE|CLAUDE_CODE_|CODEX_|KELVYRON_(SANDBOX|BROKER_SOCKET|MISSION_ID|AGENT_SESSION)$)/.test(k)) delete clean[k];
     const r = spawnSync(process.execPath, [join(REPO, 'runtime/cli/index.mjs'), 'serve', '--allow-remote', '--port', '0'], { cwd: ws, env: clean, encoding: 'utf8', timeout: 10000 });
     assert.equal(r.status, 2, r.stdout + r.stderr);
     assert.match(r.stderr, /Unknown option.*--allow-remote/);

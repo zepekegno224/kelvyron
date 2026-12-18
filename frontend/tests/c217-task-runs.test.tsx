@@ -108,7 +108,7 @@ describe('live run panel', () => {
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
     const p = posts().find((x) => x.path === '/executions/exe-1/cancel');
     expect(p?.headers['X-CSRF-Token']).toBe(CSRF);
-    expect(p?.headers['X-Bootstrap-Intent']).toBe('mission');
+    expect(p?.headers['X-Kelvyron-Intent']).toBe('mission');
   });
 
   it('disables cancel with the reason when the run is held by another process or the viewer cannot act', () => {
@@ -151,12 +151,12 @@ describe('start control', () => {
 
   it('links the pending approval and the CLI command, and is disabled for CLI-only tasks', () => {
     const { adapter } = harness({});
-    const { unmount } = wrap(adapter, <TaskRunControl detail={detail({ task: { id: 'task-3', status: 'BLOCKED', type: 'gate' }, startability: { canStart: false, code: 'APPROVAL_PENDING', reason: 'Waiting for the human decision on approval apr-3.', executor: 'gate', approvalId: 'apr-3', command: 'bootstrap approve apr-3' } })} />);
+    const { unmount } = wrap(adapter, <TaskRunControl detail={detail({ task: { id: 'task-3', status: 'BLOCKED', type: 'gate' }, startability: { canStart: false, code: 'APPROVAL_PENDING', reason: 'Waiting for the human decision on approval apr-3.', executor: 'gate', approvalId: 'apr-3', command: 'kelvyron approve apr-3' } })} />);
     expect(screen.getByRole('button', { name: 'Request the decision' })).toBeDisabled();
     expect(screen.getByRole('link', { name: 'Open approval apr-3' })).toHaveAttribute('href', '/approvals?id=apr-3');
-    expect([...document.querySelectorAll('code')].some((c) => c.textContent === 'bootstrap approve apr-3')).toBe(true);
+    expect([...document.querySelectorAll('code')].some((c) => c.textContent === 'kelvyron approve apr-3')).toBe(true);
     unmount();
-    wrap(adapter, <TaskRunControl detail={detail({ task: { id: 'task-4', status: 'READY', type: 'validation' }, startability: { canStart: false, code: 'CLI_ONLY', reason: 'Validation tasks run their commands on this machine; start them from the CLI.', executor: 'validation', command: 'bootstrap task run task-4' } })} />);
+    wrap(adapter, <TaskRunControl detail={detail({ task: { id: 'task-4', status: 'READY', type: 'validation' }, startability: { canStart: false, code: 'CLI_ONLY', reason: 'Validation tasks run their commands on this machine; start them from the CLI.', executor: 'validation', command: 'kelvyron task run task-4' } })} />);
     expect(screen.getByRole('button', { name: 'Start task' })).toBeDisabled();
     expect(screen.getByText(/start them from the CLI/)).toBeInTheDocument();
   });

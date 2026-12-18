@@ -235,7 +235,7 @@ export class WebResearch {
       const timer = setTimeout(() => ctrl.abort(), this.cfg.timeoutMs ?? TIMEOUT_MS);
       let res;
       try {
-        res = await this.fetch(url, { redirect: 'manual', signal: ctrl.signal, headers: { 'user-agent': 'bootstrap-research/2.1', accept: accept ?? 'text/html,text/plain;q=0.9,*/*;q=0.1', ...headers } });
+        res = await this.fetch(url, { redirect: 'manual', signal: ctrl.signal, headers: { 'user-agent': 'kelvyron-research/2.1', accept: accept ?? 'text/html,text/plain;q=0.9,*/*;q=0.1', ...headers } });
       } catch (e) {
         clearTimeout(timer);
         throw new KelvyronError('PROVIDER', e.name === 'AbortError' ? `Request to ${host} timed out` : `Request to ${host} failed: ${e.message}`);

@@ -32,7 +32,7 @@ export const SENSITIVE_PATTERNS = [
   /(^|\/)Dockerfile[^/]*$/, /(^|\/)(docker-)?compose\.ya?ml$/, /(^|\/)docker-compose[^/]*\.ya?ml$/,
   /^\.github\/(workflows|actions)\//, /^\.gitlab-ci\.yml$/, /^\.circleci\//, /^\.husky\//, /^\.pre-commit-config\.yaml$/, /^\.githooks\//,
   /(^|\/)\.gitattributes$/, /^\.gitmodules$/, /^\.git$/, /^\.git\//,
-  /^\.(kelvyron|bootstrap)\/config\.json$/, /^\.(kelvyron|bootstrap)\/(workflows|agents|hooks)\//,
+  /^\.kelvyron\/config\.json$/, /^\.kelvyron\/(workflows|agents|hooks)\//,
   // Audit N-03: dependency and build trees hold code the human runs later (tests, CLIs, venvs,
   // compiled bytecode); excluded from hashing for speed, never from review.
   /(^|\/)(node_modules|\.venv|venv|vendor|target|dist|build|__pycache__|\.pnpm-store|\.gradle|\.next|\.cache)\//,

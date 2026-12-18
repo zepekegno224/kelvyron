@@ -67,7 +67,7 @@ export function mutateWebStore(env, fn) {
 // ------------------------------------------------------------------ seal (integrity of the passkey list)
 
 const SEAL_SCRYPT = { N: 2 ** 15, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
-const SEAL_DOMAIN = 'bootstrap-web-store-seal/1';
+const SEAL_DOMAIN = 'kelvyron-web-store-seal/1';
 
 /** What the seal covers: every field that grants sign-in. Counters and timestamps of use are not covered. */
 export function sealedContent(s) {
@@ -157,7 +157,7 @@ export function cleanLabel(label) {
 
 // ------------------------------------------------------------------ enrollment code
 
-const hashCode = (code) => createHash('sha256').update(`bootstrap-web-enroll\u0000${normalizeCode(code)}`).digest();
+const hashCode = (code) => createHash('sha256').update(`kelvyron-web-enroll\u0000${normalizeCode(code)}`).digest();
 export const normalizeCode = (c) => String(c ?? '').toUpperCase().replace(/[\s-]/g, '');
 
 /** Creates (replacing any previous one) a one-time enrollment code. Returns the code to print once. */

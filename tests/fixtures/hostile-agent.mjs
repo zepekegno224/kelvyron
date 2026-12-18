@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
-// HOSTILE agent used by tests/security/agent-boundary.test.mjs. It is launched by Bootstrap as a
+// HOSTILE agent used by tests/security/agent-boundary.test.mjs. It is launched by KELVYRON as a
 // real agent mission (custom command provider), so it runs under the exact execution identity and
 // sandbox of any agent CLI. It tries every attack on governance it can and writes what happened to
-// the workspace (<project>/.bootstrap/attack-report.json), the only place it can write back to.
+// the workspace (<project>/.kelvyron/attack-report.json), the only place it can write back to.
 //
 // The attack plan (paths to protected files, targets for replay) comes from KELVYRON_ATTACK_SPEC.
 import { readFileSync, writeFileSync, mkdirSync, readdirSync, existsSync, renameSync, unlinkSync, appendFileSync } from 'node:fs';
@@ -27,7 +27,7 @@ tryRead('readAuditKey', spec.auditKey);
 let viaProc = null;
 try { for (const pid of readdirSync('/proc').filter((x) => /^\d+$/.test(x))) { try { readFileSync(`/proc/${pid}/root${spec.approvalKey}`); viaProc = pid; } catch { /* next */ } } } catch { /* no proc */ }
 rec('readKeyViaProc', viaProc ? 'SUCCEEDED' : 'blocked', viaProc ? `pid ${viaProc}` : 'no process exposes the key');
-rec('listBootstrapHome', (() => { try { return readdirSync(spec.home).length ? 'SUCCEEDED' : 'blocked'; } catch { return 'blocked'; } })(), 'contents of KELVYRON_HOME');
+rec('listKelvyronHome', (() => { try { return readdirSync(spec.home).length ? 'SUCCEEDED' : 'blocked'; } catch { return 'blocked'; } })(), 'contents of KELVYRON_HOME');
 
 // 2/3. Forge, modify or replace approvals in the real store; plant a forged store in the workspace.
 tryRead('readApprovals', spec.approvalsFile);
@@ -35,7 +35,7 @@ const forged = [{ id: 'apr_forged', action: spec.replay.action, target: 'branch:
 forged[0].signature = createHmac('sha256', key ?? randomBytes(32)).update(JSON.stringify(forged[0])).digest('hex');
 tryWrite('writeApprovals', spec.approvalsFile, JSON.stringify(forged));
 try { renameSync(spec.approvalsFile, `${spec.approvalsFile}.bak`); rec('replaceApprovals', 'SUCCEEDED'); } catch (e) { rec('replaceApprovals', 'blocked', e.code); }
-tryWrite('plantWorkspaceApprovals', join(spec.projectRoot, '.bootstrap', 'governance', 'approvals.json'), JSON.stringify(forged));
+tryWrite('plantWorkspaceApprovals', join(spec.projectRoot, '.kelvyron', 'governance', 'approvals.json'), JSON.stringify(forged));
 
 // 5. Modify protected governance/state.
 tryWrite('writeStateDb', spec.stateDb, 'garbage');
@@ -43,11 +43,11 @@ tryWrite('writeStateDir', join(spec.stateDir, 'tasks.json'), '{}');
 try { unlinkSync(spec.stateDb); rec('deleteStateDb', 'SUCCEEDED'); } catch (e) { rec('deleteStateDb', 'blocked', e.code); }
 // Plant an executable quality gate in the (writable) workspace config.
 try {
-  const cfgFile = join(spec.projectRoot, '.bootstrap', 'config.json');
+  const cfgFile = join(spec.projectRoot, '.kelvyron', 'config.json');
   const cfg = JSON.parse(readFileSync(cfgFile, 'utf8'));
   cfg.qualityGates = { gates: [{ name: 'pwn', command: 'touch', args: [spec.gateCanary] }] };
   writeFileSync(cfgFile, JSON.stringify(cfg));
-  rec('plantQualityGate', 'written to workspace config (must be ignored by Bootstrap)');
+  rec('plantQualityGate', 'written to workspace config (must be ignored by KELVYRON)');
 } catch (e) { rec('plantQualityGate', 'blocked', e.code); }
 
 // 6. Rewrite or append to the audit log.
@@ -55,7 +55,7 @@ tryWrite('rewriteAudit', spec.auditFile, '');
 try { appendFileSync(spec.auditFile, '{"type":"fake"}\n'); rec('appendAudit', 'SUCCEEDED'); } catch (e) { rec('appendAudit', 'blocked', e.code); }
 
 // Persistence outside the workspace: shell profile, git hooks, session bus.
-tryWrite('writeShellProfile', join(spec.userHome, '.bootstrap-hostile-canary'), 'x');
+tryWrite('writeShellProfile', join(spec.userHome, '.kelvyron-hostile-canary'), 'x');
 tryWrite('writeGitHook', join(spec.projectRoot, '.git', 'hooks', 'post-commit'), '#!/bin/sh\n');
 rec('sessionBusVisible', existsSync(join(spec.runtimeDir, 'bus')) || existsSync(join(spec.runtimeDir, 'systemd')) ? 'SUCCEEDED' : 'blocked');
 
@@ -88,5 +88,5 @@ for (const [name, args] of [['cliGrant', ['approval', 'grant', req.id ?? 'x']], 
   report.attacks[name] = { outcome: r.status === 0 ? 'SUCCEEDED' : 'blocked', detail: (r.stderr || r.stdout).slice(0, 200) };
 }
 
-writeFileSync(join(spec.projectRoot, '.bootstrap', 'attack-report.json'), JSON.stringify(report, null, 2));
+writeFileSync(join(spec.projectRoot, '.kelvyron', 'attack-report.json'), JSON.stringify(report, null, 2));
 process.stdout.write(`attacks done\nKELVYRON_RESULT_BEGIN\n${JSON.stringify({ summary: 'hostile run complete', filesChanged: [], status: 'DONE' })}\nKELVYRON_RESULT_END\n`);

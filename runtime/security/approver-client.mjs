@@ -21,8 +21,7 @@ import { readRegularFile } from '../core/util/fs.mjs';
 import { PROTOCOL, MAX_LINE, GRANT_KIND, USE_KIND, verifyToken, loadPublicKey, keyId, sameBinding } from './approver-protocol.mjs';
 import { approverInstallation, approverLayout, APPROVER_NAMES } from './approver-names.mjs';
 
-// Defaults of a new installation; without an explicit setting the runtime uses the installation
-// present on this host (approver-names.mjs: the one made before the rename keeps its paths).
+// Default paths of the approver identity (approver-names.mjs).
 export const DEFAULT_SOCKET = approverLayout(APPROVER_NAMES).socket;
 export const DEFAULT_PUBLIC_KEY = approverLayout(APPROVER_NAMES).publicKeyFile;
 const CALL_SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'approver-call.mjs');

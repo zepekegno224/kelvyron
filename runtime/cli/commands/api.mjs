@@ -5,7 +5,7 @@ import { terminalText } from '../../core/util/terminal.mjs';
 import { intFlag } from './util.mjs';
 import { startApiServer, isLoopbackAddress, isLocalhostName, DEFAULT_PORT, API_BASE } from '../../api/server.mjs';
 
-const AGENT_ENV = ['KELVYRON_SANDBOX', 'BOOTSTRAP_SANDBOX', 'CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'KELVYRON_MISSION_ID', 'BOOTSTRAP_MISSION_ID', 'KELVYRON_AGENT_SESSION', 'BOOTSTRAP_AGENT_SESSION', 'CODEX_SANDBOX', 'CODEX_THREAD_ID'];
+const AGENT_ENV = ['KELVYRON_SANDBOX', 'CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'KELVYRON_MISSION_ID', 'KELVYRON_AGENT_SESSION', 'CODEX_SANDBOX', 'CODEX_THREAD_ID'];
 
 export const apiCommands = {
   serve: {
@@ -36,13 +36,13 @@ export const apiCommands = {
       catch (e) { throw new KelvyronError(e.code === 'EADDRINUSE' ? 'CONFLICT' : 'ERROR', e.code === 'EADDRINUSE' ? `Port ${port} is already in use` : e.message); }
       const shown = host.includes(':') ? `[${host}]` : host;
       // The address to open: a .localhost origin on this port when one is allowed (its own cookies), else localhost.
-      let webOrigins = []; try { webOrigins = srv.server.bootstrapWeb?.authority?.origins ?? []; } catch { /* daemon unreachable */ }
+      let webOrigins = []; try { webOrigins = srv.server.kelvyronWeb?.authority?.origins ?? []; } catch { /* daemon unreachable */ }
       const named = webOrigins.map((o) => { try { return new URL(String(o)); } catch { return null; } })
         .find((u) => u && isLocalhostName(u.hostname) && Number(u.port || (u.protocol === 'https:' ? 443 : 80)) === srv.port);
       const webUrl = named ? `${named.origin}/` : `http://localhost:${srv.port}/`;
       // A passkey works only where its rpId is the origin's host or a parent of it, and browsers refuse
       // "localhost" as the parent of a .localhost name: say so now rather than at sign-in.
-      let rpId = null; try { rpId = srv.server.bootstrapWeb?.authority?.rpId ?? null; } catch { /* daemon unreachable */ }
+      let rpId = null; try { rpId = srv.server.kelvyronWeb?.authority?.rpId ?? null; } catch { /* daemon unreachable */ }
       const rpFits = (u) => u && (u.hostname === rpId || (rpId !== 'localhost' && u.hostname.endsWith(`.${rpId}`)));
       if (rpId && named && !rpFits(named)) ctx.io.err(terminalText(`Warning: passkeys cannot sign in at ${named.origin}: security.web.rpId is "${rpId}"; set it to "${named.hostname}" (and enroll a passkey there).`));
       ctx.io.out([

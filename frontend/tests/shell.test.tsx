@@ -41,7 +41,7 @@ describe('theme', () => {
   it('restores the stored preference and stores nothing else', async () => {
     stubSystemTheme(false);
     window.localStorage.setItem(THEME_STORAGE_KEY, 'light');
-    // Settings, not Home: Home remembers the last visit (bootstrap.brief.lastVisit) by design.
+    // Settings, not Home: Home remembers the last visit (kelvyron.brief.lastVisit) by design.
     renderApp(new DemoRuntimeAdapter(), '/settings');
     await screen.findByRole('heading', { level: 1, name: 'Settings' });
     expect(document.documentElement.dataset.theme).toBe('light');

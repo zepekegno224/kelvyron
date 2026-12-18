@@ -75,17 +75,18 @@ test('CLI: approve needs the trusted terminal; export refuses a draft, writes a 
   } finally { t.cleanup(); }
 });
 
-test('an untrusted project file may set the language and the look of an export, not whether approval is required', () => {
+test('an untrusted project file sets nothing: neither the language, nor the look of an export, nor whether approval is required', () => {
   const t = tempDir('bs-pub-cfg-');
   try {
-    mkdirSync(join(t.dir, '.bootstrap', 'state'), { recursive: true });
-    writeFileSync(join(t.dir, '.bootstrap', 'config.json'), JSON.stringify({ configVersion: '2.1', language: 'fr',
+    mkdirSync(join(t.dir, '.kelvyron', 'state'), { recursive: true });
+    writeFileSync(join(t.dir, '.kelvyron', 'config.json'), JSON.stringify({ configVersion: '2.1', language: 'fr',
       deliverables: { export: { organization: 'Acme', accentColor: '#0F766E', evidence: 'none', language: 'en', logo: 'logo.png', requireApproval: false } } }));
     const { config, warnings, projectTrust } = loadConfig(t.dir, { env: { ...process.env, KELVYRON_HOME: `${t.dir}.home` } });
     assert.equal(projectTrust, 'untrusted');
-    assert.equal(config.language, 'fr');
-    assert.deepEqual({ ...config.deliverables.export }, { organization: 'Acme', logo: 'logo.png', accentColor: '#0F766E', language: 'en', evidence: 'none', requireApproval: true });
-    assert.match(warnings.join('\n'), /deliverables\.export\.requireApproval/);
+    assert.notEqual(config.language, 'fr');
+    assert.notEqual(config.deliverables.export.organization, 'Acme');
+    assert.equal(config.deliverables.export.requireApproval, true);
+    assert.match(warnings.join('\n'), /untrusted project config .*the whole file is ignored/);
   } finally { t.cleanup(); }
 });
 

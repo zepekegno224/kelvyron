@@ -8,7 +8,7 @@
 // What it does, each step checked first and skipped when already done:
 //   1. prerequisites: Node.js, git, bubblewrap (and that it works), Claude Code / Codex (optional);
 //   2. the web UI: builds frontend/dist when it is missing or older than the sources;
-//   3. the "kelvyron" command and "bootstrap", its former name kept as an alias: small launchers in ~/.local/bin (never replaces a file it did not write);
+//   3. the "kelvyron" command: a small launcher in ~/.local/bin (never replaces a file it did not write);
 //   4. the global config (KELVYRON_HOME/config.json): merged, never overwritten, backed up first;
 //      approval mode "simple" (approvals from the web UI with your passphrase and a passkey) or
 //      "daemon" (the separate approval identity, installed with sudo by you);
@@ -40,15 +40,11 @@ import { daemonWebMatch } from '../runtime/cli/commands/governance.mjs';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const CLI = join(REPO, 'runtime', 'cli', 'index.mjs');
-// Kept as written: it is how existing installs are recognized. Renaming it would make the installer treat them as foreign.
+// How the files this installer wrote are recognized.
 const MARKER = '# Installed by KELVYRON scripts/install.mjs';
-// The marker written before the rename: a file carrying it is also this installer's (updated, removed on uninstall).
-const LEGACY_MARKER = '# Installed by Bootstrap Orchestrator scripts/install.mjs';
-const ours = (text) => text.includes(MARKER) || text.includes(LEGACY_MARKER);
+const ours = (text) => text.includes(MARKER);
 const UNIT = 'kelvyron-web.service';
-// The service under its former name: replaced by kelvyron-web.service when this installer wrote it.
-const LEGACY_UNIT = 'bootstrap-web.service';
-const AGENT_ENV = ['KELVYRON_SANDBOX', 'BOOTSTRAP_SANDBOX', 'CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'KELVYRON_MISSION_ID', 'BOOTSTRAP_MISSION_ID', 'KELVYRON_AGENT_SESSION', 'BOOTSTRAP_AGENT_SESSION', 'CODEX_SANDBOX', 'CODEX_THREAD_ID'];
+const AGENT_ENV = ['KELVYRON_SANDBOX', 'CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'KELVYRON_MISSION_ID', 'KELVYRON_AGENT_SESSION', 'CODEX_SANDBOX', 'CODEX_THREAD_ID'];
 
 const argv = process.argv.slice(2);
 const has = (f) => argv.includes(f);
@@ -63,16 +59,13 @@ if (has('--help') || has('-h')) { console.log(readFileSync(fileURLToPath(import.
 // Configuration format version, as in runtime/core/config/config.mjs (this script imports nothing from the runtime).
 const CONFIG_VERSION = '1';
 const HOME = process.env.HOME || homedir();
-// KELVYRON_HOME, else ~/.kelvyron, or ~/.bootstrap (its former name) when that one exists; both existing is refused.
+// KELVYRON_HOME, else ~/.kelvyron.
 let BHOME;
 try { BHOME = globalHome(process.env); } catch (e) { console.error(e.message); process.exit(1); }
 const BIN_DIR = resolve(opt('--bin-dir', join(HOME, '.local', 'bin')));
 const LAUNCHER = join(BIN_DIR, 'kelvyron');
-// The same CLI under its former name. Optional: a foreign file there is reported, never blocks the install.
-const ALIAS = join(BIN_DIR, 'bootstrap');
 const UNIT_DIR = join(process.env.XDG_CONFIG_HOME || join(HOME, '.config'), 'systemd', 'user');
 const UNIT_FILE = join(UNIT_DIR, UNIT);
-const LEGACY_UNIT_FILE = join(UNIT_DIR, LEGACY_UNIT);
 const PORT = Number(opt('--port', '7878'));
 const DRY = has('--dry-run');
 const YES = has('--yes');
@@ -111,7 +104,7 @@ async function ask(question, dflt) {
   return a || dflt;
 }
 const yesNo = async (q, d = true) => /^(y|yes|o|oui)$/i.test(await ask(`${q} (y/n)`, d ? 'y' : 'n'));
-const bootstrapCli = (args, o = {}) => run(process.execPath, [CLI, ...args], { env: cleanEnv(), ...o });
+const kelvyronCli = (args, o = {}) => run(process.execPath, [CLI, ...args], { env: cleanEnv(), ...o });
 function cleanEnv() { const e = { ...process.env }; for (const k of AGENT_ENV) delete e[k]; return e; }
 function writeFileAtomic(file, content, mode) {
   const tmp = `${file}.${process.pid}.tmp`;
@@ -176,7 +169,7 @@ function prerequisites() {
   report(claude ? 'ok' : 'info', 'Claude Code', claude ?? 'not found (optional)');
   report(codex ? 'ok' : 'info', 'Codex', codex ?? 'not found (optional)');
   if (!claude && !codex) report('warn', 'agent providers', 'neither Claude Code nor Codex is installed: missions and analysis tasks need one of them (or an AI provider API key)');
-  if (!LINUX) { /* no nested sandbox to check */ } else if (existsSync('/usr/local/lib/bootstrap/bwrap')) report('ok', 'Codex nested sandbox', '/usr/local/lib/bootstrap/bwrap (dedicated AppArmor profile)');
+  if (!LINUX) { /* no nested sandbox to check */ } else if (existsSync('/usr/local/lib/kelvyron/bwrap')) report('ok', 'Codex nested sandbox', '/usr/local/lib/kelvyron/bwrap (dedicated AppArmor profile)');
   else if (codex) report('info', 'Codex nested sandbox', 'not installed; only needed when Codex runs inside KELVYRON\'s sandbox: sudo scripts/install-codex-nested-sandbox.sh');
   return { claude, codex, fatal: results.some((r) => r.level === 'bad') };
 }
@@ -240,15 +233,10 @@ function installLauncher(file, { required }) {
   return state;
 }
 function command() {
-  section('3. The "kelvyron" command (alias "bootstrap", its former name)');
+  section('3. The "kelvyron" command');
   const state = installLauncher(LAUNCHER, { required: true });
-  installLauncher(ALIAS, { required: false });
   const onPath = (process.env.PATH || '').split(delimiter).some((d) => d && resolve(d) === BIN_DIR);
   if (!onPath) report('todo', `${BIN_DIR} is not on your PATH`, `add to ~/.bashrc: export PATH="${BIN_DIR}:$PATH"`);
-  try {
-    const rc = readFileSync(join(HOME, '.bashrc'), 'utf8');
-    if (/^\s*alias\s+bootstrap=/m.test(rc)) report('todo', 'an "alias bootstrap=..." line is in ~/.bashrc', 'remove it so the installed command is used (open a new terminal after)');
-  } catch { /* no bashrc */ }
   return state !== 'foreign' || has('--force');
 }
 
@@ -262,8 +250,7 @@ function readConfig() {
 }
 const getPath = (o, p) => p.split('.').reduce((a, k) => (a && typeof a === 'object' ? a[k] : undefined), o);
 const setPath = (o, p, v) => { const ks = p.split('.'); let a = o; for (const k of ks.slice(0, -1)) { if (!a[k] || typeof a[k] !== 'object' || Array.isArray(a[k])) a[k] = {}; a = a[k]; } a[ks.at(-1)] = v; };
-// The approval daemon: kelvyron-approver for a new installation; one installed before the rename keeps
-// its bootstrap names and paths (runtime/security/approver-names.mjs), and so does its configuration.
+// The approval daemon (kelvyron-approver, runtime/security/approver-names.mjs).
 const DAEMON = approverInstallation();
 
 async function configure(found) {
@@ -405,21 +392,6 @@ TimeoutStopSec=20
 WantedBy=default.target
 `;
 }
-// The service installed before the rename (bootstrap-web.service): stopped, disabled and removed when
-// this installer wrote it, so the new one can take its port. A unit someone else wrote is left alone.
-// Returns false when the install must stop.
-function replaceLegacyUnit() {
-  if (!existsSync(LEGACY_UNIT_FILE)) return true;
-  if (!ours(readFileSync(LEGACY_UNIT_FILE, 'utf8'))) { report('warn', LEGACY_UNIT_FILE, 'not written by this installer; left untouched (stop it yourself if it uses the same port)'); return true; }
-  if (CHECK) { report('warn', LEGACY_UNIT_FILE, `the service under its former name; the installer replaces it with ${UNIT}`); return true; }
-  if (DRY) { report('info', `would stop, disable and remove ${LEGACY_UNIT}, replaced by ${UNIT}`); return true; }
-  const r = systemctl('disable', '--now', LEGACY_UNIT);
-  if (r.status !== 0) { report('bad', `systemctl --user disable --now ${LEGACY_UNIT}`, (r.stderr || '').trim()); return false; }
-  unlinkSync(LEGACY_UNIT_FILE); systemctl('daemon-reload');
-  report('ok', `stopped and removed ${LEGACY_UNIT}`, `replaced by ${UNIT}`);
-  return true;
-}
-
 async function service() {
   section('6. Web UI service');
   if (!LINUX) { report('info', `no service on ${OS_NAME}`, `start it by hand: kelvyron serve --no-project --port ${PORT}`); return null; }
@@ -431,7 +403,7 @@ async function service() {
   const serves = () => (project ? `serves ${project} and every registered project` : 'serves every registered project');
   if (project) project = resolve(project.replace(/^~(?=\/|$)/, HOME));
   if (project && !existsSync(project)) { report('bad', project, 'folder not found'); return null; }
-  if (project && !['.kelvyron', '.bootstrap'].some((n) => existsSync(join(project, n)))) {
+  if (project && !existsSync(join(project, '.kelvyron'))) {
     if (CHECK || DRY || !(await yesNo(`${project} is not a KELVYRON project yet. Run "kelvyron init" there?`, true))) { report('todo', `${project} is not initialized`, `run: cd ${project} && kelvyron init`); return null; }
     const r = run(process.execPath, [CLI, 'init'], { cwd: project, env: cleanEnv(), stdio: ['ignore', 'pipe', 'pipe'] });
     if (r.status !== 0) { report('bad', 'kelvyron init', (r.stderr || r.stdout).trim().split('\n').slice(-2).join(' | ')); return null; }
@@ -440,7 +412,6 @@ async function service() {
   const want = unitText(project);
   const cur = existsSync(UNIT_FILE) ? readFileSync(UNIT_FILE, 'utf8') : null;
   if (cur && !ours(cur) && !has('--force')) { report('bad', UNIT_FILE, 'exists and was not written by this installer; left untouched'); return null; }
-  if (!replaceLegacyUnit()) return null;
   const active = !NO_SYSTEMCTL && run('systemctl', ['--user', 'is-active', UNIT]).stdout.trim() === 'active';
   if (CHECK) {
     report(cur === want ? 'ok' : 'warn', UNIT_FILE, cur === want ? serves() : cur ? 'out of date (re-run the installer)' : 'not installed');
@@ -471,13 +442,13 @@ async function service() {
 
 async function verify(svc, mode) {
   section('7. Check');
-  const v = bootstrapCli(['version']);
+  const v = kelvyronCli(['version']);
   report(v.status === 0 ? 'ok' : 'bad', 'kelvyron version', (v.stdout || v.stderr).trim());
   if (!svc?.started || NO_SYSTEMCTL) return;
   const h = await health(svc.port, CHECK ? 3000 : 20000);
   if (!h.up) { report('bad', `web UI not answering on http://localhost:${svc.port}/`, 'see: journalctl --user -u kelvyron-web -n 50'); return; }
   report(h.ui ? 'ok' : 'warn', `web UI: http://localhost:${svc.port}/`, h.ui ? 'answering' : 'API up but the UI is not built');
-  const st = bootstrapCli(['web', 'status', '--json'], { cwd: svc.project });
+  const st = kelvyronCli(['web', 'status', '--json'], { cwd: svc.project });
   let ws = null; try { ws = JSON.parse(st.stdout); ws = ws.data ?? ws; } catch { /* below */ }
   if (!ws) { report('warn', 'web status', (st.stderr || '').trim().split('\n')[0]); return; }
   report(ws.decisions ? 'ok' : 'warn', 'approvals from the web UI', ws.decisions ? `enabled (${ws.mode})` : 'read only: re-run the installer and choose an approval mode');
@@ -493,7 +464,7 @@ async function verify(svc, mode) {
 async function uninstall() {
   section('Uninstall (your projects, KELVYRON_HOME and the global config are kept)');
   let any = false;
-  for (const [unit, file] of [[UNIT, UNIT_FILE], [LEGACY_UNIT, LEGACY_UNIT_FILE]]) {
+  for (const [unit, file] of [[UNIT, UNIT_FILE]]) {
     if (!existsSync(file)) continue;
     any = true;
     if (!ours(readFileSync(file, 'utf8'))) report('warn', file, 'not written by this installer; left untouched');
@@ -505,7 +476,7 @@ async function uninstall() {
     }
   }
   if (!any) report('ok', 'no web UI service installed');
-  for (const file of [LAUNCHER, ALIAS]) {
+  for (const file of [LAUNCHER]) {
     if (existsSync(file)) {
       if (!ours(readFileSync(file, 'utf8'))) report('warn', file, 'not written by this installer; left untouched');
       else if (DRY) report('info', `would remove ${file}`);

@@ -33,7 +33,7 @@ const clock = () => now;
 const rt = () => makeRuntime(ws.dir, env);
 const auth = new SoftAuthenticator({ rpId: 'localhost', origin: ORIGIN });
 const client = (o = {}) => new WebClient({ port, origin: ORIGIN, ...o });
-const resetLimiter = () => { const l = srv.bootstrapWeb.limiter; l.failures = []; l.attempts = []; l.lockedUntil = 0; };
+const resetLimiter = () => { const l = srv.kelvyronWeb.limiter; l.failures = []; l.attempts = []; l.lockedUntil = 0; };
 const sha = (v) => createHash('sha256').update(v, 'utf8').digest('hex');
 const keyChange = (provider, value) => ({ type: 'SET_KEY', provider, valueSha256: sha(value), length: value.length, last4: value.length >= 20 ? value.slice(-4) : null });
 const seen = []; // every response body, checked for the key at the end
@@ -156,7 +156,7 @@ test('setting a key: session, CSRF, intent and a passkey per change; stored 0600
   assert.equal(r.status, 200, r.text);
   // What the passkey signed: provider, variable, digest, length and last 4; never the key.
   assert.deepEqual(o.json.binding.change, { type: 'SET_KEY', provider: 'anthropic', variable: 'ANTHROPIC_API_KEY', valueSha256: sha(SECRET), length: SECRET.length, last4: 'WXYZ' });
-  assert.equal(o.json.binding.kind, 'bootstrap.web.provider-config');
+  assert.equal(o.json.binding.kind, 'kelvyron.web.provider-config');
   const k = slot(r.json, 'anthropic').key;
   assert.deepEqual({ stored: k.stored, last4: k.last4, source: k.source, variable: k.variable }, { stored: true, last4: 'WXYZ', source: 'store', variable: 'ANTHROPIC_API_KEY' });
   assert.ok(!Number.isNaN(Date.parse(k.updatedAt)));
@@ -308,7 +308,7 @@ test('AGENT_FIRST and a server running inside an agent session refuse provider c
     try {
       const p2 = s2.address().port;
       const c = new WebClient({ port: p2, origin: ORIGIN });
-      s2.bootstrapWeb.limiter.failures = [];
+      s2.kelvyronWeb.limiter.failures = [];
       const lo = await c.post('/api/v1/auth/login/options', {}, 'auth');
       // A new server process opens the sealed passkey store with the approver passphrase.
       const li = await c.post('/api/v1/auth/login', { loginId: lo.json.loginId, passphrase: PASS, credential: auth.get({ challenge: lo.json.publicKey.challenge }) }, 'auth');

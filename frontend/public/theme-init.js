@@ -3,7 +3,7 @@
 (function () {
   var pref = 'system';
   try {
-    var v = window.localStorage.getItem('bootstrap.theme');
+    var v = window.localStorage.getItem('kelvyron.theme');
     if (v === 'light' || v === 'dark' || v === 'system') pref = v;
   } catch (e) { /* storage unavailable */ }
   var light = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-color-scheme: light)').matches;

@@ -5,9 +5,9 @@
 // KELVYRON_LOCK_DIR, TMPDIR or mount namespace: the lock lives with the workspace itself.
 //
 // Location (decided only from the workspace, so every process picks the same file):
-//   - git repository (.git is a directory with HEAD):      <ws>/.git/bootstrap-workspace.lock
+//   - git repository (.git is a directory with HEAD):      <ws>/.git/kelvyron-workspace.lock
 //   - git worktree (.git is a "gitdir:" file whose target is a git directory OUTSIDE the
-//     workspace, normally <root>/.git/worktrees/<name>):  <gitdir>/bootstrap-workspace.lock
+//     workspace, normally <root>/.git/worktrees/<name>):  <gitdir>/kelvyron-workspace.lock
 //   - anything else (no git, an empty .git placeholder, a gitdir inside the workspace):
 //                                                          <ws>/.kelvyron/workspace-lock/writer.lock
 // Inside a mission sandbox every one of these is read-only: .git is always bound read-only (the
@@ -39,12 +39,10 @@ import { KelvyronError } from '../core/util/errors.mjs';
 import { createLockFile, removeGuardIf, removeLockIf, readRegularFile, processStartTime } from '../core/util/fs.mjs';
 import { tryLockWorkspace } from './workspace-lock.mjs';
 
-// The file name inside .git is kept from before the rename: every version must find the same lock.
-export const GIT_LOCK_NAME = 'bootstrap-workspace.lock';
-// Non-git workspaces: always .kelvyron/workspace-lock, whatever the project's workspace folder is
-// named (.kelvyron or .bootstrap), so the location stays a pure function of the workspace and can
-// never be moved by creating or removing a folder. (Before the rename it was .bootstrap/workspace-lock:
-// update every KELVYRON process of a machine together, as the installer does with the service.)
+// The lock of a git workspace, inside its .git directory.
+export const GIT_LOCK_NAME = 'kelvyron-workspace.lock';
+// Non-git workspaces: always .kelvyron/workspace-lock, so the location stays a pure function of the
+// workspace and can never be moved by creating or removing a folder.
 export const NON_GIT_LOCK_DIR = ['.kelvyron', 'workspace-lock'];
 export const NON_GIT_LOCK_NAME = 'writer.lock';
 export const DEFAULT_MAX_AGE_MS = 3_600_000;
@@ -158,7 +156,7 @@ function holderOf(rec) {
 
 function newRecord({ missionId, home }) {
   const id = hostIdentity();
-  return { v: 1, kind: 'bootstrap-workspace-writer', ownerId: randomBytes(16).toString('hex'), pid: process.pid, startTime: processStartTime(process.pid),
+  return { v: 1, kind: 'kelvyron-workspace-writer', ownerId: randomBytes(16).toString('hex'), pid: process.pid, startTime: processStartTime(process.pid),
     host: id.host, bootId: id.bootId, pidNs: id.pidNs, machine: id.machine, homeHash: homeHash(home), missionId: missionId ?? null, createdAt: new Date().toISOString() };
 }
 
@@ -249,7 +247,7 @@ export function inspectWorkspaceWriterLock(workspace, { maxAgeMs = DEFAULT_MAX_A
 
 // Exclusive lease of a writable workspace for one mission (H5, N-04). Two locks, both
 // taken without blocking and in a fixed order, released together:
-//   1. the per-user host lock (security/workspace-lock.mjs, /tmp/bootstrap-locks-<uid>): in process
+//   1. the per-user host lock (security/workspace-lock.mjs, /tmp/kelvyron-locks-<uid>): in process
 //      and across the user's KELVYRON processes that share a lock directory;
 //   2. the workspace writer lock above: across every KELVYRON process that reaches the workspace,
 //      whatever its KELVYRON_HOME, lock directory or mount namespace.

@@ -27,8 +27,7 @@ async function project(prefix) {
   const t = tempDir(prefix);
   const ws = join(t.dir, 'ws'); mkdirSync(ws);
   initRepo(ws, { 'README.md': '# x\n' });
-  // Migration rollback concerns projects from before the rename: their workspace folder is .bootstrap.
-  mkdirSync(join(ws, '.bootstrap'));
+  mkdirSync(join(ws, '.kelvyron'));
   const env = bareEnv(ws);
   const rt = makeRuntime(ws, env);
   await rt.orchestrator.init({ mode: 'PROJECT_MODE' });
@@ -64,21 +63,21 @@ test('A48-01: session state is never saved through a linked provider directory',
 test('A48-04: a migration rollback is refused before any change when a destination is not a file, and reverted on failure', async () => {
   const { t, ws, rt } = await project('c29-mig-');
   try {
-    const cfg = join(ws, '.bootstrap', 'config.json'); const before = readFileSync(cfg, 'utf8');
+    const cfg = join(ws, '.kelvyron', 'config.json'); const before = readFileSync(cfg, 'utf8');
     const tasksBefore = rt.tasks.list().length;
     const cp = rt.state.checkpoint('pre');
     rt.tasks.create({ title: 'added after checkpoint', objective: 'o' });
-    const bdir = join(rt.paths.backups, 'b1'); mkdirSync(join(bdir, '.bootstrap'), { recursive: true });
-    writeFileSync(join(bdir, '.bootstrap', 'config.json'), '{"configVersion":"2.1"}');
-    writeFileSync(join(bdir, '.bootstrap', 'tasks.json'), '[]');
-    writeFileSync(join(bdir, 'backup.json'), JSON.stringify({ files: ['.bootstrap/config.json', '.bootstrap/tasks.json'], stateCheckpoint: cp.id }));
-    mkdirSync(join(ws, '.bootstrap', 'tasks.json')); // planted directory
+    const bdir = join(rt.paths.backups, 'b1'); mkdirSync(join(bdir, '.kelvyron'), { recursive: true });
+    writeFileSync(join(bdir, '.kelvyron', 'config.json'), '{"configVersion":"2.1"}');
+    writeFileSync(join(bdir, '.kelvyron', 'tasks.json'), '[]');
+    writeFileSync(join(bdir, 'backup.json'), JSON.stringify({ files: ['.kelvyron/config.json', '.kelvyron/tasks.json'], stateCheckpoint: cp.id }));
+    mkdirSync(join(ws, '.kelvyron', 'tasks.json')); // planted directory
     rt.approvals.request({ action: 'migration.apply', target: `workspace:${ws}:rollback:b1` }); grantAll(rt);
     assert.throws(() => rollbackMigration(rt, 'b1'), /not a regular file/);
     assert.equal(readFileSync(cfg, 'utf8'), before, 'config untouched');
     assert.equal(rt.tasks.list().length, tasksBefore + 1, 'state untouched');
     // Failure during the writes: everything is put back and the failure is audited.
-    const { rmSync } = await import('node:fs'); rmSync(join(ws, '.bootstrap', 'tasks.json'), { recursive: true });
+    const { rmSync } = await import('node:fs'); rmSync(join(ws, '.kelvyron', 'tasks.json'), { recursive: true });
     rt.approvals.request({ action: 'migration.apply', target: `workspace:${ws}:rollback:b1` }); grantAll(rt);
     const fsMod = await import('../../runtime/core/util/fs.mjs');
     let n = 0;
@@ -89,10 +88,10 @@ test('A48-04: a migration rollback is refused before any change when a destinati
       import { readFileSync, chmodSync } from 'node:fs';
       const ws = ${JSON.stringify(ws)}; const rt = makeRuntime(ws, bareEnv(ws));
       rt.approvals.request({ action: 'migration.apply', target: 'workspace:' + ws + ':rollback:b1' }); grantAll(rt);
-      chmodSync(ws + '/.bootstrap', 0o500); // the second write fails (no write access to the directory)
+      chmodSync(ws + '/.kelvyron', 0o500); // the second write fails (no write access to the directory)
       try { rollbackMigration(rt, 'b1'); console.log('NO-ERROR'); } catch (e) { console.log('ERR', /reverted/.test(e.message)); }
-      chmodSync(ws + '/.bootstrap', 0o700);
-      console.log('CFG-SAME', readFileSync(ws + '/.bootstrap/config.json', 'utf8') === ${JSON.stringify(before)});
+      chmodSync(ws + '/.kelvyron', 0o700);
+      console.log('CFG-SAME', readFileSync(ws + '/.kelvyron/config.json', 'utf8') === ${JSON.stringify(before)});
       console.log('TASKS', rt.tasks.list().length);
       console.log('AUDIT', rt.audit.read({ limit: 20 }).some((e) => e.type === 'migration.rollback_failed'));`, bareEnv(ws));
     assert.match(r.stdout, /ERR true/, r.stdout + r.stderr);

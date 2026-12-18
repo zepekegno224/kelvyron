@@ -144,7 +144,7 @@ test('read endpoints are GET and HEAD only; a bearer token never decides an appr
   assert.equal(head.status, 200); assert.equal(head.text, '');
   // Converted from 501 APPROVAL_DECISIONS_DISABLED: decisions exist, but only for a
   // human web session with a passkey step-up; the bearer token gets 401 SESSION_REQUIRED.
-  const d = await call('/api/v1/approvals/apr-abc-123/decision', { method: 'POST', headers: { 'X-Bootstrap-Intent': 'approval-decision', 'Content-Type': 'application/json' }, body: '{"decision":"APPROVE","reason":"looks fine"}' });
+  const d = await call('/api/v1/approvals/apr-abc-123/decision', { method: 'POST', headers: { 'X-Kelvyron-Intent': 'approval-decision', 'Content-Type': 'application/json' }, body: '{"decision":"APPROVE","reason":"looks fine"}' });
   assert.equal(d.status, 401); assert.equal(d.json.error.code, 'SESSION_REQUIRED');
   assert.match(d.json.error.message, /bearer token is read-only/);
   const odd = await call('/api/v1/approvals/%0Abad/decision', { method: 'POST' });

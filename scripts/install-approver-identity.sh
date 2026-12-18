@@ -7,13 +7,11 @@
 # added to it so it can reach the socket), a root-owned copy of the runtime in /opt, the daemon home
 # /var/lib/kelvyron-approver (0700, Ed25519 key 0600), the pinned public key in
 # /etc/kelvyron-approver/approver.pub (root, 0644) and the systemd unit kelvyron-approverd.service.
-# An installation made before the rename keeps its names (bootstrap-approver, bootstrap-approval,
-# bootstrap-approverd.service) and is updated in place; both present is refused unless --names says
-# which one is meant. Idempotent: every step checks the current state first. Every action is
+# Idempotent: every step checks the current state first. Every action is
 # printed. --dry-run prints the actions without changing anything (and does not need root).
 #
 # Usage: sudo scripts/install-approver-identity.sh --client-user USER [--dry-run] [--no-start]
-#        [--user NAME] [--group NAME] [--node PATH] [--source DIR] [--names kelvyron|bootstrap]
+#        [--user NAME] [--group NAME] [--node PATH] [--source DIR]
 #        [--rp-id ID] [--origin URL[,URL]]
 # --rp-id and --origin: the address of the web UI, for passkeys (security.web.rpId and origins of the
 # global config; default localhost and http://localhost:7878). Without them, an update keeps the
@@ -24,15 +22,14 @@ DRY_RUN=0
 START=1
 APPROVER_USER=
 APPROVER_GROUP=
-NAMES=
 RP_ID=
 ORIGINS=
 CLIENT_USER="${SUDO_USER:-}"
 NODE_BIN="$(command -v node || true)"
 SOURCE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PREFIX=${KELVYRON_APPROVER_PREFIX:-${BOOTSTRAP_APPROVER_PREFIX:-}}
+PREFIX=${KELVYRON_APPROVER_PREFIX:-}
 
-usage() { sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; }
 while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run) DRY_RUN=1 ;;
@@ -40,7 +37,6 @@ while [ $# -gt 0 ]; do
     --user) APPROVER_USER="$2"; shift ;;
     --group) APPROVER_GROUP="$2"; shift ;;
     --client-user) CLIENT_USER="$2"; shift ;;
-    --names) NAMES="$2"; shift ;;
     --rp-id) RP_ID="$2"; shift ;;
     --origin) ORIGINS="$2"; shift ;;
     --node) NODE_BIN="$2"; shift ;;
@@ -57,16 +53,7 @@ run() {
 }
 skip() { say "= $* (already in place)"; }
 
-# Names: kelvyron for a new installation; bootstrap (the former name) for one made before the rename,
-# kept so that its account and private key never move; both present is refused, never guessed.
-installed() { [ -e "$PREFIX/etc/$1-approver" ] || [ -e "$PREFIX/opt/$1-approver" ] || [ -e "$PREFIX/var/lib/$1-approver" ] || [ -e "$PREFIX/etc/systemd/system/$1-approverd.service" ]; }
-case "$NAMES" in
-  kelvyron|bootstrap) ;;
-  '') if installed kelvyron && installed bootstrap; then
-        echo "both the approver identity installed before the rename (bootstrap-approver) and the one named kelvyron-approver are present; say which one to install with --names bootstrap or --names kelvyron (remove the other with scripts/uninstall-approver-identity.sh --names ...)" >&2; exit 2
-      elif installed bootstrap; then NAMES=bootstrap; else NAMES=kelvyron; fi ;;
-  *) echo "invalid --names (kelvyron or bootstrap)" >&2; exit 2 ;;
-esac
+NAMES=kelvyron
 APPROVER_USER=${APPROVER_USER:-$NAMES-approver}
 APPROVER_GROUP=${APPROVER_GROUP:-$NAMES-approval}
 APPROVER_HOME="$PREFIX/var/lib/$NAMES-approver"
@@ -97,7 +84,6 @@ valid_name "$CLIENT_USER" || { echo "invalid --client-user" >&2; exit 2; }
 if [ "$DRY_RUN" != 1 ] && [ "$(id -u)" != 0 ]; then echo "run as root (or use --dry-run)" >&2; exit 1; fi
 
 say "KELVYRON approver identity install (dry-run=$DRY_RUN)"
-if [ "$NAMES" = bootstrap ]; then say "  installed before the rename: its names are kept (unit $UNIT)"; fi
 say "  approver user: $APPROVER_USER, group: $APPROVER_GROUP, client user: $CLIENT_USER"
 say "  node: $NODE_BIN, source: $SOURCE_DIR"
 
@@ -179,6 +165,6 @@ say ""
 say "Next steps (as described in docs/security.md, section \"Separate approver identity\"):"
 say "  1. Set the approver passphrase (owned by the daemon, unreadable by $CLIENT_USER):"
 say "     sudo -u $APPROVER_USER $DAEMON_NODE $INSTALL_DIR/runtime/cli/approverd.mjs set-passphrase --home $APPROVER_HOME"
-say "  2. Log out and back in as $CLIENT_USER (new group membership), then add to the global config.json (~/.kelvyron, or ~/.bootstrap for an existing installation):"
+say "  2. Log out and back in as $CLIENT_USER (new group membership), then add to the global config.json (~/.kelvyron):"
 say "     \"security\": { \"approver\": { \"mode\": \"daemon\", \"socket\": \"$SOCKET_PATH\", \"publicKeyFile\": \"/etc/$NAMES-approver/approver.pub\" } }"
 say "  3. Check: kelvyron approver status"

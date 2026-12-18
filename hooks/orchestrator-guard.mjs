@@ -21,7 +21,7 @@ if (hook === 'commit-msg') {
   if (!r.valid) block(r.problems);
 } else if (hook === 'pre-commit') {
   // Commits by humans are their own decision; commits made from agent sessions need an approval.
-  const agent = ['CLAUDECODE', 'KELVYRON_MISSION_ID', 'BOOTSTRAP_MISSION_ID', 'CODEX_SANDBOX', 'CODEX_THREAD_ID'].some((k) => process.env[k]);
+  const agent = ['CLAUDECODE', 'KELVYRON_MISSION_ID', 'CODEX_SANDBOX', 'CODEX_THREAD_ID'].some((k) => process.env[k]);
   if (agent) { const r = rt.gitGuard.evaluate({ operation: 'commit', branch, actor: 'git-hook', consume: true }); if (!r.allowed) block(r.reasons); }
 } else if (hook === 'pre-push') {
   const lines = readFileSync(0, 'utf8').trim().split('\n').filter(Boolean);

@@ -54,7 +54,7 @@ function NotificationsSetting() {
 /** Settings changed in a terminal only: they lower or define protections, or run commands. */
 const TERMINAL_ONLY: [string, string][] = [
   [N_('Execution policies'), 'kelvyron config set (trusted with kelvyron config trust)'],
-  [N_('Security'), 'kelvyron security relocate, kelvyron doctor'],
+  [N_('Security'), 'kelvyron doctor'],
   [N_('Interaction model'), 'kelvyron config set interaction'],
 ];
 

@@ -26,7 +26,7 @@ export const PLAIN_RISK: Record<ApprovalClass, string> = {
 };
 
 /** Only a timestamp is stored: when this page was last opened in this browser. Not sensitive. */
-export const LAST_VISIT_KEY = 'bootstrap.brief.lastVisit';
+export const LAST_VISIT_KEY = 'kelvyron.brief.lastVisit';
 export const DAY = 24 * 60 * 60 * 1000;
 
 export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;

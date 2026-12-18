@@ -104,7 +104,7 @@ test('a slow AI call is visible while it runs (detail, /executions, live events)
     const x = await c.post(`/api/v1/executions/${id}/cancel`, {}, 'mission');
     assert.equal(x.status, 200, x.text); assert.match(x.json.cancelRequested.by, /^web:/);
     await stream.waitFor((e) => e.type === 'execution.finished' && e.data.executionId === id && e.data.status === 'CANCELLED', 8000);
-    await until(() => srv.bootstrapWeb.runs.size === 0);
+    await until(() => srv.kelvyronWeb.runs.size === 0);
     const after = (await c.call(`/api/v1/executions/${id}`)).json;
     assert.equal(after.status, 'CANCELLED'); assert.equal(after.attempts[0].status, 'cancelled'); assert.equal(after.cancellable, false);
     assert.equal(rt().tasks.get(task.id).status, 'READY', 'can be started again');

@@ -1,5 +1,5 @@
 node_modules/
-.bootstrap/
+.kelvyron/
 .kelvyron/
 *.log
 .playwright-mcp/

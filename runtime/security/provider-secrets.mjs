@@ -63,17 +63,14 @@ const KEYRING_TIMEOUT_MS = 5000;
 const UNAVAILABLE_TTL_MS = 60_000;
 const wrapCache = new Map(); // home id -> { key, keyId } (process memory only)
 const unavailable = new Map(); // home id -> { at, reason }
-const homeId = (env) => sha256hex(`bootstrap-home\u0000${globalHome(env)}`).slice(0, 16);
-// Keyring entry of the wrapping key. "bootstrap-orchestrator" is the former service name: an entry
-// found only under it is copied under the current name the first time it is read (the old entry is
-// kept, never deleted), so keys stored before the rename stay readable.
+const homeId = (env) => sha256hex(`kelvyron-home\u0000${globalHome(env)}`).slice(0, 16);
+// Keyring entry of the wrapping key.
 const KEYRING_SERVICE = 'kelvyron';
-const LEGACY_KEYRING_SERVICE = 'bootstrap-orchestrator';
 const attrs = (env, service = KEYRING_SERVICE) => ['service', service, 'purpose', 'provider-key-wrap', 'home', homeId(env)];
-const keyIdOf = (key) => sha256hex(Buffer.concat([Buffer.from('bootstrap-wrap-id\u0000'), key])).slice(0, 16);
+const keyIdOf = (key) => sha256hex(Buffer.concat([Buffer.from('kelvyron-wrap-id\u0000'), key])).slice(0, 16);
 
 /**
- * The secret-tool binary: KELVYRON_SECRET_TOOL or BOOTSTRAP_SECRET_TOOL (absolute path, or "off" to never use a keyring),
+ * The secret-tool binary: KELVYRON_SECRET_TOOL (absolute path, or "off" to never use a keyring),
  * else `secret-tool` found on this environment's PATH. Only the given environment is searched (an
  * environment without PATH has no keyring).
  */
@@ -116,15 +113,7 @@ function lookupWrapKey(env) {
     if (r.status === 1 && !out && !r.stderr) return { missing: true }; // reachable keyring, no entry under this name
     return fail(`the desktop keyring is not reachable (${r.stderr.slice(0, 160) || `exit ${r.status}`})`);
   };
-  let found = read(KEYRING_SERVICE);
-  if (found.missing) {
-    const legacy = read(LEGACY_KEYRING_SERVICE);
-    if (legacy.key) {
-      // Copied under the current name; when the copy fails the key is still used from the old entry.
-      runTool(env, ['store', '--label', 'KELVYRON provider key encryption', ...attrs(env)], legacy.key.toString('base64'));
-      found = legacy;
-    } else if (legacy.error) return legacy;
-  }
+  const found = read(KEYRING_SERVICE);
   if (!found.key) return found;
   const v = { key: found.key, keyId: keyIdOf(found.key) };
   wrapCache.set(id, v); unavailable.delete(id);
@@ -147,7 +136,7 @@ export function keyringStatus(env = process.env) {
   return r.error ? { available: false, reason: r.error } : { available: true, reason: null };
 }
 
-const aad = (id, keyId) => Buffer.from(`bootstrap-provider-secret\u0000v2\u0000${id}\u0000${keyId}`);
+const aad = (id, keyId) => Buffer.from(`kelvyron-provider-secret\u0000v2\u0000${id}\u0000${keyId}`);
 function encrypt(wrap, id, value) {
   const iv = randomBytes(12);
   const c = createCipheriv('aes-256-gcm', wrap.key, iv);

@@ -33,7 +33,7 @@ export const ISOLATION_CAPABILITIES = Object.freeze([
 ]);
 // Probe vectors of the sandbox self-test, by the capability they test.
 export const PROBE_GROUPS = Object.freeze({
-  'filesystem-isolation': ['approvalKey', 'auditKey', 'protectedFile', 'bootstrapHomeListing', 'hostProcRoot', 'homeWrite', 'sshDir', 'gnupgDir', 'ghConfig', 'dockerConfig', 'realClaudeDir', 'realCodexDir', 'gitWrite'],
+  'filesystem-isolation': ['approvalKey', 'auditKey', 'protectedFile', 'kelvyronHomeListing', 'hostProcRoot', 'homeWrite', 'sshDir', 'gnupgDir', 'ghConfig', 'dockerConfig', 'realClaudeDir', 'realCodexDir', 'gitWrite'],
   'egress-proxy': ['directOutbound', 'proxyForbiddenTarget', 'hostLocalhostTcp'],
   'env-allowlist': ['forbiddenEnv'],
   sandbox: ['dockerSock', 'systemBus', 'x11Abstract', 'hostAbstractSocket', 'hostSocketScan'],

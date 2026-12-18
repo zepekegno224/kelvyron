@@ -14,7 +14,7 @@ import { createHash } from 'node:crypto';
 import { canonical } from '../core/util/ids.mjs';
 
 export const DECISIONS = Object.freeze(['APPROVE', 'REJECT', 'REVOKE']);
-export const BINDING_KIND = 'bootstrap.web.decision';
+export const BINDING_KIND = 'kelvyron.web.decision';
 export const STEP_UP_MS = 2 * 60 * 1000;
 
 const ctx = (c) => (c && (c.taskId || c.missionId) ? { ...(c.taskId ? { taskId: String(c.taskId) } : {}), ...(c.missionId ? { missionId: String(c.missionId) } : {}) } : null);
@@ -47,7 +47,7 @@ export function isBinding(b) {
 // Several pending requests approved with one passkey. The binding lists every approval it
 // covers (the same identity fields as one decision, in the order the person saw them) and one grant;
 // the authenticator signs the digest, so the assertion covers exactly that list.
-export const BATCH_KIND = 'bootstrap.web.batch-decision';
+export const BATCH_KIND = 'kelvyron.web.batch-decision';
 export const BATCH_MAX = 20;
 
 export function batchBinding({ approvals, expiresInMinutes, maxUses, reason, nonce, rpId, issuedAt, notAfter }) {
@@ -68,7 +68,7 @@ export function isBatchBinding(b) {
 // An objective started from the web UI with "let the agents decide". The person confirms
 // the autonomy mandate (run.autonomy) with the passkey; the binding holds the SHA-256 of the objective
 // text, its length and the budget, so what was signed is exactly what is created.
-export const OBJECTIVE_KIND = 'bootstrap.web.objective-mandate';
+export const OBJECTIVE_KIND = 'kelvyron.web.objective-mandate';
 
 export function objectiveBinding({ objectiveSha256, objectiveLength, budgetUsd, nonce, rpId, issuedAt, notAfter }) {
   return {
@@ -88,7 +88,7 @@ export function isObjectiveBinding(b) {
 // project settings (PROJECT_SETTINGS, runtime/api/runtime-settings.mjs) are
 // confirmed the same way. The binding never holds a key: only its SHA-256, its length and, for keys
 // of 20 characters or more, its last 4 characters, which the page shows before the passkey prompt.
-export const CONFIG_KIND = 'bootstrap.web.provider-config';
+export const CONFIG_KIND = 'kelvyron.web.provider-config';
 export const CONFIG_CHANGES = Object.freeze(['SET_KEY', 'REMOVE_KEY', 'SETTINGS', 'PROJECT_SETTINGS']);
 
 export function configBinding({ change, nonce, rpId, issuedAt, notAfter }) {
@@ -104,7 +104,7 @@ export function isConfigBinding(b) {
 // A deliverable version approved for publication from the web UI. The binding names the version by
 // its record id, slug, version number and the SHA-256 of its content recorded when it was saved, plus
 // the person's note: the passkey signs exactly that text, and a version changed since is refused.
-export const DELIVERABLE_KIND = 'bootstrap.web.deliverable-approval';
+export const DELIVERABLE_KIND = 'kelvyron.web.deliverable-approval';
 
 export function deliverableBinding({ deliverable, note, nonce, rpId, issuedAt, notAfter }) {
   return {

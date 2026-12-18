@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
-// "bootstrap projects forget": the owner stops the web UI from showing a project and the server from
+// "kelvyron projects forget": the owner stops the web UI from showing a project and the server from
 // running its autopilot, without deleting anything; "remember" brings it back. Refused inside agent
 // sessions (an agent must not hide a project from its owner).
 import { test, before, after } from 'node:test';
@@ -32,7 +32,7 @@ test('forget hides a project from the server and keeps all its data; remember br
   const names = async () => (await (await fetch(`http://127.0.0.1:${srv.address().port}/api/v1/projects`, { headers: { authorization: `Bearer ${TOKEN}` } })).json()).items.map((p) => p.name).sort();
   try {
     assert.deepEqual(await names(), ['alpha', 'beta']);
-    assert.equal(srv.bootstrapWeb.pilotRoots().length, 2);
+    assert.equal(srv.kelvyronWeb.pilotRoots().length, 2);
     const audit = projectPaths(b.dir, env).audit;
     const kept = statSync(audit).size;
 
@@ -43,8 +43,8 @@ test('forget hides a project from the server and keeps all its data; remember br
     assert.equal(resolveProject(null, idB, env), null, 'a request naming it is refused');
     assert.deepEqual(knownProjects(null, env).map((k) => k.id), [idA]);
     // The server retires its autopilot at its next look at the registry (within a minute).
-    srv.bootstrapWeb.rescanProjects();
-    assert.deepEqual(srv.bootstrapWeb.pilotRoots(), knownProjects(null, env).map((k) => k.root));
+    srv.kelvyronWeb.rescanProjects();
+    assert.deepEqual(srv.kelvyronWeb.pilotRoots(), knownProjects(null, env).map((k) => k.root));
     // Nothing deleted: the project's data is still there and its CLI still works.
     assert.ok(statSync(audit).size >= kept);
     assert.ok(existsSync(join(b.dir, '.kelvyron')));
@@ -56,8 +56,8 @@ test('forget hides a project from the server and keeps all its data; remember br
     const r = cli(['projects', 'remember', idB], { cwd: a.dir, env });
     assert.equal(r.code, 0, r.err);
     assert.deepEqual(await names(), ['alpha', 'beta']);
-    srv.bootstrapWeb.rescanProjects();
-    assert.equal(srv.bootstrapWeb.pilotRoots().length, 2, 'its autopilot runs again');
+    srv.kelvyronWeb.rescanProjects();
+    assert.equal(srv.kelvyronWeb.pilotRoots().length, 2, 'its autopilot runs again');
   } finally { srv.closeAllConnections?.(); await new Promise((r) => srv.close(r)); }
 });
 

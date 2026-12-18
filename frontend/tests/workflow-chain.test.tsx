@@ -63,7 +63,7 @@ describe('workflow chain adapter', () => {
     expect((await adapter.stopWorkflow('run-abc-1')).status).toBe('PAUSED');
     const p = posts();
     expect(p.map((x) => x.path)).toEqual(['/workflow-runs/run-abc-1/run', '/workflow-runs/run-abc-1/stop']);
-    for (const x of p) { expect(x.headers['X-Bootstrap-Intent']).toBe('mission'); expect(x.headers['X-CSRF-Token']).toBe(CSRF); }
+    for (const x of p) { expect(x.headers['X-Kelvyron-Intent']).toBe('mission'); expect(x.headers['X-CSRF-Token']).toBe(CSRF); }
     for (const bad of ['../x', 'run-<b>', 'task-1', '']) await expect(adapter.runWorkflow(bad)).rejects.toBeInstanceOf(OperationUnavailableError);
     expect(posts()).toHaveLength(2);
   });
@@ -76,7 +76,7 @@ describe('workflow chain adapter', () => {
 
   it('a decision reports the run that continued by itself, and drops a malformed run id', async () => {
     const { bindingDigest } = await import('../src/services/auth/webauthn');
-    const binding = { v: 1, kind: 'bootstrap.web.decision', rpId: 'localhost', nonce: 'n1', issuedAt: '2026-12-13T10:00:00.000Z', notAfter: '2026-12-13T10:02:00.000Z', decision: 'APPROVE',
+    const binding = { v: 1, kind: 'kelvyron.web.decision', rpId: 'localhost', nonce: 'n1', issuedAt: '2026-12-13T10:00:00.000Z', notAfter: '2026-12-13T10:02:00.000Z', decision: 'APPROVE',
       approval: { id: 'apr-1', action: 'decision.approve', target: 'gate:run-abc-1:plan-approval', environment: 'local', scope: 'Plan approval', class: 'SENSITIVE', context: null }, grant: { expiresInMinutes: 30, maxUses: 1 }, reason: 'plan is fine' };
     const challenge = await bindingDigest(binding as never);
     for (const [resumed, expected] of [['run-abc-1', 'run-abc-1'], ['../evil', null], [null, null]] as const) {

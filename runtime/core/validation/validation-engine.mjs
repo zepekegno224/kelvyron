@@ -15,7 +15,7 @@ const SOURCED = new Set(['VERIFIED_FACT', 'SOURCE_SUPPORTED_FINDING']);
 
 const record = (target, method, executed, result, evidence, limitations = []) => ({
   target, method, executionStatus: executed ? 'EXECUTED' : 'NOT_EXECUTED', result: executed ? result : (result === 'PASS' ? 'UNKNOWN' : result),
-  evidence, timestamp: now(), validator: 'bootstrap.validation-engine', limitations,
+  evidence, timestamp: now(), validator: 'kelvyron.validation-engine', limitations,
 });
 
 const METHODS = {

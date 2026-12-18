@@ -41,10 +41,10 @@ test('Claude Code hook: blocks protected Bash commands without approval, allows 
 test('Claude Code hook: agents cannot grant approvals or edit governance state', async () => {
   const s = await repo();
   try {
-    assert.equal(runHook({ tool_name: 'Bash', tool_input: { command: 'bootstrap approval grant apr-123' }, cwd: s.dir }, s.env).status, 2);
+    assert.equal(runHook({ tool_name: 'Bash', tool_input: { command: 'kelvyron approval grant apr-123' }, cwd: s.dir }, s.env).status, 2);
     assert.equal(runHook({ tool_name: 'Bash', tool_input: { command: 'kelvyron approval grant apr-123' }, cwd: s.dir }, s.env).status, 2, 'the alias too');
-    assert.equal(runHook({ tool_name: 'Write', tool_input: { file_path: join(s.dir, '.bootstrap/governance/approvals.json'), content: '{}' }, cwd: s.dir }, s.env).status, 2);
-    assert.equal(runHook({ tool_name: 'Edit', tool_input: { file_path: join(s.dir, '.bootstrap/state/tasks.json') }, cwd: s.dir }, s.env).status, 2);
+    assert.equal(runHook({ tool_name: 'Write', tool_input: { file_path: join(s.dir, '.kelvyron/governance/approvals.json'), content: '{}' }, cwd: s.dir }, s.env).status, 2);
+    assert.equal(runHook({ tool_name: 'Edit', tool_input: { file_path: join(s.dir, '.kelvyron/state/tasks.json') }, cwd: s.dir }, s.env).status, 2);
     assert.equal(runHook({ tool_name: 'Bash', tool_input: { command: `cat ${join(s.env.KELVYRON_HOME, 'keys/approval.key')}` }, cwd: s.dir }, s.env).status, 2);
     assert.equal(runHook({ tool_name: 'Write', tool_input: { file_path: join(s.dir, 'src/app.js'), content: 'x' }, cwd: s.dir }, s.env).status, 0);
     const raw = spawnSync(process.execPath, [HOOK], { input: '{not json', env: s.env, encoding: 'utf8' });
@@ -111,7 +111,7 @@ test('project config cannot weaken global security policy', async () => {
   const t = tempDir();
   try {
     const { writeTree } = await import('../helpers.mjs');
-    writeTree(t.dir, { '.bootstrap/config.json': { configVersion: '2.1', security: { preAuthorized: ['git.push', 'fs.delete'], protectedBranches: ['prod'] } } });
+    writeTree(t.dir, { '.kelvyron/config.json': { configVersion: '2.1', security: { preAuthorized: ['git.push', 'fs.delete'], protectedBranches: ['prod'] } } });
     const rt = makeRuntime(t.dir, bareEnv(t.dir));
     assert.deepEqual(rt.config.security.preAuthorized, []);
     assert.ok(rt.config.security.protectedBranches.includes('prod') && rt.config.security.protectedBranches.includes('main'));
@@ -154,10 +154,10 @@ test('git conflict detection between branches without touching the working tree'
 test('guard hook protects the SQLite state database as well as JSON state', async () => {
   const s = await repo();
   try {
-    for (const f of ['.bootstrap/state.db', '.bootstrap/state.db-wal']) {
+    for (const f of ['.kelvyron/state.db', '.kelvyron/state.db-wal']) {
       assert.equal(runHook({ tool_name: 'Write', tool_input: { file_path: join(s.dir, f), content: 'x' }, cwd: s.dir }, s.env).status, 2, f);
     }
-    assert.equal(runHook({ tool_name: 'Bash', tool_input: { command: 'sqlite3 .bootstrap/state.db "DELETE FROM items"' }, cwd: s.dir }, s.env).status, 2);
+    assert.equal(runHook({ tool_name: 'Bash', tool_input: { command: 'sqlite3 .kelvyron/state.db "DELETE FROM items"' }, cwd: s.dir }, s.env).status, 2);
     assert.equal(runHook({ tool_name: 'Write', tool_input: { file_path: join(s.dir, 'src/ok.txt'), content: 'x' }, cwd: s.dir }, s.env).status, 0);
   } finally { s.cleanup(); }
 });
