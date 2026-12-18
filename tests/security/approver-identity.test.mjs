@@ -20,6 +20,7 @@ import { AuthorizationStore } from '../../runtime/security/authorization-store.m
 import { ApprovalEngine } from '../../runtime/security/approval-engine.mjs';
 import { ExecutionGuard } from '../../runtime/security/execution-guard.mjs';
 import { randomBytes } from 'node:crypto';
+import { daemonWebMatch } from '../../runtime/cli/commands/governance.mjs';
 
 const PASS = 'correct horse battery staple';
 const HUMAN = { name: 'test-owner', channel: 'cli-tty', kind: 'human' };
@@ -279,6 +280,42 @@ test('install and uninstall scripts: bash -n syntax check', () => {
     const r = spawnSync('bash', ['-n', join(REPO, 'scripts', s)], { encoding: 'utf8' });
     assert.equal(r.status, 0, r.stderr);
   }
+});
+
+// Seen on the reference host: the daemon was installed with the default passkey address (localhost)
+// while the web UI is configured for kelvyron.localhost, so its passkeys would have been refused.
+test('install script: the web UI passkey address goes to the daemon unit, an update keeps the installed one, bad values are refused', () => {
+  const prefix = mkdtempSync(join('/tmp', 'bs-apd-web-'));
+  try {
+    const env = { PATH: process.env.PATH, KELVYRON_APPROVER_PREFIX: prefix };
+    const tag = randomBytes(4).toString('hex');
+    const base = ['--dry-run', '--client-user', 'bs-test-nobody', '--user', `bs-t-apr-${tag}`, '--group', `bs-t-apg-${tag}`, '--node', process.execPath];
+    const install = (...extra) => spawnSync('bash', [join(REPO, 'scripts', 'install-approver-identity.sh'), ...base, ...extra], { encoding: 'utf8', env });
+    const execStart = (out) => out.split('\n').find((l) => l.includes('ExecStart=')) ?? '';
+    const given = install('--rp-id', 'kelvyron.localhost', '--origin', 'http://kelvyron.localhost:7878,http://localhost:7878');
+    assert.equal(given.status, 0, given.stderr);
+    assert.match(execStart(given.stdout), / --socket-mode 660 --rp-id kelvyron\.localhost --origin http:\/\/kelvyron\.localhost:7878,http:\/\/localhost:7878$/);
+    assert.doesNotMatch(execStart(install().stdout), /--rp-id|--origin/, 'nothing given, nothing installed: the daemon default');
+    // An update without the options keeps what the installed unit has.
+    mkdirSync(join(prefix, 'etc', 'systemd', 'system'), { recursive: true });
+    writeFileSync(join(prefix, 'etc', 'systemd', 'system', 'kelvyron-approverd.service'), '[Service]\nExecStart=/opt/kelvyron-approver/bin/node x serve --home h --socket s --socket-mode 660 --rp-id kelvyron.localhost --origin http://kelvyron.localhost:7878\n');
+    assert.match(execStart(install().stdout), / --rp-id kelvyron\.localhost --origin http:\/\/kelvyron\.localhost:7878$/);
+    for (const [flag, value, error] of [['--rp-id', 'bad id', /invalid --rp-id/], ['--rp-id', 'x;rm', /invalid --rp-id/], ['--origin', 'http://x;rm', /invalid --origin/], ['--origin', 'ftp://x', /invalid --origin/], ['--origin', 'http://x/path', /invalid --origin/]]) {
+      const r = install(flag, value);
+      assert.notEqual(r.status, 0, `${flag} ${value}`); assert.match(r.stderr, error);
+    }
+  } finally { rmSync(prefix, { recursive: true, force: true }); }
+});
+
+test('approver status: the daemon passkey address against security.web, and the command that aligns them', () => {
+  const remote = (rpId, origins) => ({ webauthnConfig: () => ({ rpId, origins }) });
+  const same = daemonWebMatch(remote('kelvyron.localhost', ['http://kelvyron.localhost:7878']), { rpId: 'kelvyron.localhost', origins: ['http://kelvyron.localhost:7878'] }, { USER: 'u' });
+  assert.equal(same.matches, true); assert.equal(same.command, undefined);
+  const differ = daemonWebMatch(remote('localhost', ['http://localhost:7878']), { rpId: 'kelvyron.localhost', origins: ['http://kelvyron.localhost:7878'] }, { USER: 'u' });
+  assert.equal(differ.matches, false);
+  assert.match(differ.command, /^sudo \S+\/scripts\/install-approver-identity\.sh --client-user u --node \S+ --rp-id kelvyron\.localhost --origin http:\/\/kelvyron\.localhost:7878$/);
+  assert.equal(daemonWebMatch(remote('localhost', ['http://localhost:7878']), undefined, {}).matches, true, 'no security.web: the daemon default is the expected one');
+  assert.equal(daemonWebMatch({ webauthnConfig: () => { throw new Error('unreachable'); } }, {}, {}), null);
 });
 
 test('install script --dry-run prints every action and changes nothing; uninstall --dry-run likewise', () => {

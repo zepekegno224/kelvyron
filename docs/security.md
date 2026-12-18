@@ -381,6 +381,8 @@ Choose a passphrase different from the in-process one. Log out and back in so th
 
 After an update of the repository, run the install command again: it refreshes the root-owned copy of the runtime and restarts the daemon, and never replaces the key.
 
+The daemon decides which web UI address its passkeys belong to (default `localhost` and `http://localhost:7878`). When the web UI is configured for another address (`security.web.rpId` and `origins`, for example `kelvyron.localhost`), give it to the install command: `sudo scripts/install-approver-identity.sh --client-user "$USER" --rp-id kelvyron.localhost --origin http://kelvyron.localhost:7878` (also `--node "$(command -v node)"` when Node.js comes from nvm, since sudo resets PATH). An update without these options keeps the ones the installed daemon has. `kelvyron approver status` and the installer compare the daemon's address with `security.web` and print the command that aligns them; passkeys from a configured address the daemon does not accept are refused.
+
 ### Verify
 
 ```

@@ -15,6 +15,17 @@ import { mandateTerms } from '../../core/orchestrator/autonomy.mjs';
 import { startAfterMandate } from '../../core/orchestrator/autopilot.mjs';
 import { approverInstallation } from '../../security/approver-names.mjs';
 
+/** The daemon's passkey address against security.web of the configuration, and the command that aligns them. */
+export function daemonWebMatch(remote, web, env = process.env) {
+  let daemon; try { daemon = remote.webauthnConfig(); } catch { return null; }
+  const config = { rpId: typeof web?.rpId === 'string' && web.rpId ? web.rpId : daemon.rpId, origins: Array.isArray(web?.origins) && web.origins.length ? web.origins.map(String) : daemon.origins };
+  const same = (a, b) => a.length === b.length && [...a].sort().every((x, i) => x === [...b].sort()[i]);
+  const matches = config.rpId === daemon.rpId && same(config.origins, daemon.origins);
+  const user = env.USER || env.LOGNAME || 'YOUR_USER';
+  const script = new URL('../../../scripts/install-approver-identity.sh', import.meta.url).pathname;
+  return { matches, daemon, config, ...(matches ? {} : { command: `sudo ${script} --client-user ${user} --node ${process.execPath} --rp-id ${config.rpId} --origin ${config.origins.join(',')}` }) };
+}
+
 // A mandate decided in the terminal: the objective that waited for it starts (its autopilot is turned
 // on; the process running the autopilot, "kelvyron serve" or "kelvyron autopilot watch", runs it).
 function mandateStarted(rt, rec, who) {
@@ -102,7 +113,12 @@ export const governanceCommands = {
       const remote = runtime(ctx).approvals.remote;
       if (!remote) return { data: { mode: 'in-process' }, text: 'approver mode: in-process (single user, default)' };
       const s = remote.status();
-      return { data: { mode: 'daemon', ...s }, text: s.ok ? `approver mode: daemon\nsocket: ${s.socket}\npublic key: ${s.publicKeyFile} (key ${s.keyId})\ndaemon uid: ${s.daemonUid}\nstatus: reachable, key matches` : `approver mode: daemon\nstatus: UNAVAILABLE (${s.error}); protected approvals fail closed`, exitCode: s.ok ? 0 : 4 };
+      // In daemon mode the web UI uses the daemon's passkey address (rpId, origins): one that differs
+      // from security.web means passkeys from the configured address are refused.
+      const web = s.ok ? daemonWebMatch(remote, runtime(ctx).config.security?.web, ctx.env) : null;
+      const webLine = !web ? '' : web.matches ? `\nweb UI passkeys: ${web.daemon.rpId} (${web.daemon.origins.join(', ')})`
+        : `\nweb UI passkeys: the daemon accepts ${web.daemon.rpId} (${web.daemon.origins.join(', ')}), the configuration (security.web) has ${web.config.rpId} (${web.config.origins.join(', ')}): passkeys from that address are refused. Update the daemon: ${web.command}`;
+      return { data: { mode: 'daemon', ...s, ...(web ? { webauthn: web } : {}) }, text: s.ok ? `approver mode: daemon\nsocket: ${s.socket}\npublic key: ${s.publicKeyFile} (key ${s.keyId})\ndaemon uid: ${s.daemonUid}\nstatus: reachable, key matches${webLine}` : `approver mode: daemon\nstatus: UNAVAILABLE (${s.error}); protected approvals fail closed`, exitCode: s.ok ? 0 : 4 };
     },
   },
   'approval passphrase': {

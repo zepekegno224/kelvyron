@@ -35,6 +35,8 @@ import { createInterface } from 'node:readline/promises';
 import { envValue, envPairs } from '../runtime/core/util/env.mjs';
 import { globalHome } from '../runtime/core/paths.mjs';
 import { approverInstallation } from '../runtime/security/approver-names.mjs';
+import { RemoteApprover } from '../runtime/security/approver-client.mjs';
+import { daemonWebMatch } from '../runtime/cli/commands/governance.mjs';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const CLI = join(REPO, 'runtime', 'cli', 'index.mjs');
@@ -294,7 +296,10 @@ async function configure(found) {
     if (!installed && interactive && !CHECK && !DRY && await yesNo('The approval daemon is not installed. Install it now? (runs sudo: your password is asked)', true)) {
       // sudo resets PATH (secure_path), so a Node.js installed with nvm is not found: pass it explicitly
       // (the script copies it root-owned into /opt; the daemon never runs a binary the user can change).
-      const r = run('sudo', [script, '--client-user', user, '--node', process.execPath], { stdio: 'inherit', timeout: 0 });
+      // The web UI address for passkeys (security.web), so that the daemon accepts the configured address.
+      const web = getPath(c.cfg, 'security.web') ?? {};
+      const webArgs = [...(typeof web.rpId === 'string' && web.rpId ? ['--rp-id', web.rpId] : []), ...(Array.isArray(web.origins) && web.origins.length ? ['--origin', web.origins.join(',')] : [])];
+      const r = run('sudo', [script, '--client-user', user, '--node', process.execPath, ...webArgs], { stdio: 'inherit', timeout: 0 });
       installed = r.status === 0 && existsSync(DAEMON.publicKeyFile);
       report(installed ? 'ok' : 'bad', installed ? 'approval daemon installed' : 'approval daemon installation failed', installed ? '' : `exit ${r.status}; you can run it yourself: sudo ${script} --client-user ${user} --node ${process.execPath}`);
       if (installed) {
@@ -310,6 +315,10 @@ async function configure(found) {
       if (getPath(c.cfg, 'security.web.allowInProcessDecisions') !== true && interactive && !CHECK && !DRY && await yesNo('Until then, allow approvals from the web UI in simple mode? (switched to the daemon on the next run)', true)) want('security.web.allowInProcessDecisions', true);
     } else {
       want('security.approver.mode', 'daemon'); want('security.approver.socket', DAEMON.socket); want('security.approver.publicKeyFile', DAEMON.publicKeyFile);
+      // The daemon decides the passkey address of the web UI: one that differs from security.web refuses
+      // the passkeys of the configured address (seen: a daemon installed with the default localhost).
+      const web = daemonWebMatch(new RemoteApprover({ socket: DAEMON.socket, publicKeyFile: DAEMON.publicKeyFile }), getPath(c.cfg, 'security.web'), process.env);
+      if (web && !web.matches) report('todo', `the approval daemon accepts passkeys for ${web.daemon.rpId} (${web.daemon.origins.join(', ')}), the web UI is configured for ${web.config.rpId} (${web.config.origins.join(', ')})`, `update the daemon: ${web.command}`);
       if (getPath(c.cfg, 'security.web.allowInProcessDecisions') === true) want('security.web.allowInProcessDecisions', false);
       mode = 'daemon';
     }
