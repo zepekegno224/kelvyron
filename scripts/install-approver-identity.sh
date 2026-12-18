@@ -14,6 +14,10 @@
 #
 # Usage: sudo scripts/install-approver-identity.sh --client-user USER [--dry-run] [--no-start]
 #        [--user NAME] [--group NAME] [--node PATH] [--source DIR] [--names kelvyron|bootstrap]
+#        [--rp-id ID] [--origin URL[,URL]]
+# --rp-id and --origin: the address of the web UI, for passkeys (security.web.rpId and origins of the
+# global config; default localhost and http://localhost:7878). Without them, an update keeps the
+# ones the installed unit has.
 set -euo pipefail
 
 DRY_RUN=0
@@ -21,12 +25,14 @@ START=1
 APPROVER_USER=
 APPROVER_GROUP=
 NAMES=
+RP_ID=
+ORIGINS=
 CLIENT_USER="${SUDO_USER:-}"
 NODE_BIN="$(command -v node || true)"
 SOURCE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PREFIX=${KELVYRON_APPROVER_PREFIX:-${BOOTSTRAP_APPROVER_PREFIX:-}}
 
-usage() { sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; }
 while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run) DRY_RUN=1 ;;
@@ -35,6 +41,8 @@ while [ $# -gt 0 ]; do
     --group) APPROVER_GROUP="$2"; shift ;;
     --client-user) CLIENT_USER="$2"; shift ;;
     --names) NAMES="$2"; shift ;;
+    --rp-id) RP_ID="$2"; shift ;;
+    --origin) ORIGINS="$2"; shift ;;
     --node) NODE_BIN="$2"; shift ;;
     --source) SOURCE_DIR="$2"; shift ;;
     -h|--help) usage; exit 0 ;;
@@ -73,6 +81,15 @@ valid_name() { [[ "$1" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]]; }
 valid_name "$APPROVER_USER" || { echo "invalid --user" >&2; exit 2; }
 valid_name "$APPROVER_GROUP" || { echo "invalid --group" >&2; exit 2; }
 [ -n "$CLIENT_USER" ] || { echo "--client-user USER is required (the human account that runs kelvyron)" >&2; exit 2; }
+# The web UI address for passkeys: given, else the one the installed unit has, else the daemon default.
+if [ -z "$RP_ID" ] && [ -f "$UNIT_FILE" ]; then RP_ID="$(sed -n 's/^ExecStart=.* --rp-id \([^ ]*\).*/\1/p' "$UNIT_FILE")"; fi
+if [ -z "$ORIGINS" ] && [ -f "$UNIT_FILE" ]; then ORIGINS="$(sed -n 's/^ExecStart=.* --origin \([^ ]*\).*/\1/p' "$UNIT_FILE")"; fi
+if [ -n "$RP_ID" ] && ! [[ "$RP_ID" =~ ^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$ ]]; then echo "invalid --rp-id (a host name such as localhost or kelvyron.localhost)" >&2; exit 2; fi
+if [ -n "$ORIGINS" ]; then
+  IFS=',' read -r -a ORIGIN_LIST <<< "$ORIGINS"
+  for o in "${ORIGIN_LIST[@]}"; do [[ "$o" =~ ^https?://[a-z0-9.-]+(:[0-9]{1,5})?$ ]] || { echo "invalid --origin $o (http(s)://host[:port], comma separated)" >&2; exit 2; }; done
+fi
+WEB_ARGS="${RP_ID:+ --rp-id $RP_ID}${ORIGINS:+ --origin $ORIGINS}"
 valid_name "$CLIENT_USER" || { echo "invalid --client-user" >&2; exit 2; }
 [ "$CLIENT_USER" != "$APPROVER_USER" ] || { echo "--client-user must differ from the approver user" >&2; exit 2; }
 [ -n "$NODE_BIN" ] && [ -x "$NODE_BIN" ] || { echo "node not found; pass --node PATH" >&2; exit 2; }
@@ -127,7 +144,7 @@ After=local-fs.target
 Type=simple
 User=$APPROVER_USER
 Group=$APPROVER_GROUP
-ExecStart=$DAEMON_NODE $INSTALL_DIR/runtime/cli/approverd.mjs serve --home $APPROVER_HOME --socket $SOCKET_PATH --socket-mode 660
+ExecStart=$DAEMON_NODE $INSTALL_DIR/runtime/cli/approverd.mjs serve --home $APPROVER_HOME --socket $SOCKET_PATH --socket-mode 660$WEB_ARGS
 RuntimeDirectory=$RUNTIME_DIR
 RuntimeDirectoryMode=0750
 UMask=0077
