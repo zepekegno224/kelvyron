@@ -7,7 +7,7 @@ import { createServer } from 'node:http';
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { tempDir, scriptedEnv, makeRuntime, grantAll, cli, HUMAN } from '../helpers.mjs';
-import { isPrivateAddress, htmlToText, selectExcerpt, citedUrls, researchQuery } from '../../runtime/adapters/research/web-research.mjs';
+import { isPrivateAddress, htmlToText, selectExcerpt, selectExcerpts, PASSAGE_SEPARATOR, citedUrls, researchQuery } from '../../runtime/adapters/research/web-research.mjs';
 import { grantMandate } from '../../runtime/core/orchestrator/autonomy.mjs';
 
 let server, base, hits = [];
@@ -193,6 +193,24 @@ test('the mandate does not lift the refusal of private addresses', async () => {
     assert.match(report.errors.join(' '), /private or local address/);
     assert.equal(hits.length, before);
   } finally { s.cleanup(); }
+});
+
+test('helpers: a long page keeps its best passages, apart and in page order', () => {
+  const filler = (n) => Array.from({ length: n }, (_, i) => `Unrelated paragraph ${i} about installation, history of the project and other topics of the manual.`).join('\n');
+  const page = [filler(30), 'Collecting code coverage: start Node.js with --experimental-test-coverage to collect coverage.',
+    filler(30), 'Coverage thresholds: --test-coverage-lines sets the minimum line coverage, and coverage fails below it.',
+    filler(30), 'Coverage reporters: the lcov reporter writes coverage in the lcov format.', filler(30)].join('\n');
+  const one = selectExcerpt(page, 'coverage thresholds reporters lcov', 400);
+  assert.equal(one.includes(PASSAGE_SEPARATOR), false);
+  const three = selectExcerpts(page, 'coverage thresholds reporters lcov', { size: 400, count: 3 });
+  const parts = three.split(PASSAGE_SEPARATOR);
+  assert.equal(parts.length, 3);
+  assert.match(parts[0], /experimental-test-coverage/); assert.match(parts[1], /test-coverage-lines/); assert.match(parts[2], /lcov reporter/);
+  // Passages without any query term are not added; a short page stays one passage.
+  assert.equal(selectExcerpts(page, 'experimental', { size: 400, count: 3 }).split(PASSAGE_SEPARATOR).length, 1);
+  assert.equal(selectExcerpts('short page about coverage', 'coverage', { size: 400, count: 3 }), 'short page about coverage');
+  assert.equal(selectExcerpts(page, '', { size: 100 }), page.slice(0, 100));
+  assert.equal(htmlToText('<p>branchCoverage &#x3C;number&#x3E; and &#60;x&#62; then &#xD800; &#99999999;</p>').text, 'branchCoverage <number> and <x> then &#xD800; &#99999999;');
 });
 
 test('helpers: addresses a task cites, and a short search query from its technical terms', () => {

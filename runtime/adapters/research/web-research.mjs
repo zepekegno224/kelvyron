@@ -71,7 +71,9 @@ export function htmlToText(html) {
     .replace(/<!--[\s\S]*?-->/g, ' ')
     .replace(/<(br|p|div|li|h[1-6]|tr|section|article)\b[^>]*>/gi, '\n')
     .replace(/<[^>]+>/g, ' ');
-  const decode = (s) => s.replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)));
+  // Numeric entities, decimal and hexadecimal (&#x3C; in the Node.js documentation); an invalid code point stays as written.
+  const codePoint = (n, raw) => (n > 0 && n <= 0x10ffff && !(n >= 0xd800 && n <= 0xdfff) ? String.fromCodePoint(n) : raw);
+  const decode = (s) => s.replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&#(\d{1,7});/g, (m, n) => codePoint(Number(n), m)).replace(/&#x([0-9a-f]{1,6});/gi, (m, n) => codePoint(parseInt(n, 16), m));
   return { title: decode(title).replace(/\s+/g, ' '), text: decode(text).replace(/[ \t\f\v]+/g, ' ').replace(/\s*\n\s*/g, '\n').trim() };
 }
 
@@ -117,19 +119,34 @@ export function researchQuery({ title = '', objective = '', description = '' } =
   return fit([...(domains.size === 1 ? [`site:${[...domains][0]}`] : []), ...terms]);
 }
 
-export function selectExcerpt(text, query, size = 1200) {
+export function selectExcerpt(text, query, size = 1200) { return selectExcerpts(text, query, { size, count: 1 }); }
+
+// The passages of a page kept as its excerpt: up to `count` windows of `size` characters that do not
+// overlap, the best scored first (query terms, each counted up to 3 times, weighted by the share of
+// prose lines), then put back in page order and joined by "[...]". A long reference page (164 000
+// characters for the Node.js test runner) has its facts spread over several sections; one window
+// kept only one of them. Passages without any query term are not kept, except the first.
+export const PASSAGE_SEPARATOR = '\n[...]\n';
+export function selectExcerpts(text, query, { size = 1200, count = 3 } = {}) {
   const terms = (query ?? '').toLowerCase().split(/\W+/).filter((t) => t.length > 2);
   if (!terms.length) return text.slice(0, size);
   const lower = text.toLowerCase();
   const prose = (win) => { const lines = win.split('\n'); const long = lines.filter((l) => l.trim().length >= 60).reduce((n, l) => n + l.length, 0); return long / Math.max(1, win.length); };
-  let best = 0, bestScore = -1;
+  const windows = [];
   for (let i = 0; i < lower.length; i += 200) {
     const win = lower.slice(i, i + size);
     const hits = terms.reduce((n, t) => n + Math.min(3, win.split(t).length - 1), 0);
-    const score = hits * (0.1 + prose(win));
-    if (score > bestScore) { bestScore = score; best = i; }
+    windows.push({ at: i, hits, score: hits * (0.1 + prose(win)) });
   }
-  return text.slice(best, best + size);
+  // Highest score first; on a tie, the earlier window (stable sort keeps page order).
+  windows.sort((a, b) => b.score - a.score);
+  const kept = [];
+  for (const w of windows) {
+    if (kept.length >= count) break;
+    if (kept.length && w.hits === 0) break;
+    if (kept.every((k) => Math.abs(k.at - w.at) >= size)) kept.push(w);
+  }
+  return kept.sort((a, b) => a.at - b.at).map((k) => text.slice(k.at, k.at + size)).join(PASSAGE_SEPARATOR);
 }
 
 export class WebResearch {
@@ -237,7 +254,8 @@ export class WebResearch {
     const r = await this.request(rawUrl, { actor, context });
     const parsed = /html|xhtml/i.test(r.type) ? htmlToText(r.body) : { title: '', text: r.body.trim() };
     if (!parsed.text) throw new KelvyronError('VALIDATION', `No readable text at ${r.url}`);
-    const excerpt = selectExcerpt(parsed.text, query);
+    const clamp = (v, lo, hi, d) => (Number.isInteger(v) ? Math.min(hi, Math.max(lo, v)) : d);
+    const excerpt = selectExcerpts(parsed.text, query, { size: clamp(this.cfg.excerptChars, 200, 4000, 1200), count: clamp(this.cfg.excerptPassages, 1, 5, 3) });
     const contentSha256 = createHash('sha256').update(parsed.text).digest('hex');
     // The same page with the same excerpt is one source: several tasks reading it cite the same record.
     const same = this.sources.list().find((s) => s.retrieval === 'automatic' && s.url === r.url && s.contentSha256 === contentSha256 && s.excerpt === redact(excerpt));
