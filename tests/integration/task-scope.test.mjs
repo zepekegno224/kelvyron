@@ -81,6 +81,28 @@ test('a task after a code review gets the review verdict and findings in its con
   } finally { t.cleanup(); }
 });
 
+// Seen live (research-11, 2026-12-18): the task saving a note depended only on the check after its
+// review, and said the reviewed note was not in its context.
+test('a task after a review also gets the work that review checked, through chained reviews', async () => {
+  const t = tempDir();
+  try {
+    const rt = makeRuntime(t.dir, scriptedEnv(t.dir, []));
+    await rt.orchestrator.init({ mode: 'GENERIC_MODE' });
+    const mk = (title, type, dependencies, output) => { const x = rt.tasks.create({ title, objective: title, type, acceptanceCriteria: ['done'], dependencies }); rt.tasks.setResult(x.id, { output }); return x; };
+    const sources = mk('Sources', 'research', [], { summary: 'Sources found', content: 'SOURCE-TEXT' });
+    const draft = mk('Draft the note', 'document', [sources.id], { summary: 'The note', content: 'NOTE-TEXT' });
+    const review = mk('Review the note', 'review', [draft.id], { summary: 'Reviewed', content: 'REVIEWED-NOTE' });
+    const check = mk('Check the review', 'review', [review.id], { summary: 'Checked', content: 'CHECK-REPORT' });
+    const save = rt.tasks.create({ title: 'Save the note', objective: 'save', type: 'implementation', acceptanceCriteria: ['saved'], dependencies: [check.id] });
+    const { text } = rt.orchestrator.buildContext(save);
+    for (const x of ['CHECK-REPORT', 'REVIEWED-NOTE', 'NOTE-TEXT']) assert.ok(text.includes(x), x);
+    assert.ok(!text.includes('SOURCE-TEXT'), 'only through reviews: the work under a document is not added');
+    // A dependency listed directly is there once.
+    const both = rt.tasks.create({ title: 'Save', objective: 'save', type: 'implementation', acceptanceCriteria: ['saved'], dependencies: [review.id, draft.id] });
+    assert.equal(rt.orchestrator.buildContext(both).text.split('NOTE-TEXT').length - 1, 1);
+  } finally { t.cleanup(); }
+});
+
 // Seen live (todo-md, 2026-12-17): a breakdown mission wrote its tasks only as Markdown and failed
 // with "tasks must list at least one task"; its result template did not show the field.
 test('a breakdown mission is shown the tasks field in its result template; other analyses are not', () => {

@@ -81,6 +81,14 @@ const REVISION_SCHEMA = {
 
 const clip = (s, n) => { const t = String(s ?? ''); return t.length > n ? `${t.slice(0, n)}\n[...]` : t; };
 const contentOf = (task) => (task?.result?.output?.content ?? '');
+// A review's verdict and findings, for the tasks that depend on it (a fix task must see what to fix)
+// and for the critic of the delivered work (a code review has no written content of its own).
+export const reviewText = (o) => {
+  const f = Array.isArray(o?.findings) ? o.findings.filter((x) => x && typeof x === 'object' && typeof x.issue === 'string').slice(0, 30) : [];
+  if (!f.length && typeof o?.verdict !== 'string') return '';
+  const line = (x) => `- [${String(x.severity ?? '?').slice(0, 10)}] ${String(x.file ?? '').slice(0, 200)}: ${x.issue.slice(0, 600)}${typeof x.recommendation === 'string' ? ` Recommendation: ${x.recommendation.slice(0, 400)}` : ''}`;
+  return `${typeof o.verdict === 'string' ? `\nREVIEW VERDICT: ${o.verdict.slice(0, 40)}` : ''}${f.length ? `\nREVIEW FINDINGS:\n${f.map(line).join('\n')}` : ''}`;
+};
 
 // The delivered work as the critic reads it. The final deliverables (the tasks no other task of the
 // run depends on, and what such a review checks: the note and its review) come first and whole, up to 12 000 characters each; the
@@ -91,7 +99,7 @@ export const DELIVERED_LIMITS = Object.freeze({ total: 24000, finalMax: 12000, f
 // A task counts by its key (a rework replaces the task it redoes): `all` (every task of the run, older
 // versions included) maps a dependency on an older version to its key.
 export function deliveredWork(work, { all = work, limits = DELIVERED_LIMITS } = {}) {
-  const part = (t, n) => `## [${workBase(t.workflowKey)}] ${t.title} (${t.status})\nCriteria: ${t.acceptanceCriteria.join('; ')}\nValidation: ${t.validation?.status ?? 'UNKNOWN'}\n${clip(contentOf(t) || t.result?.output?.summary || '(no written output)', n)}`;
+  const part = (t, n) => `## [${workBase(t.workflowKey)}] ${t.title} (${t.status})\nCriteria: ${t.acceptanceCriteria.join('; ')}\nValidation: ${t.validation?.status ?? 'UNKNOWN'}\n${clip(`${contentOf(t) || t.result?.output?.summary || '(no written output)'}${reviewText(t.result?.output)}`, n)}`;
   const baseOf = new Map(all.map((t) => [t.id, workBase(t.workflowKey)]));
   const depsOf = (t) => (t.dependencies ?? []).map((d) => baseOf.get(d)).filter((k) => k && k !== workBase(t.workflowKey));
   const needed = new Set(all.filter((t) => baseOf.has(t.id) && t.workflowKey?.startsWith('work:')).flatMap(depsOf));
@@ -394,7 +402,7 @@ export async function revisePlan(orc, gateTask, run, { feedback, from }, parent,
   rt.audit.record('deliberation.revised', { runId: run.id, from, tasks: tasks.length }, actor);
   return { summary, tasks: tasks.length, provider: res.provider };
 }
-export const BREAKDOWN_RULES_HINT = 'Each task: {"key": "lowercase-hyphenated-id", "title": "at most 200 characters", "type": one of analysis, research, document, deliverable, planning, review, implementation, code-review, "objective": "at most 2000 characters", "acceptanceCriteria": ["1 to 8 checkable criteria, each at most 500 characters"], "dependsOn": ["keys"], "files": ["relative paths, implementation tasks only"], "research": {"urls": ["up to 3 https addresses to read first"], "query": "short web search query, at most 120 characters, in the language of the pages"} (research tasks only, optional)}. 1 to 12 tasks, no cycle. No task waits for an answer from the person: they approve the plan and its tasks once, before the work starts, and a planning, analysis, research or document task cannot ask them anything. What must be decided (the audience, a length, a file name or location, a version) is written in the plan as a decision with a proposed default, which that approval confirms, and the tasks apply it. Only "research" tasks read the web: KELVYRON fetches their pages before they run. Every other type works only from the project and the results of the tasks it depends on, so a task that must consult a web page, check a fact online or find the current version of something is a "research" task (with its "research" hints), and the tasks that use its findings depend on it. Any change to files of the project (code, tests, configuration, README.md, docs/) is an "implementation" task. KELVYRON checks two criteria forms itself, written in English whatever the project language: `<command>` passes (for example `node --test` passes) and <path> contains "<text>".';
+export const BREAKDOWN_RULES_HINT = 'Each task: {"key": "lowercase-hyphenated-id", "title": "at most 200 characters", "type": one of analysis, research, document, deliverable, planning, review, implementation, code-review, "objective": "at most 2000 characters", "acceptanceCriteria": ["1 to 8 checkable criteria, each at most 500 characters"], "dependsOn": ["keys"], "files": ["relative paths, implementation tasks only"], "research": {"urls": ["up to 3 https addresses to read first"], "query": "short web search query, at most 120 characters, in the language of the pages"} (research tasks only, optional)}. 1 to 12 tasks, no cycle. No task waits for an answer from the person: they approve the plan and its tasks once, before the work starts, and a planning, analysis, research or document task cannot ask them anything. What must be decided (the audience, a length, a file name or location, a version) is written in the plan as a decision with a proposed default, which that approval confirms, and the tasks apply it. A review reports what it found and corrects what it can in its own result; it does not decide whether the tasks after it run (no go or no-go task, no criterion that waits for a verdict): they always run, and the acceptance of the delivered work decides. A task that writes or uses a text depends on the task that produces that text, not only on its review. Only "research" tasks read the web: KELVYRON fetches their pages before they run. Every other type works only from the project and the results of the tasks it depends on, so a task that must consult a web page, check a fact online or find the current version of something is a "research" task (with its "research" hints), and the tasks that use its findings depend on it. Any change to files of the project (code, tests, configuration, README.md, docs/) is an "implementation" task. KELVYRON checks two criteria forms itself, written in English whatever the project language: `<command>` passes (for example `node --test` passes) and <path> contains "<text>".';
 const TECHNOLOGY_HINT = `Each technology: {"name": "at most 100 characters", "purpose": "what it is used for", "reason": "why this one", "alternatives": ["options set aside"]}, at most ${TECHNOLOGY_LIMITS.maxTechnologies}: every language, runtime, framework, library, storage, test tool or external service the work uses or adds, and nothing the tasks do not need.`;
 // What the author revising a plan as a read-only mission must print (the task list in full).
 const REVISION_TEMPLATE = JSON.stringify({ plan: 'the full revised plan in Markdown', technologies: [{ name: '...', purpose: '...', reason: '...', alternatives: ['...'] }], tasks: [{ key: 'lowercase-hyphenated-id', title: '...', type: 'implementation', objective: '...', acceptanceCriteria: ['1 to 8 criteria, each at most 500 characters'], dependsOn: ['keys'], files: ['relative paths, implementation tasks only'] }], summary: '... (at most 1500 characters)' });
@@ -487,8 +495,10 @@ export function scheduleRework(orc, gateTask, run, { keys, entry, critic, person
     const key = `work:${base}~r${round}`;
     const origTitle = t.inputs?.originalTitle ?? t.title;
     const origObjective = t.inputs?.originalObjective ?? t.objective;
-    // After the version it redoes, and after the new version of any task it depends on.
-    const deps = [...new Set([t.id, ...baseDeps.filter((b) => nextByBase.has(b)).map((b) => nextByBase.get(b))])];
+    // After the version it redoes, and after the current version of each task it depends on (the new
+    // one when it is redone too). Seen live: a rework of "apply the review" depended only on its
+    // previous version, so the review and its findings were no longer in its context.
+    const deps = [...new Set([t.id, ...baseDeps.map((b) => nextByBase.get(b) ?? byBase.get(b)?.id).filter(Boolean)])];
     const n = rt.tasks.create({
       title: `${origTitle} (rework ${round})`, type: t.type, mode: t.mode, assignedAgent: t.assignedAgent, owner: t.owner,
       objective: clip(`${origObjective}\n\n${person ? `Rework ${round}: the person who accepts the work (${person}) sent it back.` : `Rework ${st0.revisions + 1} of ${MAX_REWORKS}: the ${critic} did not accept the delivered work.`}\n${feedback}\nThe previous result is in the context (task ${t.id}): keep what is right, fix what is listed.`, 4000),

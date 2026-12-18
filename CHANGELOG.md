@@ -4,6 +4,10 @@ The version numbering restarts at 0.1.0 for the first public release. Earlier in
 
 ## Unreleased
 
+- Fixed: a task redone after the acceptance of the work depends again on what its first version depended on (seen live: the rework of "apply the review" depended only on its previous version, no longer saw the review and its six findings, and failed).
+- Fixed: the critic of the delivered work reads the verdict and the findings of a code review, which has no written content of its own (seen live: it sent the work back because "the review report is not there").
+- Fixed: a task after a review gets the work that review checked, through chained reviews (seen live: the task saving a note depended only on the check after its review, and said the reviewed note was not in its context).
+- Fixed: the task list no longer turns a review into a go or no-go step (seen live: a check said no-go, and the task after it, which could only save the note, failed the run). A review reports what it found and corrects what it can; the tasks after it always run, and the acceptance of the delivered work decides. A task that writes or uses a text depends on the task that produces it, not only on its review.
 - Added: the model of each role can be set from the Providers page (a field per role and agent provider: plan, review, code, write, brainstorm), which shows the built-in model used when the field is empty (Claude Code: opus, sonnet, haiku).
 - Added: on the Objective page, a review taken over by another provider after its own failed says so ("codex failed, so claude-code took this review over"), and warns when it is the provider that wrote the work: the review is less independent.
 - Fixed: a run could fail on a task its plan created to get decisions from the person (seen live: "Obtain from the requester the decisions on the note"): no task can ask the person anything once the plan is approved. The task list and the plan are now told so: what must be decided (the audience, a length, a format, a file name or location, a version) is written in the plan as a "Decisions" section, each with a proposed value, which the approval of the plan confirms, and the tasks apply it.
