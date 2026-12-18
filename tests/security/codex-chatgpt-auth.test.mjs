@@ -82,4 +82,7 @@ test('Codex egress allowlist stays limited to the hosts the live ChatGPT-login m
   // *.oaiusercontent.com stay off the list.
   for (const h of ['ab.chatgpt.com', 'sdmntprcentralus.oaiusercontent.com']) assert.equal(hostAllowed(h, egressAllowlist('codex', {})), false, `${h} not allowlisted`);
   assert.equal(hostAllowed('chatgpt.com', egressAllowlist('codex', {})), true);
+  // Claude Code: its API host, and platform.claude.com, which the interactive session checks at start.
+  assert.deepEqual(egressAllowlist('claude-code', {}), ['api.anthropic.com', 'platform.claude.com']);
+  for (const h of ['claude.ai', 'evil.claude.com', 'platform.claude.com.example.org']) assert.equal(hostAllowed(h, egressAllowlist('claude-code', {})), false, `${h} not allowlisted`);
 });

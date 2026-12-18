@@ -131,7 +131,7 @@ Adapters do not sandbox themselves. They declare, and the shared execution bound
 
 | Field | Meaning | claude-code | codex |
 |---|---|---|---|
-| `egress` | Hosts reachable through the egress proxy (port 443) | `api.anthropic.com` | `api.openai.com`, `chatgpt.com`, `auth.openai.com` |
+| `egress` | Hosts reachable through the egress proxy (port 443) | `api.anthropic.com`, `platform.claude.com` (checked by an interactive session when it starts) | `api.openai.com`, `chatgpt.com`, `auth.openai.com` |
 | `env` | Host variables passed when set | `ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_MODEL`, `ANTHROPIC_SMALL_FAST_MODEL` | `OPENAI_API_KEY`, `CODEX_API_KEY` |
 | `homeEnv` | Config directory inside the private home | `CLAUDE_CONFIG_DIR=.claude` | `CODEX_HOME=.codex` |
 | `credentials` | Minimal credential injection | OAuth access token from `.credentials.json` as `CLAUDE_CODE_OAUTH_TOKEN` (no refresh token, refused under 10 minutes of validity) | minimal copy of `auth.json`: the refresh token is emptied, the access token (or an API key in the file) must be present and the access token valid for at least 10 minutes |

@@ -58,10 +58,15 @@ export function guardedFetch(allowPrivate = false) {
     req.end();
   });
 }
+// Page chrome is dropped (navigation, header, footer, side bars: seen live on nodejs.org, where the
+// menu of every module became the excerpt), and the main content is kept when the page marks it.
 export function htmlToText(html) {
   const title = (html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? '').trim();
-  const text = html
+  const main = [...html.matchAll(/<(main|article)\b[^>]*>([\s\S]*?)<\/\1>/gi)].map((m) => m[2]).sort((a, b) => b.length - a.length)[0];
+  const body = main && main.length > 200 ? main : html;
+  const text = body
     .replace(/<(script|style|noscript|svg|template)[\s\S]*?<\/\1>/gi, ' ')
+    .replace(/<(nav|header|footer|aside)\b[\s\S]*?<\/\1>/gi, ' ')
     .replace(/<!--[\s\S]*?-->/g, ' ')
     .replace(/<(br|p|div|li|h[1-6]|tr|section|article)\b[^>]*>/gi, '\n')
     .replace(/<[^>]+>/g, ' ');
@@ -69,15 +74,19 @@ export function htmlToText(html) {
   return { title: decode(title).replace(/\s+/g, ' '), text: decode(text).replace(/[ \t\f\v]+/g, ' ').replace(/\s*\n\s*/g, '\n').trim() };
 }
 
-// Picks the passage most relevant to the query terms; falls back to the start of the text.
+// Picks the passage most relevant to the query terms; falls back to the start of the text. A window
+// scores the terms it holds (each up to three times), weighted by how much of it is prose (lines of
+// at least 60 characters): a menu or a table of contents names every term but says nothing.
 export function selectExcerpt(text, query, size = 1200) {
   const terms = (query ?? '').toLowerCase().split(/\W+/).filter((t) => t.length > 2);
   if (!terms.length) return text.slice(0, size);
   const lower = text.toLowerCase();
+  const prose = (win) => { const lines = win.split('\n'); const long = lines.filter((l) => l.trim().length >= 60).reduce((n, l) => n + l.length, 0); return long / Math.max(1, win.length); };
   let best = 0, bestScore = -1;
   for (let i = 0; i < lower.length; i += 200) {
     const win = lower.slice(i, i + size);
-    const score = terms.reduce((n, t) => n + (win.includes(t) ? 1 : 0), 0);
+    const hits = terms.reduce((n, t) => n + Math.min(3, win.split(t).length - 1), 0);
+    const score = hits * (0.1 + prose(win));
     if (score > bestScore) { bestScore = score; best = i; }
   }
   return text.slice(best, best + size);

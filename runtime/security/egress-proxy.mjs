@@ -27,7 +27,10 @@ import { chmodSync } from 'node:fs';
 // Destinations needed by each provider CLI. Kept minimal; extended only through the GLOBAL setting
 // security.egress.allow.<providerId> (a project file cannot change it).
 export const DEFAULT_EGRESS = Object.freeze({
-  'claude-code': ['api.anthropic.com'],
+  // platform.claude.com: the interactive Claude Code checks it when it starts and stops if it cannot
+  // reach it (seen live with 2.1.345: "Unable to connect to Anthropic services", ERR_PROXY_TUNNEL);
+  // managed missions (claude -p) only need the API host.
+  'claude-code': ['api.anthropic.com', 'platform.claude.com'],
   codex: ['api.openai.com', 'chatgpt.com', 'auth.openai.com'],
 });
 
