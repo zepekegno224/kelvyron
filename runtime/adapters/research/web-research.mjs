@@ -78,6 +78,45 @@ export function htmlToText(html) {
 // Picks the passage most relevant to the query terms; falls back to the start of the text. A window
 // scores the terms it holds (each up to three times), weighted by how much of it is prose (lines of
 // at least 60 characters): a menu or a table of contents names every term but says nothing.
+// Addresses a task names itself (objective, description, criteria), in order, without trailing
+// punctuation: a research task reads them before it searches.
+export function citedUrls(text, max = 10) {
+  const out = [];
+  for (const m of String(text ?? '').matchAll(/https?:\/\/[^\s<>"'`()[\]{}]+/gi)) {
+    const raw = m[0].replace(/[.,;:!?]+$/, '');
+    try { const u = new URL(raw); if (!out.includes(u.href)) out.push(u.href); } catch { /* not an address */ }
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
+const DOMAIN = /^(?:[a-z0-9-]+\.)+(?:org|com|net|io|dev|edu|gov|info|app|fr|de|uk|eu|ca|be|ch)$/i;
+// A short search query from the technical terms of a task (commands with their flags, terms in
+// backticks, dotted names such as Node.js), restricted with site: when the task names exactly one
+// site. A long sentence in the project language finds little; without such terms, the title.
+export function researchQuery({ title = '', objective = '', description = '' } = {}, { maxLength = 120 } = {}) {
+  const text = `${title}\n${objective}\n${description}`;
+  const hosts = citedUrls(text).map((u) => new URL(u).hostname.replace(/^www\./, '')).filter((h) => !isIP(h) && h.includes('.'));
+  const plain = text.replace(/https?:\/\/\S+/gi, ' ');
+  const found = [];
+  const add = (t, at) => { const v = t.trim(); if (v.length >= 2 && v.length <= 40) found.push({ v, at }); };
+  for (const m of plain.matchAll(/`([^`\n]+)`/g)) add(m[1], m.index);
+  for (const m of plain.matchAll(/\b([a-z][\w-]*)\s+(--[a-z][\w-]*)/gi)) add(`${m[1]} ${m[2]}`, m.index);
+  for (const m of plain.matchAll(/\b[A-Za-z][\w-]*(?:\.[A-Za-z][\w-]*)+/g)) add(m[0], m.index);
+  const domains = new Set(hosts);
+  const terms = [];
+  for (const { v } of found.sort((a, b) => a.at - b.at)) {
+    if (DOMAIN.test(v)) { domains.add(v.toLowerCase().replace(/^www\./, '')); continue; }
+    if (!terms.some((x) => x.toLowerCase() === v.toLowerCase() || x.toLowerCase().includes(v.toLowerCase()))) terms.push(v);
+  }
+  const fit = (parts) => { let q = ''; for (const p of parts) { const n = q ? `${q} ${p}` : p; if (n.length > maxLength) break; q = n; } return q; };
+  if (!terms.length) {
+    const t = String(title).trim();
+    return t.length <= maxLength ? t : t.slice(0, maxLength).replace(/\s+\S*$/, '');
+  }
+  return fit([...(domains.size === 1 ? [`site:${[...domains][0]}`] : []), ...terms]);
+}
+
 export function selectExcerpt(text, query, size = 1200) {
   const terms = (query ?? '').toLowerCase().split(/\W+/).filter((t) => t.length > 2);
   if (!terms.length) return text.slice(0, size);
