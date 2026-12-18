@@ -241,7 +241,9 @@ export const workCommands = {
       rt.missions.checkPermissionPolicy(provider);
       if (!provider.supports('interactiveExecution')) return { data: null, text: `${provider.id} does not support interactive sessions`, exitCode: 2 };
       const mission = rt.missions.create(task, { provider: provider.id, cwd: rt.root, kind: 'interactive' });
-      const cmd = provider.interactiveCommand(mission, { projectRoot: rt.root, cwd: rt.root });
+      let cmd;
+      try { cmd = provider.interactiveCommand(mission, { projectRoot: rt.root, cwd: rt.root }); }
+      catch (e) { rt.missions.setStatus(mission.id, 'FAILED', { reason: String(e.message).slice(0, 300), errorClass: 'NOT_CONFIGURED', interactive: true }); throw e; }
       // Same lifecycle and boundary as managed missions (audit N-06): MissionService.runInteractive.
       const ac = new AbortController();
       const stop = () => ac.abort();
