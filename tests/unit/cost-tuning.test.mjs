@@ -4,6 +4,8 @@
 // for direct API calls (Anthropic, OpenAI), and the cost policy of AI model selection.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { agentTuning, effortFor, costPolicyOf } from '../../runtime/adapters/tuning.mjs';
 import { ClaudeCodeProvider } from '../../runtime/adapters/agent-providers/claude-code.mjs';
 import { CodexProvider } from '../../runtime/adapters/agent-providers/codex.mjs';
@@ -57,6 +59,29 @@ test('Codex: -m and model_reasoning_effort from the mission complexity, also whe
   assert.equal(after(resumed, '-m'), 'gpt-5.1-codex'); assert.ok(resumed.includes('model_reasoning_effort="low"'));
   const plain = new CodexProvider({ config: {}, env: { HOME: '/nonexistent' } }).args(mission('medium'), { cwd: '/w', lastFile: '/tmp/last' });
   assert.equal(after(plain, '-m'), null); assert.ok(!plain.some((a) => a.startsWith('model_reasoning_effort')));
+});
+
+test('Codex: without a model set in KELVYRON, the model of the person\'s own Codex configuration (top level of config.toml, read only)', () => {
+  // Seen live: the private CODEX_HOME of a mission has no config.toml, and the Codex default model
+  // ("gpt-6.3-astra") was refused for a ChatGPT account, so every Codex mission failed.
+  const t = tempDir('bs-codex-model-');
+  try {
+    const home = join(t.dir, 'codex-home'); mkdirSync(home);
+    const cfg = join(home, 'config.toml');
+    writeFileSync(cfg, 'model = "gpt-5.6-luna" # mine\nmodel_reasoning_effort = "medium"\n\n[profiles.fast]\nmodel = "other-model"\n');
+    const before = readFileSync(cfg, 'utf8');
+    const user = new CodexProvider({ config: {}, env: { CODEX_HOME: home } });
+    assert.equal(after(user.args(mission('medium'), { cwd: '/w', lastFile: '/tmp/last' }), '-m'), 'gpt-5.6-luna');
+    assert.equal(after(user.args(mission('medium'), { cwd: '/w', lastFile: '/tmp/last', resumeSessionId: 's' }), '-m'), 'gpt-5.6-luna');
+    assert.equal(readFileSync(cfg, 'utf8'), before, 'the person\'s file is not changed');
+    // A model set in KELVYRON comes first.
+    assert.equal(after(new CodexProvider({ config: { model: 'set-in-kelvyron' }, env: { CODEX_HOME: home } }).args(mission('medium'), { cwd: '/w', lastFile: '/tmp/last' }), '-m'), 'set-in-kelvyron');
+    // Only the top level counts (not a profile), and a value that is not a model name is ignored.
+    writeFileSync(cfg, '[profiles.fast]\nmodel = "other-model"\n');
+    assert.equal(after(user.args(mission('medium'), { cwd: '/w', lastFile: '/tmp/last' }), '-m'), null);
+    writeFileSync(cfg, 'model = "--dangerously-bypass"\n');
+    assert.equal(after(user.args(mission('medium'), { cwd: '/w', lastFile: '/tmp/last' }), '-m'), null);
+  } finally { t.cleanup(); }
 });
 
 test('API effort: Anthropic output_config.effort and OpenAI reasoning_effort, only when set', () => {

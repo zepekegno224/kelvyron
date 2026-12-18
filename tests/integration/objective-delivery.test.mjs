@@ -12,7 +12,7 @@ import assert from 'node:assert/strict';
 import { tempDir, scriptedEnv, makeRuntime, grantAll, cli, WORK_OK, HUMAN } from '../helpers.mjs';
 import { Autopilot } from '../../runtime/core/orchestrator/autopilot.mjs';
 import { breakdownIssues, BREAKDOWN_LIMITS, BREAKDOWN_RULES } from '../../runtime/core/orchestrator/work-schema.mjs';
-import { BREAKDOWN_RULES_HINT } from '../../runtime/core/orchestrator/autonomy.mjs';
+import { BREAKDOWN_RULES_HINT, deliveredWork } from '../../runtime/core/orchestrator/autonomy.mjs';
 import { criterionCommand } from '../../runtime/core/validation/quality-gates.mjs';
 import { createApiServer } from '../../runtime/api/server.mjs';
 
@@ -301,4 +301,28 @@ test('CLI: bootstrap plan uses objective-delivery in GENERIC mode; generic-plan 
     assert.equal(list.code, 0, list.err);
     assert.match(list.out, /objective-delivery/);
   } finally { t.cleanup(); }
+});
+
+test('the critic reads the final deliverables first and whole, the intermediate work shortened after them', () => {
+  // Seen live: the work was cut at 24 000 characters in task order; five long research and analysis
+  // results came first and the critic sent the run back twice: "the note does not appear".
+  const task = (id, key, type, deps, content) => ({ id, workflowKey: `work:${key}`, type, title: key, status: 'COMPLETED', dependencies: deps, acceptanceCriteria: ['c'], validation: { status: 'PASS' }, result: { output: { content } } });
+  const long = (w) => `${w} `.repeat(1500);
+  const research = ['r1', 'r2', 'r3', 'r4'].map((k) => task(`t-${k}`, k, 'research', ['t-plan'], long(k)));
+  const plan = task('t-plan', 'plan', 'planning', [], long('plan'));
+  const consolidate = task('t-cons', 'cons', 'analysis', research.map((r) => r.id), long('cons'));
+  const noteOld = task('t-note', 'note', 'document', ['t-cons'], 'old note');
+  const review = task('t-rev', 'rev', 'review', ['t-note'], `REVIEW ${'checked '.repeat(300)}`);
+  const noteNew = { ...task('t-note2', 'note~r1', 'document', ['t-note'], `NOTE START ${'fact '.repeat(1500)}NOTE END`) };
+  const all = [plan, ...research, consolidate, noteOld, review, noteNew];
+  const work = [plan, ...research, consolidate, noteNew, review];
+  const text = deliveredWork(work, { all });
+  assert.match(text, /^DELIVERED WORK:\nFINAL DELIVERABLES/);
+  const finals = text.slice(0, text.indexOf('INTERMEDIATE WORK'));
+  assert.ok(finals.includes('NOTE START') && finals.includes('NOTE END'), 'the reworked note, whole');
+  assert.ok(finals.includes('REVIEW'), 'the review of the note');
+  assert.ok(!finals.includes('[r1]') && !finals.includes('[plan]'), 'research and planning are intermediate');
+  const rest = text.slice(text.indexOf('INTERMEDIATE WORK'));
+  for (const k of ['plan', 'r1', 'r2', 'r3', 'r4', 'cons']) assert.ok(rest.includes(`## [${k}]`), k);
+  assert.ok(text.length < 26000, `bounded: ${text.length}`);
 });

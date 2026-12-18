@@ -6,7 +6,7 @@
 // codex 0.153.x exec --json JSONL events), and performs real file changes so verification can be
 // tested. It is NOT the real provider. First argument: "claude" or "codex".
 // Behavior: FAKE_MODE = ok | review-approve | review-reject | review-writes | slow | auth-error |
-// rate-limit | no-result | crash | analysis-invalid | analysis-writes | scratch | review-tests | review-translated | review-translated-not. FAKE_AUTH = in | out.
+// rate-limit | no-result | no-result-once | crash | analysis-invalid | analysis-invalid-once | analysis-writes | scratch | review-tests | review-translated | review-translated-not. FAKE_AUTH = in | out.
 // FAKE_ARGS_LOG = file receiving argv lines. A read-only ANALYSIS mission answers with
 // the work output of the AI path (summary, content, findings, criteria) and changes nothing.
 // FAKE_PROMPT_LOG = file receiving the mission prompt. A read-only JUDGEMENT mission answers with
@@ -41,6 +41,9 @@ const analysis = /read-only ANALYSIS/.test(prompt);
 const judgement = /read-only JUDGEMENT/.test(prompt);
 if (process.env.FAKE_PROMPT_LOG) appendFileSync(process.env.FAKE_PROMPT_LOG, `${prompt}\n----\n`);
 const objective = prompt.match(/OBJECTIVE: (.+)/)?.[1] ?? '';
+// The *-once modes answer badly until KELVYRON has refused a first answer, then correctly.
+const refusedBefore = /YOUR PREVIOUS ANSWER WAS REFUSED/.test(prompt);
+const noBlock = mode === 'no-result' || (mode === 'no-result-once' && !refusedBefore);
 
 async function work() {
   if (mode === 'slow') await sleep(30000);
@@ -54,7 +57,7 @@ async function work() {
     if (mode === 'analysis-writes') writeFileSync('analyst-was-here.txt', 'x\n');
     // analysis-pause: the host writes meanwhile (a parallel task saving its deliverable).
     if (mode === 'analysis-pause') await sleep(Number(process.env.FAKE_PAUSE_MS) || 2500);
-    if (mode === 'analysis-invalid') return { summary: 'Looked at it', criteria: [], filesChanged: [] };
+    if (mode === 'analysis-invalid' || (mode === 'analysis-invalid-once' && !refusedBefore)) return { summary: 'Looked at it', criteria: [], filesChanged: [] };
     return { summary: `Analysis of: ${objective}`, content: `## Scope\n${objective}\n\n## Constraints\nNone found in the workspace.\n\n## Open questions\n- Who decides the budget?`,
       findings: [{ statement: 'The budget is not stated', level: 'UNKNOWN' }, { statement: 'Assume one delivery team', level: 'ASSUMPTION', limitations: 'not confirmed' }],
       assumptions: ['One delivery team'], openQuestions: ['Who decides the budget?'], researchPlan: ['Ask the owner for the budget'],
@@ -110,7 +113,7 @@ if (kind === 'claude') {
   out({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'toolu_1', name: 'Write', input: { file_path: 'src/feature.txt' } }] }, session_id: session });
   const r = await work();
   out({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_1', is_error: false }] }, session_id: session });
-  const text = mode === 'no-result' ? 'done, trust me' : block(r);
+  const text = noBlock ? 'done, trust me' : block(r);
   out({ type: 'assistant', message: { content: [{ type: 'text', text }] }, session_id: session });
   out({ type: 'result', subtype: 'success', is_error: false, result: text, session_id: session, num_turns: 2, duration_ms: 5, usage: { input_tokens: 120, output_tokens: 45, cache_read_input_tokens: 10, cache_creation_input_tokens: 5 }, total_cost_usd: 0.0123, permission_denials: [] });
   out({ type: 'system', subtype: 'session_state_changed', state: 'idle', session_id: session });
@@ -130,7 +133,7 @@ if (kind === 'codex') {
   out({ type: 'item.completed', item: { id: 'item_0', type: 'command_execution', command: 'ls', aggregated_output: 'src\n', exit_code: 0, status: 'completed' } });
   const r = await work();
   if (!review) out({ type: 'item.completed', item: { id: 'item_1', type: 'file_change', changes: [{ path: 'src/feature.txt', kind: 'add' }], status: 'completed' } });
-  const text = mode === 'no-result' ? 'done, trust me' : block(r);
+  const text = noBlock ? 'done, trust me' : block(r);
   out({ type: 'item.completed', item: { id: 'item_2', type: 'agent_message', text } });
   out({ type: 'turn.completed', usage: { input_tokens: 200, cached_input_tokens: 50, output_tokens: 60, reasoning_output_tokens: 0 } });
   if (last) writeFileSync(last, text);

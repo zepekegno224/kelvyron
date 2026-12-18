@@ -122,31 +122,65 @@ export function researchQuery({ title = '', objective = '', description = '' } =
 export function selectExcerpt(text, query, size = 1200) { return selectExcerpts(text, query, { size, count: 1 }); }
 
 // The passages of a page kept as its excerpt: up to `count` windows of `size` characters that do not
-// overlap, the best scored first (query terms, each counted up to 3 times, weighted by the share of
-// prose lines), then put back in page order and joined by "[...]". A long reference page (164 000
-// characters for the Node.js test runner) has its facts spread over several sections; one window
-// kept only one of them. Passages without any query term are not kept, except the first.
+// overlap, the best scored first, then put back in page order and joined by "[...]". A long reference
+// page (164 000 characters for the Node.js test runner) has its facts spread over several sections;
+// one window kept only one of them. Passages without any query term are not kept, except the first.
+// A term counts by how rare it is in the page (a word found in every part of it, such as "Node.js"
+// or "option" on the CLI reference, counts almost nothing; seen live: the --watch section was never kept, the
+// windows full of generic words won), each up to 3 times, weighted by the share of prose lines. A
+// window that starts at the heading of an option named in the query (a line "--watch #" or
+// "--watch=value") is a candidate too, and counts double.
 export const PASSAGE_SEPARATOR = '\n[...]\n';
+const FLAG = /--[a-z][\w-]*/g;
+const escapeRe = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+export function excerptTerms(query) {
+  const q = String(query ?? '').toLowerCase();
+  const flags = [...new Set(q.match(FLAG) ?? [])];
+  const words = [...new Set(q.replace(FLAG, ' ').split(/[^\p{L}\p{N}_]+/u).filter((t) => t.length > 2))];
+  return { flags, words };
+}
 export function selectExcerpts(text, query, { size = 1200, count = 3 } = {}) {
-  const terms = (query ?? '').toLowerCase().split(/\W+/).filter((t) => t.length > 2);
-  if (!terms.length) return text.slice(0, size);
+  const { flags, words } = excerptTerms(query);
+  if (!flags.length && !words.length) return text.slice(0, size);
   const lower = text.toLowerCase();
+  // An option matches whole (--watch is not --watch-path); a word as a part of a word, as before.
+  const counters = [
+    ...flags.map((f) => { const re = new RegExp(`${escapeRe(f)}(?![\\w-])`, 'g'); return (w) => (w.match(re) ?? []).length; }),
+    ...words.map((t) => (w) => w.split(t).length - 1),
+  ];
+  const chunks = Math.max(1, Math.ceil(lower.length / size));
+  const weights = counters.map((c) => {
+    let df = 0;
+    for (let i = 0; i < lower.length; i += size) if (c(lower.slice(i, i + size)) > 0) df++;
+    return df ? Math.log(chunks / df) + 0.05 : 0;
+  });
   const prose = (win) => { const lines = win.split('\n'); const long = lines.filter((l) => l.trim().length >= 60).reduce((n, l) => n + l.length, 0); return long / Math.max(1, win.length); };
+  const heads = new Set();
+  for (const f of flags) for (const m of lower.matchAll(new RegExp(`(^|\\n)${escapeRe(f)}(?:\\s*#|=[^\\n]*)?\\s*(?=\\n)`, 'g'))) heads.add(m.index + m[1].length);
+  const starts = new Set();
+  for (let i = 0; i < lower.length; i += 200) starts.add(i);
+  for (const h of heads) starts.add(h);
+  // A window at an option heading stops at the next option heading ("--name #"), so two options
+  // next to each other (--watch, then --watch-path) are two passages that do not overlap.
+  const NEXT_HEAD = /\n--[a-z][\w-]*(?:=[^\n]*)?\s*#\s*(?=\n)/g;
+  const endOf = (at) => { if (!heads.has(at)) return at + size; NEXT_HEAD.lastIndex = at + 1; const m = NEXT_HEAD.exec(lower); return m && m.index < at + size ? m.index : at + size; };
   const windows = [];
-  for (let i = 0; i < lower.length; i += 200) {
-    const win = lower.slice(i, i + size);
-    const hits = terms.reduce((n, t) => n + Math.min(3, win.split(t).length - 1), 0);
-    windows.push({ at: i, hits, score: hits * (0.1 + prose(win)) });
+  for (const at of starts) {
+    const end = endOf(at);
+    const win = lower.slice(at, end);
+    let hits = 0; let weighted = 0;
+    counters.forEach((c, i) => { const n = Math.min(3, c(win)); hits += n; weighted += n * weights[i]; });
+    windows.push({ at, end, hits, score: weighted * (0.1 + prose(win)) * (heads.has(at) ? 2 : 1) });
   }
-  // Highest score first; on a tie, the earlier window (stable sort keeps page order).
-  windows.sort((a, b) => b.score - a.score);
+  // Highest score first; on a tie, the earlier window.
+  windows.sort((a, b) => b.score - a.score || a.at - b.at);
   const kept = [];
   for (const w of windows) {
     if (kept.length >= count) break;
     if (kept.length && w.hits === 0) break;
-    if (kept.every((k) => Math.abs(k.at - w.at) >= size)) kept.push(w);
+    if (kept.every((k) => w.end <= k.at || w.at >= k.end)) kept.push(w);
   }
-  return kept.sort((a, b) => a.at - b.at).map((k) => text.slice(k.at, k.at + size)).join(PASSAGE_SEPARATOR);
+  return kept.sort((a, b) => a.at - b.at).map((k) => text.slice(k.at, k.end)).join(PASSAGE_SEPARATOR);
 }
 
 export class WebResearch {

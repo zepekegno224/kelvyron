@@ -91,6 +91,22 @@ test('a critic answer outside the schema is not taken: the person decides, with 
   } finally { s.cleanup(); }
 });
 
+test('a critic mission that ends without its result block is asked once more, and its answer is taken', { skip: noBwrap }, async () => {
+  // Seen live: the Codex critic ended without its result block and the gate went to the person.
+  const s = setup({ fake: { FAKE_MODE: 'no-result-once' } });
+  try {
+    const { run, gate, mandate } = await planned(s.rt);
+    const r = await deliberate(s.rt.orchestrator, gate, run, mandate, 'test');
+    assert.equal(r.agreed, true, JSON.stringify(r));
+    const ms = s.rt.missions.list().filter((m) => m.kind === 'judgement');
+    assert.deepEqual(ms.map((m) => m.status), ['FAILED', 'COLLECTED']);
+    const refused = s.rt.audit.read({ type: 'deliberation.answer.refused' });
+    assert.deepEqual(refused.map((e) => e.data.attempt), [1]);
+    assert.match(refused[0].data.issues[0], /^no result block/);
+    assert.match(readFileSync(join(s.logDir, 'prompt.log'), 'utf8'), /YOUR PREVIOUS ANSWER WAS REFUSED: no result block: end the answer with exactly one result block holding the JSON object\nAnswer again/);
+  } finally { s.cleanup(); }
+});
+
 test('a refused answer gets one more attempt with the problems listed, and a corrected answer is taken', { skip: noBwrap }, async () => {
   const s = setup({ fake: { FAKE_JUDGEMENT: JSON.stringify({ verdict: 'agree', summary: 'x'.repeat(1600), issues: [] }), FAKE_JUDGEMENT_RETRY: JSON.stringify({ verdict: 'agree', summary: 'Short enough', issues: [] }) } });
   try {
