@@ -50,6 +50,8 @@ test('evidence labels are taken out of the text, keeping its meaning; tables and
   assert.ok(out.includes('| 1 | Post ASSUMPTION |'));
   assert.ok(stripLevelLabels('Demand is **UNKNOWN**.', 'fr').includes('inconnu'));
   assert.equal(stripLevelLabels('(ESTIMATE; basis: two posts a week)'), '(basis: two posts a week)');
+  // A table cell holding only a label is shown in the document language (seen live in a financial model).
+  assert.equal(stripLevelLabels('| ARPA | 150 EUR | ASSUMPTION |\n|---|---|---|\n| Ventes | **ESTIMATE** | UNKNOWN_PROJECT |', 'fr'), '| ARPA | 150 EUR | Supposition |\n|---|---|---|\n| Ventes | Estimation | UNKNOWN_PROJECT |');
 });
 
 test('the publication says nothing of how it was produced, has a strict CSP and no em dash', () => {

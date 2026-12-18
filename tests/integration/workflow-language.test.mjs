@@ -53,16 +53,16 @@ test('a French project gets the tasks and deliverables of a business workflow in
 test('the Markdown view of a deliverable follows the project language; slugs fold accents', async () => {
   const c = await setup({ language: 'fr' });
   try {
-    const d = c.rt.deliverables.save({ name: 'Énoncé de positionnement', taskId: 'task-x', content: { summary: 'Résumé.', content: '## Cible\nLes développeurs.', assumptions: ['Un mainteneur'], findings: [{ statement: 'La demande est inconnue', level: 'UNKNOWN', confidence: 'low' }] }, producedBy: 'agent' });
+    const d = c.rt.deliverables.save({ name: 'Énoncé de positionnement', taskId: 'task-x', content: { summary: 'Résumé.', content: '## Cible\nLes développeurs.', assumptions: ['Un mainteneur'], findings: [{ statement: 'La demande est inconnue', level: 'UNKNOWN', confidence: 'low' }] }, producedBy: 'growth-manager via claude-code (read-only mission msn-abc-123)' });
     assert.equal(d.slug, 'enonce-de-positionnement');
     const md = readFileSync(join(c.rt.paths.base, d.files.markdown), 'utf8');
-    for (const h of ['## Synthèse', '## Constats et niveaux de preuve', '| Constat | Niveau de preuve |', '| Inconnu | aucune | faible |', 'Statut: brouillon', '## Hypothèses retenues', 'Tâche: task-x', '_Contenu généré.']) assert.ok(md.includes(h), h);
-    for (const h of ['## Summary', 'Findings and evidence', '## Assumptions', 'Generated content', '| low |', 'DRAFT']) assert.ok(!md.includes(h), h);
+    for (const h of ['## Synthèse', '## Constats et niveaux de preuve', '| Constat | Niveau de preuve |', '| Inconnu | aucune | faible |', 'Statut: brouillon', 'Produit par: growth-manager via claude-code (mission en lecture seule msn-abc-123)', '## Hypothèses retenues', 'Tâche: task-x', '_Contenu généré.']) assert.ok(md.includes(h), h);
+    for (const h of ['## Summary', 'Findings and evidence', '## Assumptions', 'Generated content', '| low |', 'DRAFT', 'read-only mission']) assert.ok(!md.includes(h), h);
     c.rt.deliverables.approve(d.id, HUMAN);
     assert.match(readFileSync(join(c.rt.paths.base, d.files.markdown), 'utf8'), /Statut: approuvé \(par /);
   } finally { c.cleanup(); }
   const en = renderMarkdown({ name: 'Plan', version: 1, taskId: 't', producedBy: 'a', status: 'DRAFT', content: { summary: 'S.', assumptions: ['A'], findings: [{ statement: 'X', level: 'UNKNOWN', confidence: 'low' }] } });
-  assert.ok(en.includes('## Summary') && en.includes('## Assumptions') && en.includes('Status: DRAFT') && en.includes('| low |'), 'no language: English as before');
+  assert.ok(en.includes('## Summary') && en.includes('## Assumptions') && en.includes('Status: DRAFT') && en.includes('| low |') && renderMarkdown({ name: 'P', version: 1, taskId: 't', producedBy: 'a via codex (read-only mission msn-1)', status: 'DRAFT', content: {} }).includes('a via codex (read-only mission msn-1)'), 'no language: English as before');
   assert.equal(slugify('Plan marketing'), 'plan-marketing');
 });
 
