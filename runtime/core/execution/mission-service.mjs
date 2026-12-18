@@ -75,7 +75,7 @@ export function openScratch(cwd) {
 export function closeScratch(path) { if (!path) return; try { rmSync(path, { recursive: true, force: true }); } catch { /* best effort, cleaned at the next mission */ } }
 import { outOfScope as outOfScopeOf } from '../validation/scope.mjs';
 import { envName } from '../util/env.mjs';
-import { languageOf } from '../util/writing.mjs';
+import { languageOf, runLanguage } from '../util/writing.mjs';
 
 const realOf = (p) => { try { return realpathSync(p); } catch { return p; } };
 // Writable workspaces held by missions of this process (H5): two writing missions never share one.
@@ -270,8 +270,9 @@ export class MissionService {
     // the mission here, before anything runs.
     let tuning = null;
     try { tuning = provider.tuning?.(mission) ?? null; } catch (e) { this.setStatus(mission.id, 'FAILED', { reason: e.message.slice(0, 300), errorClass: 'NOT_CONFIGURED' }); throw e; }
-    // The project language (config "language"), given to the agent with the writing rules.
-    try { const language = languageOf(this.config); if (language && !mission.language) mission.language = language; } catch (e) { this.setStatus(mission.id, 'FAILED', { reason: e.message.slice(0, 300), errorClass: 'NOT_CONFIGURED' }); throw e; }
+    // The project language (config "language"), else the language of the task's run, given to the
+    // agent with the writing rules.
+    try { const language = languageOf(this.config) ?? runLanguage(this.state, { taskId: mission.taskId }); if (language && !mission.language) mission.language = language; } catch (e) { this.setStatus(mission.id, 'FAILED', { reason: e.message.slice(0, 300), errorClass: 'NOT_CONFIGURED' }); throw e; }
     this.setStatus(mission.id, 'VALIDATED', { provider: provider.id, selection, providerVersion: this.health(provider.id).version ?? null, ...(tuning ? { model: tuning.model ?? null, effort: tuning.effort ?? null, role: tuning.role ?? null, modelSource: tuning.modelSource ?? null } : {}) });
     try {
       this.guard.authorize({ action: 'agent.execute', target: `task:${mission.taskId}` }, actor);

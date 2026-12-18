@@ -22,5 +22,16 @@ export function languageOf(config) {
 export const languageRule = (language) => (LANGUAGE_NAMES[language]
   ? `Language rule: write every text you produce (content, summaries, findings, comments, messages) in ${LANGUAGE_NAMES[language]}. Keep JSON field names, identifiers, enumerated values (such as evidence levels), code and file names exactly as specified.`
   : '');
+/** The language of a workflow run, given by the task or the run id, or null. A run started from the
+ *  web UI records the interface language of the person who started it ("language" on the run); it is
+ *  used when the project has no language of its own, so the agents write in the language the person
+ *  reads. An unknown or unreadable value gives null (no language rule), never an error. */
+export function runLanguage(state, { taskId = null, runId = null } = {}) {
+  try {
+    const id = runId ?? (taskId ? state?.get('tasks', taskId)?.workflowRunId : null);
+    const l = id ? state.get('workflowRuns', id)?.language : null;
+    return LANGUAGES.includes(l) ? l : null;
+  } catch { return null; }
+}
 /** The writing rules for a language ("en", "fr" or null). */
 export const writingRules = (language) => [WRITING_RULES, languageRule(language)].filter(Boolean).join('\n');

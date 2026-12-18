@@ -103,7 +103,7 @@ export function createRuntime(root, { env = process.env, overrides = {} } = {}) 
   const aiEnv = env;
   const aiProviders = createAIProviders(config, aiEnv, { secrets });
   const models = new ModelRegistry({ providers: aiProviders, config, state });
-  const ai = new AIService({ providers: aiProviders, registry: models, guard, audit, resources, config, logger, env: aiEnv, secrets });
+  const ai = new AIService({ providers: aiProviders, registry: models, guard, audit, resources, config, logger, env: aiEnv, secrets, state });
   const agentProviders = createAgentProviders(config, env);
   const git = new GitAdapter({ root: paths.root, guard, audit });
   const gitGuard = new GitGuard({ git, guard, audit, config });

@@ -97,7 +97,7 @@ export class WorkflowEngine {
     const steps = this.expand(def, ctx).filter((s) => !s.skipped);
     const keyToId = {};
     // Pre-assign ids by creating in topological (definition) order, mapping keys to created ids.
-    const run = { id: runId, workflowId, version: def.version, status: 'RUNNING', inputs, objective: objective ?? inputs.objective ?? def.description, mode: mode ?? (def.mode === 'ANY' ? 'GENERIC_MODE' : def.mode), startedAt: now(), updatedAt: now(), startedBy, taskMap: keyToId, approvalGates: def.approvalGates ?? [], failurePolicy: def.failurePolicy ?? 'STOP' };
+    const run = { id: runId, workflowId, version: def.version, status: 'RUNNING', inputs, objective: objective ?? inputs.objective ?? def.description, mode: mode ?? (def.mode === 'ANY' ? 'GENERIC_MODE' : def.mode), startedAt: now(), updatedAt: now(), startedBy, taskMap: keyToId, approvalGates: def.approvalGates ?? [], failurePolicy: def.failurePolicy ?? 'STOP', ...(language ? { language } : {}) };
     this.state.put('workflowRuns', run);
     for (const s of steps) {
       const missing = s.deps.filter((k) => !keyToId[k]);

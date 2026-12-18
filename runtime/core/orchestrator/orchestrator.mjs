@@ -29,6 +29,7 @@ import { validate as schemaValidate } from '../util/schema.mjs';
 import { ExecutionTracker } from '../execution/execution-tracker.mjs';
 import { RELAY_CLASSES } from '../execution/mission-service.mjs';
 import { mandateFor, deliberationOf, deliberate, applyPendingRevision, coverTask, agentReview, DELIBERATED_GATES, grantMandate, requestMandate, requestChanges, coverParent, scheduleRework, planTechnologies, reviewText } from './autonomy.mjs';
+import { LANGUAGES } from '../util/writing.mjs';
 
 const AI_TYPES = new Set(['analysis', 'planning', 'document', 'deliverable', 'research', 'review', 'breakdown']);
 const REVIEW_TYPES = new Set(['review', 'code-review']);
@@ -176,12 +177,14 @@ export class Orchestrator {
     return 'objective-delivery';
   }
 
-  async plan(objective, { workflowId, actor = 'human', inputs = {}, autopilot } = {}) {
+  // language: the interface language of the person who sent the objective ("en" or "fr"); the
+  // project language, when set, wins.
+  async plan(objective, { workflowId, actor = 'human', inputs = {}, autopilot, language = null } = {}) {
     if (!objective || !String(objective).trim()) throw new KelvyronError('VALIDATION', 'An objective is required');
     this.requireProject();
     const profile = this.profile() ?? await this.discover({ probeTools: false, checkProviders: false });
     const wf = workflowId ?? this.chooseWorkflow(profile);
-    const run = this.rt.workflows.start(wf, { inputs: { objective, ...inputs }, mode: this.rt.config.mode, profile, objective, startedBy: actor, language: this.rt.config.language ?? null });
+    const run = this.rt.workflows.start(wf, { inputs: { objective, ...inputs }, mode: this.rt.config.mode, profile, objective, startedBy: actor, language: this.rt.config.language ?? (LANGUAGES.includes(language) ? language : null) });
     this.rt.state.update('project', 'current', (p) => ({ ...p, objective, activeWorkflowRun: run.id, updatedAt: now() }));
     for (const id of new Set(this.rt.tasks.list({ workflowRunId: run.id }).map((t) => t.assignedAgent).filter(Boolean))) this.rt.agents.activate(id, 'orchestrator');
     // New runs advance by themselves (autopilot.enabledByDefault) unless asked otherwise.

@@ -7,6 +7,7 @@ import { atomicWrite, atomicWriteJson, confinedWrite } from '../../runtime/core/
 import { newId, now, sha256 } from '../../runtime/core/util/ids.mjs';
 import { KelvyronError } from '../../runtime/core/util/errors.mjs';
 import { verifiedContent } from './export.mjs';
+import { runLanguage } from '../../runtime/core/util/writing.mjs';
 
 // Accents are folded ("Énoncé" gives "enonce"). legacySlug is the form used before: it dropped
 // accented letters ("nonc"); a deliverable first saved under it keeps it (see save).
@@ -64,7 +65,9 @@ export class DeliverableStore {
     let prior = latest(slug);
     if (!prior && legacySlug(name) !== slug) { const old = latest(legacySlug(name)); if (old) { slug = old.slug; prior = old; } }
     const version = (prior?.version ?? 0) + 1;
-    const rec = { id: newId('dlv'), slug, name, version, taskId, workflowRunId: workflowRunId ?? null, producedBy, status: 'DRAFT', createdAt: now(), ...(this.language ? { language: this.language } : {}),
+    // The project language, else the language of the run (chosen by the person who started it).
+    const lang = this.language ?? runLanguage(this.state, { runId: workflowRunId ?? null });
+    const rec = { id: newId('dlv'), slug, name, version, taskId, workflowRunId: workflowRunId ?? null, producedBy, status: 'DRAFT', createdAt: now(), ...(lang ? { language: lang } : {}),
       previous: prior?.id ?? null, evidence: { ...evidence, levels: countLevels(content.findings) }, contentHash: sha256(JSON.stringify(content)),
       files: { json: join('deliverables', slug, `v${version}.json`), markdown: join('deliverables', slug, `v${version}.md`) } };
     atomicWriteJson(join(this.paths.base, rec.files.json), { ...rec, content });
