@@ -26,7 +26,7 @@ import { mkdirSync, existsSync, lstatSync, chmodSync, readFileSync, writeFileSyn
 import { SECRET_SLOTS, checkSecretValue, last4Of } from './provider-secrets.mjs';
 import { join } from 'node:path';
 import { atomicWriteJson, assertSocketPath } from '../core/util/fs.mjs';
-import { checkFields, DERIVABLE, DERIVED_EXPIRY_MIN } from './approval-engine.mjs';
+import { checkFields, DERIVABLE, DERIVED_CHILDREN, DERIVED_EXPIRY_MIN } from './approval-engine.mjs';
 import { classify } from './classification.mjs';
 import { canonical } from '../core/util/ids.mjs';
 import { PROTOCOL, MAX_LINE, GRANT_KIND, USE_KIND, signToken, verifyToken, keyId, bindingOf } from './approver-protocol.mjs';
@@ -358,7 +358,8 @@ export async function startApproverDaemon({ home, socket, socketMode = 0o660, cl
     // mandate (run.autonomy on run:<runId>) or the approval of the plan and its tasks of that same run,
     // and never itself derived. The child must fit the shared table (DERIVABLE): agent.execute on one
     // task, ai.invoke.remote bound to one task, or, from the mandate only, decision.approve on a gate
-    // of the run with the digest of the agents' deliberation. Nothing destructive, no push, no deploy.
+    // of the run with the digest of the agents' deliberation, or research.web on one host bound to
+    // one task. Nothing destructive, no push, no deploy.
     // What the daemon cannot see: whether a task belongs to the run (the runtime checks it); it pins
     // each task to the first run it was derived for and bounds the number of children per parent.
     derive: (m) => {
@@ -383,18 +384,18 @@ export async function startApproverDaemon({ home, socket, socketMode = 0o660, cl
       if (!(until > now)) return { ok: false, error: 'parent grant expired' };
       const rule = DERIVABLE.find((d) => d.action === b.action);
       if (!rule || classify(b.action) !== rule.class || b.environment !== 'local' || !rule.target(b.target, runId) || (rule.taskBound && !b.context?.taskId)) {
-        return { ok: false, error: 'a derived grant only covers agent.execute on one task, ai.invoke.remote for one task, or a decision gate of the run' };
+        return { ok: false, error: `a derived grant only covers ${DERIVED_CHILDREN}` };
       }
-      if (rule.mandateOnly && kind !== 'mandate') return { ok: false, error: 'only the autonomy mandate lets the agents decide a gate' };
+      if (rule.mandateOnly && kind !== 'mandate') return { ok: false, error: rule.agentsDecide ? 'only the autonomy mandate lets the agents decide a gate' : `only the autonomy mandate covers ${b.action}` };
       const deliberation = typeof m.deliberation === 'string' && /^[0-9a-f]{64}$/.test(m.deliberation) ? m.deliberation : null;
-      if (rule.mandateOnly && !deliberation) return { ok: false, error: 'a gate decided by the agents needs the digest of their deliberation' };
+      if (rule.agentsDecide && !deliberation) return { ok: false, error: 'a gate decided by the agents needs the digest of their deliberation' };
       prune();
       if (Object.values(ledger.grants).some((g) => g.approvalId === b.approvalId)) return { ok: false, error: `approval ${b.approvalId} was already granted by this daemon; a new request is needed` };
       const taskId = b.action === 'agent.execute' ? b.target.slice('task:'.length) : (b.context?.taskId ?? null);
       if (taskId && Object.values(ledger.grants).some((g) => g.taskId === taskId && g.runId !== runId)) return { ok: false, error: `task ${taskId} belongs to another run` };
       if (Object.values(ledger.grants).filter((g) => g.parent === p.nonce).length >= MAX_DERIVED_PER_PARENT) return { ok: false, error: `at most ${MAX_DERIVED_PER_PARENT} grants can be derived from one approval` };
       const expiresAt = new Date(Math.min(now + rule.expiryMin * 60000, until)).toISOString();
-      const payload = { v: 1, kind: GRANT_KIND, keyId: kid, ...b, approver: { name: p.approver.name, channel: 'approverd', kind: 'human', method: 'derived', derivedFrom: p.approvalId, parentKind: kind, ...(rule.mandateOnly ? { decidedBy: 'agents' } : {}) },
+      const payload = { v: 1, kind: GRANT_KIND, keyId: kid, ...b, approver: { name: p.approver.name, channel: 'approverd', kind: 'human', method: 'derived', derivedFrom: p.approvalId, parentKind: kind, ...(rule.agentsDecide ? { decidedBy: 'agents' } : {}) },
         runId, issuedAt: new Date(now).toISOString(), expiresAt, maxUses: rule.maxUses, nonce: randomBytes(16).toString('hex'), ...(deliberation ? { deliberation } : {}) };
       ledger.grants[payload.nonce] = { approvalId: b.approvalId, expiresAt, maxUses: rule.maxUses, uses: 0, revoked: false, parent: p.nonce, runId, ...(taskId ? { taskId } : {}) };
       saveLedger();

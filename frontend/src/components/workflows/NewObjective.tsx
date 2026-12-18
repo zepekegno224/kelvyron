@@ -14,7 +14,7 @@ const BUTTON = 'h-8 rounded-md px-3 text-[13px] font-medium transition disabled:
 const FIELD = 'w-full rounded-md border border-border-strong bg-surface px-3 py-2 text-[13.5px] text-text placeholder:text-faint focus:border-primary focus:outline-none';
 
 /** What the mandate lets the agents do, as the runtime grants it (autonomy.mjs MANDATE_SCOPE). English (N_): show it with tr(MANDATE_TEXT). */
-export const MANDATE_TEXT = N_('The agents run the tasks of this objective in the sandbox and within its budget, decide its plan, task list and acceptance when the author and the critic agree, and settle results the checks left undecided. Deleting, pushing, deploying, executable configuration changes and the technology choices of the plan still ask you, and you are asked whenever they do not agree.');
+export const MANDATE_TEXT = N_('The agents run the tasks of this objective in the sandbox and within its budget, search the web and read the pages found for its research tasks, decide its plan, task list and acceptance when the author and the critic agree, and settle results the checks left undecided. Deleting, pushing, deploying, executable configuration changes and the technology choices of the plan still ask you, and you are asked whenever they do not agree.');
 
 /** Why the form cannot be sent from this page, or null. */
 function useWriteGate(agentsDecide: boolean): string | null {

@@ -264,3 +264,34 @@ test('daemon mode end to end: the person signs the mandate with the daemon, the 
     assert.equal(rt().audit.verify().valid, true);
   } finally { pilot.close(); t.cleanup(); }
 });
+
+test('the daemon signs web research from the mandate only: one host, bound to one task, one use', async () => {
+  const { t, approvals, guard } = engine();
+  const m = mandateIn(approvals);
+  const r = child(approvals, 'research.web', 'host:docs.example.org', { taskId: 'task-w1' });
+  const g = approvals.grantDerived(r.id, { parentId: m.id, runId: RUN });
+  assert.equal(g.status, 'APPROVED'); assert.equal(g.maxUses, 1); assert.equal(g.approver.derivedFrom, m.id);
+  assert.equal(g.approver.decidedBy, undefined, 'web research is not a decision of the agents');
+  const p = payloadOf(g.daemonGrant);
+  assert.equal(p.context.taskId, 'task-w1'); assert.equal(p.maxUses, 1); assert.equal(p.approver.decidedBy, undefined);
+  // Bound to its task: another task, or no task, cannot use it.
+  assert.equal(guard.check({ action: 'research.web', target: 'host:docs.example.org' }).allowed, false);
+  assert.equal(guard.check({ action: 'research.web', target: 'host:docs.example.org', context: { taskId: 'task-w2' } }).allowed, false);
+  guard.authorize({ action: 'research.web', target: 'host:docs.example.org', context: { taskId: 'task-w1' } }, 'orchestrator');
+  assert.equal(guard.check({ action: 'research.web', target: 'host:docs.example.org', context: { taskId: 'task-w1' } }).allowed, false, 'one use');
+  const parent = m.daemonGrant;
+  const refuse = async (req, re, par = parent) => {
+    const res = await derive({ approval: approvalOf(req), parent: par, runId: RUN });
+    assert.equal(res.ok, false, `${req.target} must be refused`); assert.match(res.error, re);
+  };
+  await refuse(child(approvals, 'research.web', 'host:docs.example.org'), /only covers/);
+  await refuse(child(approvals, 'research.web', 'host:*', { taskId: 'task-w1' }), /only covers/);
+  await refuse(child(approvals, 'research.web', 'url:https://docs.example.org/x', { taskId: 'task-w1' }), /only covers/);
+  // The approval of the plan and its tasks never covers web research.
+  const gate = approvals.request({ action: 'decision.approve', target: `gate:${RUN}:plan-and-tasks-approval`, requestedBy: 'orchestrator' });
+  approvals.grant(gate.id, { approver: withPass() });
+  const fromGate = child(approvals, 'research.web', 'host:docs.example.org', { taskId: 'task-w3' });
+  await refuse(fromGate, /only the autonomy mandate covers research\.web/, approvals.store.get(gate.id).daemonGrant);
+  assert.throws(() => approvals.grantDerived(fromGate.id, { parentId: gate.id, runId: RUN }), /Only the autonomy mandate covers research\.web/);
+  t.cleanup();
+});

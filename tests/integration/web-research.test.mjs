@@ -8,6 +8,7 @@ import { writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { tempDir, scriptedEnv, makeRuntime, grantAll, cli, HUMAN } from '../helpers.mjs';
 import { isPrivateAddress, htmlToText, selectExcerpt } from '../../runtime/adapters/research/web-research.mjs';
+import { grantMandate } from '../../runtime/core/orchestrator/autonomy.mjs';
 
 let server, base, hits = [];
 before(async () => {
@@ -118,6 +119,79 @@ test('research task gathers web sources before the AI call, only from allowed ho
     assert.equal(report.fetched.length, 1);
     assert.deepEqual(report.needsApproval, ['localhost']);
     assert.equal(s.rt.tasks.get(task.id).webResearch.fetched[0], report.fetched[0]);
+  } finally { s.cleanup(); }
+});
+
+// A research task of a run the person gave the autonomy mandate: the hosts are covered by grants
+// derived from the mandate, one per host and use, bound to that task. Without the mandate, or once it
+// is revoked, nothing is contacted and the hosts are listed for a person.
+async function researchTaskInRun(s, { mandate }) {
+  await s.rt.orchestrator.init({ mode: 'GENERIC_MODE' });
+  const run = s.rt.workflows.start('project-discovery', { objective: 'Size the regional bakery market', mode: 'GENERIC_MODE' });
+  const m = mandate ? grantMandate(s.rt, run.id, { approver: HUMAN }) : null;
+  const task = s.rt.tasks.create({ title: `Bakery market ${run.id}`, objective: 'Size the regional bakery market', type: 'research', acceptanceCriteria: ['market size estimated'], workflowRunId: run.id });
+  assert.equal(s.rt.tasks.get(task.id).workflowRunId, run.id);
+  return { run, m, task };
+}
+
+test('with the autonomy mandate, a research task searches and reads pages without asking: one derived grant per host and use, bound to the task', async () => {
+  const s = setup();
+  try {
+    const { run, m, task } = await researchTaskInRun(s, { mandate: true });
+    const before = hits.length;
+    const report = await s.rt.orchestrator.gatherWebSources(task, 'orchestrator');
+    assert.equal(report.searched, true);
+    assert.equal(report.fetched.length, 1, 'the market page was read');
+    assert.deepEqual(report.needsApproval, []);
+    assert.deepEqual(report.coveredByMandate, ['127.0.0.1', '127.0.0.1', 'localhost'], 'search host, the page, and the other result host');
+    assert.ok(hits.slice(before).some((h) => h.startsWith('/search')) && hits.slice(before).includes('/market'));
+    const derived = s.rt.approvals.list().filter((a) => a.action === 'research.web');
+    assert.equal(derived.length, 3);
+    for (const a of derived) {
+      assert.equal(a.approver.derivedFrom, m.id); assert.equal(a.approver.name, HUMAN.name); assert.equal(a.approver.decidedBy, undefined);
+      assert.equal(a.context.taskId, task.id); assert.equal(a.maxUses, 1);
+      assert.ok(Date.parse(a.expiresAt) - Date.now() <= 30 * 60000);
+    }
+    // The localhost grant was used by the failed request (nothing listens on port 9): every grant was spent.
+    assert.equal(derived.filter((a) => a.uses === 1).length, 3);
+    assert.equal(s.rt.approvals.list({ status: 'PENDING' }).length, 0, 'nothing was asked');
+    const audited = s.rt.audit.read({ type: 'approval.derived' }).filter((e) => (e.data ?? e.details ?? e.payload)?.action === 'research.web');
+    assert.equal(audited.length, 3);
+    for (const e of audited) assert.equal((e.data ?? e.details ?? e.payload).runId, run.id);
+    // A grant bound to this task cannot be used outside it (a direct fetch, another task).
+    const left = s.rt.approvals.request({ action: 'research.web', target: 'host:127.0.0.1', context: { taskId: task.id }, requestedBy: 'orchestrator' });
+    s.rt.approvals.grantDerived(left.id, { parentId: m.id, runId: run.id });
+    await assert.rejects(s.rt.webResearch.fetchSource(`${base}/market`), /research\.web denied/);
+    await assert.rejects(s.rt.webResearch.fetchSource(`${base}/market`, { context: { taskId: 'task-other' } }), /research\.web denied/);
+    assert.ok(s.rt.audit.verify().valid);
+  } finally { s.cleanup(); }
+});
+
+test('without the mandate, or once it is revoked, a research task of a run contacts nothing and lists the hosts for a person', async () => {
+  const s = setup();
+  try {
+    const plain = await researchTaskInRun(s, { mandate: false });
+    const before = hits.length;
+    const r1 = await s.rt.orchestrator.gatherWebSources(plain.task, 'orchestrator');
+    assert.equal(r1.searched, false); assert.deepEqual(r1.needsApproval, ['127.0.0.1']); assert.equal(r1.coveredByMandate, undefined);
+    const revoked = await researchTaskInRun(s, { mandate: true });
+    s.rt.approvals.decide(revoked.m.id, 'REVOKED', { approver: HUMAN, reason: 'taken back' });
+    const r2 = await s.rt.orchestrator.gatherWebSources(revoked.task, 'orchestrator');
+    assert.equal(r2.searched, false); assert.deepEqual(r2.needsApproval, ['127.0.0.1']);
+    assert.equal(hits.length, before, 'no request left');
+    assert.equal(s.rt.approvals.list().filter((a) => a.action === 'research.web').length, 0, 'nothing derived');
+  } finally { s.cleanup(); }
+});
+
+test('the mandate does not lift the refusal of private addresses', async () => {
+  const s = setup({ security: {} });
+  try {
+    const { task } = await researchTaskInRun(s, { mandate: true });
+    const before = hits.length;
+    const report = await s.rt.orchestrator.gatherWebSources(task, 'orchestrator');
+    assert.equal(report.searched, false);
+    assert.match(report.errors.join(' '), /private or local address/);
+    assert.equal(hits.length, before);
   } finally { s.cleanup(); }
 });
 

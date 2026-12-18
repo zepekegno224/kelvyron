@@ -814,24 +814,44 @@ export class Orchestrator {
   }
 
   // Research tasks gather web sources first when a search provider is configured. Only hosts the
-  // guard already allows (approval or global pre-authorization) are contacted; others are listed
-  // in the task notes so a human can approve them. Nothing is fetched without authorization.
+  // guard allows are contacted: an approval, the global pre-authorization or, when the task belongs
+  // to a run the person gave the autonomy mandate, a grant derived from that mandate for this host
+  // and this task (one use, short-lived, audited approval.derived, revoked with the mandate). Other
+  // hosts are listed in the task notes so a human can approve them. Nothing is fetched without
+  // authorization, and the number of requests stays bounded (one search, maxFetchPerTask pages).
   async gatherWebSources(task, actor) {
     const rt = this.rt; const web = rt.webResearch;
     const sp = web.searchProvider();
     if (!sp.available) return null;
     const searchHost = new URL(sp.id === 'brave' ? 'https://api.search.brave.com' : rt.config.research.searxngUrl).hostname;
-    const allowed = (host) => rt.guard.check({ action: 'research.web', target: `host:${host}` }).allowed;
-    const report = { searched: false, fetched: [], needsApproval: [], errors: [] };
+    const context = { taskId: task.id };
+    const mandate = mandateFor(rt, task.workflowRunId);
+    const report = { searched: false, fetched: [], needsApproval: [], errors: [], ...(mandate ? { coveredByMandate: [] } : {}) };
+    const allowed = (host) => {
+      if (rt.guard.check({ action: 'research.web', target: `host:${host}`, context }).allowed) return true;
+      if (!mandate) return false;
+      let req = null;
+      try {
+        req = rt.approvals.request({ action: 'research.web', target: `host:${host}`, environment: 'local', context, requestedBy: actor,
+          reason: approvalText(`Web research for "${task.title}", covered by the autonomy mandate (${mandate.id})`) });
+        rt.approvals.grantDerived(req.id, { parentId: mandate.id, runId: task.workflowRunId, by: actor });
+        report.coveredByMandate.push(host);
+        return true;
+      } catch (e) {
+        if (req) { try { rt.approvals.withdraw(req.id, { by: actor, reason: 'not covered by the mandate' }); } catch { /* already decided */ } }
+        report.errors.push(`${host}: not covered by the mandate (${String(e.message).slice(0, 160)})`);
+        return false;
+      }
+    };
     if (!allowed(searchHost)) report.needsApproval.push(searchHost);
     else {
       try {
-        const { results } = await web.search(`${task.title} ${task.objective}`.slice(0, 300), { limit: 5, actor });
+        const { results } = await web.search(`${task.title} ${task.objective}`.slice(0, 300), { limit: 5, actor, context });
         report.searched = true;
         for (const r of results.slice(0, rt.config.research.maxFetchPerTask ?? 3)) {
           const host = new URL(r.url).hostname;
           if (!allowed(host)) { report.needsApproval.push(host); continue; }
-          try { report.fetched.push((await web.fetchSource(r.url, { query: task.objective, actor })).id); }
+          try { report.fetched.push((await web.fetchSource(r.url, { query: task.objective, actor, context })).id); }
           catch (e) { report.errors.push(`${r.url}: ${e.message}`); }
         }
       } catch (e) { report.errors.push(e.message); }

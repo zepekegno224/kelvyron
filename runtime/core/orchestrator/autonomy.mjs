@@ -10,7 +10,9 @@
 // and the mandate, and is audited. Revoking the mandate revokes what was derived from it.
 //
 // What the agents may do under a mandate: run the tasks of this objective in the sandbox
-// (agent.execute), call the AI providers for them (ai.invoke.remote, bound to the task), decide the
+// (agent.execute), call the AI providers for them (ai.invoke.remote, bound to the task), search the
+// web and read the pages found for its research tasks (research.web, one host and one task per
+// grant, see Orchestrator.gatherWebSources), decide the
 // gates of the run when the author and the critic agree, and settle a result the checks left
 // undecided. Never: destructive operations, push, deploy or any other external operation, executable
 // configuration changes, the technology choices of a plan (when the critic agrees with a plan that
@@ -48,6 +50,7 @@ const MAX_ENTRIES = 30;
 const AGENT_TYPES = new Set(['implementation', 'code-change', 'test-fix', 'refactor', 'operation', 'code-review']);
 
 export const MANDATE_SCOPE = 'The agents may run the tasks of this objective in the sandbox and within its budget, call the AI providers for them, '
+  + 'search the web and read the pages found for its research tasks, '
   + 'decide its plan, task list and acceptance when the author and the critic agree, and settle results the checks left undecided. '
   + 'They may not delete or overwrite, push, deploy or take any other external action, nor accept executable configuration changes or the technology choices of the plan: those still ask you. '
   + 'You are asked whenever they do not agree.';
