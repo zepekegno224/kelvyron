@@ -47,7 +47,7 @@ export class DelegationEngine {
         title: s.title, objective: s.objective ?? s.expectedOutput ?? s.title, type: s.type, mode: parent.mode, assignedAgent: owner, owner,
         dependencies: (s.dependsOn ?? []).length ? s.dependsOn.map((d) => keyToId[d]) : [...rootDependencies], acceptanceCriteria: s.acceptanceCriteria, files: s.files ?? [],
         ...(keyPrefix ? { workflowKey: `${keyPrefix}${s.key}` } : {}),
-        workflowRunId: parent.workflowRunId, inputs: { parentTask: parent.id }, idempotencyKey: `delegation:${parent.id}:${s.key}`, createdBy: delegator,
+        workflowRunId: parent.workflowRunId, inputs: { parentTask: parent.id, ...(s.research ? { research: s.research } : {}) }, idempotencyKey: `delegation:${parent.id}:${s.key}`, createdBy: delegator,
       });
       keyToId[s.key] = t.id;
       this.agents.assign(owner, t.id, s.type);

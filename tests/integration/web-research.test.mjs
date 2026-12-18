@@ -237,6 +237,30 @@ test('a research task reads the pages it cites first, then searches with a short
   } finally { s.cleanup(); }
 });
 
+test('research hints from the plan: their pages first, their query for the search and the excerpt; a page read twice is one source', async () => {
+  const s = setup();
+  try {
+    const a = s.rt.approvals.request({ action: 'research.web', target: 'host:127.0.0.1' }); s.rt.approvals.grant(a.id, { approver: HUMAN, maxUses: 20 });
+    await s.rt.orchestrator.init({ mode: 'GENERIC_MODE' });
+    const mk = (title) => s.rt.tasks.create({ title, objective: 'Estimer le marché régional', type: 'research', acceptanceCriteria: ['estimé'], inputs: { research: { urls: [`${base}/market`], query: 'bakery market growth' } } });
+    const t1 = mk('Marché A');
+    const before = hits.length;
+    const r1 = await s.rt.orchestrator.gatherWebSources(t1, 'human');
+    assert.deepEqual(r1.cited, [`${base}/market`]);
+    assert.equal(r1.query, 'bakery market growth');
+    const mine = hits.slice(before);
+    assert.equal(mine[0], '/market');
+    assert.equal(new URL(mine[1], 'http://x').searchParams.get('q'), 'bakery market growth');
+    const src = s.rt.sources.get(r1.fetched[0]);
+    assert.match(src.excerpt, /grew 4% in 2025/);
+    // Another task reading the same page with the same excerpt cites the same source.
+    const r2 = await s.rt.orchestrator.gatherWebSources(mk('Marché B'), 'human');
+    assert.deepEqual(r2.fetched, r1.fetched);
+    assert.equal(s.rt.sources.list().filter((x) => x.url === `${base}/market`).length, 1);
+    assert.ok(s.rt.audit.read({ type: 'research.web.fetched' }).some((e) => JSON.stringify(e).includes('"reused":true')));
+  } finally { s.cleanup(); }
+});
+
 test('CLI: research search and fetch respect approvals', () => {
   const t = tempDir();
   try {
