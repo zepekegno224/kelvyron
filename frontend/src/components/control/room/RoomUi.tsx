@@ -126,8 +126,12 @@ export function GraphText({ graph, onOpen }: { graph: TaskGraph; onOpen: (id: st
 
 /** Scrollable reading surface that replaces the canvas in text view. */
 export function TextSurface({ title, children }: { title: string; children: ReactNode }) {
+  // Starts below the HUD, whose height varies with the context line (--cr-top, measured), and keeps
+  // clear of the open sheets (insets), so no line of the text view is hidden under them.
+  const { insets } = useRoom();
   return (
-    <section aria-label={title} data-testid="room-text-view" className="absolute inset-0 overflow-y-auto px-4 pb-24 pt-32 sm:px-8">
+    <section aria-label={title} data-testid="room-text-view" className="absolute inset-0 overflow-y-auto"
+      style={{ paddingTop: 'calc(var(--cr-top, 176px) + 16px)', paddingBottom: 104, paddingLeft: Math.max(16, insets.left - 8), paddingRight: Math.max(16, insets.right - 8) }}>
       <div className="mx-auto max-w-[760px]">
         <h2 className="mb-4 text-[15px] font-semibold">{title}</h2>
         {children}
