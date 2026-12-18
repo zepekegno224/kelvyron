@@ -91,6 +91,7 @@ A proposal is refused, and the model is asked again, when:
 | dependsOn | only keys of the list, no task depending on itself, no cycle |
 | files | at most 20 relative paths inside the project (no absolute path, `~` or `..`) |
 | agent | optional preference; some agent must be scoped for the type |
+| research | research tasks only, optional: `{"urls": [...], "query": "..."}` with at most 3 http(s) addresses (no user or password in them) and one line of at most 120 characters. KELVYRON reads those pages first, then runs that search, before the task (see docs/startup-mode.md, web research); they are part of the task list the person or, under the mandate, the critic approves |
 
 The same checks run again when the tasks are created, so a proposal changed after its approval is refused (the create step fails with the reason and nothing is created). Creation is idempotent: running the step again does not duplicate tasks.
 

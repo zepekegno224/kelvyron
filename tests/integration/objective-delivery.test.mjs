@@ -62,6 +62,34 @@ test('validation of a proposed breakdown: structure, dependencies, paths and age
   assert.match(BREAKDOWN_RULES, /whatever the language of the project/);
   assert.match(issues([task('a', 'deliverable')], { match }), /no agent can execute "deliverable" tasks/);
   assert.match(issues([null]), /not an object/);
+  // Research hints: pages to read first and a short query, for research tasks only.
+  const hint = (research, type = 'research') => issues([task('a', type, [], { research })]);
+  assert.equal(hint({ urls: ['https://nodejs.org/api/test.html'], query: 'node test runner coverage' }), '');
+  assert.equal(hint({ query: 'node test runner coverage' }), '');
+  assert.match(hint({ query: 'x' }, 'document'), /"research" is only for research tasks/);
+  assert.match(hint(['https://x.example']), /must be an object/);
+  assert.match(hint({ urls: ['ftp://x.example/a'] }), /at most 3 http\(s\) addresses/);
+  assert.match(hint({ urls: ['https://user:pw@x.example/a'] }), /http\(s\) addresses/);
+  assert.match(hint({ urls: ['https://a.example/1', 'https://a.example/2', 'https://a.example/3', 'https://a.example/4'] }), /at most 3/);
+  assert.match(hint({ query: 'q'.repeat(121) }), /at most 120 characters/);
+  assert.match(hint({ query: 'a\nb' }), /one line/);
+  assert.match(hint({ query: 'q', sites: ['x'] }), /only takes "urls" and "query"/);
+  assert.match(BREAKDOWN_RULES, /"research": \{"urls"/);
+});
+
+test('research hints of the approved breakdown reach the created research task', async () => {
+  const research = { urls: ['https://nodejs.org/api/test.html'], query: 'node test runner coverage' };
+  const proposal = [task('find', 'research', [], { research }), task('note', 'document', ['find'])];
+  const { t, rt } = await project([breakdownRule(proposal)]);
+  try {
+    const { run } = await rt().orchestrator.plan('Write a note on test coverage', { autopilot: false });
+    for (let i = 0; i < 12 && byKey(rt, run.id)['create-tasks'].status !== 'READY'; i++) { await rt().orchestrator.runWorkflow(run.id, { actor: 'test', maxTasks: 1 }); grantAll(rt()); rt().orchestrator.unblockApproved(run.id); }
+    const ok = await rt().orchestrator.runTask(byKey(rt, run.id)['create-tasks'].id, { actor: 'test' });
+    assert.equal(ok.status, 'COMPLETED', ok.reason);
+    const k = byKey(rt, run.id);
+    assert.deepEqual(k['work:find'].inputs.research, research);
+    assert.equal(k['work:note'].inputs.research, undefined);
+  } finally { t.cleanup(); }
 });
 
 test('plan and task list in one approval, creation, automatic execution and final acceptance, with the autopilot', async () => {

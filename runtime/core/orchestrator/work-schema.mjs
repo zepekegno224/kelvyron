@@ -64,17 +64,36 @@ export const technologyLine = (t) => `${t.name} (${t.purpose})`;
 // tasks that do the work. The proposal travels in the usual work output (field "tasks"), is shown
 // to a person at the plan-and-tasks-approval gate (breakdown-approval in 1.0.0 runs), and only then is created ("materialize" step).
 export const BREAKDOWN_TYPES = Object.freeze(['analysis', 'research', 'document', 'deliverable', 'planning', 'review', 'implementation', 'code-review']);
-export const BREAKDOWN_LIMITS = Object.freeze({ maxTasks: 12, maxCriteria: 8, maxFiles: 20 });
+export const BREAKDOWN_LIMITS = Object.freeze({ maxTasks: 12, maxCriteria: 8, maxFiles: 20, maxResearchUrls: 3, maxResearchQuery: 120 });
 export const BREAKDOWN_RULES = `Task breakdown rules (mandatory for this task):
 - Put the tasks in a "tasks" array in the JSON object, in addition to the usual fields. In "content", present the same tasks as a readable Markdown list for the person who approves them.
 - 1 to ${BREAKDOWN_LIMITS.maxTasks} tasks that together deliver the plan, small enough to verify one by one.
 - Each task: {"key": "lowercase-hyphenated-id", "title": "...", "type": one of ${BREAKDOWN_TYPES.join(', ')}, "objective": "what must be produced", "acceptanceCriteria": ["1 to ${BREAKDOWN_LIMITS.maxCriteria} checkable criteria, each at most 500 characters"], "dependsOn": ["keys of tasks that must finish first"], "files": ["relative paths it may change, for implementation tasks"], "agent": "optional preferred agent id"}.
+- A "research" task may add "research": {"urls": ["up to ${BREAKDOWN_LIMITS.maxResearchUrls} https addresses of the pages to read first"], "query": "a short web search query, at most ${BREAKDOWN_LIMITS.maxResearchQuery} characters, in the language of the pages to find (for example English for English documentation)"}. KELVYRON reads those pages and runs that search before the task, within its page budget; give each research task the pages and the query of its own topic.
 - Use "implementation" for any change to files of the project (code, tests, configuration, and documentation kept in the project such as README.md or docs/) and "code-review" to review such a change. The other types run read-only: they cannot write or change a file, nor run the project; use them for written work delivered as a document.
 - KELVYRON checks two kinds of criteria itself, so write them exactly in these English forms, whatever the language of the project: \`<command>\` passes (for example \`node --test\` passes: KELVYRON runs it in a sandbox on a copy of the project) and <path> contains "<text>". Use them for tests and required content instead of asking the agent to prove an exit code or a file content.
 - No circular dependencies; dependsOn only names keys of this list. Independent tasks have no dependency between them, so they can run in parallel.
 - Do not include deployment, publication, payment or any external action: those stay with the person.`;
 
 const KEY_RE = /^[a-z0-9][a-z0-9-]{0,40}$/;
+
+/** Problems with the research hints of a proposed task ("research": {urls, query}). */
+export function researchHintIssues(r, type) {
+  if (type !== 'research') return ['"research" is only for research tasks'];
+  if (!r || typeof r !== 'object' || Array.isArray(r)) return ['"research" must be an object with "urls" and/or "query"'];
+  const out = [];
+  const extra = Object.keys(r).filter((k) => !['urls', 'query'].includes(k));
+  if (extra.length) out.push(`"research" only takes "urls" and "query" (not ${extra.join(', ')})`);
+  if (r.urls !== undefined) {
+    const ok = Array.isArray(r.urls) && r.urls.length <= BREAKDOWN_LIMITS.maxResearchUrls && r.urls.every((u) => {
+      if (typeof u !== 'string' || u.length > 500) return false;
+      try { const x = new URL(u); return ['http:', 'https:'].includes(x.protocol) && !x.username && !x.password; } catch { return false; }
+    });
+    if (!ok) out.push(`"research.urls" must be at most ${BREAKDOWN_LIMITS.maxResearchUrls} http(s) addresses`);
+  }
+  if (r.query !== undefined && !(str(r.query, BREAKDOWN_LIMITS.maxResearchQuery) && !/[\r\n]/.test(r.query))) out.push(`"research.query" must be one line of at most ${BREAKDOWN_LIMITS.maxResearchQuery} characters`);
+  return out;
+}
 const str = (v, max) => typeof v === 'string' && v.trim().length > 0 && v.length <= max;
 
 /**
@@ -105,6 +124,7 @@ export function breakdownIssues(tasks, { match } = {}) {
       else if (t.files.length && t.type !== 'implementation') issues.push(`${at}: only "implementation" tasks change files; a "${t.type}" task runs read-only (use "implementation" to write ${t.files.slice(0, 3).join(', ')})`);
     }
     if (t.agent !== undefined && !(typeof t.agent === 'string' && KEY_RE.test(t.agent))) issues.push(`${at}: agent must be an agent id`);
+    if (t.research !== undefined) issues.push(...researchHintIssues(t.research, t.type).map((m) => `${at}: ${m}`));
   }
   if (issues.length) return issues;
   for (const t of tasks) for (const d of t.dependsOn ?? []) if (!keys.has(d)) issues.push(`${t.key} depends on unknown task ${d}`);

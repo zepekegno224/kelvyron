@@ -672,7 +672,7 @@ export class Orchestrator {
     const run = rt.workflows.getRun(task.workflowRunId);
     const planId = Object.entries(run.taskMap ?? {}).find(([, id]) => rt.tasks.get(id)?.type === 'planning')?.[1];
     const subtasks = proposal.tasks.map((t) => ({ key: t.key, title: t.title, type: t.type, objective: `${t.objective ?? t.title}${run.objective ? ` (for: ${run.objective})` : ''}`,
-      acceptanceCriteria: t.acceptanceCriteria, dependsOn: t.dependsOn ?? [], files: t.files ?? [], agent: t.agent }));
+      acceptanceCriteria: t.acceptanceCriteria, dependsOn: t.dependsOn ?? [], files: t.files ?? [], agent: t.agent, ...(t.research ? { research: t.research } : {}) }));
     const record = rt.delegation.delegate(task, subtasks, { delegator: proposal.task.assignedAgent ?? 'project-manager',
       rootDependencies: [planId, proposal.task.id].filter(Boolean), keyPrefix: 'work:' });
     const used = new Set(proposal.tasks.flatMap((t) => t.dependsOn ?? []));
@@ -853,13 +853,20 @@ export class Orchestrator {
       tried.push(url);
       const host = new URL(url).hostname;
       if (!allowed(host)) { report.needsApproval.push(host); return; }
-      try { report.fetched.push((await web.fetchSource(url, { query: task.objective, actor, context })).id); }
+      try { const src = await web.fetchSource(url, { query: excerptQuery, actor, context }); if (!report.fetched.includes(src.id)) report.fetched.push(src.id); }
       catch (e) { report.errors.push(`${url}: ${e.message}`); }
     };
-    report.cited = citedUrls([task.objective, task.description, ...(task.acceptanceCriteria ?? [])].filter(Boolean).join('\n')).slice(0, max);
+    // Hints from the approved breakdown (inputs.research: urls, query) come first.
+    const hint = task.inputs?.research ?? {};
+    const named = [...(Array.isArray(hint.urls) ? hint.urls : []), ...citedUrls([task.objective, task.description, ...(task.acceptanceCriteria ?? [])].filter(Boolean).join('\n'))];
+    report.cited = [...new Set(named.map((u) => { try { return new URL(u).href; } catch { return null; } }).filter((u) => u && /^https?:/.test(u)))].slice(0, max);
+    const query = (typeof hint.query === 'string' && hint.query.trim()) || researchQuery(task);
+    // The excerpt kept from each page is chosen with the query and the objective: pages are often in
+    // another language than the project.
+    const excerptQuery = `${query} ${task.objective ?? ''}`;
     for (const url of report.cited) await read(url);
     if (tried.length < max) {
-      report.query = researchQuery(task);
+      report.query = query;
       if (!report.query) { /* nothing to search for */ }
       else if (!allowed(searchHost)) report.needsApproval.push(searchHost);
       else {

@@ -238,12 +238,15 @@ export class WebResearch {
     const parsed = /html|xhtml/i.test(r.type) ? htmlToText(r.body) : { title: '', text: r.body.trim() };
     if (!parsed.text) throw new KelvyronError('VALIDATION', `No readable text at ${r.url}`);
     const excerpt = selectExcerpt(parsed.text, query);
+    const contentSha256 = createHash('sha256').update(parsed.text).digest('hex');
+    // The same page with the same excerpt is one source: several tasks reading it cite the same record.
+    const same = this.sources.list().find((s) => s.retrieval === 'automatic' && s.url === r.url && s.contentSha256 === contentSha256 && s.excerpt === redact(excerpt));
+    if (same) { this.audit?.record('research.web.fetched', { id: same.id, url: r.url, chars: parsed.text.length, reused: true }, actor); return same; }
     const source = this.sources.add({
       title: parsed.title || new URL(r.url).hostname + new URL(r.url).pathname,
       url: r.url, excerpt, addedBy: `web-research:${actor}`,
       limitations: 'Retrieved automatically; content not reviewed by a human. Verify before treating as a VERIFIED_FACT.',
     });
-    const contentSha256 = createHash('sha256').update(parsed.text).digest('hex');
     this.sources.state.update('sources', source.id, (s) => ({ ...s, contentSha256, retrieval: 'automatic', textChars: parsed.text.length }));
     this.audit?.record('research.web.fetched', { id: source.id, url: r.url, chars: parsed.text.length }, actor);
     return this.sources.get(source.id);
