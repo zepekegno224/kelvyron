@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
-import { useEffect, useState } from 'react';
+import { useEffect, useState, Suspense } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import { navItemFor } from '../../app/navigation';
 import { useRuntime } from '../../app/providers';
@@ -10,6 +10,7 @@ import { RouteErrorBoundary } from '../shared/ErrorBoundary';
 import { Header } from './Header';
 import { Sidebar } from './Sidebar';
 import { SessionGate } from '../../app/SessionGate';
+import { Loading } from '../shared/states';
 import { tr } from '../../i18n';
 
 export function AppShell() {
@@ -41,7 +42,7 @@ export function AppShell() {
           <Header onMenu={() => setOpen((o) => !o)} sidebarOpen={open} onSearch={() => setPalette(true)} />
           <main id="main" key={pathname} className={room ? 'relative min-h-0 w-full flex-1' : `w-full ${pathname === '/' ? '' : 'max-w-[1680px] '}flex-1 px-4 pb-10 pt-6 lg:px-8 print:p-0`}>
             {!item.ownTitle && <h1 className={isDetail ? 'sr-only' : 'mb-1.5 text-[22px] font-semibold leading-tight tracking-[-0.02em]'}>{tr(item.label)}</h1>}
-            <RouteErrorBoundary label={item.label}><SessionGate><Outlet /></SessionGate></RouteErrorBoundary>
+            <RouteErrorBoundary label={item.label}><SessionGate><Suspense fallback={<Loading label={tr('Loading')} rows={2} />}><Outlet /></Suspense></SessionGate></RouteErrorBoundary>
           </main>
         </div>
       </div>

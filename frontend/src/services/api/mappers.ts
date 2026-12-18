@@ -771,9 +771,12 @@ export function mapProviderSettings(raw: unknown): ProviderSettings {
         } : null,
       };
     }),
-    settings: list(r.settings).slice(0, 40).filter((s) => typeof s.path === 'string' && KINDS.includes(s.kind as ProviderSettingKind)).map((s) => ({
+    // 40 settings were already sent with two agent providers (a model per role): room for more.
+    settings: list(r.settings).slice(0, 120).filter((s) => typeof s.path === 'string' && KINDS.includes(s.kind as ProviderSettingKind)).map((s) => ({
       path: str(s.path).slice(0, 120), label: shown(s.label).slice(0, 120), kind: s.kind as ProviderSettingKind, options: strList(s.options).slice(0, 20),
       min: numOrNull(s.min), max: numOrNull(s.max), nullable: s.nullable === true, value: settingValue(s.value),
+      // The model used when the field is empty (a model per role), shown as its hint.
+      ...(typeof s.builtin === 'string' && s.builtin ? { builtin: shown(s.builtin).slice(0, 80) } : {}),
     })),
     writable: r.writable === true, notWritableReason: shownOrNull(r.notWritableReason), storeError: shownOrNull(r.storeError), note: shown(r.note).slice(0, 600),
     storeWarning: shownOrNull(r.storeWarning), keyStorage: shownOrNull(r.keyStorage), warning: shownOrNull(r.warning),

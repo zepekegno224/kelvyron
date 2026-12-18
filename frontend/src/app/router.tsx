@@ -1,34 +1,38 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
-import { useEffect } from 'react';
+import { lazy, useEffect, type ComponentType } from 'react';
 import { Navigate, useLocation, useSearchParams, type RouteObject } from 'react-router-dom';
 import { useRuntime } from './providers';
 import { PROJECT_ID_RE, pageNavigation, workspacePath } from './workspace';
 import { AppShell } from '../components/layout/AppShell';
 import { HomePage } from '../pages/HomePage';
-import { WorkflowsPage } from '../pages/WorkflowsPage';
-import { WorkflowDetailPage } from '../pages/WorkflowDetailPage';
-import { AgentsPage } from '../pages/AgentsPage';
-import { TasksPage } from '../pages/TasksPage';
-import { ControlCenterPage } from '../pages/ControlCenterPage';
-import { ApprovalsPage } from '../pages/ApprovalsPage';
-import { ProvidersPage } from '../pages/ProvidersPage';
-import { SecurityPage } from '../pages/SecurityPage';
-import { ActivityPage } from '../pages/ActivityPage';
-import { SettingsPage } from '../pages/SettingsPage';
 import { NotFoundPage } from '../pages/NotFoundPage';
 import { LoginPage, safeNext } from '../pages/LoginPage';
 import { Loading } from '../components/shared/states';
-import { MissionConsolePage } from '../pages/MissionConsolePage';
-import { UsagePage } from '../pages/UsagePage';
-import { AuditPage } from '../pages/AuditPage';
-import { ObjectivePage, ObjectivesPage } from '../pages/ObjectivePage';
-import { DecisionsPage } from '../pages/DecisionsPage';
-import { PoliciesPage } from '../pages/PoliciesPage';
 import { RouteErrorBoundary } from '../components/shared/ErrorBoundary';
 import { RootShell } from '../components/layout/RootShell';
 import { OpenWorkspace, WorkspacesPage } from '../pages/WorkspacesPage';
 import { N_, tr } from '../i18n';
+
+// The pages are loaded when first opened (their own files): the first load stays small.
+const page = <K extends string>(load: () => Promise<Record<K, ComponentType<any>>>, name: K) => lazy(() => load().then((m) => ({ default: m[name] })));
+const WorkflowsPage = page(() => import('../pages/WorkflowsPage'), 'WorkflowsPage');
+const WorkflowDetailPage = page(() => import('../pages/WorkflowDetailPage'), 'WorkflowDetailPage');
+const AgentsPage = page(() => import('../pages/AgentsPage'), 'AgentsPage');
+const TasksPage = page(() => import('../pages/TasksPage'), 'TasksPage');
+const ControlCenterPage = page(() => import('../pages/ControlCenterPage'), 'ControlCenterPage');
+const ApprovalsPage = page(() => import('../pages/ApprovalsPage'), 'ApprovalsPage');
+const ProvidersPage = page(() => import('../pages/ProvidersPage'), 'ProvidersPage');
+const SecurityPage = page(() => import('../pages/SecurityPage'), 'SecurityPage');
+const ActivityPage = page(() => import('../pages/ActivityPage'), 'ActivityPage');
+const SettingsPage = page(() => import('../pages/SettingsPage'), 'SettingsPage');
+const MissionConsolePage = page(() => import('../pages/MissionConsolePage'), 'MissionConsolePage');
+const UsagePage = page(() => import('../pages/UsagePage'), 'UsagePage');
+const AuditPage = page(() => import('../pages/AuditPage'), 'AuditPage');
+const DecisionsPage = page(() => import('../pages/DecisionsPage'), 'DecisionsPage');
+const PoliciesPage = page(() => import('../pages/PoliciesPage'), 'PoliciesPage');
+const ObjectivePage = page(() => import('../pages/ObjectivePage'), 'ObjectivePage');
+const ObjectivesPage = page(() => import('../pages/ObjectivePage'), 'ObjectivesPage');
 
 /**
  * Redirect for an address that moved: same query parameters (and hash), plus `set` (for example

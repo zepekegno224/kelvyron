@@ -154,6 +154,20 @@ describe('provider configuration', () => {
     expect(await screen.findByTestId('key-state-anthropic')).toHaveTextContent(/stored, ending in WXYZ/);
   });
 
+  // Seen on the built page: the mapper dropped "builtin" (the hint never showed) and kept only 40
+  // settings, exactly as many as two agent providers send with a model per role.
+  it('keeps the built-in model of a role and more than 40 settings, and shows the built-in model as the hint', async () => {
+    const role = { path: 'providers.agents.claude-code.roles.plan', label: 'claude-code model for the plan role (plan and task list)', kind: 'model', options: [], nullable: true, builtin: 'opus', value: null };
+    const many = Array.from({ length: 45 }, (_, i) => ({ path: `providers.agents.x.models.m${i}`, label: `m${i}`, kind: 'model', options: [], nullable: true, value: null }));
+    const v = mapProviderSettings({ ...SETTINGS(), settings: [...many, role] });
+    expect(v.settings).toHaveLength(46);
+    expect(v.settings.at(-1)?.builtin).toBe('opus');
+    expect(v.settings[0].builtin).toBeUndefined();
+    const { adapter } = live({ '/runtime/status': STATUS, '/session': HUMAN, '/providers': [], '/providers/settings': { ...SETTINGS(), settings: [role] } });
+    renderApp(adapter, '/providers');
+    expect(await screen.findByText('Empty for the built-in model: opus')).toBeInTheDocument();
+  });
+
   it('refuses to sign a change the runtime altered (digest or fields differ)', async () => {
     const user = userEvent.setup();
     const { adapter, passkeys } = live({
