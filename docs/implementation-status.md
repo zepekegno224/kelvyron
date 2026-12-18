@@ -140,7 +140,7 @@ Summary (2026-12-17): backend suite 754 tests (`npm test`, Node 24, Linux; all p
 | Startup launch workflow (36 tasks, 7 decision gates) | PASS | tests/acceptance/startup.test.mjs |
 | Evidence levels and source checking | PASS | startup acceptance tests |
 | Company OS optional outside STARTUP_MODE | PASS | workflow-execution test |
-| Domain workflows (marketing, sales, finance, customer success, operations) | PARTIAL | definitions load and marketing planning is tested; the startup workflow runs them as sub workflows with the scripted provider; output quality with real models not assessed |
+| Domain workflows (marketing, sales, finance, customer success, operations) | PASS | definitions load and marketing planning is tested; the startup workflow runs them as sub workflows with the scripted provider. Live 2026-12-17 and 2026-12-18, each run once by Claude Code in a French project (todo-md support offer): COMPLETED, 9 French deliverables of about 1 800 to 3 000 words, exported as PDF, no em dash; figures given as assumptions or estimates with their evidence level, unknowns stated (conversion rates, market size). The quality was read by Claude (the operator), not by a person |
 
 ## Installation and migration
 

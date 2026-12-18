@@ -126,7 +126,9 @@ function renderList(items, from, to) {
  * Takes the evidence labels the models write inside the text out of it, when the evidence goes to
  * the annex or is left out: "**RECOMMENDATION: Goal:**" keeps "**Goal:**", a heading or sentence
  * suffix "(HYPOTHESIS)" is removed, and a bare "**UNKNOWN**" becomes the plain word ("unknown",
- * "inconnu") so that the sentence keeps its meaning. Code blocks and tables are left as written.
+ * "inconnu") so that the sentence keeps its meaning. In a table, a cell that holds only a label (an
+ * evidence column, seen live: "| 150 EUR | ASSUMPTION |") shows it in the document language; the
+ * rest of a table, and code blocks, are left as written.
  */
 export function stripLevelLabels(md, language = 'en') {
   const L = LEVELS.join('|');
@@ -140,7 +142,9 @@ export function stripLevelLabels(md, language = 'en') {
   let fence = false;
   return String(md ?? '').split('\n').map((line) => {
     if (/^\s*```/.test(line)) { fence = !fence; return line; }
-    return fence || /^\s*\|/.test(line) ? line : fix(line);
+    if (fence) return line;
+    if (/^\s*\|/.test(line)) return line.replace(new RegExp(`\\|([ \\t]*)(?:\\*\\*)?(${L})(?:\\*\\*)?(?=[ \\t]*\\|)`, 'g'), (_m, sp, l) => `|${sp}${word[l]}`);
+    return fix(line);
   }).join('\n');
 }
 

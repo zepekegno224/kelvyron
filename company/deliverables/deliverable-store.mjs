@@ -29,10 +29,14 @@ const MD = {
     levels: { VERIFIED_FACT: 'Fait vérifié', SOURCE_SUPPORTED_FINDING: 'Appuyé par une source', ESTIMATE: 'Estimation', ASSUMPTION: 'Supposition', HYPOTHESIS: 'Hypothèse', RECOMMENDATION: 'Recommandation', UNKNOWN: 'Inconnu' } },
 };
 
+// "Produced by" as recorded (agent via provider, then the kind of run), its known parts translated.
+const producedByText = (by, language) => (language === 'fr' ? String(by ?? '')
+  .replace(/\(read-only mission ([\w-]+)\)/, '(mission en lecture seule $1)').replace(/\(revision\)$/, '(révision)') : by);
+
 export function renderMarkdown(d) {
   const c = d.content;
   const t = MD[d.language] ?? MD.en;
-  const lines = [`# ${d.name} (v${d.version})`, '', `${t.task}: ${d.taskId} | ${t.run}: ${d.workflowRunId ?? t.none} | ${t.by}: ${d.producedBy} | ${t.status}: ${t.statuses[d.status] ?? d.status}${d.approvedBy ? ` (${t.approvedBy} ${d.approvedBy}, ${d.approvedAt})` : ''}`, ''];
+  const lines = [`# ${d.name} (v${d.version})`, '', `${t.task}: ${d.taskId} | ${t.run}: ${d.workflowRunId ?? t.none} | ${t.by}: ${producedByText(d.producedBy, d.language)} | ${t.status}: ${t.statuses[d.status] ?? d.status}${d.approvedBy ? ` (${t.approvedBy} ${d.approvedBy}, ${d.approvedAt})` : ''}`, ''];
   if (c.summary) lines.push(`## ${t.summary}`, '', c.summary, '');
   if (c.content) lines.push(c.content, '');
   if (c.findings?.length) {
