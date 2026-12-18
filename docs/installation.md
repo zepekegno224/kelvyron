@@ -58,6 +58,34 @@ otherwise. The markers of an agent session (`KELVYRON_SANDBOX`, `KELVYRON_MISSIO
 others) restrict the CLI under either name, and the runtime sets them under both names for the
 agents it starts.
 
+## Web research (optional)
+
+Without a search provider, research tasks still run: they give a research plan and no finding is marked verified or supported by a source. To let them search the web, choose one search provider in the **global** configuration, `config.json` in `KELVYRON_HOME` (`~/.kelvyron/config.json`, or `~/.bootstrap/config.json` for an installation made before the rename). A project file cannot set these keys and `kelvyron config set` refuses them: they choose where requests go.
+
+Brave Search (simplest):
+
+```json
+{ "research": { "searchProvider": "brave" } }
+```
+
+Create a key at https://api.search.brave.com (a free plan exists), then either store it from the web interface (Settings, provider keys, confirmed with your passkey; it is kept out of every project and config file) or set `BRAVE_API_KEY` in the environment of the CLI and of the `kelvyron-web` service. The variable wins when both are set.
+
+SearXNG (an instance you run or trust):
+
+```json
+{ "research": { "searchProvider": "searxng", "searxngUrl": "http://localhost:8080" } }
+```
+
+- KELVYRON calls `<searxngUrl>/search?q=...&format=json`: the instance must serve JSON (`search: formats: [html, json]` in its `settings.yml`) and be at the root of its address (a path in `searxngUrl` is not kept).
+- Public instances do not work in practice: on 2026-12-18, none of the 37 public instances listed on searx.space with a working search answered a JSON request (rate limits, bot protection, or JSON disabled). Use your own instance, for example the official container (`docker run -d -p 8080:8080 searxng/searxng`, then enable `json` in its `settings.yml` and restart it), or Brave.
+- A local address such as `localhost` is a private address: allow it with `"security": { "allowPrivateResearchHosts": true }` in the same global file. This also lets research read pages on private addresses of your network (each host still needs its approval); leave it false otherwise.
+
+Then, for both:
+
+- Every host KELVYRON contacts needs an approval, the search host included: `kelvyron approval request research.web host:api.search.brave.com` (or the host of your instance, or of a page to read), granted by you with `kelvyron approval grant ID`; or add `research.web` to `security.preAuthorized` in the global file to allow every host. Hosts that a research task still needs are listed in the task (`webResearch.needsApproval`).
+- Check it: `kelvyron research search "node test runner"` lists results; `kelvyron research fetch URL --query "terms"` records a page as a source.
+- Restart the web service (`systemctl --user restart kelvyron-web`) so that it reads the new configuration.
+
 ## The runtime (manual)
 
 ```bash
