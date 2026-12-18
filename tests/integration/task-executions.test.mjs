@@ -258,6 +258,47 @@ test('an agent analysis answer refused (work schema, or no result block) is aske
   }
 });
 
+// Seen live (research-13, 2026-12-18): a task reported one criterion as not met and failed at once,
+// though its author could have met it.
+test('an agent analysis reporting a criterion not met is asked once more with it; then the validation decides as usual', { skip: noBwrap }, async () => {
+  for (const [mode, expected] of [['analysis-unmet-once', 'COMPLETED'], ['analysis-unmet', 'FAILED']]) {
+    const s = agentSetup({ fake: { FAKE_MODE: mode } });
+    try {
+      await s.rt.orchestrator.init({ mode: 'GENERIC_MODE' });
+      const task = s.rt.tasks.create({ title: 'Clarify', objective: 'Clarify scope', type: 'analysis', acceptanceCriteria: ['scope listed'] });
+      const req = s.rt.approvals.request({ action: 'agent.execute', target: `task:${task.id}` }); s.rt.approvals.grant(req.id, { approver: HUMAN, maxUses: 3 });
+      const o = await s.rt.orchestrator.runTask(task.id);
+      assert.equal(o.status, expected, `${mode}: ${JSON.stringify(o)}`);
+      assert.equal(s.rt.missions.list().filter((m) => m.taskId === task.id).length, 2, `${mode}: asked once more, never a third time`);
+      const prompts = readFileSync(join(s.logDir, 'prompt.log'), 'utf8').split('\n----\n').filter((p) => /read-only ANALYSIS/.test(p));
+      assert.match(prompts[1], /YOUR PREVIOUS ANSWER WAS REFUSED BY KELVYRON: criterion not met: "scope listed" \(see the Scope and Open questions sections\)\. Change the result so that it is met/);
+      // Still not met the second time: the task fails on its criteria, as before (not as an invalid answer).
+      if (expected === 'FAILED') assert.match(s.rt.tasks.get(task.id).history.at(-1).reason, /validation FAIL/);
+    } finally { s.cleanup(); }
+  }
+});
+
+test('AI path: the re-ask after a refused answer says why; a criterion reported not met is asked once more', async () => {
+  const t = tempDir('bs-exe-');
+  try {
+    const answer = { summary: 'Plan', content: '## Plan', findings: [], criteria: [{ criterion: 'scope listed', met: false, evidence: 'no scope section' }] };
+    const rt = makeRuntime(t.dir, scriptedEnv(t.dir, [{ match: '.', json: answer }]));
+    await rt.orchestrator.init({ mode: 'GENERIC_MODE' });
+    const provider = rt.aiProviders.get('scripted');
+    const prompts = [];
+    const generate = provider.generate.bind(provider);
+    provider.generate = (req) => { prompts.push(req.messages.at(-1).content); return generate(req); };
+    const task = rt.tasks.create({ title: 'Clarify', objective: 'Clarify scope', type: 'analysis', acceptanceCriteria: ['scope listed'] });
+    grantAll(rt);
+    await rt.orchestrator.runTask(task.id);
+    assert.equal(prompts.length, 2, 'asked once more, then the validation decides');
+    assert.doesNotMatch(prompts[0], /NOT ACCEPTED/);
+    assert.match(prompts[1], /YOUR PREVIOUS ANSWER WAS NOT ACCEPTED:\n- criterion not met: "scope listed" \(no scope section\)\. Change the result so that it is met/);
+    assert.equal(rt.tasks.get(task.id).status, 'FAILED');
+    assert.match(rt.tasks.get(task.id).history.at(-1).reason, /validation FAIL/);
+  } finally { t.cleanup(); }
+});
+
 test('an agent analysis whose provider fails on its side is handed once to the other provider; a provider chosen by the person is not replaced without a configured fallback', { skip: noBwrap }, async () => {
   for (const [what, fake, policy, expected] of [
     ['rate limit, any provider', { FAKE_CLAUDE_MODE: 'rate-limit' }, {}, 'COMPLETED'],

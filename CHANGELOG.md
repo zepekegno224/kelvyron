@@ -4,6 +4,8 @@ The version numbering restarts at 0.1.0 for the first public release. Earlier in
 
 ## Unreleased
 
+- Fixed: an answer refused by KELVYRON through an AI provider was asked again with the same prompt, so the same answer came back. The next attempt is now told what was refused.
+- Changed: an answer that reports one of its criteria as not met is asked once more, with that criterion and its evidence (seen live: a task failed at once on a criterion its author could have met). If it is still not met, the task fails on its criteria as before. This covers the AI path and the read-only agent missions (one more use of their agent.execute approval).
 - Fixed: a task redone after the acceptance of the work depends again on what its first version depended on (seen live: the rework of "apply the review" depended only on its previous version, no longer saw the review and its six findings, and failed).
 - Fixed: the critic of the delivered work reads the verdict and the findings of a code review, which has no written content of its own (seen live: it sent the work back because "the review report is not there").
 - Fixed: a task after a review gets the work that review checked, through chained reviews (seen live: the task saving a note depended only on the check after its review, and said the reviewed note was not in its context).

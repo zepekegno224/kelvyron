@@ -14,7 +14,7 @@ import { discover } from '../../discovery/discovery-engine.mjs';
 import { gatesForTask, reviewTestCommands } from '../validation/quality-gates.mjs';
 import { autopilotConfig, setAutopilot } from './autopilot.mjs';
 import { planBatch, runPool } from '../parallelism/scheduler.mjs';
-import { WORK_SCHEMA, EVIDENCE_RULES, BREAKDOWN_RULES, TECHNOLOGY_RULES, DECISION_RULES, breakdownIssues, technologyIssues, technologyLine } from './work-schema.mjs';
+import { WORK_SCHEMA, EVIDENCE_RULES, BREAKDOWN_RULES, TECHNOLOGY_RULES, DECISION_RULES, unmetCriteriaIssues, breakdownIssues, technologyIssues, technologyLine } from './work-schema.mjs';
 import { checkFindingSources, researchCapability } from '../../adapters/research/research.mjs';
 import { missionPrompt } from '../../adapters/agent-providers/base.mjs';
 import { terminalText } from '../util/terminal.mjs';
@@ -970,12 +970,22 @@ export class Orchestrator {
     const scope = this.scopeOf(task);
     const user = `TASK: ${task.title}\nOBJECTIVE: ${task.objective}${scope ? `\nSCOPE: ${scope}` : ''}\nTYPE: ${task.type}${task.deliverable ? `\nDELIVERABLE: ${task.deliverable}` : ''}\nEXPECTED OUTPUTS: ${task.expectedOutputs.join('; ') || 'see objective'}\nACCEPTANCE CRITERIA:\n${task.acceptanceCriteria.map((c, i) => `${i + 1}. ${c}`).join('\n')}\n\nCONTEXT:\n${ctx.text || '(none)'}`;
     let res;
+    // A criterion the answer reports as not met is asked once more, with the reason; then the
+    // validation of the task decides as usual.
+    let unmetAsked = false;
+    const validateOutput = (r) => {
+      const issues = this.workIssues(r.json, research, task);
+      if (issues.length || unmetAsked) return issues;
+      const unmet = unmetCriteriaIssues(r.json);
+      if (unmet.length) unmetAsked = true;
+      return unmet;
+    };
     try {
       res = await rt.ai.invoke({
         purpose: `task:${task.type}`, taskId: task.id, actor, signal, schema: WORK_SCHEMA,
         requirements: { complexity: COMPLEXITY[task.type] ?? 'medium', ...(task.executionPolicy?.modelRequirements ?? {}) },
         system, messages: [{ role: 'user', content: user }], maxTokens: 6000,
-        validateOutput: (r) => this.workIssues(r.json, research, task),
+        validateOutput,
         onAttempt: executionId ? (ev) => this.executions.attempt(executionId, ev, actor) : undefined,
       });
     } catch (e) {
@@ -1065,6 +1075,8 @@ export class Orchestrator {
       } else {
         json = res.result;
         issues = [...schemaValidate(WORK_SCHEMA, json), ...this.workIssues(json, research, task)];
+        // A criterion reported as not met: asked once more, with the reason, when a use remains.
+        if (!issues.length && asks === 1 && again) issues = unmetCriteriaIssues(json);
         if (!issues.length) { attempt({ phase: 'end', status: 'succeeded', durationMs: Date.now() - t0 }); break; }
         attempt({ phase: 'end', status: 'invalid-output', errorKind: 'INVALID_OUTPUT', issues, error: `output rejected: ${issues.slice(0, 3).join('; ')}`, durationMs: Date.now() - t0 });
         if (!again) return { failed: `the ${providerInfo.provider} read-only mission ${mission.id} returned output that does not match the required work schema: ${issues.slice(0, 3).join('; ')}`, output: json ?? null, provider: providerInfo, errorClass: 'INVALID_OUTPUT' };

@@ -34,6 +34,13 @@ export const EVIDENCE_RULES = `Evidence rules (mandatory):
 export const DECISION_RULES = `Decisions (mandatory for a plan):
 - A person approves the plan and its tasks once, before the work starts; no task can ask them anything afterwards. Write in content a "Decisions" section listing what must be decided before the work (the audience, a length, a format, a file name or location, a version), each with the value you propose and why. The approval confirms them, and the tasks apply them.`;
 
+/** The criteria an answer reports as not met, as issues for one more attempt (seen live: a criterion
+ * the author could have met failed the task at once). */
+export function unmetCriteriaIssues(json) {
+  return (Array.isArray(json?.criteria) ? json.criteria : []).filter((c) => c && c.met === false && typeof c.criterion === 'string').slice(0, 8)
+    .map((c) => `criterion not met: "${c.criterion.slice(0, 300)}"${typeof c.evidence === 'string' && c.evidence ? ` (${c.evidence.slice(0, 200)})` : ''}. Change the result so that it is met; if it cannot be, keep met false and say why in its evidence`);
+}
+
 // Technology choices of a plan: what the work will use or add, decided by a person with the plan
 // (under a mandate too: the agents never approve them alone, see autonomy.mjs).
 export const TECHNOLOGY_LIMITS = Object.freeze({ maxTechnologies: 15, maxAlternatives: 5 });
