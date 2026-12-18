@@ -340,3 +340,9 @@ test('mission prompt of a read-only analysis asks for the work output and forbid
   assert.match(p, /MUST NOT use VERIFIED_FACT/); assert.match(p, /TASK TYPE: analysis/); assert.match(p, /"findings": \[/);
   assert.doesNotMatch(p, /"filesChanged": \["path"\]/);
 });
+
+test('mission prompt: a conditional criterion whose condition does not arise is met, a detail a source omits is "not stated"', () => {
+  const p = missionPrompt({ id: 'msn-1', kind: 'analysis', title: 'Research', objective: 'o', acceptanceCriteria: ['Version differences are noted when the documentation mentions them.'], evidenceRules: EVIDENCE_RULES, researchAvailable: true, taskType: 'research' });
+  assert.match(p, /applies only under a condition \("when", "if", "where"\) is met when the condition does not arise/);
+  assert.match(p, /is written "not stated" for that source and does not make the criterion unmet/);
+});

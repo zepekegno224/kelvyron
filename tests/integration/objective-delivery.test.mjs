@@ -12,6 +12,7 @@ import assert from 'node:assert/strict';
 import { tempDir, scriptedEnv, makeRuntime, grantAll, cli, WORK_OK, HUMAN } from '../helpers.mjs';
 import { Autopilot } from '../../runtime/core/orchestrator/autopilot.mjs';
 import { breakdownIssues, BREAKDOWN_LIMITS, BREAKDOWN_RULES } from '../../runtime/core/orchestrator/work-schema.mjs';
+import { BREAKDOWN_RULES_HINT } from '../../runtime/core/orchestrator/autonomy.mjs';
 import { criterionCommand } from '../../runtime/core/validation/quality-gates.mjs';
 import { createApiServer } from '../../runtime/api/server.mjs';
 
@@ -75,6 +76,11 @@ test('validation of a proposed breakdown: structure, dependencies, paths and age
   assert.match(hint({ query: 'a\nb' }), /one line/);
   assert.match(hint({ query: 'q', sites: ['x'] }), /only takes "urls" and "query"/);
   assert.match(BREAKDOWN_RULES, /"research": \{"urls"/);
+  // Seen live: a task that had to check the current Node.js version online was typed "planning",
+  // got no web page and failed. The planner and the reviser are told that only research tasks read the web.
+  assert.match(BREAKDOWN_RULES, /Only "research" tasks read the web/);
+  assert.match(BREAKDOWN_RULES, /check a fact online or find the current version of something is a "research" task/);
+  assert.match(BREAKDOWN_RULES_HINT, /Only "research" tasks read the web/);
 });
 
 test('research hints of the approved breakdown reach the created research task', async () => {
