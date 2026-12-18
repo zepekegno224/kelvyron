@@ -48,6 +48,16 @@ test('helpers: private address detection, HTML extraction, excerpt selection', (
   assert.equal(h.title, 'T & U'); assert.match(h.text, /Hello world/); assert.doesNotMatch(h.text, /bad|x\{\}/);
   const text = 'filler '.repeat(400) + 'the bakery market grew' + ' tail'.repeat(50);
   assert.match(selectExcerpt(text, 'bakery market'), /bakery market grew/);
+  // Seen live (nodejs.org): the navigation and the table of contents name every term; the excerpt
+  // must come from the prose that explains them.
+  const page = `<html><head><title>Test runner</title></head><body><nav><ul>${['Assert', 'Buffer', 'Mocking', 'Coverage', 'Test runner'].map((x) => `<li>${x}</li>`).join('')}</ul></nav>
+    <main><div id="toc"><ul><li>Test runner</li><li>Mocking</li><li>Collecting code coverage</li><li>Timers</li></ul></div>
+    <p>${'Unrelated introduction about the documentation and its stability index. '.repeat(20)}</p>
+    <p>The node:test module supports mocking during testing via a top-level mock object, and code coverage is collected when the test runner is started with the coverage flag.</p></main>
+    <footer>Mocking Coverage Test runner links</footer></body></html>`;
+  const parsed = htmlToText(page);
+  assert.doesNotMatch(parsed.text, /Buffer|links/, 'navigation and footer are dropped');
+  assert.match(selectExcerpt(parsed.text, 'test runner mocking coverage', 300), /supports mocking during testing/);
 });
 
 test('web requests are EXTERNAL: refused without approval, allowed per host after approval', async () => {
