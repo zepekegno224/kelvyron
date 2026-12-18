@@ -321,6 +321,7 @@ function mapDeliberation(raw: unknown): Record<string, GateDeliberation> | null 
         at: isoOrNull(e.at), role: oneOf(ROLES, e.role, 'system'), agent: strOrNull(e.agent) ? visibleText(str(e.agent)).slice(0, 80) : null,
         provider: strOrNull(e.provider) ? visibleText(str(e.provider)).slice(0, 40) : null,
         verdict: e.verdict === 'agree' || e.verdict === 'revise' ? e.verdict : null,
+        relayedFrom: strOrNull(e.relayedFrom) ? visibleText(str(e.relayedFrom)).slice(0, 40) : null, sameProviderAsAuthor: e.sameProviderAsAuthor === true,
         summary: visibleText(str(e.summary)).slice(0, 1600), issues: strList(e.issues).slice(0, 10).map((i) => visibleText(i).slice(0, 500)),
       })),
     };

@@ -46,7 +46,7 @@ const RUN = {
   validation: [], blockers: [], startedAt: '2026-12-14T07:00:00Z', updatedAt: '2026-12-14T07:10:00Z', objective: OBJECTIVE,
   autonomy: { approvalId: 'apr-mandate', status: 'ACTIVE', until: '2026-12-21T07:00:00Z', by: 'owner', grantedAt: '2026-12-14T07:00:00Z' },
   deliberation: { 'plan-and-tasks-approval': { revisions: 2, critiques: 3, escalated: true, revisionPending: false, entries: [
-    { at: '2026-12-14T07:05:00Z', role: 'critic', agent: 'product-owner', provider: 'openai', verdict: 'revise', summary: 'An FAQ is missing.', issues: ['Add an FAQ task'] },
+    { at: '2026-12-14T07:05:00Z', role: 'critic', agent: 'product-owner', provider: 'openai', relayedFrom: 'codex', sameProviderAsAuthor: true, verdict: 'revise', summary: 'An FAQ is missing.', issues: ['Add an FAQ task'] },
     { at: '2026-12-14T07:06:00Z', role: 'author', agent: 'project-manager', provider: 'anthropic', verdict: null, summary: 'Added an FAQ task.', issues: [] },
     { at: '2026-12-14T07:07:00Z', role: 'system', agent: null, provider: null, verdict: null, summary: 'Escalated to you.', issues: [] },
   ] } },
@@ -59,7 +59,7 @@ describe('mapping and reading (pure)', () => {
   it('maps the mandate, the deliberation and agent-decided approvals; unknown values collapse safely', () => {
     const run = mapWorkflowRun({ ...RUN, autonomy: { ...RUN.autonomy, status: 'WHATEVER' }, deliberation: { g: { revisions: -3, entries: [{ role: 'hacker', summary: 'x', issues: 'no' }] } } });
     expect(run.autonomy?.status).toBe('EXPIRED');
-    expect(run.deliberation?.g).toMatchObject({ revisions: 0, escalated: false, entries: [{ role: 'system', verdict: null, issues: [] }] });
+    expect(run.deliberation?.g).toMatchObject({ revisions: 0, escalated: false, entries: [{ role: 'system', verdict: null, issues: [], relayedFrom: null, sameProviderAsAuthor: false }] });
     expect(mapWorkflowRun({ ...RUN, autonomy: null, deliberation: [] }).deliberation).toBeNull();
     const a = mapApproval({ ...GATE, derivedFrom: 'apr-mandate', decidedByAgents: true });
     expect([a.derivedFrom, a.decidedByAgents]).toEqual(['apr-mandate', true]);
@@ -251,6 +251,10 @@ describe('Objectives pages', () => {
     expect(within(log).getAllByTestId('deliberation-entry').map((e) => e.dataset.role)).toEqual(['critic', 'author', 'system']);
     expect(log).toHaveTextContent(/product-owner asks for changes/);
     expect(log).toHaveTextContent(/Add an FAQ task/);
+    // A review taken over after its provider failed says so, and when it is the author's provider.
+    const relays = within(log).getAllByTestId('deliberation-relay');
+    expect(relays).toHaveLength(1);
+    expect(relays[0]).toHaveTextContent('codex failed, so openai took this review over. It is the provider that wrote the work: the review is less independent.');
     expect(within(now).getByTestId('approval-decision')).toBeInTheDocument();
     await user.click(within(now).getByTestId('request-changes'));
     await user.type(within(now).getByTestId('changes-input'), 'Keep the FAQ, drop the market notes');

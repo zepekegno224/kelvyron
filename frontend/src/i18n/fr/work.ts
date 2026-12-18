@@ -243,6 +243,8 @@ const fr: Record<string, string> = {
   'They agreed.': 'Ils sont tombés d\'accord.',
   'How the agents decided:': 'Comment les agents ont décidé :',
   'via {provider}': 'via {provider}',
+  '{from} failed, so {provider} took this review over.': '{from} a échoué, {provider} a donc repris cette relecture.',
+  'It is the provider that wrote the work: the review is less independent.': 'C\'est le fournisseur qui a écrit le travail: la relecture est moins indépendante.',
   '{n} review': '{n} revue',
   '{n} reviews': '{n} revues',
   '{n} revision': '{n} révision',

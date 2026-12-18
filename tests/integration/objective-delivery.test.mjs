@@ -81,6 +81,8 @@ test('validation of a proposed breakdown: structure, dependencies, paths and age
   assert.match(BREAKDOWN_RULES, /Only "research" tasks read the web/);
   assert.match(BREAKDOWN_RULES, /check a fact online or find the current version of something is a "research" task/);
   assert.match(BREAKDOWN_RULES_HINT, /Only "research" tasks read the web/);
+  // Seen live: a planning task "get the decisions from the requester" failed, since no one could answer it.
+  for (const rules of [BREAKDOWN_RULES, BREAKDOWN_RULES_HINT]) assert.match(rules, /No task waits for an answer from the person: .*written in the plan as a decision with a proposed default, which that approval confirms/);
 });
 
 test('research hints of the approved breakdown reach the created research task', async () => {

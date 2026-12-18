@@ -11,7 +11,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tempDir, scriptedEnv, makeRuntime, grantAll, WORK_OK, HUMAN } from '../helpers.mjs';
 import { Autopilot } from '../../runtime/core/orchestrator/autopilot.mjs';
-import { technologyIssues, TECHNOLOGY_LIMITS, TECHNOLOGY_RULES } from '../../runtime/core/orchestrator/work-schema.mjs';
+import { technologyIssues, TECHNOLOGY_LIMITS, TECHNOLOGY_RULES, DECISION_RULES } from '../../runtime/core/orchestrator/work-schema.mjs';
 import { missionPrompt } from '../../runtime/adapters/agent-providers/base.mjs';
 import { renderMarkdown } from '../../company/deliverables/deliverable-store.mjs';
 import { renderExportHtml } from '../../company/deliverables/export.mjs';
@@ -114,6 +114,24 @@ test('without a mandate, the person approves the technology choices with the pla
     assert.ok(outline, 'the tasks were created');
     const ctx = rt().orchestrator.buildContext(outline);
     assert.match(ctx.text, /TECHNOLOGY CHOICES OF THE PLAN \(use these; adding another technology needs the person's approval\): Node\.js 24: runtime of the command-line tool; node:test: unit tests/);
+  } finally { t.cleanup(); }
+});
+
+test('a planning mission is told to write the decisions in the plan, since no task can ask the person later', async () => {
+  assert.match(DECISION_RULES, /no task can ask them anything afterwards/);
+  assert.match(DECISION_RULES, /"Decisions" section/);
+  const { t, rt } = await project([planRule([NODE]), breakdownRule]);
+  try {
+    const r = rt();
+    const systems = [];
+    const invoke = r.ai.invoke.bind(r.ai);
+    r.ai.invoke = (req) => { systems.push([req.purpose, req.system]); return invoke(req); };
+    const { run } = await r.orchestrator.plan('Write a todo command-line tool', { autopilot: false });
+    for (let i = 0; i < 3; i++) await r.orchestrator.runWorkflow(run.id, { actor: 'test' });
+    const planning = systems.filter(([p]) => p === 'task:planning');
+    assert.ok(planning.length >= 1, JSON.stringify(systems.map(([p]) => p)));
+    assert.ok(planning.every(([, sys]) => sys.includes(DECISION_RULES)), 'the planning prompt carries the decision rules');
+    assert.ok(systems.filter(([p]) => p !== 'task:planning').every(([, sys]) => !sys?.includes(DECISION_RULES)), 'only the planning prompt');
   } finally { t.cleanup(); }
 });
 

@@ -190,6 +190,7 @@ const fr: Record<string, string> = {
   ', empty for none': ', vide pour aucune valeur',
   'https, or http to a loopback address; empty for the default': 'https, ou http vers une adresse de bouclage; vide pour la valeur par défaut',
   'Empty for the provider default': 'Vide pour la valeur par défaut du fournisseur',
+  'Empty for the built-in model: {model}': 'Vide pour le modèle prévu: {model}',
   'The runtime saved the settings.': 'Le runtime a enregistré les réglages.',
   'The runtime stored the {provider} key.': 'Le runtime a enregistré la clé {provider}.',
   'Warning: {warning}': 'Attention: {warning}',

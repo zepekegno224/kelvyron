@@ -168,5 +168,13 @@ test('web settings: cost policy, models and efforts by complexity, validated aga
     assert.deepEqual(normalizeSettings(rt, { 'providers.agents.claude-code.efforts.high': null }), { 'providers.agents.claude-code.efforts.high': null });
     assert.throws(() => normalizeSettings(rt, { 'providers.agents.codex.efforts.high': 'max' }), /must be one of/);
     assert.throws(() => normalizeSettings(rt, { 'providers.agents.claude-code.models.high': '-x' }), /a letter or digit/);
+    // A model per role, with the built-in model shown for Claude Code (none for Codex).
+    const specs = settingSpecs(rt);
+    const role = (id, r) => specs.find((s) => s.path === `providers.agents.${id}.roles.${r}`);
+    assert.equal(role('claude-code', 'review').builtin, 'opus'); assert.equal(role('claude-code', 'brainstorm').builtin, 'haiku'); assert.equal(role('claude-code', 'code').builtin, 'sonnet');
+    assert.equal(role('codex', 'review').builtin, null);
+    assert.match(role('claude-code', 'review').label, /claude-code model for the review role \(reviews and the critic of a run\)/);
+    assert.deepEqual(normalizeSettings(rt, { 'providers.agents.claude-code.roles.brainstorm': 'sonnet' }), { 'providers.agents.claude-code.roles.brainstorm': 'sonnet' });
+    assert.throws(() => normalizeSettings(rt, { 'providers.agents.claude-code.roles.review': '--x' }), /a letter or digit/);
   } finally { t.cleanup(); }
 });

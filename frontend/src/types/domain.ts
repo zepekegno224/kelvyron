@@ -432,6 +432,10 @@ export interface DeliberationEntry {
   agent: string | null;
   provider: string | null;
   verdict: 'agree' | 'revise' | null;
+  /** The provider that failed before this one took the review over (a relay), if any. */
+  relayedFrom?: string | null;
+  /** The relayed review was done by the provider that wrote the work. */
+  sameProviderAsAuthor?: boolean;
   summary: string;
   issues: string[];
 }
@@ -817,6 +821,8 @@ export type ProviderSettingKind = 'order' | 'choice' | 'int' | 'usd' | 'model' |
 export interface ProviderSetting {
   path: string; label: string; kind: ProviderSettingKind; options: string[]; min: number | null; max: number | null; nullable: boolean;
   value: string | number | string[] | null;
+  /** The model used when the field is empty (a built-in model of a role), if any. */
+  builtin?: string | null;
 }
 export interface ProviderSettings {
   providers: ProviderConfigRow[]; settings: ProviderSetting[]; writable: boolean; notWritableReason: string | null;

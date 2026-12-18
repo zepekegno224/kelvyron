@@ -71,7 +71,7 @@ function SettingField({ s, value, onChange, disabled }: { s: ProviderSetting; va
   const id = `setting-${s.path.replace(/[^A-Za-z0-9-]/g, '-')}`;
   const hint = s.kind === 'order' ? tr('Comma-separated, from: {options}', { options: s.options.join(', ') })
     : s.kind === 'int' || s.kind === 'usd' ? tr('{min} to {max}', { min: s.min ?? '', max: s.max ?? '' }) + (s.nullable ? tr(', empty for none') : '')
-    : s.kind === 'loopbackUrl' ? tr('https, or http to a loopback address; empty for the default') : s.kind === 'model' ? tr('Empty for the provider default') : '';
+    : s.kind === 'loopbackUrl' ? tr('https, or http to a loopback address; empty for the default') : s.kind === 'model' ? (s.builtin ? tr('Empty for the built-in model: {model}', { model: s.builtin }) : tr('Empty for the provider default')) : '';
   return (
     <div className="min-w-0">
       <label htmlFor={id} className="block text-xs text-muted">{s.label}</label>

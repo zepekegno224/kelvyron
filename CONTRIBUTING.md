@@ -33,6 +33,8 @@ KELVYRON_HOME=$(mktemp -d) node --test --test-concurrency=1 "tests/**/*.test.mjs
 cd frontend && npx tsc --noEmit -p . && npx vitest run && npx vite build
 ```
 
+In continuous integration (`.github/workflows/ci.yml`) the runtime suite runs in 3 parts on 3 machines (`--test-shard=1/3` to `3/3`, also usable locally), and is skipped for a pull request that changes only `frontend/`, `docs/` or a Markdown file at the root; the web UI checks always run.
+
 The automated suite needs no network and no account: AI calls use a labeled scripted test double, agent missions use a fake agent CLI (`tests/fixtures`). Live tests (`tests/live`) call real providers and may cost money; they run only when you opt in (see `README.md`).
 
 ## Rules for changes
