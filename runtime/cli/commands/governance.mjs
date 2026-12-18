@@ -125,7 +125,7 @@ export const governanceCommands = {
     group: 'Governance', class: 'SENSITIVE', summary: 'Set or change the approver passphrase (human, interactive terminal only)', usage: 'kelvyron approval passphrase',
     details: 'Every protected decision (grant, reject, revoke, review, config trust) asks for this passphrase on the terminal. Changing it requires the current one. It is stored as a scrypt hash in the KELVYRON home, never in a project.',
     async run(ctx) {
-      const inAgent = ['KELVYRON_SANDBOX', 'BOOTSTRAP_SANDBOX', 'KELVYRON_BROKER_SOCKET', 'BOOTSTRAP_BROKER_SOCKET', 'CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'KELVYRON_MISSION_ID', 'BOOTSTRAP_MISSION_ID', 'KELVYRON_AGENT_SESSION', 'BOOTSTRAP_AGENT_SESSION', 'CODEX_SANDBOX', 'CODEX_THREAD_ID'].find((k) => ctx.env[k]);
+      const inAgent = ['KELVYRON_SANDBOX', 'KELVYRON_BROKER_SOCKET', 'CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'KELVYRON_MISSION_ID', 'KELVYRON_AGENT_SESSION', 'CODEX_SANDBOX', 'CODEX_THREAD_ID'].find((k) => ctx.env[k]);
       if (inAgent || !process.stdin.isTTY || !process.stdout.isTTY) throw new KelvyronError('UNAUTHORIZED', 'The approver passphrase can only be set by you, in an interactive terminal outside any agent session');
       if (runtime(ctx).approvals.remote) throw new KelvyronError('USAGE', `In daemon mode the approver passphrase belongs to the approval daemon: run "${approverInstallation().setPassphrase}" instead`);
       let current = null;

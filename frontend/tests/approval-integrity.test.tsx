@@ -5,7 +5,7 @@ import { render, screen } from '@testing-library/react';
 import { mapApproval } from '../src/services/api/mappers';
 import { ApprovalCard } from '../src/components/approvals/ApprovalCard';
 
-// Live payload shape served by `bootstrap serve` (runtime/api/server.mjs approvalView), E2E 2026-12-13.
+// Live payload shape served by `kelvyron serve` (runtime/api/server.mjs approvalView), E2E 2026-12-13.
 const live = {
   id: 'apr-mxm5etbt-1483128b', status: 'PENDING', action: 'deploy.production', class: 'SENSITIVE', target: 'prod-cluster',
   environment: 'local', scope: 'prod-cluster', requestedBy: 'cli', requestedAt: '2026-12-13T17:59:32.345Z', expiresAt: null,

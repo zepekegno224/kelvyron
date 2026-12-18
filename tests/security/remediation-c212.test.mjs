@@ -19,7 +19,7 @@ import { confinedWrite } from '../../runtime/core/util/fs.mjs';
 const ch = (...cps) => String.fromCodePoint(...cps);
 const ESC = ch(0x1b); const BS = ch(0x5c);
 const CLI = join(REPO, 'runtime/cli/index.mjs');
-const cleanEnv = (env) => { const e = { ...env }; for (const k of Object.keys(e)) if (/^(CLAUDECODE|CLAUDE_CODE_|CODEX_|BOOTSTRAP_(SANDBOX|BROKER_SOCKET|BROKER_TOKEN|MISSION_ID|AGENT_SESSION|DEBUG)$)/.test(k)) delete e[k]; return e; };
+const cleanEnv = (env) => { const e = { ...env }; for (const k of Object.keys(e)) if (/^(CLAUDECODE|CLAUDE_CODE_|CODEX_|KELVYRON_(SANDBOX|BROKER_SOCKET|BROKER_TOKEN|MISSION_ID|AGENT_SESSION|DEBUG)$)/.test(k)) delete e[k]; return e; };
 // Characters a terminal interprets or that hide text (A410-03 set plus the A411-03 additions).
 const UNSAFE_SAMPLE = [0x1b, 0x9b, 0x7f, 0x07, 0x061c, 0xfeff, 0x202e, 0x2067, 0x200b, 0x2028, 0x00ad, 0x206a, 0x206f, 0xfff9, 0xfffb, 0x180e, 0x3164, 0x1d173, 0xe0000, 0xe0041, 0xe007f];
 const hasUnsafe = (s) => /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/.test(s) || UNSAFE_SAMPLE.some((c) => s.includes(ch(c)));
@@ -179,15 +179,15 @@ test('A411-06: quoted options and program-running options are not read-only', ()
 async function rollbackScenario(prefix, breakStep) {
   const { t, ws, rt } = await project(prefix);
   const cp = rt.state.checkpoint('pre');
-  const bdir = join(rt.paths.backups, 'b1'); mkdirSync(join(bdir, '.bootstrap'), { recursive: true });
-  writeFileSync(join(bdir, '.bootstrap', 'config.json'), '{"configVersion":"2.1"}'); writeFileSync(join(bdir, '.bootstrap', 'tasks.json'), '[]');
-  writeFileSync(join(bdir, 'backup.json'), JSON.stringify({ files: ['.bootstrap/config.json', '.bootstrap/tasks.json'], stateCheckpoint: cp.id }));
+  const bdir = join(rt.paths.backups, 'b1'); mkdirSync(join(bdir, '.kelvyron'), { recursive: true });
+  writeFileSync(join(bdir, '.kelvyron', 'config.json'), '{"configVersion":"2.1"}'); writeFileSync(join(bdir, '.kelvyron', 'tasks.json'), '[]');
+  writeFileSync(join(bdir, 'backup.json'), JSON.stringify({ files: ['.kelvyron/config.json', '.kelvyron/tasks.json'], stateCheckpoint: cp.id }));
   rt.approvals.request({ action: 'migration.apply', target: `workspace:${ws}:rollback:b1` }); grantAll(rt);
   let calls = 0;
   const writeFile = (root, rel, text) => {
     calls++;
     if (calls === 2) {
-      if (breakStep === 'file') { const c = join(ws, '.bootstrap', 'config.json'); rmSync(c); mkdirSync(join(c, 'sub'), { recursive: true }); }
+      if (breakStep === 'file') { const c = join(ws, '.kelvyron', 'config.json'); rmSync(c); mkdirSync(join(c, 'sub'), { recursive: true }); }
       if (breakStep === 'state') rt.state.restoreCheckpoint = () => { throw new Error('state store unavailable (simulated)'); };
       throw new Error('disk full (simulated)');
     }
@@ -211,8 +211,8 @@ test('A411-07: a rollback whose revert succeeds says "was reverted"', async () =
 test('A411-07/B15: a rollback whose file revert fails says "was NOT fully reverted" and names the file', async () => {
   const { t, msg, audit } = await rollbackScenario('c212-rb-file-', 'file');
   try {
-    assert.match(msg, /failed and was NOT fully reverted \(files not restored: \.bootstrap\/config\.json; state restored: yes\)/);
-    assert.deepEqual(audit.data.revertFailed, ['.bootstrap/config.json']);
+    assert.match(msg, /failed and was NOT fully reverted \(files not restored: \.kelvyron\/config\.json; state restored: yes\)/);
+    assert.deepEqual(audit.data.revertFailed, ['.kelvyron/config.json']);
   } finally { t.cleanup(); }
 });
 

@@ -51,12 +51,7 @@ describe('DemoRuntimeAdapter', () => {
 
   it('demo is opt-in: the default adapter is the live HTTP adapter', () => {
     expect(createAdapter({}).mode).toBe('live');
-    expect(createAdapter({ VITE_BOOTSTRAP_MODE: 'demo' }).mode).toBe('demo');
-    expect(() => createAdapter({ VITE_BOOTSTRAP_API_BASE: 'https://evil.example' })).toThrow();
-    // Current names, and the former names still read; the current name wins.
     expect(createAdapter({ VITE_KELVYRON_MODE: 'demo' }).mode).toBe('demo');
-    expect(createAdapter({ VITE_KELVYRON_MODE: 'live', VITE_BOOTSTRAP_MODE: 'demo' }).mode).toBe('live');
     expect(() => createAdapter({ VITE_KELVYRON_API_BASE: 'https://evil.example' })).toThrow();
-    expect(() => createAdapter({ VITE_KELVYRON_API_BASE: '/api/v1', VITE_BOOTSTRAP_API_BASE: 'https://evil.example' })).not.toThrow();
   });
 });

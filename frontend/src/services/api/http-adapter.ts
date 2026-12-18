@@ -43,7 +43,7 @@ export interface HttpAdapterOptions {
  * Real HTTP adapter for the contract in docs/frontend-api-contract.md.
  * Authentication relies on an HttpOnly session cookie set by the backend; this adapter never reads,
  * stores or sends credentials itself. Write requests carry the session's CSRF token (kept in memory
- * only, read from the session response) and the X-Bootstrap-Intent header.
+ * only, read from the session response) and the X-Kelvyron-Intent header.
  */
 /** Longest wait between two attempts to open the event stream. */
 const STREAM_RETRY_MAX_MS = 30_000;
@@ -65,7 +65,7 @@ export class HttpRuntimeAdapter implements RuntimeAdapter {
     if (id !== null && !PROJECT_ID_RE.test(id)) throw new OperationUnavailableError('Invalid project id.');
     this.project = id;
   }
-  private projectHeader(): Record<string, string> { return this.project ? { 'X-Bootstrap-Project': this.project } : {}; }
+  private projectHeader(): Record<string, string> { return this.project ? { 'X-Kelvyron-Project': this.project } : {}; }
   /** The chosen project is unknown to the server: forget it, tell the page, and refuse this request. */
   private async projectLost(response: Response): Promise<void> {
     if (response.status !== 404 || !this.project) return;
@@ -97,7 +97,7 @@ export class HttpRuntimeAdapter implements RuntimeAdapter {
     try {
       response = await this.fetchImpl(this.url(path), {
         method: 'POST', credentials: 'same-origin', signal: controller.signal, body: JSON.stringify(body ?? {}),
-        headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-Bootstrap-Intent': intent, ...(session && this.csrf ? { 'X-CSRF-Token': this.csrf } : {}), ...this.projectHeader() },
+        headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-Kelvyron-Intent': intent, ...(session && this.csrf ? { 'X-CSRF-Token': this.csrf } : {}), ...this.projectHeader() },
       });
     } catch {
       throw new ApiUnavailableError('The runtime did not answer. Nothing was changed.', path);

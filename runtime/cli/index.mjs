@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
-// KELVYRON CLI (command: kelvyron; bootstrap is the same command under its former name). Every command declares a security classification, validates input,
+// KELVYRON CLI (command: kelvyron). Every command declares a security classification, validates input,
 // prints a human summary or JSON (--json), returns structured errors and stable exit codes.
 import { terminalText, terminalJson } from '../core/util/terminal.mjs';
 import { resolve } from 'node:path';
@@ -46,7 +46,7 @@ export function helpText(name) {
   const groups = {};
   for (const [n, c] of Object.entries(COMMANDS)) (groups[c.group ?? 'General'] ??= []).push(`  ${n.padEnd(22)} ${c.summary}`);
   return [`KELVYRON ${VERSION}`, '', 'Usage: kelvyron <command> [options]   (global: --json, --cwd DIR, --help)', '',
-    ...Object.entries(groups).flatMap(([g, l]) => [`${g}:`, ...l, '']), 'Run "kelvyron help <command>" for details. "bootstrap" is the same command under its former name.'].join('\n');
+    ...Object.entries(groups).flatMap(([g, l]) => [`${g}:`, ...l, '']), 'Run "kelvyron help <command>" for details.'].join('\n');
 }
 
 export async function main(argv = process.argv.slice(2), io = { out: (s) => process.stdout.write(`${s}\n`), err: (s) => process.stderr.write(`${s}\n`) }, env = process.env) {

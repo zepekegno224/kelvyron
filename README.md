@@ -17,7 +17,7 @@ Status of every capability, with its verification result, is in [docs/implementa
 ## Install
 
 ```bash
-node scripts/install.mjs     # checks, builds the web UI, installs the "kelvyron" command (the former name "bootstrap" still works) and the web UI service
+node scripts/install.mjs     # checks, builds the web UI, installs the "kelvyron" command and the web UI service
 node scripts/install.mjs --check   # diagnose only
 ```
 
@@ -26,7 +26,7 @@ Details in [docs/installation.md](docs/installation.md).
 ## Quick start (CLI_FIRST)
 
 ```bash
-npm link                      # exposes the "kelvyron" command and its former name "bootstrap" (or use: node runtime/cli/index.mjs)
+npm link                      # exposes the "kelvyron" command (or use: node runtime/cli/index.mjs)
 cd my-workspace
 kelvyron init                # read-only detection, creates .kelvyron/, registers the project and creates its protected directory under the KELVYRON home
 kelvyron discover            # classify the workspace, detect the stack, verify capabilities
@@ -73,7 +73,7 @@ This adds a skill, a PreToolUse guard hook (merged into `.claude/settings.json`)
 
 ```bash
 npm test              # 641 tests, no network; security tests need bubblewrap (SKIP otherwise)
-npm run test:live     # opt-in live runs: BOOTSTRAP_LIVE_CLAUDE=1, BOOTSTRAP_LIVE_CODEX=1, XAI_API_KEY
+npm run test:live     # opt-in live runs: KELVYRON_LIVE_CLAUDE=1, KELVYRON_LIVE_CODEX=1, XAI_API_KEY
 ```
 
 The automated suite uses a clearly labeled scripted test double for AI responses and a small test agent CLI for agent missions. Real-provider behavior is verified only by the live tests; see the status document for what was actually run.

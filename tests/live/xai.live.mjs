@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // LIVE test: the xAI API (Grok models) with a real key. Not part of "npm test"; may incur usage.
 // Run: XAI_API_KEY=... node --test tests/live/xai.live.mjs
-//   BOOTSTRAP_LIVE_XAI_MODEL picks the model (default: the first text model the API lists that
+//   KELVYRON_LIVE_XAI_MODEL picks the model (default: the first text model the API lists that
 //   looks small: "mini" or "fast" in its id, else the first one). The key is never printed.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -11,7 +11,7 @@ import { XAIProvider } from '../../runtime/adapters/ai-providers/xai.mjs';
 
 const KEY = process.env.XAI_API_KEY ?? '';
 const skip = KEY ? false : 'set XAI_API_KEY to run (uses your xAI account)';
-let chosen = process.env.BOOTSTRAP_LIVE_XAI_MODEL ?? null;
+let chosen = process.env.KELVYRON_LIVE_XAI_MODEL ?? null;
 
 async function pickModel() {
   if (chosen) return chosen;

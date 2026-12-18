@@ -2,10 +2,10 @@
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // "Run the workflow" from the web (turns the run's autopilot on), Stop (pauses it, persisted) and the
 // automatic resumption after a web approval. The chain is orchestrator.runWorkflow (the loop of
-// "bootstrap run --workflow") run by the autopilot hosted in the server, started from a signed-in
+// "kelvyron run --workflow") run by the autopilot hosted in the server, started from a signed-in
 // session with CSRF and the mission intent, audited, one per run, stopped at a decision gate and
 // resumed by the approval that unblocks it. The periodic supervisor is not started here (it is in
-// "bootstrap serve"; see autopilot.test.mjs). AI calls use the scripted TEST DOUBLE. No live provider.
+// "kelvyron serve"; see autopilot.test.mjs). AI calls use the scripted TEST DOUBLE. No live provider.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { tempDir, scriptedEnv, makeRuntime } from '../helpers.mjs';

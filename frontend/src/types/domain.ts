@@ -836,7 +836,7 @@ export interface ProviderSettings {
 }
 /** What a provider change step-up signs (the key itself never appears: only its digest, length and last 4). */
 export interface ProviderConfigBinding {
-  v: 1; kind: 'bootstrap.web.provider-config'; rpId: string; nonce: string; issuedAt: string; notAfter: string;
+  v: 1; kind: 'kelvyron.web.provider-config'; rpId: string; nonce: string; issuedAt: string; notAfter: string;
   change:
     | { type: 'SET_KEY'; provider: string; variable: string; valueSha256: string; length: number; last4: string | null }
     | { type: 'REMOVE_KEY'; provider: string; variable: string }

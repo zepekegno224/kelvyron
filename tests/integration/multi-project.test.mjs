@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
-// Multi-project web UI: one server shows every project of the Bootstrap home
-// (runtime/core/projects-registry.mjs). A request names its project by id (X-Bootstrap-Project, or
+// Multi-project web UI: one server shows every project of the KELVYRON home
+// (runtime/core/projects-registry.mjs). A request names its project by id (X-Kelvyron-Project, or
 // "project" on the event stream); the server opens only a project of the registry whose
 // protected directory checks out, never a folder taken from the request. Reads, web writes, step-ups
 // and event streams act on the project named. A software authenticator builds real assertions.
@@ -31,7 +31,7 @@ const client = () => new WebClient({ port, origin: ORIGIN });
 const auth = new SoftAuthenticator({ rpId: 'localhost', origin: ORIGIN });
 let idA; let idB;
 const read = async (path, project) => {
-  const r = await fetch(`http://127.0.0.1:${port}/api/v1${path}`, { headers: { authorization: `Bearer ${TOKEN}`, ...(project ? { 'x-bootstrap-project': project } : {}) } });
+  const r = await fetch(`http://127.0.0.1:${port}/api/v1${path}`, { headers: { authorization: `Bearer ${TOKEN}`, ...(project ? { 'x-kelvyron-project': project } : {}) } });
   return { status: r.status, json: await r.json() };
 };
 async function login(c, extra = {}) {
@@ -48,7 +48,7 @@ before(async () => {
   env = bareEnv(a.dir, { KELVYRON_STORAGE: process.env.KELVYRON_STORAGE || 'file' });
   writeTree(a.dir, { 'README.md': '# project A\n' });
   writeTree(b.dir, { 'README.md': '# project B\n' });
-  // Two projects in the same Bootstrap home.
+  // Two projects in the same KELVYRON home.
   assert.equal(cli(['init', '--name', 'alpha', '--objective', 'first'], { cwd: a.dir, env }).code, 0);
   assert.equal(cli(['init', '--name', 'beta', '--objective', 'second'], { cwd: b.dir, env }).code, 0);
   idA = projectId(a.dir); idB = projectId(b.dir);
@@ -132,14 +132,14 @@ test('reads act on the project named, and a project the server does not know is 
 test('web writes act on the project named; a passkey confirmation prepared for one project is refused in another', async () => {
   now += 60 * MIN;
   const c = await login(client());
-  const created = await c.post('/api/v1/objectives', { objective: 'Plan the beta launch', agentsDecide: false }, 'mission', { headers: { 'X-Bootstrap-Project': idB } });
+  const created = await c.post('/api/v1/objectives', { objective: 'Plan the beta launch', agentsDecide: false }, 'mission', { headers: { 'X-Kelvyron-Project': idB } });
   assert.equal(created.status, 201, created.text);
   const runId = created.json.runId;
   assert.ok(rtB().workflows.runs().some((r) => r.id === runId), 'created in beta');
   assert.ok(!rtA().workflows.runs().some((r) => r.id === runId), 'not in alpha');
   assert.ok(rtB().audit.read({ type: 'web.objective.created' }).some((e) => e.data.runId === runId), 'audited in beta');
   // Starting it from the web runs it with beta's autopilot; alpha's run list is untouched.
-  const started = await c.post(`/api/v1/workflow-runs/${runId}/run`, {}, 'mission', { headers: { 'X-Bootstrap-Project': idB } });
+  const started = await c.post(`/api/v1/workflow-runs/${runId}/run`, {}, 'mission', { headers: { 'X-Kelvyron-Project': idB } });
   assert.ok([200, 202].includes(started.status), started.text);
   assert.equal(rtB().workflows.getRun(runId).autopilot?.enabled, true);
   assert.equal((await c.post(`/api/v1/workflow-runs/${runId}/run`, {}, 'mission')).status, 404, 'not a run of alpha');
@@ -149,11 +149,11 @@ test('web writes act on the project named; a passkey confirmation prepared for o
   assert.equal(o.status, 200, o.text);
   assert.equal(o.json.windowed, false);
   const before = rtB().workflows.runs().length;
-  const moved = await c.post('/api/v1/objectives', { ...body, stepUpId: o.json.stepUpId, assertion: auth.get({ challenge: o.json.publicKey.challenge }) }, 'mission', { headers: { 'X-Bootstrap-Project': idB } });
+  const moved = await c.post('/api/v1/objectives', { ...body, stepUpId: o.json.stepUpId, assertion: auth.get({ challenge: o.json.publicKey.challenge }) }, 'mission', { headers: { 'X-Kelvyron-Project': idB } });
   assert.equal(moved.status, 401, moved.text);
   assert.equal(rtB().workflows.runs().length, before, 'nothing created in beta');
   // An unknown project is refused before anything is read or written.
-  const unknown = await c.post('/api/v1/objectives', { objective: 'Plan it', agentsDecide: false }, 'mission', { headers: { 'X-Bootstrap-Project': 'f'.repeat(20) } });
+  const unknown = await c.post('/api/v1/objectives', { objective: 'Plan it', agentsDecide: false }, 'mission', { headers: { 'X-Kelvyron-Project': 'f'.repeat(20) } });
   assert.equal(unknown.status, 404);
 });
 
@@ -201,7 +201,7 @@ test('a server without a project of its own: every project is equal, a request n
   await new Promise((r) => hub.listen(0, '127.0.0.1', r));
   const hp = hub.address().port;
   const get = async (path, project) => {
-    const r = await fetch(`http://127.0.0.1:${hp}/api/v1${path}`, { headers: { authorization: `Bearer ${TOKEN}`, ...(project ? { 'x-bootstrap-project': project } : {}) } });
+    const r = await fetch(`http://127.0.0.1:${hp}/api/v1${path}`, { headers: { authorization: `Bearer ${TOKEN}`, ...(project ? { 'x-kelvyron-project': project } : {}) } });
     return { status: r.status, json: await r.json() };
   };
   try {
@@ -238,7 +238,7 @@ test('a server without a project of its own: every project is equal, a request n
       await root.waitFor((e) => e.type === 'projects.changed' && e.subject === idA);
     } finally { root.close(); }
     // Runs left on autopilot resume in every project after a restart: each has its supervisor from the start.
-    assert.deepEqual(hub.bootstrapWeb.pilotRoots().sort(), knownProjects(null, env).map((k) => k.root).sort());
+    assert.deepEqual(hub.kelvyronWeb.pilotRoots().sort(), knownProjects(null, env).map((k) => k.root).sort());
   } finally { hub.closeAllConnections?.(); await new Promise((r) => hub.close(r)); }
 });
 

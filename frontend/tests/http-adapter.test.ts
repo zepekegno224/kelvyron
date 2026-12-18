@@ -68,7 +68,7 @@ describe('HttpRuntimeAdapter', () => {
 
   it('returns the backend state after a decision, not an assumed one; signs only the verified binding', async () => {
     const { bindingDigest } = await import('../src/services/auth/webauthn');
-    const binding = { v: 1, kind: 'bootstrap.web.decision', rpId: 'localhost', nonce: 'n1', issuedAt: '2026-12-13T10:00:00.000Z', notAfter: '2026-12-13T10:02:00.000Z', decision: 'APPROVE',
+    const binding = { v: 1, kind: 'kelvyron.web.decision', rpId: 'localhost', nonce: 'n1', issuedAt: '2026-12-13T10:00:00.000Z', notAfter: '2026-12-13T10:02:00.000Z', decision: 'APPROVE',
       approval: { id: 'apr-1', action: 'git.push', target: 'origin/main', environment: 'local', scope: 'origin/main', class: 'EXTERNAL', context: null }, grant: { expiresInMinutes: 30, maxUses: 2 }, reason: 'push is expected' } as const;
     const challenge = await bindingDigest(binding as never);
     const passkeys = { create: vi.fn(), get: vi.fn(async () => ({ id: 'cred', response: { clientDataJSON: 'a', authenticatorData: 'b', signature: 'c' } })) };
@@ -91,13 +91,13 @@ describe('HttpRuntimeAdapter', () => {
     const body = JSON.parse(String((decide[1] as RequestInit).body));
     expect(body).toMatchObject({ decision: 'APPROVE', reason: 'push is expected', expiresInMinutes: 30, maxUses: 2, stepUpId: 'n1', assertion: { id: 'cred' } });
     const headers = (decide[1] as RequestInit).headers as Record<string, string>;
-    expect(headers['X-CSRF-Token']).toBe(CSRF); expect(headers['X-Bootstrap-Intent']).toBe('approval-decision');
+    expect(headers['X-CSRF-Token']).toBe(CSRF); expect(headers['X-Kelvyron-Intent']).toBe('approval-decision');
     expect(JSON.stringify(headers)).not.toMatch(/authorization/i);
   });
 
   it('never asks the authenticator when the prepared binding differs from the decision', async () => {
     const passkeys = { create: vi.fn(), get: vi.fn() };
-    const binding = { v: 1, kind: 'bootstrap.web.decision', rpId: 'localhost', nonce: 'n1', issuedAt: 'a', notAfter: 'b', decision: 'APPROVE',
+    const binding = { v: 1, kind: 'kelvyron.web.decision', rpId: 'localhost', nonce: 'n1', issuedAt: 'a', notAfter: 'b', decision: 'APPROVE',
       approval: { id: 'apr-1', action: 'git.push', target: 'origin/main', environment: 'local', scope: 'origin/main', class: 'EXTERNAL', context: null }, grant: { expiresInMinutes: 1440, maxUses: 10 }, reason: 'push is expected' };
     const { fetchImpl } = fakeHttp({
       '/runtime/status': { available: true, capabilities: { approvalDecisions: true } },
@@ -113,7 +113,7 @@ describe('HttpRuntimeAdapter', () => {
 
   // Inside the decision window the runtime prepares a binding without a passkey challenge.
   it('a windowed decision is sent without asking the authenticator, only when the binding matches', async () => {
-    const binding = { v: 1, kind: 'bootstrap.web.decision', rpId: 'localhost', nonce: 'n2', issuedAt: 'a', notAfter: 'b', decision: 'APPROVE',
+    const binding = { v: 1, kind: 'kelvyron.web.decision', rpId: 'localhost', nonce: 'n2', issuedAt: 'a', notAfter: 'b', decision: 'APPROVE',
       approval: { id: 'apr-2', action: 'agent.execute', target: 'task:task-1', environment: 'local', scope: 'task:task-1', class: 'SENSITIVE', context: null }, grant: { expiresInMinutes: 60, maxUses: 1 }, reason: 'go ahead please' };
     const passkeys = { create: vi.fn(), get: vi.fn() };
     const { fetchImpl } = fakeHttp({
@@ -138,7 +138,7 @@ describe('HttpRuntimeAdapter', () => {
   it('batch approval: the page checks the signed list and the digest before the one passkey prompt', async () => {
     const { bindingDigest } = await import('../src/services/auth/webauthn');
     const ap = (id: string) => ({ id, action: 'agent.execute', target: `task:${id}`, environment: 'local', scope: `task:${id}`, class: 'SENSITIVE', context: null });
-    const binding = { v: 1, kind: 'bootstrap.web.batch-decision', rpId: 'localhost', nonce: 'n3', issuedAt: 'a', notAfter: 'b', decision: 'APPROVE', approvals: [ap('apr-a'), ap('apr-b')], grant: { expiresInMinutes: 60, maxUses: 1 }, reason: 'all fine here' } as const;
+    const binding = { v: 1, kind: 'kelvyron.web.batch-decision', rpId: 'localhost', nonce: 'n3', issuedAt: 'a', notAfter: 'b', decision: 'APPROVE', approvals: [ap('apr-a'), ap('apr-b')], grant: { expiresInMinutes: 60, maxUses: 1 }, reason: 'all fine here' } as const;
     const challenge = await bindingDigest(binding as never);
     const passkeys = { create: vi.fn(), get: vi.fn(async () => ({ id: 'cred', response: { clientDataJSON: 'a', authenticatorData: 'b', signature: 'c' } })) };
     const { fetchImpl } = fakeHttp({

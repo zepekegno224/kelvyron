@@ -15,7 +15,7 @@
 //   classifyError(raw)            -> { class, retryable, detail }
 // RawOutcome: { exitCode, signal, timedOut, cancelled, error, errorClass, text, sessionId, usage,
 //               events: count, stderrTail }
-import { envNames, envPairs, envValue } from '../../core/util/env.mjs';
+import { envName, envPairs, envValue } from '../../core/util/env.mjs';
 import { readUntrustedText } from '../../core/util/fs.mjs';
 import { homedir } from 'node:os';
 import { spawn, spawnSync } from 'node:child_process';
@@ -26,12 +26,10 @@ import { writingRules } from '../../core/util/writing.mjs';
 
 export const RESULT_BEGIN = 'KELVYRON_RESULT_BEGIN';
 export const RESULT_END = 'KELVYRON_RESULT_END';
-// The former names, still read: a mission started before the rename, or an agent that kept them.
-const LEGACY_RESULT = /\bBOOTSTRAP_RESULT_(BEGIN|END)\b/g;
 
 export const CAPABILITY_KEYS = [
   'nonInteractiveExecution', 'interactiveExecution', 'structuredEvents', 'structuredResult', 'sessionTracking',
-  'sessionContinuation', 'cancellation', 'usageReporting', 'costReporting', 'nativePermissions', 'bootstrapGuardHook',
+  'sessionContinuation', 'cancellation', 'usageReporting', 'costReporting', 'nativePermissions', 'kelvyronGuardHook',
   'readOnlyMode', 'worktreeIsolation', 'authDetection', 'sdk',
 ];
 export const unsupported = (reason) => ({ supported: false, reason });
@@ -93,7 +91,6 @@ export function missionPrompt(mission) {
 
 export function parseResultBlock(text) {
   if (typeof text !== 'string') return null;
-  text = text.replace(LEGACY_RESULT, 'KELVYRON_RESULT_$1');
   const i = text.lastIndexOf(RESULT_BEGIN);
   const j = text.lastIndexOf(RESULT_END);
   if (i < 0 || j < i) return null;
@@ -122,7 +119,7 @@ function escapeRawControls(json) {
 
 // Runs a short command (version, auth status). Never uses a shell.
 export function runQuick(command, args, { env, timeoutMs = 10000, cwd } = {}) {
-  // TRUSTED_BOOTSTRAP_EXECUTION: an installed CLI, fixed arguments, run from the home directory so
+  // TRUSTED_KELVYRON_EXECUTION: an installed CLI, fixed arguments, run from the home directory so
   // no workspace configuration is read.
   const r = spawnSync(command, args, { encoding: 'utf8', timeout: timeoutMs, env, cwd: cwd ?? homedir(), shell: false });
   return { ok: !r.error && r.status === 0, status: r.status, error: r.error?.code ?? null, stdout: r.stdout ?? '', stderr: r.stderr ?? '' };
@@ -142,7 +139,7 @@ export function agentEnv(env, { missionId, projectRoot }) {
   return Object.assign(out, envPairs({ PROJECT_ROOT: projectRoot, MISSION_ID: missionId, AGENT_SESSION: '1' }));
 }
 
-// Processes of one mission, found by the KELVYRON_MISSION_ID entry (or BOOTSTRAP_MISSION_ID, its former name) of their environment (Linux
+// Processes of one mission, found by the KELVYRON_MISSION_ID entry of their environment (Linux
 // /proc). A signal sent while bubblewrap is still setting up its namespaces kills bwrap but can leave
 // the process inside running, in its own session and PID namespace, out of reach of the process
 // group: it is found here. Only processes of this user whose environment names exactly this mission
@@ -150,7 +147,7 @@ export function agentEnv(env, { missionId, projectRoot }) {
 const MISSION_RE = /^msn-[A-Za-z0-9-]{1,80}$/;
 export function missionProcesses(missionId) {
   if (process.platform !== 'linux' || !MISSION_RE.test(String(missionId ?? ''))) return [];
-  const entries = envNames('MISSION_ID').map((k) => `${k}=${missionId}`);
+  const entries = [`${envName('MISSION_ID')}=${missionId}`];
   const out = [];
   let dirs = [];
   try { dirs = readdirSync('/proc'); } catch { return []; }

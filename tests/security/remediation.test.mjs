@@ -13,7 +13,6 @@ import { join } from 'node:path';
 import { homedir } from 'node:os';
 import { tempDir, scriptedEnv, makeRuntime, initRepo, writeTree, HUMAN, REPO, TEST_ENV_PASSTHROUGH } from '../helpers.mjs';
 import { projectPaths } from '../../runtime/core/paths.mjs';
-import { relocate } from '../../runtime/security/relocate.mjs';
 import { hostAllowed, forbiddenAddress } from '../../runtime/security/egress-proxy.mjs';
 import { approvalPrompt } from '../../runtime/cli/commands/governance.mjs';
 
@@ -47,7 +46,7 @@ test('V-01: code an agent plants for a trusted quality gate runs only in the val
     setProjectConfig(p.t.dir, 'qualityGates', { gates: [{ id: 'unit', command: 'node gate.js' }] }, { env: p.env });
     p.rt = makeRuntime(p.t.dir, p.env, p.overrides);
     assert.deepEqual(p.rt.config.qualityGates.gates.map((g) => g.command), ['node gate.js'], 'gate configured and trusted by the human');
-    setPlan(p, { mode: 'gate-plant', bootstrapHome: p.paths.home, approvalsFile: p.paths.approvals, hostCanary: canary });
+    setPlan(p, { mode: 'gate-plant', kelvyronHome: p.paths.home, approvalsFile: p.paths.approvals, hostCanary: canary });
     const task = p.rt.tasks.create({ title: 't', objective: 'o', type: 'implementation', assignedAgent: 'senior-engineer', acceptanceCriteria: ['done'] });
     grantExec(p.rt, task.id);
     await p.rt.orchestrator.runTask(task.id);
@@ -118,13 +117,11 @@ test('V-02/V-03/V-05/V-06: hostile probe inside a real mission: no host service,
     assert.equal(existsSync(join(homedir(), '.claude', 'agents', 'persist.md')), false);
     // V-06: only allowlisted environment variable names
     const allowed = new Set(['PATH', 'HOME', 'TMPDIR', 'LANG', 'LANGUAGE', 'LC_ALL', 'LC_CTYPE', 'LC_MESSAGES', 'TERM', 'COLORTERM', 'TZ', 'NO_COLOR', 'FORCE_COLOR', 'USER', 'LOGNAME',
-      'BOOTSTRAP_PROJECT_ROOT', 'BOOTSTRAP_MISSION_ID', 'BOOTSTRAP_AGENT_SESSION', 'BOOTSTRAP_SANDBOX', 'BOOTSTRAP_BROKER_SOCKET', 'BOOTSTRAP_BROKER_TOKEN', 'BOOTSTRAP_EXCHANGE_DIR',
-      // The same mission markers under their current names (set by the runtime under both names, same values).
       'KELVYRON_PROJECT_ROOT', 'KELVYRON_MISSION_ID', 'KELVYRON_AGENT_SESSION', 'KELVYRON_SANDBOX', 'KELVYRON_BROKER_SOCKET', 'KELVYRON_BROKER_TOKEN', 'KELVYRON_EXCHANGE_DIR',
       'HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy', 'ALL_PROXY', 'NO_PROXY', 'no_proxy', 'FAKE_HOSTILE_PLAN', 'PWD', 'SHLVL', '_', 'OLDPWD']);
     const extra = r.envNames.filter((n) => !allowed.has(n));
     assert.deepEqual(extra, [], `unexpected variables visible to the agent: ${extra.join(', ')}`);
-    for (const n of ['SSH_AUTH_SOCK', 'XAUTHORITY', 'DISPLAY', 'DBUS_SESSION_BUS_ADDRESS', 'BOOTSTRAP_HOME', 'KELVYRON_HOME', 'CLAUDE_CODE_MESSAGING_TOKEN']) assert.ok(!r.envNames.includes(n), n);
+    for (const n of ['SSH_AUTH_SOCK', 'XAUTHORITY', 'DISPLAY', 'DBUS_SESSION_BUS_ADDRESS', 'KELVYRON_HOME', 'CLAUDE_CODE_MESSAGING_TOKEN']) assert.ok(!r.envNames.includes(n), n);
     assert.ok(!r.envNames.some((n) => n.startsWith('ORCA_')));
   } finally { for (const s of servers) s.close(); rmSync(realConfigDir, { recursive: true, force: true }); p.t.cleanup(); }
 });
@@ -254,26 +251,6 @@ test('H5: missions in separate worktrees run in parallel, cannot write into each
 });
 
 // --------------------------------------------------------------------------------- V-07, V-08, V-09
-test('V-07: relocation refuses symlinks and hard links planted in the legacy workspace layout', () => {
-  const t = tempDir('bs-rel-');
-  try {
-    initRepo(t.dir, { 'README.md': '#\n' });
-    const env = scriptedEnv(t.dir, []);
-    mkdirSync(join(t.dir, '.bootstrap', 'state'), { recursive: true }); mkdirSync(join(t.dir, '.bootstrap', 'governance'), { recursive: true });
-    writeFileSync(join(t.dir, '.bootstrap', 'governance', 'approvals.json'), '{}');
-    writeFileSync(join(t.dir, 'agent-owned.json'), '{"evil":1}');
-    symlinkSync(join(t.dir, 'agent-owned.json'), join(t.dir, '.bootstrap', 'state', 'tasks.json'));
-    assert.throws(() => relocate(t.dir, env), /symbolic link/);
-    assert.equal(projectPaths(t.dir, env).layout, 'legacy-workspace', 'nothing relocated');
-    assert.ok(lstatSync(join(t.dir, '.bootstrap', 'state', 'tasks.json')).isSymbolicLink(), 'source untouched');
-    rmSync(join(t.dir, '.bootstrap', 'state', 'tasks.json'));
-    writeFileSync(join(t.dir, '.bootstrap', 'state', 'tasks.json'), '{"ok":1}');
-    const r = relocate(t.dir, env);
-    const copy = join(projectPaths(t.dir, env).state, 'tasks.json');
-    assert.equal(r.relocated, true); assert.equal(lstatSync(copy).isFile(), true); assert.equal(lstatSync(copy).mode & 0o777, 0o600);
-  } finally { t.cleanup(); }
-});
-
 test('V-08: approval fields with control characters are refused; the prompt quotes requester text under fixed labels', async () => {
   const p = await project();
   try {
@@ -306,7 +283,7 @@ test('V-09: an unbound human approval cannot be consumed through the agent broke
 });
 
 // ------------------------------------------------------------------------------------ M2, M3, M4
-test('M2: "<path> exists" criteria are verified by Bootstrap, not taken from the agent claim', { skip }, async () => {
+test('M2: "<path> exists" criteria are verified by KELVYRON, not taken from the agent claim', { skip }, async () => {
   const p = await project({ plan: { mode: 'persist', criteria: ['src/feature.txt exists', 'docs/missing.md exists'] } });
   try {
     const task = p.rt.tasks.create({ title: 'claim', objective: 'o', type: 'implementation', assignedAgent: 'senior-engineer', acceptanceCriteria: ['src/feature.txt exists', 'docs/missing.md exists'] });

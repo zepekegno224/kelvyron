@@ -105,7 +105,7 @@ export function detectStack(root, files) {
     if (b === 'pytest.ini' || b === 'conftest.py') add('testFrameworks', 'pytest', r);
     if (['mkdocs.yml', 'docusaurus.config.js', 'docusaurus.config.ts', 'conf.py', 'book.toml', '_config.yml', 'antora.yml'].includes(b)) add('docTools', { 'mkdocs.yml': 'MkDocs', 'conf.py': 'Sphinx', 'book.toml': 'mdBook', '_config.yml': 'Jekyll', 'antora.yml': 'Antora' }[b] ?? 'Docusaurus', r);
     if (['CLAUDE.md', 'AGENTS.md', 'GEMINI.md', '.cursorrules', 'copilot-instructions.md'].includes(b) || /^\.(claude|codex|cursor)\//.test(r)) add('agentInstructions', b === 'copilot-instructions.md' ? 'GitHub Copilot instructions' : /^\.(claude|codex|cursor)\//.test(r) ? `${r.split('/')[0]}/` : b, r);
-    if (/^\.(kelvyron|bootstrap)\//.test(r)) add('existingWorkflows', 'KELVYRON', r);
+    if (/^\.kelvyron\//.test(r)) add('existingWorkflows', 'KELVYRON', r);
   }
   for (const [lang, n] of Object.entries(extCount)) add('languages', lang, `${n} source file(s)`);
   if (rel.some((r) => /^(apps|packages|services)\/[^/]+\/(package\.json|composer\.json|go\.mod|pyproject\.toml)$/.test(r))) add('architecture', 'Multi-package repository', 'apps/ packages/ or services/ manifests');

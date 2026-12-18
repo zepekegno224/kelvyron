@@ -1,6 +1,6 @@
 # Agent reference
 
-Generated from the contract files in `runtime/agents/<domain>/`. Agents are inactive until a workflow or a human activates them. Custom agents: add contract JSON files (schema `schemas/agent.schema.json`) under `.kelvyron/agents/` (`.bootstrap/agents/` in a project created before the rename).
+Generated from the contract files in `runtime/agents/<domain>/`. Agents are inactive until a workflow or a human activates them. Custom agents: add contract JSON files (schema `schemas/agent.schema.json`) under `.kelvyron/agents/`.
 
 Lifecycle: CREATED, REGISTERED, AVAILABLE, ASSIGNED, RUNNING, WAITING, REVIEW, COMPLETED, FAILED, DISABLED (transitions in `runtime/agents/registry.mjs`).
 

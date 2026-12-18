@@ -36,7 +36,7 @@ test('shell commands are classified', () => {
   assert.equal(classifyCommand('php bin/console doctrine:migrations:migrate').action, 'db.migrate');
   assert.equal(classifyCommand('docker compose down').action, 'container.stop');
   assert.equal(classifyCommand('git status').class, 'READ_ONLY');
-  assert.equal(classifyCommand('bootstrap approval grant apr-1').action, 'decision.approve');
+  assert.equal(classifyCommand('kelvyron approval grant apr-1').action, 'decision.approve');
   // The same CLI under its alias, by name or by path.
   assert.equal(classifyCommand('kelvyron approval grant apr-1').action, 'decision.approve');
   assert.equal(classifyCommand('~/.local/bin/kelvyron approval approve apr-1').action, 'decision.approve');

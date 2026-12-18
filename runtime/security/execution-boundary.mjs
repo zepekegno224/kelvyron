@@ -7,7 +7,7 @@
 //                                 (agent CLIs, quality gates, detected test/build/lint commands,
 //                                 package scripts, custom validation commands). NEVER runs on the
 //                                 host: always inside the sandbox (runtime/security/agent-sandbox.mjs).
-//   TRUSTED_BOOTSTRAP_EXECUTION   KELVYRON's own code and fixed, argument-only invocations of
+//   TRUSTED_KELVYRON_EXECUTION   KELVYRON's own code and fixed, argument-only invocations of
 //                                 installed tools that read no workspace-controlled executable
 //                                 configuration (git with read-only .git, version probes).
 // Anything that cannot be classified is WORKSPACE_DERIVED_EXECUTION.
@@ -27,7 +27,7 @@ import { createMissionHome, buildIsolatedEnv, proxyEnv, removeMissionHome, BASE_
 import { redactString } from './secret-redaction.mjs';
 import { envPairs } from '../core/util/env.mjs';
 
-export const EXECUTION_CLASS = Object.freeze({ WORKSPACE_DERIVED: 'WORKSPACE_DERIVED_EXECUTION', TRUSTED_BOOTSTRAP: 'TRUSTED_BOOTSTRAP_EXECUTION' });
+export const EXECUTION_CLASS = Object.freeze({ WORKSPACE_DERIVED: 'WORKSPACE_DERIVED_EXECUTION', TRUSTED_KELVYRON: 'TRUSTED_KELVYRON_EXECUTION' });
 
 export async function openAgentBoundary({ config, paths, audit, guard, mission, provider, hostEnv = process.env, readOnly = false }) {
   // A provider that starts its own bubblewrap sandbox (Codex) declares nestedSandbox: it then runs

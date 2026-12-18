@@ -6,7 +6,7 @@ export type ThemePreference = 'system' | 'light' | 'dark';
 export type ResolvedTheme = 'light' | 'dark';
 
 /** The theme preference is persisted (the Home page also stores its last visit time). Neither is sensitive. */
-export const THEME_STORAGE_KEY = 'bootstrap.theme';
+export const THEME_STORAGE_KEY = 'kelvyron.theme';
 
 function readPreference(): ThemePreference {
   try {

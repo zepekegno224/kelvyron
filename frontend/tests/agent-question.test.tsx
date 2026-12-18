@@ -21,7 +21,7 @@ const STATUS = { available: true, version: '2.1.0', capabilities: { events: true
 const QUESTION = { text: 'Which greeting should the feature use: hello or bonjour?', missionId: 'msn-ask-1', askedAt: '2026-12-14T10:00:00Z', open: true, answer: null, answeredAt: null, answeredBy: null };
 const waiting = (question: Record<string, unknown> = QUESTION) => mapTaskDetail({
   task: { id: 'task-1', title: 'Greeting', status: 'BLOCKED', type: 'implementation' }, notTracked: [], question,
-  startability: { canStart: false, code: 'QUESTION', reason: `The agent asked a question and waits for your answer: ${QUESTION.text}`, executor: 'agent', missionId: 'msn-ask-1', command: 'bootstrap task answer task-1 --text ANSWER' },
+  startability: { canStart: false, code: 'QUESTION', reason: `The agent asked a question and waits for your answer: ${QUESTION.text}`, executor: 'agent', missionId: 'msn-ask-1', command: 'kelvyron task answer task-1 --text ANSWER' },
 });
 
 function harness(routes: Record<string, unknown>, session: unknown = HUMAN) {
@@ -58,7 +58,7 @@ describe('agent question', () => {
     const p = posts().find((x) => x.path === '/tasks/task-1/answer')!;
     expect(p.body).toEqual({ text: 'bonjour' });
     expect(p.headers['X-CSRF-Token']).toBe(CSRF);
-    expect(p.headers['X-Bootstrap-Intent']).toBe('mission');
+    expect(p.headers['X-Kelvyron-Intent']).toBe('mission');
     expect(await within(box).findByRole('link', { name: 'Open mission msn-next-2' })).toBeInTheDocument();
   });
 

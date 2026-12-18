@@ -149,7 +149,7 @@ test('batch: one confirmation approves the exact list; inside the window no prom
   assert.equal(o.status, 200, o.text);
   assert.equal(o.json.windowed, true);
   assert.deepEqual(o.json.binding.approvals.map((a) => a.id), ids);
-  assert.equal(o.json.binding.kind, 'bootstrap.web.batch-decision');
+  assert.equal(o.json.binding.kind, 'kelvyron.web.batch-decision');
   const r = await batchSend(c, ids, { stepUpId: o.json.stepUpId });
   assert.equal(r.status, 200, r.text);
   assert.deepEqual(r.json.decided.map((a) => [a.id, a.status]), ids.map((id) => [id, 'APPROVED']));

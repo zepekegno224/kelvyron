@@ -16,7 +16,7 @@ import { randomBytes, timingSafeEqual, createHash, createHmac } from 'node:crypt
 import { lstatSync, statSync, mkdirSync, chmodSync, unlinkSync, openSync, fstatSync, readSync, closeSync, realpathSync, constants as fsConstants } from 'node:fs';
 import { join, basename, sep, extname } from 'node:path';
 import { createRuntime, VERSION } from '../core/runtime.mjs';
-import { globalHome, projectPaths, WORKSPACE_DIRS } from '../core/paths.mjs';
+import { globalHome, projectPaths, WORKSPACE_DIR } from '../core/paths.mjs';
 import { homedir } from 'node:os';
 import { CLASSES, OPERATIONS, REQUIRES_APPROVAL } from '../security/classification.mjs';
 import { atomicWrite, confinedPath } from '../core/util/fs.mjs';
@@ -1003,8 +1003,7 @@ export function taskGraph(all, { focus, depth }) {
 // files). A deliverable is the group of versions that share a slug; its id is the id of its first
 // stored version, and any version id of the group is accepted on the read endpoints (task detail
 // links name a version id). Version content is the rendered Markdown view the store wrote under
-// <root>/<workspace folder>/deliverables/<slug>/v<n>.md (.kelvyron/, or .bootstrap/ for a project
-// registered before the rename; WORKSPACE_DIRS). The path is rebuilt from the validated slug and
+// <root>/.kelvyron/deliverables/<slug>/v<n>.md. The path is rebuilt from the validated slug and
 // version number (never taken from a request or a stored path), confined to the workspace store,
 // opened without following links, and read up to CONTROL.maxContentBytes.
 
@@ -1023,8 +1022,7 @@ function workflowSource(def) {
   const file = basename(String(def.source ?? ''));
   if (!file) return null;
   if (def.company) return `company/workflows/${file}`;
-  const dir = WORKSPACE_DIRS.find((n) => String(def.source).includes(`${sep}${n}${sep}`));
-  return dir ? `${dir}/workflows/${file}` : `builtin/${file}`;
+  return String(def.source).includes(`${sep}${WORKSPACE_DIR}${sep}`) ? `${WORKSPACE_DIR}/workflows/${file}` : `builtin/${file}`;
 }
 
 function workflowDefinition(rt, id) {
@@ -1227,13 +1225,13 @@ function findGroup(rt, id) {
 
 function deliverableDetail(rt, id) { return deliverableView(deliverableContext(rt), findGroup(rt, id)); }
 
-// The store is the workspace folder (<root>/.kelvyron or <root>/.bootstrap): a plain directory inside the project, not a link.
+// The store is the workspace folder (<root>/.kelvyron): a plain directory inside the project, not a link.
 function workspaceBase(rt) {
   try {
     const st = lstatSync(rt.paths.base);
     if (st.isSymbolicLink() || !st.isDirectory()) throw new Error('not a directory');
     const base = realpathSync(rt.paths.base);
-    if (!WORKSPACE_DIRS.includes(rt.paths.workspaceDir) || base !== join(realpathSync(rt.paths.root), rt.paths.workspaceDir)) throw new Error('outside');
+    if (rt.paths.workspaceDir !== WORKSPACE_DIR || base !== join(realpathSync(rt.paths.root), rt.paths.workspaceDir)) throw new Error('outside');
     return base;
   } catch { throw Object.assign(new Error('The deliverable store is not a plain directory in the project.'), { code: 'INTEGRITY' }); }
 }
@@ -1424,11 +1422,11 @@ export function createApiServer({ root: served = null, env = process.env, token,
     const meta = sockets.get(req.socket);
     const markAuthed = () => { if (meta) meta.authed = true; };
     const path = url.pathname.slice(API_BASE.length);
-    // Multi-project: the project this request acts on, named by its id (X-Bootstrap-Project; the
+    // Multi-project: the project this request acts on, named by its id (X-Kelvyron-Project; the
     // "project" query parameter on the event stream, which a browser opens without headers). Only a
     // project of the registry is opened; without one, the server's own.
     let projectRoot = root;
-    const named = path === '/events' && url.searchParams.has('project') ? url.searchParams.get('project') : req.headers['x-bootstrap-project'];
+    const named = path === '/events' && url.searchParams.has('project') ? url.searchParams.get('project') : req.headers['x-kelvyron-project'];
     if (named !== undefined) {
       const r = resolveProject(served, String(named), env);
       if (!r) return fail(res, 404, 'PROJECT_NOT_FOUND', 'This server does not know that project.');
@@ -1444,7 +1442,7 @@ export function createApiServer({ root: served = null, env = process.env, token,
     // The usage of every project (scope=all) is not about one project either.
     const projectFree = webRoute ? web.projectFree(webRoute) : PROJECT_FREE_READS.has(path) || (path === '/usage' && url.searchParams.getAll('scope').join() === 'all');
     if (!served && named === undefined && !projectFree) {
-      return fail(res, 400, 'PROJECT_REQUIRED', 'This server serves no project of its own: name one (X-Bootstrap-Project, the id from /projects).');
+      return fail(res, 400, 'PROJECT_REQUIRED', 'This server serves no project of its own: name one (X-Kelvyron-Project, the id from /projects).');
     }
     if (webRoute) {
       const ctx = { tokenOk, markAuthed, projectRoot, send: (code, body, extra) => send(res, code, body, extra) };
@@ -1460,7 +1458,7 @@ export function createApiServer({ root: served = null, env = process.env, token,
     if (!web && /^\/approvals\/[^/]+\/decision$/.test(path) && tokenOk) return fail(res, 403, 'DECISIONS_DISABLED', 'Web approval decisions are disabled on this server; decide in your own terminal: kelvyron approval grant ID.', { Connection: 'close' });
     // Reads: the bearer token or a signed-in human session cookie.
     const session = tokenOk ? null : web?.readSession(req) ?? null;
-    if (!tokenOk && !session) return fail(res, 401, 'UNAUTHORIZED', 'A valid bearer token or a signed-in session is required.', { 'WWW-Authenticate': 'Bearer realm="bootstrap"' });
+    if (!tokenOk && !session) return fail(res, 401, 'UNAUTHORIZED', 'A valid bearer token or a signed-in session is required.', { 'WWW-Authenticate': 'Bearer realm="kelvyron"' });
     markAuthed();
     if (req.method !== 'GET' && req.method !== 'HEAD') return fail(res, 405, 'METHOD_NOT_ALLOWED', 'Only GET and HEAD are allowed on this endpoint.', { Allow: 'GET, HEAD' });
     if (Number(req.headers['content-length'] ?? 0) > 0 || req.headers['transfer-encoding']) return fail(res, 413, 'BODY_NOT_ALLOWED', 'Request bodies are not accepted.', { Connection: 'close' });
@@ -1592,7 +1590,7 @@ export function createApiServer({ root: served = null, env = process.env, token,
     // only the web write routes read a bounded JSON body.
     try { handle(req, res); } catch { if (!res.headersSent) fail(res, 500, 'ERROR', 'Internal error.'); else res.destroy(); }
   });
-  server.bootstrapWeb = web;
+  server.kelvyronWeb = web;
   server.on('close', () => web?.close());
   // Connection slots (audit A49-02): past maxConnections, a new connection evicts the oldest one
   // that has not presented the token, instead of being refused. A local client without the token
@@ -1629,7 +1627,7 @@ export async function startApiServer({ root, env = process.env, host = '127.0.0.
   const token = randomBytes(32).toString('base64url');
   const server = createApiServer({ root, env, token, allowedHosts: [], overrides, log, web, uiDir });
   await new Promise((ok, ko) => { server.once('error', ko); server.listen(port, host, () => { server.off('error', ko); ok(); }); });
-  server.bootstrapWeb?.setPort(server.address().port);
+  server.kelvyronWeb?.setPort(server.address().port);
   let file;
   try { ({ file } = createToken(env, token)); } catch (e) { server.close(); throw e; }
   const close = () => new Promise((ok) => { server.close(() => ok()); server.closeAllConnections?.(); try { unlinkSync(file); } catch { /* gone */ } });

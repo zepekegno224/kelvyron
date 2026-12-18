@@ -34,7 +34,7 @@
     "fs.read"
   ],
   "tools": [
-    "bootstrap-cli",
+    "kelvyron-cli",
     "ai-provider"
   ],
   "restrictions": [

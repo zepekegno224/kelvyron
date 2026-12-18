@@ -89,7 +89,7 @@ test('with "let the agents decide" after the window closed: the passkey signs th
   const o = await options(c);
   assert.equal(o.status, 200, o.text);
   assert.equal(o.json.windowed, false);
-  assert.equal(o.json.binding.kind, 'bootstrap.web.objective-mandate');
+  assert.equal(o.json.binding.kind, 'kelvyron.web.objective-mandate');
   assert.equal(o.json.binding.action, 'run.autonomy');
   assert.equal(o.json.binding.objective.sha256, createHash('sha256').update(OBJ.objective).digest('hex'));
   assert.equal(o.json.binding.budgetUsd, 3);

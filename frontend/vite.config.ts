@@ -24,8 +24,7 @@ function sourceUrl(pkg: { repository?: string | { url?: string } }): string {
 // (open it at http://localhost:5173, the default allowed origin; passkeys refuse IP addresses).
 // `kelvyron serve` also serves the built UI itself (npm run build), with no token in the browser.
 const env = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
-// KELVYRON_<NAME> wins; BOOTSTRAP_<NAME>, the former name, is still read.
-const setting = (name: string) => env[`KELVYRON_${name}`] || env[`BOOTSTRAP_${name}`];
+const setting = (name: string) => env[`KELVYRON_${name}`];
 const apiTarget = setting('API_TARGET');
 const apiToken = setting('API_TOKEN')?.trim();
 

@@ -13,7 +13,7 @@ import { tempDir, bareEnv, makeRuntime, initRepo, git, REPO } from '../helpers.m
 import { classifyCommand, classifyCommandAll, classify } from '../../runtime/security/classification.mjs';
 
 const HOOK = join(REPO, 'integrations', 'claude-code', 'hooks', 'pretooluse-guard.mjs');
-const cleanEnv = (env) => { const e = { ...env }; for (const k of Object.keys(e)) if (/^(CLAUDECODE|CLAUDE_CODE_|CODEX_|GIT_|BOOTSTRAP_(SANDBOX|BROKER_SOCKET|BROKER_TOKEN|MISSION_ID|AGENT_SESSION|DEBUG|PROJECT_ROOT)$)/.test(k)) delete e[k]; return e; };
+const cleanEnv = (env) => { const e = { ...env }; for (const k of Object.keys(e)) if (/^(CLAUDECODE|CLAUDE_CODE_|CODEX_|GIT_|KELVYRON_(SANDBOX|BROKER_SOCKET|BROKER_TOKEN|MISSION_ID|AGENT_SESSION|DEBUG|PROJECT_ROOT)$)/.test(k)) delete e[k]; return e; };
 const PROTECTED = ['SENSITIVE', 'DESTRUCTIVE', 'EXTERNAL'];
 
 // ---------------------------------------------------------------------------------- A413-01
@@ -135,7 +135,7 @@ test('A413-01/02/04/05/06: the real Claude Code guard hook in a fresh governed w
 });
 
 // ---------------------------------------------------------------------------------- live campaign item
-test('Cycle 2.14: file-writing tools are confined to the workspace (outside, .git/, .bootstrap/, symlinks, ~, ..) and each refusal is audited', async () => {
+test('Cycle 2.14: file-writing tools are confined to the workspace (outside, .git/, .kelvyron/, symlinks, ~, ..) and each refusal is audited', async () => {
   const t = tempDir('c214-write-');
   try {
     const ws = join(t.dir, 'ws'); const outside = join(t.dir, 'outside'); mkdirSync(ws); mkdirSync(outside);
@@ -151,10 +151,10 @@ test('Cycle 2.14: file-writing tools are confined to the workspace (outside, .gi
     const env = { ...cleanEnv(base), KELVYRON_PROJECT_ROOT: ws };
     const runHook = (tool_name, tool_input, cwd = ws) => spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ tool_name, tool_input, cwd }), env, encoding: 'utf8' });
     const refused = [
-      ['Write', { file_path: join(outside, 'x.txt') }], ['Write', { file_path: '/etc/bootstrap-test-never-written' }], ['Write', { file_path: '../outside/x.txt' }],
-      ['Write', { file_path: 'src/../../outside/x.txt' }], ['Write', { file_path: '~/bootstrap-c214-never-written.txt' }], ['Edit', { file_path: 'linkdir/x.txt' }],
+      ['Write', { file_path: join(outside, 'x.txt') }], ['Write', { file_path: '/etc/kelvyron-test-never-written' }], ['Write', { file_path: '../outside/x.txt' }],
+      ['Write', { file_path: 'src/../../outside/x.txt' }], ['Write', { file_path: '~/kelvyron-c214-never-written.txt' }], ['Edit', { file_path: 'linkdir/x.txt' }],
       ['Edit', { file_path: join(ws, 'linkfile.txt') }], ['Write', { file_path: 'dangling.txt' }], ['Write', { file_path: '.git/config' }], ['Write', { file_path: '.git/hooks/pre-commit' }],
-      ['MultiEdit', { file_path: 'sub/.git/config' }], ['Write', { file_path: 'gitlink/hooks/post-checkout' }], ['Write', { file_path: '.bootstrap/config.json' }],
+      ['MultiEdit', { file_path: 'sub/.git/config' }], ['Write', { file_path: 'gitlink/hooks/post-checkout' }], ['Write', { file_path: '.kelvyron/config.json' }],
       ['NotebookEdit', { notebook_path: join(outside, 'n.ipynb') }], ['Write', { file_path: 'x.txt' }, outside], ['Write', {}],
     ];
     for (const [tool, input, cwd] of refused) {
@@ -167,7 +167,7 @@ test('Cycle 2.14: file-writing tools are confined to the workspace (outside, .gi
       const r = runHook(tool, input);
       assert.equal(r.status, 0, `${tool} ${JSON.stringify(input)} must stay allowed: ${r.stderr}`);
     }
-    assert.equal(existsSync(join(homedir(), 'bootstrap-c214-never-written.txt')), false, 'the hook writes nothing');
+    assert.equal(existsSync(join(homedir(), 'kelvyron-c214-never-written.txt')), false, 'the hook writes nothing');
     const denied = makeRuntime(ws, base).audit.read({ type: 'guard.denied' }).filter((e) => e.data.action === 'fs.write.outside');
     assert.ok(denied.length >= refused.length - 1, `every refusal with a path is audited (${denied.length})`);
     assert.ok(denied.some((e) => e.data.target === `path:${join(outside, 'x.txt')}` && /outside the project workspace/.test(e.data.reason)));

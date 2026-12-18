@@ -23,7 +23,7 @@ const ch = (...cps) => String.fromCodePoint(...cps);
 const ESC = ch(0x1b); const BS = ch(0x5c);
 const CLI = join(REPO, 'runtime/cli/index.mjs');
 const HOOK = join(REPO, 'integrations', 'claude-code', 'hooks', 'pretooluse-guard.mjs');
-const cleanEnv = (env) => { const e = { ...env }; for (const k of Object.keys(e)) if (/^(CLAUDECODE|CLAUDE_CODE_|CODEX_|BOOTSTRAP_(SANDBOX|BROKER_SOCKET|BROKER_TOKEN|MISSION_ID|AGENT_SESSION|DEBUG|PROJECT_ROOT)$)/.test(k)) delete e[k]; return e; };
+const cleanEnv = (env) => { const e = { ...env }; for (const k of Object.keys(e)) if (/^(CLAUDECODE|CLAUDE_CODE_|CODEX_|KELVYRON_(SANDBOX|BROKER_SOCKET|BROKER_TOKEN|MISSION_ID|AGENT_SESSION|DEBUG|PROJECT_ROOT)$)/.test(k)) delete e[k]; return e; };
 // The A412-01 list plus earlier samples: variation selectors, Mongolian FVS, Arabic and Syriac
 // format characters, Kaithi, Egyptian and shorthand format controls, blank braille, U+034F and the
 // Hangul fillers U+115F/U+1160.
@@ -256,7 +256,7 @@ test('A412-03/X10: the mission interactive changed-file list is filtered', async
   }
 });
 
-test('A412-03/X16: bootstrap serve filters its log lines', async () => {
+test('A412-03/X16: kelvyron serve filters its log lines', async () => {
   const { t, ws, env } = await project('c213-serve-');
   try {
     // A preload replaces the API server module with a synthetic one that logs hostile text and then

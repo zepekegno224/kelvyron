@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // HTTP client for the web write side tests: a cookie jar, the browser headers a page on
-// the allowed origin would send (Origin, Sec-Fetch-Site, X-Bootstrap-Intent, X-CSRF-Token), and an
+// the allowed origin would send (Origin, Sec-Fetch-Site, X-Kelvyron-Intent, X-CSRF-Token), and an
 // SSE reader. Every header can be removed or overridden per call to test refusals.
 import { request } from 'node:http';
 
@@ -22,7 +22,7 @@ export class WebClient {
     if (token) h.Authorization = `Bearer ${token}`;
     if (this.jar.size) h.Cookie = this.cookieHeader();
     if (browser && method !== 'GET') { h.Origin = this.origin; h['Sec-Fetch-Site'] = 'same-origin'; }
-    if (intent) h['X-Bootstrap-Intent'] = intent;
+    if (intent) h['X-Kelvyron-Intent'] = intent;
     if (csrf && this.csrf && method !== 'GET') h['X-CSRF-Token'] = this.csrf;
     const payload = raw !== undefined ? raw : body !== undefined ? JSON.stringify(body) : undefined;
     if (payload !== undefined) { h['Content-Type'] = 'application/json'; h['Content-Length'] = Buffer.byteLength(payload); }

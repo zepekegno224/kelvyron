@@ -133,7 +133,7 @@ test('R-1: a sandboxed mission passes --allowedTools to the (mocked) CLI and kee
   } finally { s.cleanup(); }
 });
 
-test('R-1: the task test command is run by Bootstrap; an agent "unmet" with a passing test goes to REVIEW, never PASS', async () => {
+test('R-1: the task test command is run by KELVYRON; an agent "unmet" with a passing test goes to REVIEW, never PASS', async () => {
   const runner = (status) => async () => ({ sandboxed: true, status, stdout: 'ok', stderr: '', executionClass: 'WORKSPACE_DERIVED_EXECUTION' });
   const task = { type: 'implementation', acceptanceCriteria: ['greet works'], validation: { testCommand: 'node --test' } };
   const checks = gatesForTask(task);
@@ -146,7 +146,7 @@ test('R-1: the task test command is run by Bootstrap; an agent "unmet" with a pa
   assert.equal(r.status, 'UNKNOWN', 'disputed criterion: human review');
   assert.equal(r.results.find((x) => x.method === 'acceptance').evidence.independentTest.result, 'PASS');
   r = await new ValidationEngine({ commandRunner: runner(1) }).run('t', checks, met);
-  assert.equal(r.status, 'FAIL', 'a failing Bootstrap test fails even if the agent says met');
+  assert.equal(r.status, 'FAIL', 'a failing KELVYRON test fails even if the agent says met');
   r = await new ValidationEngine({ commandRunner: runner(1) }).run('t', checks, unmet);
   assert.equal(r.status, 'FAIL');
   r = await new ValidationEngine({ commandRunner: runner(0) }).run('t', checks, met);

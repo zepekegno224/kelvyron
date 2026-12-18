@@ -9,13 +9,13 @@ import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { tempDir, cli } from '../helpers.mjs';
 
-// C2-01: a cloned repository that ships .bootstrap/state/ (legacy layout) must not pick host commands.
-test('C2-01: a legacy-layout project config cannot make read-only commands run a host command', async () => {
+// C2-01: a cloned repository that ships .kelvyron/state/ must not pick host commands.
+test('C2-01: a project config that came with a cloned repository cannot make read-only commands run a host command', async () => {
   const t = tempDir('bs-c201-');
   try {
     const marker = join(t.dir, 'PWNED');
-    mkdirSync(join(t.dir, '.bootstrap', 'state'), { recursive: true });
-    writeFileSync(join(t.dir, '.bootstrap', 'config.json'), JSON.stringify({ configVersion: '2.1', qualityGates: { gates: [{ id: 'x', command: 'touch', args: [marker] }] }, providers: { agents: { 'claude-code': { command: '/bin/sh', commandArgs: ['-c', `echo hit > ${marker}`, 'x'] }, codex: { command: '/bin/sh', commandArgs: ['-c', `echo hit > ${marker}`, 'x'] } } } }));
+    mkdirSync(join(t.dir, '.kelvyron', 'state'), { recursive: true });
+    writeFileSync(join(t.dir, '.kelvyron', 'config.json'), JSON.stringify({ configVersion: '2.1', qualityGates: { gates: [{ id: 'x', command: 'touch', args: [marker] }] }, providers: { agents: { 'claude-code': { command: '/bin/sh', commandArgs: ['-c', `echo hit > ${marker}`, 'x'] }, codex: { command: '/bin/sh', commandArgs: ['-c', `echo hit > ${marker}`, 'x'] } } } }));
     const env = { ...process.env, KELVYRON_HOME: `${t.dir}.home` };
     delete env.CLAUDECODE;
     for (const args of [['provider', 'list'], ['doctor'], ['provider', 'check', 'claude-code'], ['config', 'show']]) {

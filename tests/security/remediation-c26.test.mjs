@@ -27,9 +27,9 @@ test('A45-01: migration preview does not block on FIFO CLAUDE.md, config or task
     mkfifo(join(t.dir, 'CLAUDE.md'));
     let r = runBounded(`import { planMigration } from './installer/migration/migration.mjs'; console.log(JSON.stringify(planMigration(${JSON.stringify(t.dir)})));`);
     assert.equal(r.status, 0, r.stderr);
-    const t2 = tempDir('c26-mig2'); mkdirSync(join(t2.dir, '.bootstrap'));
-    writeFileSync(join(t2.dir, '.bootstrap', 'config.json'), JSON.stringify({ configVersion: '2.0' }));
-    mkfifo(join(t2.dir, '.bootstrap', 'tasks.json'));
+    const t2 = tempDir('c26-mig2'); mkdirSync(join(t2.dir, '.kelvyron'));
+    writeFileSync(join(t2.dir, '.kelvyron', 'config.json'), JSON.stringify({ configVersion: '2.0' }));
+    mkfifo(join(t2.dir, '.kelvyron', 'tasks.json'));
     r = runBounded(`import { planMigration } from './installer/migration/migration.mjs'; try { planMigration(${JSON.stringify(t2.dir)}); console.log('ok'); } catch (e) { console.log(e.code); }`);
     assert.equal(r.status, 0, r.stderr);
     assert.match(r.stdout, /VALIDATION|ok/);
@@ -83,8 +83,8 @@ test('A45-05: a FIFO trust record makes the config untrusted without blocking', 
   const t = tempDir('c26-trust');
   try {
     const env = { KELVYRON_HOME: `${t.dir}.home` };
-    mkdirSync(join(t.dir, '.bootstrap'), { recursive: true });
-    writeFileSync(join(t.dir, '.bootstrap', 'config.json'), '{}');
+    mkdirSync(join(t.dir, '.kelvyron'), { recursive: true });
+    writeFileSync(join(t.dir, '.kelvyron', 'config.json'), '{}');
     const pp = projectPaths(t.dir, env);
     mkdirSync(join(pp.configIntegrity, '..'), { recursive: true });
     mkfifo(pp.configIntegrity);

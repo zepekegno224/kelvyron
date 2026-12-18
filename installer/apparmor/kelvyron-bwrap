@@ -1,8 +1,8 @@
-# AppArmor profile: bootstrap_bwrap
-# Installed by scripts/install-codex-nested-sandbox.sh to /etc/apparmor.d/bootstrap-bwrap.
+# AppArmor profile: kelvyron_bwrap
+# Installed by scripts/install-codex-nested-sandbox.sh to /etc/apparmor.d/kelvyron-bwrap.
 #
 # Purpose
-#   Bootstrap Orchestrator runs agent CLIs inside a bubblewrap sandbox. Codex starts its OWN
+#   KELVYRON runs agent CLIs inside a bubblewrap sandbox. Codex starts its OWN
 #   bubblewrap sandbox for every command it runs, so it needs a bubblewrap inside a bubblewrap.
 #   On Ubuntu with kernel.apparmor_restrict_unprivileged_userns=1, the stock profile
 #   /etc/apparmor.d/bwrap-userns-restrict lets /usr/bin/bwrap create a user namespace but moves
@@ -12,7 +12,7 @@
 #
 # What this profile does
 #   It attaches ONLY to a dedicated, root-owned copy of bubblewrap at
-#   /usr/local/lib/bootstrap/bwrap (never to /usr/bin/bwrap, whose stock confinement is left
+#   /usr/local/lib/kelvyron/bwrap (never to /usr/bin/bwrap, whose stock confinement is left
 #   untouched). Processes started through that path, and their descendants, may create user
 #   namespaces and keep the capabilities the kernel gives them INSIDE those namespaces. That is
 #   exactly what every process may do on a host where the user namespace restriction is off
@@ -25,12 +25,12 @@
 #       less restrictive profile under no_new_privs.
 #
 # Security trade-off (residual, documented in docs/security.md)
-#   The restriction is lifted for processes launched through /usr/local/lib/bootstrap/bwrap,
+#   The restriction is lifted for processes launched through /usr/local/lib/kelvyron/bwrap,
 #   not system-wide. But any process that can execute that file can use it, including any code
-#   running as the same user outside Bootstrap. That code then gets the kernel attack surface of
+#   running as the same user outside KELVYRON. That code then gets the kernel attack surface of
 #   unprivileged user namespaces, which the Ubuntu restriction exists to reduce. The installer can
 #   restrict execution to one group (file mode 0750, root:<group>), which keeps OTHER local users
-#   out, but cannot separate Bootstrap from other code running as the same user.
+#   out, but cannot separate KELVYRON from other code running as the same user.
 #
 # Why "ix" for children (and not a separate child profile)
 #   bubblewrap sets no_new_privs before it executes the sandboxed command. Under no_new_privs
@@ -38,14 +38,14 @@
 #   profile reached by "px" would be refused, and a stack with a capability-denying profile is
 #   what breaks nesting today. "ix" keeps every descendant (the agent CLI, Codex's own
 #   /usr/bin/bwrap, the commands it runs) in this same profile, so the nested bwrap may set up its
-#   namespaces. The filesystem, network and process isolation itself is enforced by Bootstrap's
+#   namespaces. The filesystem, network and process isolation itself is enforced by KELVYRON's
 #   bubblewrap arguments and by Codex's own sandbox, not by this profile.
 
 abi <abi/4.0>,
 
 include <tunables/global>
 
-profile bootstrap_bwrap /usr/local/lib/bootstrap/bwrap flags=(attach_disconnected) {
+profile kelvyron_bwrap /usr/local/lib/kelvyron/bwrap flags=(attach_disconnected) {
   # Create user namespaces. This is the rule the restriction withholds from unconfined processes.
   allow userns,
 
@@ -69,7 +69,7 @@ profile bootstrap_bwrap /usr/local/lib/bootstrap/bwrap flags=(attach_disconnecte
   allow ix /**,
 
   # IPC and other mediation classes: unrestricted, as for an unconfined process. Network and IPC
-  # isolation come from bwrap's namespaces (Bootstrap uses --unshare-net, --unshare-ipc,
+  # isolation come from bwrap's namespaces (KELVYRON uses --unshare-net, --unshare-ipc,
   # --unshare-pid).
   allow network,
   allow unix,
@@ -80,5 +80,5 @@ profile bootstrap_bwrap /usr/local/lib/bootstrap/bwrap flags=(attach_disconnecte
   allow dbus,
 
   # Site-specific additions. Do not widen this profile without reading the trade-off above.
-  include if exists <local/bootstrap-bwrap>
+  include if exists <local/kelvyron-bwrap>
 }

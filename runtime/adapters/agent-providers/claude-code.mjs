@@ -25,7 +25,7 @@ export const CLAUDE_BYPASS_MODES = new Set(['bypassPermissions']);
 // not run the tests that prove its own work. Inside the KELVYRON sandbox only, a small explicit set
 // of test runners is pre-approved through --allowedTools. Trade-off: "Bash(node:*)" lets the agent
 // run arbitrary JavaScript with node. That code runs with the agent's own rights inside the sandbox
-// (private home and /tmp, read-only .git and .bootstrap, no network except the egress proxy), and
+// (private home and /tmp, read-only .git and .kelvyron, no network except the egress proxy), and
 // the KELVYRON PreToolUse guard hook still classifies every Bash command before Claude Code's
 // permission check, so the enforcement layers are unchanged; only Claude Code's own prompt is skipped
 // for these commands. Without the sandbox (or for read-only missions) nothing is pre-approved.
@@ -99,7 +99,7 @@ export class ClaudeCodeProvider extends AgentProvider {
       usageReporting: { supported: true, via: 'result.usage tokens' },
       costReporting: { supported: true, via: 'result.total_cost_usd (as reported by the CLI; on a subscription it is an estimate, not a charge)' },
       nativePermissions: { supported: true, via: `--permission-mode ${this.config.permissionMode ?? 'acceptEdits'}` },
-      bootstrapGuardHook: { supported: true, via: 'PreToolUse hook injected with --settings' },
+      kelvyronGuardHook: { supported: true, via: 'PreToolUse hook injected with --settings' },
       readOnlyMode: { supported: true, via: '--permission-mode plan' },
       worktreeIsolation: { supported: true, via: 'runs in the mission working directory (KELVYRON creates the git worktree)' },
       authDetection: { supported: true, via: 'claude auth status --json' },

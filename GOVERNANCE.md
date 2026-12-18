@@ -11,4 +11,4 @@ Operating contract for anyone (human or agent) working in a KELVYRON-governed wo
 7. Commit messages describe the change only. They never mention an agent, model, AI provider or tool, and use no em dash or double hyphen.
 8. Nothing is committed, pushed, merged, rebased, deleted, migrated, deployed, purchased or sent externally without an approval.
 
-Existing projects keep their `.bootstrap/` workspace folder, the name used before the rename. See `docs/governance.md` and `docs/security.md` for details and limits.
+See `docs/governance.md` and `docs/security.md` for details and limits.

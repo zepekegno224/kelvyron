@@ -40,7 +40,7 @@ test('A46-02: migration rollback refuses traversal ids and files outside the mig
     assert.throws(() => rollbackMigration(rt, '../../x'), /invalid identifier/);
     for (const base of [rt.paths.backups, rt.paths.workspaceBackups]) {
       const bdir = join(base, 'evil'); mkdirSync(join(bdir, '..', 'pl'), { recursive: true }); mkdirSync(bdir, { recursive: true });
-      writeFileSync(join(bdir, 'backup.json'), JSON.stringify({ files: ['../outside.txt', '.bootstrap/config.json'], stateCheckpoint: null }));
+      writeFileSync(join(bdir, 'backup.json'), JSON.stringify({ files: ['../outside.txt', '.kelvyron/config.json'], stateCheckpoint: null }));
       writeFileSync(join(bdir, '..', 'outside.txt'), 'ATTACKER CONTENT');
       rt.approvals.request({ action: 'migration.apply', target: `workspace:${ws}:rollback` }); grantAll(rt);
       assert.throws(() => rollbackMigration(rt, 'evil'), /outside the migration set/);
@@ -53,7 +53,7 @@ test('A46-01: uninstall and rollback never touch files outside the project from 
   const { t, ws, rt } = await project('c27-uninst-');
   try {
     const outside = join(t.dir, 'victim.txt'); writeFileSync(outside, 'keep me');
-    const outsideMd = join(t.dir, 'victim.md'); const md = 'mine\n<!-- BEGIN BOOTSTRAP ORCHESTRATOR (managed block) -->\nx\n<!-- END BOOTSTRAP ORCHESTRATOR -->\n';
+    const outsideMd = join(t.dir, 'victim.md'); const md = 'mine\n<!-- BEGIN KELVYRON (managed block) -->\nx\n<!-- END KELVYRON -->\n';
     writeFileSync(outsideMd, md);
     const files = [
       { path: '../victim.txt', strategy: 'create', sha256: sha('keep me'), backup: null },
@@ -61,14 +61,14 @@ test('A46-01: uninstall and rollback never touch files outside the project from 
       { path: 'x.md', strategy: 'create', sha256: sha('a'), backup: '../../victim.txt' },
     ];
     // A manifest left in the workspace by an older version (or planted by the repository).
-    writeFileSync(rt.paths.workspaceInstallManifest, JSON.stringify({ bootstrapVersion: '2.1.0', installedAt: 'x', files }));
+    writeFileSync(rt.paths.workspaceInstallManifest, JSON.stringify({ kelvyronVersion: '2.1.0', installedAt: 'x', files }));
     rt.approvals.request({ action: 'install.uninstall', target: `workspace:${ws}` }); grantAll(rt);
     // Since A47-02 a workspace manifest is not trusted for uninstall at all.
     assert.throws(() => new Installer(rt).uninstall(), /not trusted for uninstall/);
     assert.equal(readFileSync(outside, 'utf8'), 'keep me');
     assert.equal(readFileSync(outsideMd, 'utf8'), md, 'an outside file is never rewritten');
     // The same entries in the protected manifest are still confined, entry by entry.
-    writeFileSync(rt.paths.installManifest, JSON.stringify({ bootstrapVersion: '2.1.0', installedAt: 'x', files }));
+    writeFileSync(rt.paths.installManifest, JSON.stringify({ kelvyronVersion: '2.1.0', installedAt: 'x', files }));
     rt.approvals.request({ action: 'install.uninstall', target: `workspace:${ws}` }); grantAll(rt);
     const u = new Installer(rt).uninstall();
     assert.equal(readFileSync(outside, 'utf8'), 'keep me');
@@ -86,7 +86,7 @@ test('A46-03: status, workflow list, install inspect and uninstall do not block 
   const { t, ws, env, rt } = await project('c27-fifo-');
   try {
     mkfifo(join(ws, 'package.json'));
-    mkdirSync(join(ws, '.bootstrap', 'workflows'), { recursive: true }); mkfifo(join(ws, '.bootstrap', 'workflows', 'w.json'));
+    mkdirSync(join(ws, '.kelvyron', 'workflows'), { recursive: true }); mkfifo(join(ws, '.kelvyron', 'workflows', 'w.json'));
     mkfifo(rt.paths.workspaceInstallManifest);
     for (const args of [['status'], ['workflow', 'list'], ['install', '--mode', 'inspect']]) {
       const r = spawnSync(process.execPath, [join(REPO, 'runtime', 'cli', 'index.mjs'), ...args], { cwd: ws, env, timeout: 15000, encoding: 'utf8' });
@@ -94,7 +94,7 @@ test('A46-03: status, workflow list, install inspect and uninstall do not block 
     }
     // uninstall reads workspace files through the bounded reader (mutant K13).
     const m = join(ws, 'CLAUDE.md'); mkfifo(m);
-    writeFileSync(rt.paths.installManifest, JSON.stringify({ bootstrapVersion: '2.1.0', installedAt: 'x', files: [{ path: 'CLAUDE.md', strategy: 'append-block', sha256: 'x', backup: null }] }));
+    writeFileSync(rt.paths.installManifest, JSON.stringify({ kelvyronVersion: '2.1.0', installedAt: 'x', files: [{ path: 'CLAUDE.md', strategy: 'append-block', sha256: 'x', backup: null }] }));
     const r = runBounded(`
       import { makeRuntime, grantAll } from './tests/helpers.mjs'; import { Installer } from './installer/installer.mjs';
       const rt = makeRuntime(${JSON.stringify(ws)}, process.env);

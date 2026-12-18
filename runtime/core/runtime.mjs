@@ -57,7 +57,7 @@ export function createRuntime(root, { env = process.env, overrides = {} } = {}) 
   const anchorDir = join(home, 'audit-anchors');
   const audit = new AuditLog(paths.audit, insideSandbox ? null : loadSigningKey(home, 'audit', { signedData: () => existsSync(join(dirname(paths.audit), 'head.json')) || existsSync(join(anchorDir, `${paths.projectId}.json`)) || hasSigned(paths.audit, '"mac"') }), { anchor: { dir: anchorDir, projectId: paths.projectId } });
   const logger = new Logger(join(paths.base, 'logs', 'runtime.jsonl'));
-  // KELVYRON_STORAGE (or BOOTSTRAP_STORAGE) overrides the configured backend (used to run the test suite on both).
+  // KELVYRON_STORAGE overrides the configured backend (used to run the test suite on both).
   const backend = resolveBackend(envValue(env, 'STORAGE') || config.storage?.backend, paths);
   config.storage = { ...config.storage, resolved: backend };
   const storage = createStorage(backend, paths);

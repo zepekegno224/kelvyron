@@ -34,7 +34,7 @@ function live(routes: Record<string, Route>) {
   return { adapter, passkeys, posts };
 }
 async function objectiveBinding(objective: string, budgetUsd: number | null) {
-  return { v: 1, kind: 'bootstrap.web.objective-mandate', rpId: 'localhost', nonce: 'n1', issuedAt: '2026-12-14T08:00:00Z', notAfter: '2026-12-14T08:02:00Z', action: 'run.autonomy', objective: { sha256: await sha256Hex(objective), length: objective.length }, budgetUsd } as const;
+  return { v: 1, kind: 'kelvyron.web.objective-mandate', rpId: 'localhost', nonce: 'n1', issuedAt: '2026-12-14T08:00:00Z', notAfter: '2026-12-14T08:02:00Z', action: 'run.autonomy', objective: { sha256: await sha256Hex(objective), length: objective.length }, budgetUsd } as const;
 }
 
 // A 2.0.0 run waiting at the one decision, with a deliberation that escalated.

@@ -8,7 +8,7 @@ const BUSINESS_WORDS = /(business[-_ ]?plan|strategy|market|pitch|investor|budge
 const STARTUP_WORDS = /(startup|pitch[-_ ]?deck|mvp|lean[-_ ]?canvas|business[-_ ]?model[-_ ]?canvas|fundrais|seed|go[-_ ]?to[-_ ]?market|value[-_ ]?proposition)/i;
 
 export function classify({ relFiles, stack, extCount, configuredMode }) {
-  const files = relFiles.filter((r) => !r.startsWith('.git/') && !r.startsWith('.kelvyron/') && !r.startsWith('.bootstrap/'));
+  const files = relFiles.filter((r) => !r.startsWith('.git/') && !r.startsWith('.kelvyron/') && !r.startsWith('.kelvyron/'));
   const evidence = {};
   const scores = {};
   const put = (type, score, ev) => { scores[type] = Math.max(scores[type] ?? 0, score); (evidence[type] ??= []).push(ev); };

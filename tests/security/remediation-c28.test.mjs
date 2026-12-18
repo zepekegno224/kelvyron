@@ -27,8 +27,7 @@ async function project(prefix) {
   const t = tempDir(prefix);
   const ws = join(t.dir, 'ws'); mkdirSync(ws);
   initRepo(ws, { 'README.md': '# x\n' });
-  // Migration rollback concerns projects from before the rename: their workspace folder is .bootstrap.
-  mkdirSync(join(ws, '.bootstrap'));
+  mkdirSync(join(ws, '.kelvyron'));
   const rt = makeRuntime(ws, bareEnv(ws));
   await rt.orchestrator.init({ mode: 'PROJECT_MODE' });
   return { t, ws, rt };
@@ -54,7 +53,7 @@ test('A47-02/A47-03: a workspace manifest is never trusted for uninstall; rollba
     writeFileSync(join(ws, '.git', 'description'), 'repo description\n');
     const { createHash } = await import('node:crypto');
     const files = [{ path: '.git/description', strategy: 'create', sha256: createHash('sha256').update('repo description\n').digest('hex'), backup: null }];
-    writeFileSync(rt.paths.workspaceInstallManifest, JSON.stringify({ bootstrapVersion: '2.1.0', installedAt: 'x', files }));
+    writeFileSync(rt.paths.workspaceInstallManifest, JSON.stringify({ kelvyronVersion: '2.1.0', installedAt: 'x', files }));
     rt.approvals.request({ action: 'install.uninstall', target: `workspace:${ws}` }); grantAll(rt);
     assert.throws(() => new Installer(rt).uninstall(), /not trusted for uninstall/);
     assert.ok(existsSync(join(ws, '.git', 'description')), 'in-repo file kept');
@@ -84,21 +83,21 @@ test('A47-04: confined writes refuse a parent that resolves outside the root', (
 test('A47-05/X09/X21: migration rollback validates everything before approval and before writing', async () => {
   const { t, ws, rt } = await project('c28-mig-');
   try {
-    const cfg = join(ws, '.bootstrap', 'config.json'); const before = readFileSync(cfg, 'utf8');
-    const bdir = join(rt.paths.backups, 'b1'); mkdirSync(join(bdir, '.bootstrap'), { recursive: true });
-    writeFileSync(join(bdir, '.bootstrap', 'config.json'), '{"configVersion":"2.1","mode":"X"}');
+    const cfg = join(ws, '.kelvyron', 'config.json'); const before = readFileSync(cfg, 'utf8');
+    const bdir = join(rt.paths.backups, 'b1'); mkdirSync(join(bdir, '.kelvyron'), { recursive: true });
+    writeFileSync(join(bdir, '.kelvyron', 'config.json'), '{"configVersion":"2.1","mode":"X"}');
     // X21: checkpoint names are validated.
-    writeFileSync(join(bdir, 'backup.json'), JSON.stringify({ files: ['.bootstrap/config.json'], stateCheckpoint: '../../x' }));
+    writeFileSync(join(bdir, 'backup.json'), JSON.stringify({ files: ['.kelvyron/config.json'], stateCheckpoint: '../../x' }));
     assert.throws(() => rollbackMigration(rt, 'b1'), /invalid identifier/);
     // A47-05: a missing checkpoint refuses the rollback before any file is written.
-    writeFileSync(join(bdir, 'backup.json'), JSON.stringify({ files: ['.bootstrap/config.json'] }));
+    writeFileSync(join(bdir, 'backup.json'), JSON.stringify({ files: ['.kelvyron/config.json'] }));
     assert.throws(() => rollbackMigration(rt, 'b1'), /invalid identifier/);
-    writeFileSync(join(bdir, 'backup.json'), JSON.stringify({ files: ['.bootstrap/config.json'], stateCheckpoint: 'nope' }));
+    writeFileSync(join(bdir, 'backup.json'), JSON.stringify({ files: ['.kelvyron/config.json'], stateCheckpoint: 'nope' }));
     assert.throws(() => rollbackMigration(rt, 'b1'), /does not exist/);
     assert.equal(readFileSync(cfg, 'utf8'), before);
     // X09: with a valid backup but no approval, nothing is restored.
     const cp = rt.state.checkpoint('pre-test');
-    writeFileSync(join(bdir, 'backup.json'), JSON.stringify({ files: ['.bootstrap/config.json'], stateCheckpoint: cp.id }));
+    writeFileSync(join(bdir, 'backup.json'), JSON.stringify({ files: ['.kelvyron/config.json'], stateCheckpoint: cp.id }));
     assert.throws(() => rollbackMigration(rt, 'b1'), (e) => e.code === 'UNAUTHORIZED');
     assert.equal(readFileSync(cfg, 'utf8'), before, 'no file written without approval');
     // The approval is bound to the backup id.
@@ -108,13 +107,13 @@ test('A47-05/X09/X21: migration rollback validates everything before approval an
   } finally { t.cleanup(); }
 });
 
-test('A47-06/X01: confinement refuses symbolic links in any component, including .bootstrap/backups', async () => {
+test('A47-06/X01: confinement refuses symbolic links in any component, including .kelvyron/backups', async () => {
   const { t, ws, rt } = await project('c28-root-');
   try {
     const out = join(t.dir, 'outside'); mkdirSync(join(out, 'evil'), { recursive: true });
     writeFileSync(join(out, 'evil', 'backup.json'), JSON.stringify({ files: [], stateCheckpoint: 'x' }));
-    mkdirSync(join(ws, '.bootstrap'), { recursive: true });
-    symlinkSync(out, join(ws, '.bootstrap', 'backups'));
+    mkdirSync(join(ws, '.kelvyron'), { recursive: true });
+    symlinkSync(out, join(ws, '.kelvyron', 'backups'));
     assert.throws(() => rollbackMigration(rt, 'evil'), /symbolic link/);
     // X01: a link in a middle component is refused.
     mkdirSync(join(ws, 'a')); symlinkSync(out, join(ws, 'a', 'b'));
@@ -126,7 +125,7 @@ test('X10/X11: backup references are confined to the backups directory', () => {
   const t = tempDir('c28-ref-');
   try {
     const b = join(t.dir, 'backups'); mkdirSync(b);
-    for (const ref of ['../x', '/etc/passwd', '.bootstrap/backups/../../x', 'a/../../x']) assert.throws(() => resolveBackup(b, ref), /refused/);
+    for (const ref of ['../x', '/etc/passwd', '.kelvyron/backups/../../x', 'a/../../x']) assert.throws(() => resolveBackup(b, ref), /refused/);
     assert.equal(resolveBackup(b, 'install-1/CLAUDE.md'), join(b, 'install-1', 'CLAUDE.md'));
   } finally { t.cleanup(); }
 });
@@ -135,7 +134,7 @@ test('X12: an install manifest that does not match its schema is refused', () =>
   const t = tempDir('c28-schema-');
   try {
     const f = join(t.dir, 'm.json');
-    writeFileSync(f, JSON.stringify({ bootstrapVersion: '2.1.0', installedAt: 'x', files: [{ path: 'a', strategy: 'rm-rf', sha256: 'x' }] }));
+    writeFileSync(f, JSON.stringify({ kelvyronVersion: '2.1.0', installedAt: 'x', files: [{ path: 'a', strategy: 'rm-rf', sha256: 'x' }] }));
     assert.throws(() => readManifest(f));
   } finally { t.cleanup(); }
 });

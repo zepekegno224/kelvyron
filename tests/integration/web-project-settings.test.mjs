@@ -64,7 +64,7 @@ test('change: settings and an agent, confirmed with the passkey, written to the 
   const ch = { type: 'PROJECT_SETTINGS', values: { mode: 'STARTUP_MODE', language: 'fr', 'resources.taskTimeoutMs': 45, 'deliverables.export.organization': 'Acme Labs', 'deliverables.export.accentColor': '#1f6feb' }, agents: { [agent]: true } };
   const o = await c.post('/api/v1/settings/options', { change: ch }, 'settings');
   assert.equal(o.status, 200, o.text);
-  assert.equal(o.json.binding.kind, 'bootstrap.web.provider-config');
+  assert.equal(o.json.binding.kind, 'kelvyron.web.provider-config');
   assert.equal(o.json.binding.change.type, 'PROJECT_SETTINGS');
   assert.deepEqual(Object.keys(o.json.binding.change.values), ['deliverables.export.accentColor', 'deliverables.export.organization', 'language', 'mode', 'resources.taskTimeoutMs']);
   const r = await c.post('/api/v1/settings', { change: ch, stepUpId: o.json.stepUpId, assertion: auth.get({ challenge: o.json.publicKey.challenge }) }, 'settings');

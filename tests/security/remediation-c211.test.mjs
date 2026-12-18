@@ -26,7 +26,7 @@ async function project(prefix) {
   return { t, ws, env, rt };
 }
 const CLI = join(REPO, 'runtime/cli/index.mjs');
-const cleanEnv = (env) => { const e = { ...env }; for (const k of Object.keys(e)) if (/^(CLAUDECODE|CLAUDE_CODE_|CODEX_|BOOTSTRAP_(SANDBOX|BROKER_SOCKET|MISSION_ID|AGENT_SESSION)$)/.test(k)) delete e[k]; return e; };
+const cleanEnv = (env) => { const e = { ...env }; for (const k of Object.keys(e)) if (/^(CLAUDECODE|CLAUDE_CODE_|CODEX_|KELVYRON_(SANDBOX|BROKER_SOCKET|MISSION_ID|AGENT_SESSION)$)/.test(k)) delete e[k]; return e; };
 
 test('M03: the pinned directory is checked before anything is written (a victim outside keeps its content)', () => {
   const t = tempDir('c211-pre-');

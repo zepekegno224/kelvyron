@@ -33,7 +33,7 @@ import { KelvyronError } from '../core/util/errors.mjs';
 
 export const SESSION = Object.freeze({
   idleMs: 15 * 60 * 1000, absoluteMs: 8 * 60 * 60 * 1000, maxSessions: 8,
-  cookie: 'bootstrap_session', csrfCookie: 'bootstrap_csrf', hostCookie: '__Host-bootstrap_session', hostCsrfCookie: '__Host-bootstrap_csrf',
+  cookie: 'kelvyron_session', csrfCookie: 'kelvyron_csrf', hostCookie: '__Host-kelvyron_session', hostCsrfCookie: '__Host-kelvyron_csrf',
 });
 export const CHALLENGE_TTL_MS = 5 * 60 * 1000;
 const MAX_CHALLENGES = 64;
@@ -127,7 +127,7 @@ export class SessionManager {
     this.epoch = epoch ?? (() => sessionEpoch(env));
     this.persistence = persistence;
     // The CSRF key is derived from the persistent key so that tokens stay valid across a restart.
-    this.key = persistence ? createHmac('sha256', persistence.key).update('bootstrap-web-csrf/1').digest() : randomBytes(32);
+    this.key = persistence ? createHmac('sha256', persistence.key).update('kelvyron-web-csrf/1').digest() : randomBytes(32);
     this.sessions = new Map();
     this.savedSeen = new Map();
     if (persistence) {

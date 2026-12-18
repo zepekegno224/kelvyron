@@ -147,7 +147,7 @@ test('CLI: status lists runs with budget and spend; on is refused to an agent se
   } finally { t.cleanup(); }
 });
 
-test('the API server hosts the supervisor when asked (as "bootstrap serve" does): a run advances with no request at all', async () => {
+test('the API server hosts the supervisor when asked (as "kelvyron serve" does): a run advances with no request at all', async () => {
   const { createApiServer } = await import('../../runtime/api/server.mjs');
   const { t, env, rt } = await project([], fast);
   // The plan-only workflow (clarify, plan, one gate): objective-delivery 2.0.0 puts the breakdown before its gate.

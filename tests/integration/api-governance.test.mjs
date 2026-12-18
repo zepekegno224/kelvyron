@@ -102,7 +102,7 @@ test('GET /knowledge lists decisions and memory with provenance, run and status;
   assert.equal((await get('/knowledge?kind=Bad')).status, 400);
 });
 
-test('GET /policies and "bootstrap policy list": classes, operations, approvals and pre-authorizations', async () => {
+test('GET /policies and "kelvyron policy list": classes, operations, approvals and pre-authorizations', async () => {
   const p = await get('/policies');
   assert.equal(p.status, 200);
   assert.equal(p.json.unknownClass, 'SENSITIVE');

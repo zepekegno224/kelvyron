@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
-// What waits for a person besides approvals (GET /attention "work"), the retries Bootstrap
+// What waits for a person besides approvals (GET /attention "work"), the retries KELVYRON
 // scheduled, desktop notifications (opt-in, while the interface is open) and their Settings control.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen, within } from '@testing-library/react';
@@ -14,19 +14,19 @@ import { DemoRuntimeAdapter } from '../src/services/demo/demo-adapter';
 import type { AttentionSummary } from '../src/types/domain';
 import { renderApp } from './helpers';
 
-const item = (extra: Record<string, unknown> = {}) => ({ kind: 'failed', needsYou: true, runId: 'run-a-1', taskId: 'task-a-1', title: 'Write the outline', reason: 'Failed: timeout.', since: '2026-12-14T10:00:00.000Z', until: null, command: 'bootstrap task retry task-a-1', runSpentUsd: 0.42, ...extra });
+const item = (extra: Record<string, unknown> = {}) => ({ kind: 'failed', needsYou: true, runId: 'run-a-1', taskId: 'task-a-1', title: 'Write the outline', reason: 'Failed: timeout.', since: '2026-12-14T10:00:00.000Z', until: null, command: 'kelvyron task retry task-a-1', runSpentUsd: 0.42, ...extra });
 const summary = (work: unknown[], extra: Record<string, unknown> = {}): AttentionSummary => mapAttention({ pendingApprovals: [], pendingTotal: 0, failedChecks: [], failedTotal: 0, truncated: false, work, workTotal: work.length, ...extra });
 
 describe('attention work mapping', () => {
   it('copies allowlisted fields, drops unknown kinds and refuses bad ids and commands', () => {
-    expect(mapWorkItem({ ...item(), secret: 'x' })).toEqual({ kind: 'failed', needsYou: true, runId: 'run-a-1', taskId: 'task-a-1', title: 'Write the outline', reason: 'Failed: timeout.', since: '2026-12-14T10:00:00.000Z', until: null, command: 'bootstrap task retry task-a-1', runSpentUsd: 0.42 });
+    expect(mapWorkItem({ ...item(), secret: 'x' })).toEqual({ kind: 'failed', needsYou: true, runId: 'run-a-1', taskId: 'task-a-1', title: 'Write the outline', reason: 'Failed: timeout.', since: '2026-12-14T10:00:00.000Z', until: null, command: 'kelvyron task retry task-a-1', runSpentUsd: 0.42 });
     expect(mapWorkItem(item({ kind: 'deploy' }))).toBeNull();
     const bad = mapWorkItem(item({ runId: '../x', taskId: 'task-<b>', command: 'rm -rf /', runSpentUsd: -1, since: 'yesterday' }))!;
     expect([bad.runId, bad.taskId, bad.command, bad.runSpentUsd, bad.since]).toEqual([null, null, null, null, null]);
-    expect(mapWorkItem(item({ command: 'bootstrap task retry x\u0007' }))!.command).toBeNull();
-    // The CLI under its name and its former name (a server not yet updated); nothing else.
+    expect(mapWorkItem(item({ command: 'kelvyron task retry x\u0007' }))!.command).toBeNull();
+    // The CLI under its name; nothing else.
     expect(mapWorkItem(item({ command: 'kelvyron task retry task-a-1' }))!.command).toBe('kelvyron task retry task-a-1');
-    expect(mapWorkItem(item({ command: 'bootstrap task retry task-a-1' }))!.command).toBe('bootstrap task retry task-a-1');
+    expect(mapWorkItem(item({ command: 'othercli task retry task-a-1' }))!.command).toBeNull();
     expect(mapWorkItem(item({ command: 'kelvyronx task retry task-a-1' }))!.command).toBeNull();
     expect(mapWorkItem(item({ kind: 'retry-scheduled', needsYou: true }))!.needsYou, 'a scheduled retry never needs a person').toBe(false);
     expect(mapWorkItem(item({ title: 'a‮b' }))!.title).not.toContain('‮');
@@ -55,7 +55,7 @@ describe('work lists', () => {
     render(<MemoryRouter><WorkItemList items={[mapWorkItem(item())!]} label="Other work waiting for you" /></MemoryRouter>);
     const list = screen.getByRole('list', { name: 'Other work waiting for you' });
     expect(within(list).getByRole('link', { name: 'Write the outline' })).toHaveAttribute('href', '/tasks?id=task-a-1');
-    expect(list.textContent).toMatch(/Failed task:.*Failed: timeout\..*Run spend \$0\.42.*bootstrap task retry task-a-1/);
+    expect(list.textContent).toMatch(/Failed task:.*Failed: timeout\..*Run spend \$0\.42.*kelvyron task retry task-a-1/);
   });
 
   it('Home lists the work waiting and the bell counts it (demo data)', async () => {

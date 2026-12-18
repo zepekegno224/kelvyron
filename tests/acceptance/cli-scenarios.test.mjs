@@ -18,7 +18,7 @@ test('1. initialize an empty workspace', async () => {
     assert.equal(r.created, true); assert.deepEqual(r.classification.types, ['EMPTY_WORKSPACE']);
     const tp = (await import('../helpers.mjs')).testPaths; const pp = await tp(t.dir);
     assert.ok(existsSync(join(pp.state, 'project.json')) || existsSync(pp.stateDb));
-    assert.equal(pp.layout, 'protected'); assert.ok(!pp.stateDb.startsWith(t.dir + '/'), 'protected state is outside the workspace');
+    assert.ok(!pp.protectedBase.startsWith(t.dir + '/')); assert.ok(!pp.stateDb.startsWith(t.dir + '/'), 'protected state is outside the workspace');
     assert.ok(existsSync(join(t.dir, '.kelvyron/ACTIVE.md')));
     assert.equal(json(cli(['init', '--json'], { cwd: t.dir, env })).created, false, 'idempotent');
     assert.equal(cli(['doctor'], { cwd: t.dir, env }).code, 0);
@@ -33,7 +33,7 @@ test('2. inspect an existing Node.js project (read-only)', () => {
     assert.ok(p.classification.types.includes('SOFTWARE_PROJECT'));
     assert.deepEqual(p.stack.frameworks.map((f) => f.name).sort(), ['Next.js', 'React']);
     assert.deepEqual(p.stack.packageManagers.map((f) => f.name), ['pnpm']);
-    assert.ok(!existsSync(join(t.dir, '.kelvyron')) && !existsSync(join(t.dir, '.bootstrap')), 'discovery without init writes nothing');
+    assert.ok(!existsSync(join(t.dir, '.kelvyron')) && !existsSync(join(t.dir, '.kelvyron')), 'discovery without init writes nothing');
   } finally { t.cleanup(); }
 });
 
@@ -156,10 +156,10 @@ test('11. preserve existing configuration during installation', () => {
 test('12. validate a v2 to v2.1 migration plan', () => {
   const t = tempDir();
   try {
-    writeTree(t.dir, { '.bootstrap/config.json': { configVersion: '2.0', mode: 'project' } });
+    writeTree(t.dir, { '.kelvyron/config.json': { configVersion: '2.0', mode: 'project' } });
     const p = json(cli(['update', '--json'], { cwd: t.dir, env: bareEnv(t.dir) }));
     assert.equal(p.detectedVersion, '2.0'); assert.equal(p.compatible, true); assert.equal(p.steps[0].kind, 'config');
-    assert.equal(JSON.parse(readFileSync(join(t.dir, '.bootstrap/config.json'), 'utf8')).configVersion, '2.0');
+    assert.equal(JSON.parse(readFileSync(join(t.dir, '.kelvyron/config.json'), 'utf8')).configVersion, '2.0');
     assert.equal(cli(['update', '--apply'], { cwd: t.dir, env: bareEnv(t.dir) }).code, 4, 'apply requires approval');
   } finally { t.cleanup(); }
 });

@@ -107,7 +107,7 @@ const hasScript = existsSync('/usr/bin/script');
 // exactly what an unconfined agent can do to look like a human at a terminal.
 async function underFakeTty(args, { cwd, env, typed }) {
   const { spawnSync } = await import('node:child_process');
-  const clean = { ...env }; for (const k of ['CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'KELVYRON_AGENT_SESSION', 'BOOTSTRAP_AGENT_SESSION', 'KELVYRON_MISSION_ID', 'BOOTSTRAP_MISSION_ID', 'KELVYRON_SANDBOX', 'BOOTSTRAP_SANDBOX']) delete clean[k];
+  const clean = { ...env }; for (const k of ['CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'KELVYRON_AGENT_SESSION', 'KELVYRON_MISSION_ID', 'KELVYRON_SANDBOX']) delete clean[k];
   const cmd = [process.execPath, CLI, ...args].map((a) => `'${a.replace(/'/g, "'\\''")}'`).join(' ');
   // detached: script(1) gets its own session, so its terminal handling cannot signal the test runner.
   const r = spawnSync('script', ['-qec', cmd, '/dev/null'], { cwd, env: clean, input: typed, encoding: 'utf8', timeout: 60000, detached: true });
@@ -165,7 +165,7 @@ test('N-05: with a passphrase set, guesses through a fake terminal fail, are thr
     // Piped input without a terminal is still refused, and passphrases never come from argv or env.
     const { cli } = await import('../helpers.mjs');
     const id2 = await pendingApproval(p, 'git.push');
-    const r = cli(['approval', 'grant', id2], { cwd: p.t.dir, env: { ...p.env, KELVYRON_APPROVER_PASSPHRASE: 'correct horse battery staple', BOOTSTRAP_APPROVER_PASSPHRASE: 'correct horse battery staple' }, input: 'correct horse battery staple\n' });
+    const r = cli(['approval', 'grant', id2], { cwd: p.t.dir, env: { ...p.env, KELVYRON_APPROVER_PASSPHRASE: 'correct horse battery staple' }, input: 'correct horse battery staple\n' });
     assert.notEqual(r.code, 0); assert.match(r.err + r.out, /interactive terminal/);
   } finally { p.t.cleanup(); }
 });

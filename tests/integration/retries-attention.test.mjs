@@ -3,7 +3,7 @@
 // Automatic retries of passing provider errors (rate limit, timeout, unavailable) for tasks
 // that change nothing, with a growing delay and a limit; a retried read-only mission avoids the
 // provider that failed; everything else waits for a person. attentionItems, GET /attention and
-// "bootstrap attention" list what waits for a person (failed tasks, reviews, paused runs, stalled
+// "kelvyron attention" list what waits for a person (failed tasks, reviews, paused runs, stalled
 // executions, old approvals) and the retries scheduled. AI calls use the scripted TEST DOUBLE.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

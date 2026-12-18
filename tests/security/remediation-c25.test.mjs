@@ -15,8 +15,8 @@ import { loadSigningKey } from '../../runtime/security/authorization-store.mjs';
 
 test('A44-01: readers refuse a FIFO config without blocking, and cap the size', () => {
   const t = tempDir('c25-fifo');
-  mkdirSync(join(t.dir, '.bootstrap'), { recursive: true });
-  const cfg = join(t.dir, '.bootstrap', 'config.json');
+  mkdirSync(join(t.dir, '.kelvyron'), { recursive: true });
+  const cfg = join(t.dir, '.kelvyron', 'config.json');
   assert.equal(spawnSync('mkfifo', [cfg]).status, 0);
   const t0 = Date.now();
   const r = readRegularFile(cfg);

@@ -90,7 +90,7 @@ test('default backend: new projects get sqlite (pinned in config), existing JSON
     assert.equal(existsSync(join((await testPaths(t.dir)).state, 'project.json')), false);
     // An older project: JSON state and no storage key in its config.
     const envU = scriptedEnv(u.dir, []); delete envU.KELVYRON_STORAGE;
-    mkdirSync(join(u.dir, '.bootstrap/state'), { recursive: true });
+    mkdirSync(join(u.dir, '.kelvyron/state'), { recursive: true });
     const legacy = makeRuntime(u.dir, { ...envU, KELVYRON_STORAGE: 'file' });
     legacy.state.put('notes', { id: 'n', v: 1 });
     assert.equal(makeRuntime(u.dir, envU).state.storage.kind ?? 'file', 'file');

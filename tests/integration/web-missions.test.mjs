@@ -119,7 +119,7 @@ test('cancel: a running mission is stopped from the web; a finished one cannot b
     assert.equal(cancel.status, 200, cancel.text); assert.equal(cancel.json.status, 'CANCELLED');
     await stream.waitFor((e) => e.type === 'agent.failed' && e.subject === m.id, 8000);
     stream.close();
-    await until(() => srv.bootstrapWeb.runs.size === 0, 15000);
+    await until(() => srv.kelvyronWeb.runs.size === 0, 15000);
     const again = await c.post(`/api/v1/missions/${m.id}/cancel`, {}, 'mission');
     assert.equal(again.status, 409);
     assert.ok(rt().audit.read({ type: 'web.mission.cancel' }).some((e) => e.data.missionId === m.id));

@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // LIVE test: the cross-provider workflow with the real CLIs (NOT mocks): Claude Code implements,
-// Codex reviews read-only, Bootstrap consolidates. Uses both accounts and may incur usage.
-// Run explicitly: BOOTSTRAP_LIVE_CROSS=1 node --test tests/live/cross-provider.live.mjs
+// Codex reviews read-only, KELVYRON consolidates. Uses both accounts and may incur usage.
+// Run explicitly: KELVYRON_LIVE_CROSS=1 node --test tests/live/cross-provider.live.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { tempDir, liveEnv, makeRuntime, grantAll, initRepo } from '../helpers.mjs';
 
 test('LIVE cross-provider: Claude Code implements, Codex reviews, consolidation', { timeout: 1500000 }, async (t) => {
-  if (process.env.BOOTSTRAP_LIVE_CROSS !== '1') { t.skip('set BOOTSTRAP_LIVE_CROSS=1 to run (uses your Claude Code and Codex accounts)'); return; }
+  if (process.env.KELVYRON_LIVE_CROSS !== '1') { t.skip('set KELVYRON_LIVE_CROSS=1 to run (uses your Claude Code and Codex accounts)'); return; }
   const d = tempDir();
   try {
     initRepo(d.dir, { 'README.md': '# demo\n', 'src/.keep': '' });

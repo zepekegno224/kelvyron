@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
-// C215: workspace-resident writer lock (residual "two different Bootstrap homes on one
+// C215: workspace-resident writer lock (residual "two different KELVYRON homes on one
 // workspace are not coordinated"). The lock lives with the workspace (.git, the worktree git dir,
 // or .kelvyron/workspace-lock), so every KELVYRON process that reaches the workspace sees it,
 // whatever its KELVYRON_HOME or KELVYRON_LOCK_DIR. Every multi-process test below gives each
@@ -33,7 +33,7 @@ function installation(t, name) {
 }
 function workspaceT(prefix = 'bs-c215-') { const t = tempDir(prefix); t.extra = []; const c = t.cleanup; t.cleanup = () => { c(); for (const p of t.extra) rmSync(p, { recursive: true, force: true }); }; return t; }
 function deadPid() { return Number(spawnSync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))'], { encoding: 'utf8' }).stdout); }
-const record = (over = {}) => ({ v: 1, kind: 'bootstrap-workspace-writer', ownerId: 'a'.repeat(32), pid: process.pid, startTime: processStartTime(process.pid), ...hostIdentity(), homeHash: '0'.repeat(16), missionId: 'planted', createdAt: new Date().toISOString(), ...over });
+const record = (over = {}) => ({ v: 1, kind: 'kelvyron-workspace-writer', ownerId: 'a'.repeat(32), pid: process.pid, startTime: processStartTime(process.pid), ...hostIdentity(), homeHash: '0'.repeat(16), missionId: 'planted', createdAt: new Date().toISOString(), ...over });
 function plant(file, rec, ageMs = 0) { writeFileSync(file, typeof rec === 'string' ? rec : JSON.stringify(rec)); if (ageMs) { const at = new Date(Date.now() - ageMs); utimesSync(file, at, at); } }
 // Every worker this file starts is killed when its test ends, pass or fail (a failed assertion must
 // never leave a lock holder running).
@@ -114,7 +114,7 @@ test('C215: a symbolic link or special file on the lock path, the reaper guard, 
     // .git itself a link.
     const linked = join(t.dir, 'linked'); mkdirSync(linked); symlinkSync(join(repo, '.git'), join(linked, '.git'));
     assert.throws(() => tryWorkspaceWriterLock(linked, {}), integrity(/symbolic link/));
-    // Non-git workspace: .kelvyron or .kelvyron/workspace-lock planted as links.
+    // Non-git workspace: .kelvyron/workspace-lock planted as links.
     const plain = join(t.dir, 'plain'); mkdirSync(plain); const elsewhere = join(t.dir, 'elsewhere'); mkdirSync(elsewhere);
     symlinkSync(elsewhere, join(plain, '.kelvyron'));
     assert.throws(() => tryWorkspaceWriterLock(plain, {}), integrity(/not a real directory/)); rmSync(join(plain, '.kelvyron'));
@@ -222,8 +222,8 @@ test('C215: worktrees keep running in parallel: the main workspace and each work
   const t = workspaceT();
   try {
     const repo = join(t.dir, 'repo'); mkdirSync(repo); initRepo(repo);
-    mkdirSync(join(repo, '.bootstrap', 'worktrees'), { recursive: true });
-    const wt = (n) => { const p = join(repo, '.bootstrap', 'worktrees', n); git(repo, 'worktree', 'add', '-q', '-b', n, p); return p; };
+    mkdirSync(join(repo, '.kelvyron', 'worktrees'), { recursive: true });
+    const wt = (n) => { const p = join(repo, '.kelvyron', 'worktrees', n); git(repo, 'worktree', 'add', '-q', '-b', n, p); return p; };
     const [w1, w2] = [wt('t1'), wt('t2')];
     const held = [repo, w1, w2].map((ws, i) => tryWorkspaceWriterLock(ws, { missionId: `m${i}`, home: join(t.dir, `home${i}`) }));
     assert.ok(held.every((h) => h.release), 'all three acquired at once');
@@ -271,7 +271,7 @@ test('C215: two runtimes with different KELVYRON_HOME (and lock directories) on 
   } finally { t.cleanup(); }
 });
 
-test('C215: separate Bootstrap processes with different homes run complete writing missions on one non-git workspace one after the other', { skip }, async () => {
+test('C215: separate KELVYRON processes with different homes run complete writing missions on one non-git workspace one after the other', { skip }, async () => {
   const t = await sharedProject({ gitRepo: false });
   try {
     const run = (name) => {
@@ -319,8 +319,8 @@ test('C215: an agent inside the mission sandbox cannot create, replace, rename o
   try {
     const home = join(t.dir, 'bshome'); mkdirSync(home);
     const repo = join(t.dir, 'repo'); mkdirSync(repo); initRepo(repo);
-    mkdirSync(join(repo, '.bootstrap', 'worktrees'), { recursive: true });
-    const wt = join(repo, '.bootstrap', 'worktrees', 'w1'); git(repo, 'worktree', 'add', '-q', '-b', 'w1', wt);
+    mkdirSync(join(repo, '.kelvyron', 'worktrees'), { recursive: true });
+    const wt = join(repo, '.kelvyron', 'worktrees', 'w1'); git(repo, 'worktree', 'add', '-q', '-b', 'w1', wt);
     const plain = join(t.dir, 'plain'); mkdirSync(join(plain, '.kelvyron'), { recursive: true });
     // A non-git workspace that is not the project root: its .kelvyron is not the bound config dir.
     const otherRoot = join(t.dir, 'other-root'); mkdirSync(otherRoot);

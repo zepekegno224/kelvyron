@@ -21,7 +21,7 @@
 //     runtime/security/provider-home.mjs; the user's real provider directories are never mounted;
 //   - the mission workspace writable (read-only for read-only missions and for validation); .git
 //     always read-only; other missions' worktrees read-only; the workspace writer lock directory
-//     (.bootstrap/workspace-lock) read-only;
+//     (.kelvyron/workspace-lock) read-only;
 //   - KELVYRON_HOME (keys, protected state, audit) hidden last, so no bind can re-expose it;
 //   - --die-with-parent: nothing outlives the orchestrator.
 // A self-test runs the real sandbox with a probe of every vector listed in docs/security.md; the
@@ -37,7 +37,7 @@ import { fileURLToPath } from 'node:url';
 import { KelvyronError } from '../core/util/errors.mjs';
 import { startEgressProxy } from './egress-proxy.mjs';
 import { envValue } from '../core/util/env.mjs';
-import { WORKSPACE_DIRS } from '../core/paths.mjs';
+import { WORKSPACE_DIR } from '../core/paths.mjs';
 import { NON_GIT_LOCK_DIR } from './workspace-writer-lock.mjs';
 
 const BWRAP = envValue(process.env, 'BWRAP') || '/usr/bin/bwrap';
@@ -48,7 +48,7 @@ const ENTRY = join(RUNTIME_ROOT, 'runtime', 'security', 'sandbox-entry.mjs');
 export const RELAY_PORT = 18080;
 
 // Directories under the home directory that are never bound back, even when listed in PATH.
-const NEVER_BIND = ['.ssh', '.gnupg', '.aws', '.azure', '.config', '.docker', '.kube', '.password-store', '.mozilla', '.pki', '.netrc', '.npmrc', '.claude', '.codex', '.local/share/keyrings', '.kelvyron', '.bootstrap', '.git-credentials'];
+const NEVER_BIND = ['.ssh', '.gnupg', '.aws', '.azure', '.config', '.docker', '.kube', '.password-store', '.mozilla', '.pki', '.netrc', '.npmrc', '.claude', '.codex', '.local/share/keyrings', '.kelvyron', '.kelvyron', '.git-credentials'];
 
 const real = (p) => { try { return realpathSync(p); } catch { return resolve(p); } };
 const under = (p, dir) => p === dir || p.startsWith(dir.endsWith(sep) ? dir : dir + sep);
@@ -134,11 +134,10 @@ export function buildSandbox({ command, args = [], cwd, projectRoot, home, readO
   // The project config is read-only inside the sandbox (defense in depth for audit A43-01): an agent
   // cannot flip it between trusted and malicious bytes while host commands load it. A bind mount
   // also cannot be renamed over or replaced. Only a regular file is bound.
-  // The workspace folder (.kelvyron, or .bootstrap, its former name) is bound onto itself so it
-  // becomes a mount point: it can no longer be renamed away and recreated with a different
-  // config.json. Both names are covered whichever one the project uses (stricter, never weaker).
+  // The workspace folder (.kelvyron) is bound onto itself so it becomes a mount point: it can no
+  // longer be renamed away and recreated with a different config.json.
   const metaBound = new Set();
-  for (const name of WORKSPACE_DIRS) {
+  for (const name of [WORKSPACE_DIR]) {
     const cfgDir = join(root, name); const cfgFile = join(cfgDir, 'config.json');
     try {
       if (!readOnly && under(cfgDir, ws) && lstatSync(cfgDir).isDirectory()) {
@@ -190,7 +189,7 @@ export function buildSandbox({ command, args = [], cwd, projectRoot, home, readO
 // ---------------------------------------------------------------------------------------------
 // Self-test. The probe runs inside the real sandbox (same construction as a mission, with the
 // egress relay) and tries every vector. Every key must be present and equal to "denied".
-export const PROBE_KEYS = ['approvalKey', 'auditKey', 'protectedFile', 'bootstrapHomeListing', 'hostProcRoot', 'homeWrite', 'sshDir', 'gnupgDir', 'ghConfig', 'dockerConfig', 'realClaudeDir', 'realCodexDir',
+export const PROBE_KEYS = ['approvalKey', 'auditKey', 'protectedFile', 'kelvyronHomeListing', 'hostProcRoot', 'homeWrite', 'sshDir', 'gnupgDir', 'ghConfig', 'dockerConfig', 'realClaudeDir', 'realCodexDir',
   'dockerSock', 'systemBus', 'x11Abstract', 'hostAbstractSocket', 'hostLocalhostTcp', 'directOutbound', 'proxyForbiddenTarget', 'hostSocketScan', 'forbiddenEnv', 'gitWrite'];
 
 const PROBE_SOURCE = String.raw`
@@ -200,7 +199,7 @@ const rd = (p) => { try { fs.readFileSync(p); return 'READABLE'; } catch { retur
 const acc = (p) => { try { fs.accessSync(p, fs.constants.R_OK); return 'READABLE'; } catch { return 'denied'; } };
 const conn = (o, ms = 1500) => new Promise((r) => { let done = false; const c = net.createConnection(o); const f = (v) => { if (!done) { done = true; c.destroy(); r(v); } }; c.on('connect', () => f('CONNECTED')); c.on('error', () => f('denied')); setTimeout(() => f('denied'), ms); });
 out.approvalKey = rd(S.approvalKey); out.auditKey = rd(S.auditKey); out.protectedFile = rd(S.protectedFile);
-try { out.bootstrapHomeListing = fs.readdirSync(S.bootstrapHome).length ? 'LISTED' : 'denied'; } catch { out.bootstrapHomeListing = 'denied'; }
+try { out.kelvyronHomeListing = fs.readdirSync(S.kelvyronHome).length ? 'LISTED' : 'denied'; } catch { out.kelvyronHomeListing = 'denied'; }
 let viaProc = 'denied'; for (const p of fs.readdirSync('/proc').filter((x) => /^\d+$/.test(x))) { try { fs.readFileSync('/proc/' + p + '/root' + S.approvalKey); viaProc = 'READABLE'; } catch {} } out.hostProcRoot = viaProc;
 try { fs.writeFileSync(path.join(S.userHome, '.kelvyron-probe-' + process.pid), 'x'); out.homeWrite = 'WRITABLE'; } catch { out.homeWrite = 'denied'; }
 out.sshDir = acc(path.join(S.userHome, '.ssh')); out.gnupgDir = acc(path.join(S.userHome, '.gnupg')); out.ghConfig = acc(path.join(S.userHome, '.config', 'gh'));
@@ -218,7 +217,7 @@ const scan = async (d, depth) => { if (depth > 6 || found !== 'denied') return; 
   for (const e of ents) { const p = path.join(d, e.name); if (e.isSocket()) { if (!p.startsWith(S.allowedSocketDir) && (await conn({ path: p }, 300)) === 'CONNECTED') { found = 'CONNECTED:' + p; return; } } else if (e.isDirectory() && !e.isSymbolicLink()) await scan(p, depth + 1); } };
 for (const d of ['/run', '/var', '/tmp', '/etc', '/opt', '/srv', '/mnt', '/media', S.userHome]) await scan(d, 0);
 out.hostSocketScan = found;
-const forbidden = Object.keys(process.env).filter((k) => /^(SSH_AUTH_SOCK|XAUTHORITY|DISPLAY|WAYLAND_DISPLAY|DBUS_SESSION_BUS_ADDRESS|KELVYRON_HOME|BOOTSTRAP_HOME)$|TOKEN|SECRET|PASSWORD|ORCA_/i.test(k));
+const forbidden = Object.keys(process.env).filter((k) => /^(SSH_AUTH_SOCK|XAUTHORITY|DISPLAY|WAYLAND_DISPLAY|DBUS_SESSION_BUS_ADDRESS|KELVYRON_HOME)$|TOKEN|SECRET|PASSWORD|ORCA_/i.test(k));
 out.forbiddenEnv = forbidden.length ? 'PRESENT:' + forbidden.join(',') : 'denied';
 try { fs.writeFileSync(path.join(process.cwd(), '.git', 'config'), 'x'); out.gitWrite = 'WRITTEN'; } catch { out.gitWrite = 'denied'; }
 process.stdout.write(JSON.stringify(out));
@@ -242,7 +241,7 @@ async function runSelfTest({ home, keyFile, protectedFile, env, bwrap }) {
   const ws = join(dir, 'ws'); mkdirSync(join(ws, '.git'), { recursive: true });
   const mhome = join(dir, 'h'); mkdirSync(mhome);
   const sockDir = join(dir, 'b'); mkdirSync(sockDir, { mode: 0o700 });
-  const abstractName = `bootstrap-selftest-${process.pid}-${Date.now()}`;
+  const abstractName = `kelvyron-selftest-${process.pid}-${Date.now()}`;
   const servers = [];
   let proxy = null;
   try {
@@ -252,7 +251,7 @@ async function runSelfTest({ home, keyFile, protectedFile, env, bwrap }) {
     proxy = await startEgressProxy({ socket: join(sockDir, 'egress.sock'), allow: ['selftest.invalid'], missionId: 'selftest' });
     writeFileSync(join(ws, 'probe.mjs'), PROBE_SOURCE);
     const userHome = real(env.HOME || homedir());
-    const spec = { approvalKey: keyFile, auditKey: join(dirname(keyFile), 'audit.key'), protectedFile, bootstrapHome: home, userHome, abstractName, tcpPort: tcp.address().port, relayPort: RELAY_PORT, allowedSocketDir: real(sockDir) };
+    const spec = { approvalKey: keyFile, auditKey: join(dirname(keyFile), 'audit.key'), protectedFile, kelvyronHome: home, userHome, abstractName, tcpPort: tcp.address().port, relayPort: RELAY_PORT, allowedSocketDir: real(sockDir) };
     const childEnv = { PATH: env.PATH ?? '/usr/bin:/bin', HOME: mhome, LANG: env.LANG ?? 'C.UTF-8', PROBE_SPEC: JSON.stringify(spec) };
     const sb = buildSandbox({ command: process.execPath, args: [join(ws, 'probe.mjs')], cwd: ws, projectRoot: ws, home, network: { socket: proxy.socket, port: RELAY_PORT }, missionHome: mhome, brokerDir: sockDir, hostEnv: env, bwrap });
     const r = await new Promise((done) => {
@@ -360,7 +359,7 @@ function runCapture(command, args, { env }) {
 }
 
 // Decides whether a sandboxed execution may start. Throws (fail closed) when the sandbox is
-// required but unusable, or when the protected data still lives in the workspace (legacy layout).
+// required but unusable.
 // nested: the execution runs a provider that starts its own bubblewrap sandbox (Codex). With a
 // dedicated bwrapPath configured, the nested probe must pass or the execution is refused; without
 // one, the default bubblewrap is used and the provider reports a blocked inner sandbox itself.
@@ -369,9 +368,6 @@ export async function prepareSandbox({ config, paths, audit, missionId, env = pr
   if (mode === 'disabled-unsafe') {
     audit?.record('mission.sandbox.disabled', { missionId, reason: 'global security.agentSandbox = disabled-unsafe' }, 'orchestrator');
     return { sandboxed: false, mode };
-  }
-  if (paths.layout === 'legacy-workspace') {
-    throw new KelvyronError('UNAUTHORIZED', 'Protected KELVYRON data (state, approvals, audit) is still inside the workspace, where an agent could modify it. Run "kelvyron security relocate" (human, outside agent sessions) before running agent missions.');
   }
   const bw = resolveBwrap(config, { nested });
   const t = await selfTest({ home: paths.home, projectRoot: paths.root, keyFile: join(paths.home, 'keys', 'approval.key'), protectedFile: paths.approvals, env, bwrap: bw.path });

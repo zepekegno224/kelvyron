@@ -216,7 +216,7 @@ test('a use receipt is bound to the challenge and the grant', async () => {
   const challenge = randomBytes(32).toString('hex');
   const r = await approverRequest(socket, { op: 'consume', grant: g.daemonGrant, challenge });
   assert.equal(r.ok, true);
-  const u = verifyToken(remote().publicKey, r.receipt, 'bootstrap.use');
+  const u = verifyToken(remote().publicKey, r.receipt, 'kelvyron.use');
   assert.equal(u.challenge, challenge); assert.equal(u.approvalId, a.id);
   assert.equal(verifyToken(remote().publicKey, r.receipt, GRANT_KIND), null, 'a receipt is not a grant');
   // Tamper with a fully significant character of the signature (the old "replace the last two
@@ -334,7 +334,7 @@ test('install script --dry-run prints every action and changes nothing; uninstal
     realAction(r.stdout);
     assert.deepEqual(readdirSync(prefix), [], 'dry-run created files');
     // Default names (a new installation under the empty prefix): each account step is either planned
-    // or reported in place, matching this host. Former names: tests/security/approver-names.test.mjs.
+    // or reported in place, matching this host. Names: tests/security/approver-names.test.mjs.
     const d = spawnSync('bash', [join(REPO, 'scripts', 'install-approver-identity.sh'), '--dry-run', '--client-user', 'bs-test-nobody', '--node', process.execPath], { encoding: 'utf8', env });
     assert.equal(d.status, 0, d.stderr);
     const hasUser = spawnSync('id', ['-u', 'kelvyron-approver']).status === 0;

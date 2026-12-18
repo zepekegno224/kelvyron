@@ -49,7 +49,7 @@ describe('deliverable document generation', () => {
     const [p] = posts();
     expect(p.path).toBe('/deliverables/dlv-live-1/versions/2/export');
     expect(p.body).toEqual({ format: 'pdf', draft: true });
-    expect(p.headers['X-Bootstrap-Intent']).toBe('deliverable-export');
+    expect(p.headers['X-Kelvyron-Intent']).toBe('deliverable-export');
     expect(p.headers['X-CSRF-Token']).toBe(CSRF);
     const bad = await Promise.allSettled([adapter.generateDeliverableExport('dlv-../x', 2, 'pdf', false), adapter.generateDeliverableExport('dlv-live-1', 0, 'pdf', false),
       adapter.generateDeliverableExport('dlv-live-1', 2, 'exe' as 'pdf', false)]);

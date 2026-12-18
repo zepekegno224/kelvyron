@@ -33,7 +33,7 @@
     "ai.reasoning"
   ],
   "tools": [
-    "bootstrap-cli",
+    "kelvyron-cli",
     "ai-provider"
   ],
   "restrictions": [

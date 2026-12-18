@@ -33,7 +33,7 @@ const SETTINGS = {
   writable: true, notWritableReason: null, note: 'Saved in the project configuration.',
 };
 const settingsBinding = (change: ProjectSettingsBinding['change']): ProjectSettingsBinding => ({
-  v: 1, kind: 'bootstrap.web.provider-config', rpId: 'localhost', nonce: 'n'.repeat(43), issuedAt: '2026-12-16T10:00:00Z', notAfter: '2026-12-16T10:02:00Z', change,
+  v: 1, kind: 'kelvyron.web.provider-config', rpId: 'localhost', nonce: 'n'.repeat(43), issuedAt: '2026-12-16T10:00:00Z', notAfter: '2026-12-16T10:02:00Z', change,
 });
 
 function live(routes: Record<string, unknown>) {
@@ -60,7 +60,7 @@ describe('retry a failed task where it is reported', () => {
     wrap(adapter, <RetryTaskButton taskId="task-cr-review" />);
     await user.click(await screen.findByRole('button', { name: 'Retry' }));
     await waitFor(() => expect(posts().map((p) => p.path)).toEqual(['/tasks/task-cr-review/run']));
-    expect(posts()[0].headers['X-Bootstrap-Intent']).toBe('mission');
+    expect(posts()[0].headers['X-Kelvyron-Intent']).toBe('mission');
     expect(await screen.findByRole('status')).toBeInTheDocument();
   });
 
@@ -109,7 +109,7 @@ describe('project settings from the Settings page', () => {
     expect(await screen.findByRole('status')).toHaveTextContent('The runtime saved the settings.');
     const sent = posts();
     expect(sent.map((p) => p.path)).toEqual(['/settings/options', '/settings']);
-    expect(sent.every((p) => p.headers['X-Bootstrap-Intent'] === 'settings')).toBe(true);
+    expect(sent.every((p) => p.headers['X-Kelvyron-Intent'] === 'settings')).toBe(true);
     expect(sent[0].body.change).toEqual(change);
     expect(sent[1].body).toMatchObject({ change, stepUpId: b.nonce, assertion: { id: 'cred' } });
   });

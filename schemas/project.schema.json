@@ -9,7 +9,7 @@
     "mode": { "enum": ["GENERIC_MODE", "PROJECT_MODE", "STARTUP_MODE", "CUSTOM_MODE"] },
     "objective": { "type": ["string", "null"] },
     "activeWorkflowRun": { "type": ["string", "null"] },
-    "bootstrapVersion": { "type": "string" },
+    "kelvyronVersion": { "type": "string" },
     "createdAt": { "type": "string" },
     "updatedAt": { "type": "string" }
   }

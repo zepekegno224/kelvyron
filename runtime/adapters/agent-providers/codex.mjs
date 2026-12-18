@@ -72,7 +72,7 @@ export class CodexProvider extends AgentProvider {
       usageReporting: { supported: true, via: 'turn.completed usage tokens' },
       costReporting: unsupported('codex exec does not report cost'),
       nativePermissions: { supported: true, via: `--sandbox ${this.config.sandbox ?? 'workspace-write'}` },
-      bootstrapGuardHook: unsupported('Codex hooks exist but are not injected by KELVYRON (they run only once trusted in config.toml, or with a trust bypass that would also run project hooks); enforcement is the Codex sandbox plus post-execution verification'),
+      kelvyronGuardHook: unsupported('Codex hooks exist but are not injected by KELVYRON (they run only once trusted in config.toml, or with a trust bypass that would also run project hooks); enforcement is the Codex sandbox plus post-execution verification'),
       readOnlyMode: { supported: true, via: '--sandbox read-only' },
       worktreeIsolation: { supported: true, via: 'runs with -C in the mission working directory (KELVYRON creates the git worktree)' },
       authDetection: { supported: true, via: 'codex login status' },

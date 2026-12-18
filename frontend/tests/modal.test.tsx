@@ -114,7 +114,7 @@ describe('phone layout for tables', () => {
   });
 });
 
-describe('theme bootstrap script', () => {
+describe('theme init script', () => {
   const source = themeInitSource;
   const run = () => new Function(source)();
 
@@ -127,7 +127,7 @@ describe('theme bootstrap script', () => {
 
   it('prefers the stored choice over the system preference', () => {
     vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('light'), media: q }));
-    window.localStorage.setItem('bootstrap.theme', 'dark');
+    window.localStorage.setItem('kelvyron.theme', 'dark');
     run();
     expect(document.documentElement.dataset.theme).toBe('dark');
   });

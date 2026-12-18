@@ -55,8 +55,8 @@ test('detection, authentication and explicit capability declaration (no identity
       for (const [k, v] of Object.entries(caps)) if (!v.supported) assert.ok(v.reason, `${id}.${k} unsupported needs a reason`);
     }
     assert.equal(s.rt.agentProviders.get('codex').supports('costReporting'), false);
-    assert.equal(s.rt.agentProviders.get('claude-code').supports('bootstrapGuardHook'), true);
-    assert.equal(s.rt.agentProviders.get('codex').supports('bootstrapGuardHook'), false);
+    assert.equal(s.rt.agentProviders.get('claude-code').supports('kelvyronGuardHook'), true);
+    assert.equal(s.rt.agentProviders.get('codex').supports('kelvyronGuardHook'), false);
   } finally { s.cleanup(); }
   const out = await setup({ env: { FAKE_AUTH: 'out' } });
   try {

@@ -27,7 +27,7 @@ const TOKEN = 'test-token-web-0123456789abcdefghijklmn';
 let ws; let env; let srv; let port; let now = Date.now();
 const clock = () => now;
 const rt = () => makeRuntime(ws.dir, env);
-const web = () => srv.bootstrapWeb;
+const web = () => srv.kelvyronWeb;
 const resetLimiter = () => { const l = web().limiter; l.failures = []; l.attempts = []; l.lockedUntil = 0; };
 const client = (o = {}) => new WebClient({ port, origin: ORIGIN, ...o });
 const auth = new SoftAuthenticator({ rpId: 'localhost', origin: ORIGIN });
@@ -104,9 +104,9 @@ test('enrollment: one-time code plus approver passphrase, passkey verified, sess
   assert.equal(ok.json.session.kind, 'human'); assert.equal(ok.json.session.method, 'webauthn'); assert.equal(ok.json.session.canDecide, true);
   assert.equal(ok.json.credential.label, 'test key');
   const cookies = [ok.headers['set-cookie']].flat().join('\n');
-  assert.match(cookies, /bootstrap_session=[A-Za-z0-9_-]{43}; Path=\/; HttpOnly; SameSite=Strict/);
-  assert.match(cookies, /bootstrap_csrf=/);
-  assert.ok(!/bootstrap_csrf=[^;]*;[^\n]*HttpOnly/.test(cookies), 'the CSRF cookie is readable by the page');
+  assert.match(cookies, /kelvyron_session=[A-Za-z0-9_-]{43}; Path=\/; HttpOnly; SameSite=Strict/);
+  assert.match(cookies, /kelvyron_csrf=/);
+  assert.ok(!/kelvyron_csrf=[^;]*;[^\n]*HttpOnly/.test(cookies), 'the CSRF cookie is readable by the page');
   // Stored: public key only, 0600 in a 0700 directory.
   const store = readWebStore(env);
   assert.equal(store.credentials.length, 1); assert.equal(store.credentials[0].publicKeyJwk.kty, 'EC');
@@ -127,20 +127,20 @@ test('passkey login: assertion verified, session rotated at login, old id no lon
   resetLimiter();
   const first = await login(c);
   assert.equal(first.res.status, 200, first.res.text);
-  const oldCookie = c.jar.get('bootstrap_session');
+  const oldCookie = c.jar.get('kelvyron_session');
   const second = await login(c);
   assert.equal(second.res.status, 200);
-  assert.notEqual(c.jar.get('bootstrap_session'), oldCookie, 'a new session id at every login');
-  const stale = client(); stale.jar.set('bootstrap_session', oldCookie);
+  assert.notEqual(c.jar.get('kelvyron_session'), oldCookie, 'a new session id at every login');
+  const stale = client(); stale.jar.set('kelvyron_session', oldCookie);
   assert.equal((await stale.call('/api/v1/session')).status, 401, 'the previous id was destroyed');
   // Fixation: a planted id is never adopted; login always issues a fresh one.
   const planted = 'A'.repeat(43);
-  const v = client(); v.jar.set('bootstrap_session', planted);
+  const v = client(); v.jar.set('kelvyron_session', planted);
   const r = await login(v);
   assert.equal(r.res.status, 200);
-  assert.notEqual(v.jar.get('bootstrap_session'), planted);
+  assert.notEqual(v.jar.get('kelvyron_session'), planted);
   // Two session cookies (cookie tossing) count as none.
-  const dup = client({}); dup.jar.set('bootstrap_session', `${c.jar.get('bootstrap_session')}; bootstrap_session=${planted}`);
+  const dup = client({}); dup.jar.set('kelvyron_session', `${c.jar.get('kelvyron_session')}; kelvyron_session=${planted}`);
   assert.equal((await dup.call('/api/v1/session')).status, 401);
   assert.ok(rt().audit.read({ type: 'web.login' }).length >= 3);
 });
@@ -156,8 +156,8 @@ test('the session cookie is read next to large cookies of other local apps (shar
   other.jar.set('KEYCLOAK_IDENTITY', 'k'.repeat(600));
   other.jar.set('WebmailAuthentication', 'w'.repeat(450));
   other.jar.set('access_token', 'a'.repeat(230));
-  other.jar.set('bootstrap_session', c.jar.get('bootstrap_session'));
-  other.jar.set('bootstrap_csrf', c.jar.get('bootstrap_csrf'));
+  other.jar.set('kelvyron_session', c.jar.get('kelvyron_session'));
+  other.jar.set('kelvyron_csrf', c.jar.get('kelvyron_csrf'));
   assert.ok(other.cookieHeader().length > 8 * 1024);
   const s = await other.call('/api/v1/session');
   assert.equal(s.status, 200, s.text);
@@ -165,7 +165,7 @@ test('the session cookie is read next to large cookies of other local apps (shar
   assert.equal(s.json.kind, 'human');
   // Duplicates are still refused among the large cookies (cookie tossing).
   const dup = client(); for (const [k, v] of other.jar) dup.jar.set(k, v);
-  dup.jar.set('bootstrap_session', `${c.jar.get('bootstrap_session')}; bootstrap_session=${'A'.repeat(43)}`);
+  dup.jar.set('kelvyron_session', `${c.jar.get('kelvyron_session')}; kelvyron_session=${'A'.repeat(43)}`);
   assert.equal((await dup.call('/api/v1/session')).status, 401);
   // The parser reads up to its cap and nothing beyond it.
   assert.equal(parseCookies(`a=${'x'.repeat(MAX_COOKIE_HEADER - 2)}`).get('a')?.length, 1);
@@ -256,9 +256,9 @@ test('CSRF: the token must be sent as a header and match the session-bound cooki
   const wrong = await c.call(`/api/v1/approvals/${id}/decision/options`, { method: 'POST', body, intent: 'approval-decision', headers: { 'X-CSRF-Token': 'x'.repeat(43) } });
   assert.equal(wrong.status, 403);
   // Header right, cookie missing.
-  const saved = c.jar.get('bootstrap_csrf'); c.jar.delete('bootstrap_csrf');
+  const saved = c.jar.get('kelvyron_csrf'); c.jar.delete('kelvyron_csrf');
   assert.equal((await prepare(c, id, body)).status, 403);
-  c.jar.set('bootstrap_csrf', saved);
+  c.jar.set('kelvyron_csrf', saved);
   // A token of another session.
   const other = await signedIn();
   const cross = await c.call(`/api/v1/approvals/${id}/decision/options`, { method: 'POST', body, intent: 'approval-decision', headers: { 'X-CSRF-Token': other.csrf } });
@@ -278,14 +278,14 @@ test('sessions: idle timeout 15 minutes, absolute lifetime 8 hours, logout, serv
   assert.equal((await d.call('/api/v1/session')).status, 401, 'absolute expiry despite activity');
   // Logout destroys the session server-side and clears the cookies.
   const e = await signedIn();
-  const cookie = e.jar.get('bootstrap_session');
+  const cookie = e.jar.get('kelvyron_session');
   const out = await e.post('/api/v1/auth/logout', {}, 'auth');
   assert.equal(out.status, 200, out.text);
-  assert.match([out.headers['set-cookie']].flat().join('\n'), /bootstrap_session=; .*Max-Age=0/);
-  const replay = client(); replay.jar.set('bootstrap_session', cookie);
+  assert.match([out.headers['set-cookie']].flat().join('\n'), /kelvyron_session=; .*Max-Age=0/);
+  const replay = client(); replay.jar.set('kelvyron_session', cookie);
   assert.equal((await replay.call('/api/v1/session')).status, 401);
   assert.ok(rt().audit.read({ type: 'web.logout' }).length >= 1);
-  // bootstrap web sessions revoke bumps the epoch: every session ends.
+  // kelvyron web sessions revoke bumps the epoch: every session ends.
   const f = await signedIn();
   bumpSessionEpoch(env);
   assert.equal((await f.call('/api/v1/session')).status, 401);
@@ -408,7 +408,7 @@ test('TOTP fallback: opt-in, code plus passphrase, single-use code; a TOTP sessi
   assert.equal(off.status, 409); assert.equal(off.json.error.code, 'TOTP_DISABLED');
   const secret = newTotpSecret();
   // The TOTP secret is covered by the passkey store seal; enabled as the CLI does it
-  // (bootstrap web totp enable: passphrase, then the store is sealed again).
+  // (kelvyron web totp enable: passphrase, then the store is sealed again).
   mutateSealed(env, PASS, (s) => { s.totp = { secret, lastCounter: -1 }; });
   const code = totpAt(secret, now);
   const wrongPass = await c.post('/api/v1/auth/totp/login', { code, passphrase: 'wrong passphrase here' }, 'auth');
@@ -491,10 +491,8 @@ test('CLI: web enroll and credential changes are refused outside an interactive 
     const r = cli(args, { cwd: ws.dir, env });
     assert.notEqual(r.code, 0, args.join(' ')); assert.match(r.err + r.out, /interactive terminal|agent session/);
   }
-  for (const marker of ['KELVYRON_MISSION_ID', 'BOOTSTRAP_MISSION_ID']) { // either name marks an agent session
-    const agent = cli(['web', 'enroll'], { cwd: ws.dir, env: { ...env, [marker]: 'msn-x' } });
-    assert.match(agent.err + agent.out, /agent session/, marker);
-  }
+  const agent = cli(['web', 'enroll'], { cwd: ws.dir, env: { ...env, KELVYRON_MISSION_ID: 'msn-x' } });
+  assert.match(agent.err + agent.out, /agent session/);
   const st = cli(['web', 'status', '--json'], { cwd: ws.dir, env });
   assert.equal(st.code, 0, st.err);
   assert.equal(JSON.parse(st.out).enrolledCount, readWebStore(env).credentials.length);

@@ -28,7 +28,7 @@ const dlv = (status: string) => ({
   versions: [{ version: 2, status, createdAt: '2026-12-02T10:00:00Z', producedBy: 'tech-lead', missionId: null, summary: null, contentType: 'text/markdown', sizeBytes: null, sha256: SHA, exports: [] }],
 });
 const binding = (over: Partial<Omit<DeliverableApprovalBinding, 'deliverable'>> & { deliverable?: Partial<DeliverableApprovalBinding['deliverable']> } = {}): DeliverableApprovalBinding => ({
-  v: 1, kind: 'bootstrap.web.deliverable-approval', rpId: 'localhost', nonce: 'n'.repeat(43), issuedAt: '2026-12-16T10:00:00Z', notAfter: '2026-12-16T10:05:00Z',
+  v: 1, kind: 'kelvyron.web.deliverable-approval', rpId: 'localhost', nonce: 'n'.repeat(43), issuedAt: '2026-12-16T10:00:00Z', notAfter: '2026-12-16T10:05:00Z',
   action: 'deliverable.approve', note: '', ...over,
   deliverable: { id: 'dlv-live-1', slug: 'live-plan', version: 2, name: 'Live plan', contentSha256: SHA, ...(over.deliverable ?? {}) },
 });
@@ -65,11 +65,11 @@ describe('deliverable approval from the web UI', () => {
     const [o, a] = posts();
     expect(o.path).toBe('/deliverables/dlv-live-1/versions/2/approve/options');
     expect(o.body).toEqual({ note: 'ok for release' });
-    expect(o.headers['X-Bootstrap-Intent']).toBe('deliverable-approval');
+    expect(o.headers['X-Kelvyron-Intent']).toBe('deliverable-approval');
     expect(o.headers['X-CSRF-Token']).toBe(CSRF);
     expect(a.path).toBe('/deliverables/dlv-live-1/versions/2/approve');
     expect(a.body).toMatchObject({ note: 'ok for release', stepUpId: b.nonce, assertion: { id: 'cred' } });
-    expect(a.headers['X-Bootstrap-Intent']).toBe('deliverable-approval');
+    expect(a.headers['X-Kelvyron-Intent']).toBe('deliverable-approval');
   });
 
   it('a binding for other content, another version, another note or a wrong challenge is never signed', async () => {
@@ -168,7 +168,7 @@ describe('isolation self-test from the Security page', () => {
     await waitFor(() => expect(screen.getByTestId('self-test-panel')).toHaveAttribute('data-state', 'valid'));
     const [p] = posts();
     expect(p.path).toBe('/security/self-test');
-    expect(p.headers['X-Bootstrap-Intent']).toBe('security-self-test');
+    expect(p.headers['X-Kelvyron-Intent']).toBe('security-self-test');
     expect(p.headers['X-CSRF-Token']).toBe(CSRF);
     expect(passkeys.get).not.toHaveBeenCalled();
   });

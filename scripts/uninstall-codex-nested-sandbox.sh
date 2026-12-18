@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
-# Removes what scripts/install-codex-nested-sandbox.sh installed: unloads the bootstrap_bwrap
-# AppArmor profile, deletes /etc/apparmor.d/bootstrap-bwrap and /usr/local/lib/bootstrap/bwrap.
+# Removes what scripts/install-codex-nested-sandbox.sh installed: unloads the kelvyron_bwrap
+# AppArmor profile, deletes /etc/apparmor.d/kelvyron-bwrap and /usr/local/lib/kelvyron/bwrap.
 # Idempotent. Usage: sudo scripts/uninstall-codex-nested-sandbox.sh [--dry-run]
 # A group created for --group is left in place (remove it with groupdel if you created it).
 # Afterwards remove "security.sandbox.bwrapPath" from the global KELVYRON config: while it points
 # to a missing file, KELVYRON refuses to start sandboxes (fail closed).
 set -euo pipefail
 
-DEST_DIR=/usr/local/lib/bootstrap
+DEST_DIR=/usr/local/lib/kelvyron
 DEST_BWRAP=$DEST_DIR/bwrap
-PROFILE_NAME=bootstrap_bwrap
-PROFILE_DEST=/etc/apparmor.d/bootstrap-bwrap
+PROFILE_NAME=kelvyron_bwrap
+PROFILE_DEST=/etc/apparmor.d/kelvyron-bwrap
 PARSER=$(command -v apparmor_parser || echo /sbin/apparmor_parser)
 
 DRY_RUN=0

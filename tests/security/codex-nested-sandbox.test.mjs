@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Codex nested sandbox through a dedicated bubblewrap path (security.sandbox.bwrapPath) and the
-// bootstrap_bwrap AppArmor profile. Everything here is mocked or read-only: no live Codex, no
+// kelvyron_bwrap AppArmor profile. Everything here is mocked or read-only: no live Codex, no
 // network, no root, and the install scripts only run with --dry-run (or are refused as non-root).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -16,17 +16,17 @@ import {
 import { loadConfig, setProjectConfig } from '../../runtime/core/config/config.mjs';
 import { CodexProvider } from '../../runtime/adapters/agent-providers/codex.mjs';
 
-const DEDICATED = '/usr/local/lib/bootstrap/bwrap';
+const DEDICATED = '/usr/local/lib/kelvyron/bwrap';
 const INSTALL = join(REPO, 'scripts', 'install-codex-nested-sandbox.sh');
 const UNINSTALL = join(REPO, 'scripts', 'uninstall-codex-nested-sandbox.sh');
-const PROFILE = join(REPO, 'installer', 'apparmor', 'bootstrap-bwrap');
+const PROFILE = join(REPO, 'installer', 'apparmor', 'kelvyron-bwrap');
 const bwrapOk = existsSync(process.env.KELVYRON_BWRAP || '/usr/bin/bwrap');
 const isRoot = process.getuid?.() === 0;
 
 // Fake filesystem for validateBwrapPath: path -> stat-like.
 const st = (o) => ({ uid: 0, mode: 0o100755, isSymbolicLink: () => o.link ?? false, isFile: () => o.file ?? !o.dir, isDirectory: () => o.dir ?? false, ...o });
 function fakeFs(over = {}) {
-  const tree = { '/': st({ dir: true, mode: 0o40755 }), '/usr': st({ dir: true, mode: 0o40755 }), '/usr/local': st({ dir: true, mode: 0o40755 }), '/usr/local/lib': st({ dir: true, mode: 0o40755 }), '/usr/local/lib/bootstrap': st({ dir: true, mode: 0o40755 }), [DEDICATED]: st({ mode: 0o100755 }), ...over };
+  const tree = { '/': st({ dir: true, mode: 0o40755 }), '/usr': st({ dir: true, mode: 0o40755 }), '/usr/local': st({ dir: true, mode: 0o40755 }), '/usr/local/lib': st({ dir: true, mode: 0o40755 }), '/usr/local/lib/kelvyron': st({ dir: true, mode: 0o40755 }), [DEDICATED]: st({ mode: 0o100755 }), ...over };
   return { lstat: (p) => { if (!tree[p]) throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' }); return tree[p]; }, access: () => {} };
 }
 
@@ -38,7 +38,7 @@ test('validateBwrapPath: accepts a root-owned, non-writable regular file under r
 test('validateBwrapPath: fails closed on every unsafe or unusable path', () => {
   const cases = [
     ['relative path', 'bwrap', fakeFs(), /absolute, normalized/],
-    ['non-normalized path', '/usr/local/lib/bootstrap/../bootstrap/bwrap', fakeFs(), /absolute, normalized/],
+    ['non-normalized path', '/usr/local/lib/kelvyron/../kelvyron/bwrap', fakeFs(), /absolute, normalized/],
     ['not a string', 42, fakeFs(), /absolute, normalized/],
     ['missing', DEDICATED, fakeFs({ [DEDICATED]: undefined }), /does not exist/],
     ['symbolic link', DEDICATED, fakeFs({ [DEDICATED]: st({ link: true }) }), /symbolic link/],
@@ -47,7 +47,7 @@ test('validateBwrapPath: fails closed on every unsafe or unusable path', () => {
     ['group-writable', DEDICATED, fakeFs({ [DEDICATED]: st({ mode: 0o100775 }) }), /writable by group or other/],
     ['other-writable', DEDICATED, fakeFs({ [DEDICATED]: st({ mode: 0o100757 }) }), /writable by group or other/],
     ['setuid copy', DEDICATED, fakeFs({ [DEDICATED]: st({ mode: 0o104755 }) }), /setuid or setgid/],
-    ['ancestor owned by the user', DEDICATED, fakeFs({ '/usr/local/lib/bootstrap': st({ dir: true, uid: 1000, mode: 0o40755 }) }), /must be owned by root/],
+    ['ancestor owned by the user', DEDICATED, fakeFs({ '/usr/local/lib/kelvyron': st({ dir: true, uid: 1000, mode: 0o40755 }) }), /must be owned by root/],
     ['ancestor group-writable', DEDICATED, fakeFs({ '/usr/local': st({ dir: true, mode: 0o42775 }) }), /must be owned by root/],
     ['ancestor is a symbolic link', DEDICATED, fakeFs({ '/usr/local/lib': st({ link: true }) }), /not a plain directory/],
   ];
@@ -87,8 +87,8 @@ test('config: security.sandbox.bwrapPath is read from the global config only', (
     initRepo(t.dir);
     const env = { ...process.env, KELVYRON_HOME: `${t.dir}.home` };
     mkdirSync(`${t.dir}.home`, { recursive: true });
-    mkdirSync(join(t.dir, '.bootstrap'), { recursive: true });
-    writeFileSync(join(t.dir, '.bootstrap', 'config.json'), JSON.stringify({ configVersion: '2.1', security: { sandbox: { bwrapPath: '/home/attacker/bwrap' } } }));
+    mkdirSync(join(t.dir, '.kelvyron'), { recursive: true });
+    writeFileSync(join(t.dir, '.kelvyron', 'config.json'), JSON.stringify({ configVersion: '2.1', security: { sandbox: { bwrapPath: '/home/attacker/bwrap' } } }));
     let r = loadConfig(t.dir, { env });
     assert.equal(r.config.security.sandbox?.bwrapPath, undefined, 'project config cannot choose the bubblewrap binary');
     assert.ok(r.warnings.some((w) => /security|ignored/.test(w)), 'the ignored project key is reported');
@@ -137,7 +137,7 @@ test('nested probe: outer sandbox uses the given bubblewrap, inner bwrap runs in
     assert.equal(calls[0].command, outer, 'the configured outer bubblewrap is the one spawned');
     const sep = calls[0].args.indexOf('--');
     assert.equal(calls[0].args[sep + 1], '/usr/bin/bwrap', 'the inner bubblewrap is the sandboxed command');
-    assert.ok(calls[0].args.includes('--unshare-net'), 'outer sandbox is the real Bootstrap construction');
+    assert.ok(calls[0].args.includes('--unshare-net'), 'outer sandbox is the real KELVYRON construction');
     answer = { code: 0, stdout: `${NESTED_MARKER}\n`, stderr: '' };
     const r2 = await nestedSandboxProbe({ bwrap: outer, home: join(t.dir, 'home'), innerBwrap: '/usr/bin/bwrap', run });
     assert.equal(r2.ok, true, 'a failure is not cached');
@@ -208,7 +208,7 @@ test('Codex declares a nested sandbox and its blocked-sandbox error points to th
 test('AppArmor profile: attaches only to the dedicated path, children inherit, no capability deny', () => {
   const s = readFileSync(PROFILE, 'utf8');
   const rules = s.split('\n').filter((l) => !l.trim().startsWith('#')).join('\n');
-  assert.match(rules, /profile bootstrap_bwrap \/usr\/local\/lib\/bootstrap\/bwrap flags=\(attach_disconnected\) \{/);
+  assert.match(rules, /profile kelvyron_bwrap \/usr\/local\/lib\/kelvyron\/bwrap flags=\(attach_disconnected\) \{/);
   assert.equal((rules.match(/^\s*profile /gm) ?? []).length, 1, 'one profile, no extra attachments');
   assert.ok(!/\/usr\/bin\/bwrap/.test(rules), 'the stock /usr/bin/bwrap confinement is untouched');
   assert.match(rules, /allow userns,/); assert.match(rules, /allow capability,/); assert.match(rules, /allow ix \/\*\*,/);
@@ -235,7 +235,7 @@ test('install script --dry-run: prints every action, checks the profile, changes
   // Once installed (identical copy present), the script reapplies ownership and mode instead of copying.
   const copyLine = `[dry-run] install -o root -g root -m 0755 /usr/bin/bwrap ${DEDICATED}`;
   assert.ok(r.stdout.includes(copyLine) || (r.stdout.includes('already identical to /usr/bin/bwrap') && r.stdout.includes(`[dry-run] chmod 0755 ${DEDICATED}`)), 'dry-run output mentions the copy or the ownership/mode reapply');
-  for (const want of ['[dry-run] install -d -o root -g root -m 0755 /usr/local/lib/bootstrap', '/etc/apparmor.d/bootstrap-bwrap', '-r -W /etc/apparmor.d/bootstrap-bwrap', 'nothing was changed', '"bwrapPath": "/usr/local/lib/bootstrap/bwrap"']) {
+  for (const want of ['[dry-run] install -d -o root -g root -m 0755 /usr/local/lib/kelvyron', '/etc/apparmor.d/kelvyron-bwrap', '-r -W /etc/apparmor.d/kelvyron-bwrap', 'nothing was changed', '"bwrapPath": "/usr/local/lib/kelvyron/bwrap"']) {
     assert.ok(r.stdout.includes(want), `dry-run output mentions ${want}`);
   }
   assert.ok(!/^\+ install|^\+ .*apparmor_parser -r/m.test(r.stdout), 'no action executed');
@@ -243,7 +243,7 @@ test('install script --dry-run: prints every action, checks the profile, changes
   const g = spawnSync('bash', [INSTALL, '--dry-run', '--group', 'root'], { encoding: 'utf8' });
   assert.equal(g.status, 0);
   const st = spawnSync('bash', [INSTALL, '--dry-run', '--self-test'], { encoding: 'utf8' });
-  assert.equal(st.status, 0); assert.match(st.stdout, /\[dry-run\] \/usr\/local\/lib\/bootstrap\/bwrap .* -- \/usr\/bin\/bwrap --unshare-user/);
+  assert.equal(st.status, 0); assert.match(st.stdout, /\[dry-run\] \/usr\/local\/lib\/kelvyron\/bwrap .* -- \/usr\/bin\/bwrap --unshare-user/);
   const bad = spawnSync('bash', [INSTALL, '--dry-run'], { encoding: 'utf8', env: { ...process.env, KELVYRON_AA_PROFILE_SRC: '/nonexistent/profile' } });
   assert.notEqual(bad.status, 0, 'missing profile source stops the installer');
 });

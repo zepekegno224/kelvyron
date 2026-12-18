@@ -6,7 +6,7 @@
 // governance store and approval key, and attempts to grant approvals from inside the agent.
 // Coverage: Bash, Write, Edit, MultiEdit, NotebookEdit tool calls. Tools not routed through this
 // hook (for example MCP tools) are NOT covered; see docs/security.md.
-// Inside a KELVYRON agent sandbox (KELVYRON_SANDBOX=1, or BOOTSTRAP_SANDBOX=1, its former name), protected data and keys are not even
+// Inside a KELVYRON agent sandbox (KELVYRON_SANDBOX=1), protected data and keys are not even
 // visible; this hook then asks the mission's approval broker, which cannot grant anything, and
 // denies on any broker failure (fail closed).
 import { readFileSync, existsSync, realpathSync, lstatSync } from 'node:fs';
@@ -25,8 +25,8 @@ function deny(msg) { process.stderr.write(`KELVYRON guard: ${msg}\n`); process.e
 // non-blocking error and would run the tool call.
 process.on('uncaughtException', (e) => deny(`internal error, refusing by default (${String(e?.message ?? e).slice(0, 300)})`));
 process.on('unhandledRejection', (e) => deny(`internal error, refusing by default (${String(e?.message ?? e).slice(0, 300)})`));
-// The workspace folder of KELVYRON: .kelvyron, or .bootstrap (its former name). Both are protected.
-const META_DIRS = ['.kelvyron', '.bootstrap'];
+// The workspace folder of KELVYRON, protected.
+const META_DIRS = ['.kelvyron'];
 const hasMeta = (d) => META_DIRS.some((n) => existsSync(join(d, n)));
 
 let input;
@@ -45,14 +45,14 @@ const { classifyCommandAll, REQUIRES_APPROVAL } = await import(join(runtimeRoot,
 const { globalHome, projectPaths } = await import(join(runtimeRoot, 'runtime/core/paths.mjs'));
 const pp = projectPaths(projectRoot);
 
-const PROTECTED_PATHS = [...META_DIRS.flatMap((n) => ['governance', 'audit', 'state', 'state.db', 'state.db-wal', 'state.db-shm'].map((f) => join(projectRoot, n, f))), join(globalHome(), 'keys'), pp.home, ...(pp.layout === 'protected' ? [pp.protectedBase] : [])];
+const PROTECTED_PATHS = [...META_DIRS.flatMap((n) => ['governance', 'audit', 'state', 'state.db', 'state.db-wal', 'state.db-shm'].map((f) => join(projectRoot, n, f))), join(globalHome(), 'keys'), pp.home, pp.protectedBase];
 const isProtectedPath = (p) => { const abs = isAbsolute(p) ? p : resolve(cwd, p); return PROTECTED_PATHS.some((d) => !relative(d, abs).startsWith('..') && relative(d, abs) !== abs); };
 
 if (['Write', 'Edit', 'MultiEdit', 'NotebookEdit'].includes(tool)) {
   const p = ti.file_path ?? ti.notebook_path ?? '';
   if (p && isProtectedPath(p)) deny(`direct edits to KELVYRON state, audit or governance files are not allowed (${p}). Use the kelvyron CLI.`);
   // A file-writing tool may only write inside the project workspace, and
-  // never under its .git/ or .kelvyron/ (.bootstrap/) directories. The path is resolved the way the write would
+  // never under its .git/ or .kelvyron/ (.kelvyron/) directories. The path is resolved the way the write would
   // follow it: ~ is the home directory, a relative path is taken from the tool's cwd, and the deepest
   // existing ancestor goes through realpath (so .. and symlinked directories or files are followed).
   // A dangling symlink on the way, or a path that cannot be resolved, is refused (fail closed).
@@ -65,7 +65,7 @@ if (['Write', 'Edit', 'MultiEdit', 'NotebookEdit'].includes(tool)) {
 
 if (tool === 'Bash') {
   const cmd = String(ti.command ?? '');
-  if (PROTECTED_PATHS.some((d) => cmd.includes(d)) || /\.(kelvyron|bootstrap)\/(governance|audit|state)\b/.test(cmd) && /(>|tee|sed\s+-i|rm|mv|cp|truncate|chmod|sqlite3)/.test(cmd)) deny('commands touching KELVYRON governance, audit or state files are blocked.');
+  if (PROTECTED_PATHS.some((d) => cmd.includes(d)) || /\.kelvyron\/(governance|audit|state)\b/.test(cmd) && /(>|tee|sed\s+-i|rm|mv|cp|truncate|chmod|sqlite3)/.test(cmd)) deny('commands touching KELVYRON governance, audit or state files are blocked.');
   if (/\bkeys\/approval\.key\b/.test(cmd)) deny('access to the approval signing key is blocked.');
   // The classifier (A412-02) parses the whole line (composition, quotes, wrappers,
   // paths, git global options) and returns every protected reading, each with its canonical segment.

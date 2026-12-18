@@ -74,7 +74,7 @@ export function openScratch(cwd) {
 // rmSync removes a link itself, never what it points to.
 export function closeScratch(path) { if (!path) return; try { rmSync(path, { recursive: true, force: true }); } catch { /* best effort, cleaned at the next mission */ } }
 import { outOfScope as outOfScopeOf } from '../validation/scope.mjs';
-import { envNames } from '../util/env.mjs';
+import { envName } from '../util/env.mjs';
 import { languageOf } from '../util/writing.mjs';
 
 const realOf = (p) => { try { return realpathSync(p); } catch { return p; } };
@@ -520,9 +520,9 @@ export class MissionService {
   list() { return this.state.list('missions').sort((a, b) => a.createdAt.localeCompare(b.createdAt)); }
 }
 
-// Only signal processes that carry the KELVYRON_MISSION_ID (or BOOTSTRAP_MISSION_ID) marker in their environment.
+// Only signal processes that carry the KELVYRON_MISSION_ID marker in their environment.
 function isOurAgent(pid) {
   const f = `/proc/${pid}/environ`;
   if (!existsSync(f)) return false;
-  try { const text = readFileSync(f, 'utf8'); return envNames('MISSION_ID').some((k) => text.includes(`${k}=`)); } catch { return false; }
+  try { const text = readFileSync(f, 'utf8'); return text.includes(`${envName('MISSION_ID')}=`); } catch { return false; }
 }

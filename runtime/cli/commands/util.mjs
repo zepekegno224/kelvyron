@@ -32,7 +32,7 @@ export function table(rows, cols) {
   return [line(cols.map((c) => c[1])), line(w.map((n) => '-'.repeat(n))), ...rows.map((r) => line(cols.map(([k]) => r[k])))].join('\n');
 }
 
-const AGENT_ENV = ['KELVYRON_SANDBOX', 'BOOTSTRAP_SANDBOX', 'KELVYRON_BROKER_SOCKET', 'BOOTSTRAP_BROKER_SOCKET', 'CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'KELVYRON_MISSION_ID', 'BOOTSTRAP_MISSION_ID', 'KELVYRON_AGENT_SESSION', 'BOOTSTRAP_AGENT_SESSION', 'CODEX_SANDBOX', 'CODEX_SANDBOX_NETWORK_DISABLED', 'CODEX_THREAD_ID'];
+const AGENT_ENV = ['KELVYRON_SANDBOX', 'KELVYRON_BROKER_SOCKET', 'CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'KELVYRON_MISSION_ID', 'KELVYRON_AGENT_SESSION', 'CODEX_SANDBOX', 'CODEX_SANDBOX_NETWORK_DISABLED', 'CODEX_THREAD_ID'];
 
 /** The first agent-session environment marker that is set, or null. */
 export const agentContext = (env) => AGENT_ENV.find((k) => env[k]) ?? null;

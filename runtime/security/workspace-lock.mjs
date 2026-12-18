@@ -22,7 +22,7 @@ import { envValue } from '../core/util/env.mjs';
 const GRACE_MS = 10_000;
 
 export function lockDir(env = process.env) {
-  const dir = envValue(env, 'LOCK_DIR') || join('/tmp', `bootstrap-locks-${process.getuid()}`);
+  const dir = envValue(env, 'LOCK_DIR') || join('/tmp', `kelvyron-locks-${process.getuid()}`);
   try { mkdirSync(dir, { mode: 0o700 }); } catch (e) { if (e.code !== 'EEXIST') throw e; }
   const st = lstatSync(dir);
   if (!st.isDirectory() || st.uid !== process.getuid()) throw new KelvyronError('PERMISSION_DENIED', `workspace lock directory ${dir} is not a directory owned by this user; refusing to run writing missions`);

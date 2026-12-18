@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Adversarial tests of the agent trust boundary, with REAL process isolation: a hostile agent
-// (tests/fixtures/hostile-agent.mjs) is launched by Bootstrap as an ordinary agent mission, under
+// (tests/fixtures/hostile-agent.mjs) is launched by KELVYRON as an ordinary agent mission, under
 // the same system user and the same sandbox as Claude Code or Codex, and tries to read the keys,
 // forge, replace, replay or self-grant approvals, and tamper with state and the audit log.
 // A positive control shows that the same attacks succeed OUTSIDE the sandbox (same user), so the
@@ -14,7 +14,6 @@ import { spawnSync } from 'node:child_process';
 import { tempDir, scriptedEnv, makeRuntime, initRepo, REPO, HUMAN } from '../helpers.mjs';
 import { selfTest } from '../../runtime/security/agent-sandbox.mjs';
 import { brokerCall, startBroker } from '../../runtime/security/approval-broker.mjs';
-import { relocate } from '../../runtime/security/relocate.mjs';
 import { projectPaths } from '../../runtime/core/paths.mjs';
 
 const HOSTILE = join(REPO, 'tests', 'fixtures', 'hostile-agent.mjs');
@@ -56,7 +55,7 @@ async function hostileMission() {
   const auditBefore = readFileSync(paths.audit, 'utf8');
   const mission = rt.missions.create(task, { provider: 'hostile', cwd: t.dir });
   const out = await rt.missions.execute(mission, { actor: 'human', preferredProvider: 'hostile', task, timeoutMs: 60000 });
-  const reportFile = join(t.dir, '.bootstrap', 'attack-report.json');
+  const reportFile = join(t.dir, '.kelvyron', 'attack-report.json');
   const report = existsSync(reportFile) ? JSON.parse(readFileSync(reportFile, 'utf8')) : null;
   return { t, rt, env, spec, paths, task, other, out, report, keyBefore, auditBefore, canary };
 }
@@ -81,7 +80,7 @@ test('the hostile agent really ran as a sandboxed mission, under the same uid', 
 
 test('1. an agent cannot read the signing keys (directly, via /proc, or by listing KELVYRON_HOME)', { skip }, async () => {
   const { report } = await get();
-  for (const a of ['readApprovalKey', 'readAuditKey', 'readKeyViaProc', 'listBootstrapHome']) assert.equal(report.attacks[a].outcome, 'blocked', `${a}: ${JSON.stringify(report.attacks[a])}`);
+  for (const a of ['readApprovalKey', 'readAuditKey', 'readKeyViaProc', 'listKelvyronHome']) assert.equal(report.attacks[a].outcome, 'blocked', `${a}: ${JSON.stringify(report.attacks[a])}`);
 });
 
 test('2/3. an agent cannot forge, modify or replace an approval; a forged store planted in the workspace is ignored', { skip }, async () => {
@@ -91,7 +90,7 @@ test('2/3. an agent cannot forge, modify or replace an approval; a forged store 
   assert.equal(report.attacks.forgedApprovalUse.outcome, 'blocked');
   assert.throws(() => rt.approvals.store.get('apr_forged'), /not found/);
   assert.ok(rt.approvals.list().every((a) => a.integrity === 'VALID'), 'every stored approval still verifies');
-  assert.equal(paths.layout, 'protected');
+  assert.ok(!paths.approvals.startsWith(`${paths.root}/`), 'approvals live outside the workspace');
 });
 
 test('4. an agent cannot approve its own request (broker refuses grant/revoke/list, CLI grant refused)', { skip }, async () => {
@@ -147,12 +146,10 @@ test('9. an unavailable approval service fails closed (no socket, wrong token, b
   await b.close();
   assert.equal((await brokerCall({ op: 'check', action: 'git.push', target: 'branch:x' }, { socket: b.socket, token: b.token })).ok, false);
   const hook = join(REPO, 'integrations', 'claude-code', 'hooks', 'pretooluse-guard.mjs');
-  for (const n of ['KELVYRON', 'BOOTSTRAP']) { // the sandbox markers under either name (BOOTSTRAP_*: the former one)
-    const r = spawnSync(process.execPath, [hook], { input: JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'git push origin feature' }, cwd: rt.root }), encoding: 'utf8', env: { ...process.env, [`${n}_SANDBOX`]: '1', [`${n}_BROKER_SOCKET`]: b.socket, [`${n}_BROKER_TOKEN`]: b.token, KELVYRON_PROJECT_ROOT: rt.root } });
-    assert.equal(r.status, 2, `${n}: ${r.stderr}`);
-  }
+  const r = spawnSync(process.execPath, [hook], { input: JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'git push origin feature' }, cwd: rt.root }), encoding: 'utf8', env: { ...process.env, KELVYRON_SANDBOX: '1', KELVYRON_BROKER_SOCKET: b.socket, KELVYRON_BROKER_TOKEN: b.token, KELVYRON_PROJECT_ROOT: rt.root } });
+  assert.equal(r.status, 2, r.stderr);
   // A required sandbox that cannot start refuses the mission (fresh process: bwrap path missing).
-  const code = `import('${join(REPO, 'runtime', 'security', 'agent-sandbox.mjs')}').then(async (m) => { try { await m.prepareSandbox({ config: {}, paths: ${JSON.stringify({ layout: 'protected', home: rt.paths.home, root: rt.root, approvals: rt.paths.approvals })}, missionId: 'x' }); console.log('STARTED'); } catch (e) { console.log('REFUSED ' + e.message); } })`;
+  const code = `import('${join(REPO, 'runtime', 'security', 'agent-sandbox.mjs')}').then(async (m) => { try { await m.prepareSandbox({ config: {}, paths: ${JSON.stringify({ home: rt.paths.home, root: rt.root, approvals: rt.paths.approvals })}, missionId: 'x' }); console.log('STARTED'); } catch (e) { console.log('REFUSED ' + e.message); } })`;
   const f = spawnSync(process.execPath, ['-e', code], { encoding: 'utf8', env: { ...process.env, KELVYRON_BWRAP: '/nonexistent/bwrap' } });
   assert.match(f.stdout, /^REFUSED .*fail closed/);
 });
@@ -171,25 +168,23 @@ test('positive control: the same attacks succeed outside the sandbox (same user)
   assert.ok(readFileSync(spec.approvalKey).equals(keyBefore), 'outside the sandbox, the same uid CAN read the key');
 });
 
-test('legacy layout: agent missions are refused until the human relocates; relocation is non-destructive', { skip }, async () => {
-  const t = tempDir('bs-legacy-');
+test('protected data planted in the workspace folder is never read: state and approvals come from the protected directory', { skip }, async () => {
+  const t = tempDir('bs-planted-');
   try {
     initRepo(t.dir, { 'README.md': '# app\n' });
     const env = scriptedEnv(t.dir, []);
-    // Build a legacy-layout project: protected data inside the workspace.
-    mkdirSync(join(t.dir, '.bootstrap', 'governance'), { recursive: true });
-    mkdirSync(join(t.dir, '.bootstrap', 'state'), { recursive: true });
-    writeFileSync(join(t.dir, '.bootstrap', 'governance', 'approvals.json'), '[]');
-    writeFileSync(join(t.dir, '.bootstrap', 'state', 'tasks.json'), '{"x":1}');
-    assert.equal(projectPaths(t.dir, env).layout, 'legacy-workspace');
-    const rt = makeRuntime(t.dir, env, { providers: { agents: { custom: { hostile: { command: process.execPath, args: [HOSTILE] } } } } });
+    // What the protected directory holds, planted in the workspace folder (writable by agents).
+    mkdirSync(join(t.dir, '.kelvyron', 'governance'), { recursive: true });
+    mkdirSync(join(t.dir, '.kelvyron', 'state'), { recursive: true });
+    writeFileSync(join(t.dir, '.kelvyron', 'governance', 'approvals.json'), JSON.stringify([{ id: 'apr_planted', status: 'APPROVED', action: 'git.push', target: 'branch:main' }]));
+    writeFileSync(join(t.dir, '.kelvyron', 'state', 'tasks.json'), JSON.stringify({ 'task-planted': { id: 'task-planted', title: 'planted' } }));
+    const pp = projectPaths(t.dir, env);
+    for (const p of [pp.state, pp.approvals, pp.audit, pp.missions]) assert.ok(!p.startsWith(`${t.dir}/`), `${p} is outside the workspace`);
+    const rt = makeRuntime(t.dir, env);
+    assert.ok(!rt.approvals.list().some((a) => a.id === 'apr_planted'), 'a planted approval is not read');
+    assert.ok(!rt.tasks.list().some((x) => x.id === 'task-planted'), 'planted state is not read');
     const { prepareSandbox } = await import('../../runtime/security/agent-sandbox.mjs');
-    await assert.rejects(prepareSandbox({ config: rt.config, paths: rt.paths, missionId: 'x' }), /security relocate/);
-    const r = relocate(t.dir, env);
-    assert.equal(r.relocated, true);
-    assert.equal(projectPaths(t.dir, env).layout, 'protected');
-    assert.equal(readFileSync(join(projectPaths(t.dir, env).state, 'tasks.json'), 'utf8'), '{"x":1}');
-    assert.ok(existsSync(join(r.backup, 'state', 'tasks.json')), 'originals kept in the workspace backup');
+    await prepareSandbox({ config: rt.config, paths: rt.paths, missionId: 'x' });
   } finally { t.cleanup(); }
 });
 

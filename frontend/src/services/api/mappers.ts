@@ -560,7 +560,7 @@ export function mapAttention(raw: unknown): AttentionSummary {
 
 const ATTENTION_RUN_RE = /^run-[A-Za-z0-9-]{1,80}$/;
 // Terminal commands shown to copy: printable ASCII only, bounded.
-const commandOrNull = (v: unknown): string | null => (typeof v === 'string' && /^(kelvyron|bootstrap) [\x20-\x7e]{1,200}$/.test(v) ? v : null);
+const commandOrNull = (v: unknown): string | null => (typeof v === 'string' && /^kelvyron [\x20-\x7e]{1,200}$/.test(v) ? v : null);
 
 /** One attention work item, or null when its kind is unknown (never shown as something else). */
 export function mapWorkItem(raw: Json): AttentionWorkItem | null {
@@ -804,14 +804,14 @@ export function mapProjectSettings(raw: unknown): ProjectSettings {
 
 export function mapProjectSettingsBinding(raw: unknown): ProjectSettingsBinding {
   const b = obj(raw); const c = obj(b.change);
-  if (b.v !== 1 || b.kind !== 'bootstrap.web.provider-config' || typeof b.nonce !== 'string' || typeof b.rpId !== 'string' || c.type !== 'PROJECT_SETTINGS') throw new Error('not a settings change binding');
+  if (b.v !== 1 || b.kind !== 'kelvyron.web.provider-config' || typeof b.nonce !== 'string' || typeof b.rpId !== 'string' || c.type !== 'PROJECT_SETTINGS') throw new Error('not a settings change binding');
   // Kept as received: the digest is computed over exactly these fields.
   return raw as ProjectSettingsBinding;
 }
 
 export function mapProviderConfigBinding(raw: unknown): ProviderConfigBinding {
   const b = obj(raw); const c = obj(b.change);
-  if (b.v !== 1 || b.kind !== 'bootstrap.web.provider-config' || typeof b.nonce !== 'string' || typeof b.rpId !== 'string') throw new Error('not a provider change binding');
+  if (b.v !== 1 || b.kind !== 'kelvyron.web.provider-config' || typeof b.nonce !== 'string' || typeof b.rpId !== 'string') throw new Error('not a provider change binding');
   if (!['SET_KEY', 'REMOVE_KEY', 'SETTINGS'].includes(String(c.type))) throw new Error('unknown change');
   // Kept as received: the digest is computed over exactly these fields.
   return raw as ProviderConfigBinding;

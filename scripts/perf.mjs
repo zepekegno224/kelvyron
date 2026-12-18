@@ -23,7 +23,7 @@ const ms = (t) => Math.round(Number(process.hrtime.bigint() - t) / 1e6);
 const clock = () => process.hrtime.bigint();
 
 function workspace() {
-  const dir = mkdtempSync(join(tmpdir(), 'bootstrap-perf-'));
+  const dir = mkdtempSync(join(tmpdir(), 'kelvyron-perf-'));
   const file = join(dir, 'scripted.json');
   writeFileSync(file, JSON.stringify({ rules: [], default: { json: WORK_OK } }));
   const env = { ...process.env, CLAUDECODE: '', CLAUDE_CODE_ENTRYPOINT: '', CODEX_THREAD_ID: '', OLLAMA_HOST: 'http://127.0.0.1:9', ANTHROPIC_API_KEY: '', OPENAI_API_KEY: '', GEMINI_API_KEY: '', XAI_API_KEY: '', ...envPairs({ MISSION_ID: '', AGENT_SESSION: '', HOME: `${dir}.home`, ENABLE_SCRIPTED_PROVIDER: '1', SCRIPTED_FILE: file }) };

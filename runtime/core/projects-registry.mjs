@@ -2,11 +2,11 @@
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // The projects one server can show (multi-project web UI). A project is known by its protected data
 // directory, <KELVYRON_HOME>/projects/<projectId>/, whose "project-root" file names its folder
-// (written by "kelvyron init" and "kelvyron security relocate"). The home is out of reach of
+// (written by "kelvyron init"). The home is out of reach of
 // sandboxed agents, but its content is still checked before a folder is opened:
 //   - the directory name is a project id (20 hex characters);
 //   - "project-root" is a small regular file (no link) naming an absolute folder;
-//   - that folder exists, resolves to a real directory, holds a ".bootstrap" directory, and its
+//   - that folder exists, resolves to a real directory, holds a ".kelvyron" directory, and its
 //     project id (the hash of its real path) is the directory name: a file naming another folder
 //     than the one it belongs to is ignored.
 // The server's own project (the folder it was started in) is always first, whatever its layout.
@@ -17,7 +17,7 @@
 // in it. "kelvyron projects remember" brings it back.
 import { join, isAbsolute } from 'node:path';
 import { lstatSync, readdirSync, realpathSync, statSync } from 'node:fs';
-import { globalHome, projectId, recordedWorkspaceDir, LEGACY_WORKSPACE_DIR } from './paths.mjs';
+import { globalHome, projectId, WORKSPACE_DIR } from './paths.mjs';
 import { readRegularFile } from './util/fs.mjs';
 
 export const PROJECT_ID_RE = /^[0-9a-f]{20}$/;
@@ -44,8 +44,7 @@ export function rootOf(home, id, { includeForgotten = false } = {}) {
   if (!named || named.includes('\n') || named.includes('\0') || !isAbsolute(named)) return null;
   let real;
   try { real = realpathSync(named); } catch { return null; }
-  let dirName; try { dirName = recordedWorkspaceDir(dir) ?? LEGACY_WORKSPACE_DIR; } catch { return null; }
-  if (!isDir(real) || !isDir(join(real, dirName))) return null;
+  if (!isDir(real) || !isDir(join(real, WORKSPACE_DIR))) return null;
   if (projectId(real) !== id) return null;
   return real;
 }

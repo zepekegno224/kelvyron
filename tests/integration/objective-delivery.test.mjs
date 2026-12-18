@@ -298,7 +298,7 @@ test('a run started with objective-delivery 1.0.0 keeps its five phases in the r
   } finally { t.cleanup(); }
 });
 
-test('CLI: bootstrap plan uses objective-delivery in GENERIC mode; generic-plan stays available for a plan only', async () => {
+test('CLI: kelvyron plan uses objective-delivery in GENERIC mode; generic-plan stays available for a plan only', async () => {
   const { t, env } = await project([]);
   try {
     const out = cli(['plan', 'Write an onboarding guide', '--no-autopilot', '--json'], { cwd: t.dir, env });

@@ -1,9 +1,9 @@
 {
   "$id": "manifest.schema.json",
   "type": "object",
-  "required": ["bootstrapVersion", "installedAt", "files"],
+  "required": ["kelvyronVersion", "installedAt", "files"],
   "properties": {
-    "bootstrapVersion": { "type": "string" },
+    "kelvyronVersion": { "type": "string" },
     "installedAt": { "type": "string" },
     "updatedAt": { "type": "string" },
     "files": {

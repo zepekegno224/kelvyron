@@ -79,14 +79,6 @@ Trust the current project config.json, including commands it defines (human, int
 - Security class: SENSITIVE
 - Executable settings in the workspace config (quality gate commands, agent CLI commands) run outside the agent sandbox. When the file changes outside KELVYRON, they are ignored until a human reviews the file and runs this command.
 
-### kelvyron security relocate
-
-Move protected data (state, approvals, audit, missions) out of the workspace (human, interactive terminal only)
-
-- Usage: `kelvyron security relocate [--dry-run]`
-- Security class: SENSITIVE
-- Required before agent missions can run on a project created with the legacy layout. Copies, verifies, then moves the workspace originals to .bootstrap/backups/relocated-<time>/. Nothing is deleted.
-
 ### kelvyron doctor
 
 Check runtime health (node, state integrity, audit chain, providers, git) and run the isolation self-test

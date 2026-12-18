@@ -404,7 +404,7 @@ async function main() {
     const inProject = scanTree(dirs.project, FAKE_KEY);
     const inDaemon = scanTree(dirs.daemon, FAKE_KEY).map((p) => p.slice(dirs.daemon.length + 1));
     const inKeyring = existsSync(ENV.FAKE_SECRET_TOOL_STORE) && readFileSync(ENV.FAKE_SECRET_TOOL_STORE).includes(FAKE_KEY);
-    result.leaks = { dom: dom.includes(FAKE_KEY), webStorage: storage.includes(FAKE_KEY), responses: inResponses, processLogs: inLogs, bootstrapHome: inHome, project: inProject, fakeKeyring: inKeyring, daemonHome: inDaemon, responsesChecked: responses.length };
+    result.leaks = { dom: dom.includes(FAKE_KEY), webStorage: storage.includes(FAKE_KEY), responses: inResponses, processLogs: inLogs, kelvyronHome: inHome, project: inProject, fakeKeyring: inKeyring, daemonHome: inDaemon, responsesChecked: responses.length };
     const bad = result.leaks.dom || result.leaks.webStorage || inResponses.length || inLogs.length || inHome.length || inProject.length || inKeyring;
     if (bad) throw new Error(`the key leaked: ${JSON.stringify(result.leaks)}`);
     if (inDaemon.length !== 1 || inDaemon[0] !== join('state', 'provider-secrets.json')) throw new Error(`expected the key only in the daemon store, found ${JSON.stringify(inDaemon)}`);
@@ -454,7 +454,7 @@ async function main() {
     await evaluate(`([...document.querySelectorAll('[data-testid=project-option]')].find((a) => a.textContent.includes('e2e-second')).click(), true)`);
     await waitFor('the second project', `location.pathname.startsWith('/p/${other.id}/') && !!document.querySelector('[data-testid=project-switcher]')?.getAttribute('aria-label')?.includes('e2e-second')`);
     // Reads now name the second project: its task list is empty, the first one has the fixture task.
-    const count = (id) => evaluate(`fetch('/api/v1/tasks', { credentials: 'same-origin', headers: { 'x-bootstrap-project': ${JSON.stringify(id)} } }).then((r) => r.json()).then((x) => (x.items ?? []).length)`);
+    const count = (id) => evaluate(`fetch('/api/v1/tasks', { credentials: 'same-origin', headers: { 'x-kelvyron-project': ${JSON.stringify(id)} } }).then((r) => r.json()).then((x) => (x.items ?? []).length)`);
     const [n1, n2] = [await count(first.id), await count(other.id)];
     if (n1 < 1 || n2 !== 0) throw new Error(`tasks per project: ${n1}, ${n2}`);
     return { projects: items.length, path: await evaluate('location.pathname'), tasksFirst: n1, tasksSecond: n2 };
