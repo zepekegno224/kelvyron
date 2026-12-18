@@ -11,7 +11,7 @@ Legend:
 - UNKNOWN: implemented but never exercised against the real external system.
 - MISSING: not implemented.
 
-Summary (2026-12-17): backend suite 754 tests (`npm test`, Node 24, Linux; all pass); frontend 507 of 507 vitest tests pass; browser end to end (`tests/e2e/web-e2e.mjs`) 17 of 17 steps on 2026-12-14, not run again since; CLI 96 commands. Live runs against real providers are listed per capability below.
+Summary (2026-12-17): backend suite 755 tests (`npm test`, Node 24, Linux; all pass); frontend 507 of 507 vitest tests pass; browser end to end (`tests/e2e/web-e2e.mjs`) 17 of 17 steps on 2026-12-14, not run again since; CLI 96 commands. Live runs against real providers are listed per capability below.
 
 ## Core runtime
 
@@ -137,7 +137,7 @@ Summary (2026-12-17): backend suite 754 tests (`npm test`, Node 24, Linux; all p
 
 | Capability | Status | Evidence |
 | --- | --- | --- |
-| Startup launch workflow (36 tasks, 7 decision gates) | PASS | tests/acceptance/startup.test.mjs |
+| Startup launch workflow (36 tasks, 7 decision gates) | PASS | tests/acceptance/startup.test.mjs. Live 2026-12-18 (French project, todo-md support offer, Claude Code without an API key): COMPLETED in 20 minutes, 31 French deliverables (about 55 000 words, no em dash, no finding marked verified or sourced since no research source was configured), the 7 gates decided by the test script standing in for the person. A first run blocked at its first research step without an API key (fixed: research runs as an agent mission) |
 | Evidence levels and source checking | PASS | startup acceptance tests |
 | Company OS optional outside STARTUP_MODE | PASS | workflow-execution test |
 | Domain workflows (marketing, sales, finance, customer success, operations) | PASS | definitions load and marketing planning is tested; the startup workflow runs them as sub workflows with the scripted provider. Live 2026-12-17 and 2026-12-18, each run once by Claude Code in a French project (todo-md support offer): COMPLETED, 9 French deliverables of about 1 800 to 3 000 words, exported as PDF, no em dash; figures given as assumptions or estimates with their evidence level, unknowns stated (conversion rates, market size). The quality was read by Claude (the operator), not by a person |

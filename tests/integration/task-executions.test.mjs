@@ -127,8 +127,8 @@ test('executor choice (providers.ai.useAgentsForAnalysis): auto prefers an authe
     assert.equal(auto.mode, 'auto'); assert.equal(auto.executor, 'agent'); assert.equal(auto.provider, 'claude-code');
     assert.deepEqual(auto.keyedProviders, []); assert.deepEqual(auto.localProviders, ['ollama']);
     assert.match(auto.reason, /no AI provider with an API key is configured \(local model provider only: ollama\); claude-code is available and authenticated/);
-    // Research stays with the AI provider layer (its sources are gathered for it).
-    assert.equal(s.rt.orchestrator.analysisPlan({ ...task, type: 'research' }).executor, 'ai');
+    // Research too (its sources are gathered first, whatever runs it; seen live: a startup run blocked).
+    assert.equal(s.rt.orchestrator.analysisPlan({ ...task, type: 'research' }).executor, 'agent');
     // never: the AI provider layer, as before.
     const never = makeRuntime(s.dir, s.env, { ...s.overrides, providers: { ...s.overrides.providers, ai: { useAgentsForAnalysis: 'never' } } });
     assert.equal(never.orchestrator.analysisPlan(task).executor, 'ai');
@@ -314,6 +314,24 @@ test('startability: dependencies, approvals, review, retries, AGENT_FIRST and CL
     const impl = af.tasks.create({ title: 'Impl', objective: 'x', type: 'implementation', acceptanceCriteria: ['x'] });
     assert.equal(af.orchestrator.startability(impl.id).code, 'AGENT_FIRST');
   } finally { t.cleanup(); }
+});
+
+// Seen live (startup-2, 2026-12-18): the research steps of startup-launch blocked without an API key
+// ("No configured and available AI provider"), although Claude Code was logged in.
+test('a research task without an API key runs as a read-only agent mission, without sources, and saves its deliverable', { skip: noBwrap }, async () => {
+  const s = agentSetup();
+  try {
+    await s.rt.orchestrator.init({ mode: 'GENERIC_MODE' });
+    const t = s.rt.tasks.create({ title: 'Customer discovery', objective: 'Who are the customers', type: 'research', deliverable: 'Customer Personas', acceptanceCriteria: ['personas listed'] });
+    let o = await s.rt.orchestrator.runTask(t.id);
+    if (o.status === 'BLOCKED') { grantAll(s.rt); s.rt.tasks.unblock(t.id); o = await s.rt.orchestrator.runTask(t.id); }
+    assert.equal(o.status, 'COMPLETED', JSON.stringify(o));
+    const done = s.rt.tasks.get(t.id);
+    assert.equal(done.result.provider.executor, 'agent'); assert.equal(done.result.provider.provider, 'claude-code');
+    assert.ok(done.result.output.findings.every((f) => !['VERIFIED_FACT', 'SOURCE_SUPPORTED_FINDING'].includes(f.level)), 'no sourced finding without sources');
+    assert.match(readFileSync(join(s.logDir, 'prompt.log'), 'utf8'), /No research sources are available/);
+    assert.ok(s.rt.deliverables.list().some((d) => d.taskId === t.id && d.name === 'Customer Personas'));
+  } finally { s.cleanup(); }
 });
 
 test('mission prompt of a read-only analysis asks for the work output and forbids changes', () => {

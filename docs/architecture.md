@@ -20,7 +20,7 @@ Cross-cutting: runtime/security (classification, approvals, guard, audit, redact
 1. `plan` loads or computes the project profile, selects a workflow for the mode (or the one named), expands sub-workflows and conditions, and creates tasks with dependencies, owners and acceptance criteria.
 2. `run` recovers interrupted work, then repeatedly takes READY tasks, plans a conflict-free batch (adaptive parallelism, max 5 by default), and dispatches each to an executor:
    - `discovery`: local, read-only.
-   - `ai` (analysis, planning, document, deliverable, research, review): context package, AI Service, structured output, deliverable. Except for research, such a task can run as a read-only agent mission instead, depending on `providers.ai.useAgentsForAnalysis` (`auto`, the default, does so when no AI provider has an API key and an agent provider is available; `always`; `never`).
+   - `ai` (analysis, planning, document, deliverable, research, review): context package, AI Service, structured output, deliverable. Such a task, research included (its sources are gathered first), can run as a read-only agent mission instead, depending on `providers.ai.useAgentsForAnalysis` (`auto`, the default, does so when no AI provider has an API key and an agent provider is available; `always`; `never`).
    - `agent` (implementation and similar): mission through an Agent Execution Provider, or the current agent session in AGENT_FIRST.
    - `validation`: configured quality gate commands, or the detected test command.
    - `gate`: human decision through the approval engine (or the agents, under a mandate the person granted).

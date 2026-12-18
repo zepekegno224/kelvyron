@@ -52,7 +52,9 @@ const COMPLEXITY = { planning: 'high', breakdown: 'high', analysis: 'medium', re
 // AI-executed task types that may run as a read-only agent mission instead (setting
 // providers.ai.useAgentsForAnalysis). Research is not one of them: its sources are gathered by the
 // orchestrator for the AI path, and a sandboxed agent has no network.
-export const AGENT_ANALYSIS_TYPES = new Set(['analysis', 'planning', 'review', 'document', 'deliverable', 'breakdown']);
+// Research too: its web sources are gathered first whatever runs it (gatherWebSources), and an agent
+// mission gets them in its context like the AI path (seen live: a startup run blocked without an API key).
+export const AGENT_ANALYSIS_TYPES = new Set(['analysis', 'planning', 'review', 'document', 'deliverable', 'breakdown', 'research']);
 export const ANALYSIS_MODES = ['auto', 'always', 'never'];
 // Executors a signed-in web session may start. Discovery, validation (workspace
 // commands) and consolidation stay on the CLI. Materialize only creates the tasks a person approved.
@@ -965,6 +967,7 @@ export class Orchestrator {
   // way (schema, sources, evidence rules) before the usual quality gates.
   async exec_agent_analysis(task, { actor, signal, executionId, plan }) {
     const rt = this.rt;
+    if (task.type === 'research') await this.gatherWebSources(task, actor);
     const ctx = this.buildContext(task);
     const research = researchCapability({ sources: rt.sources });
     const mission = rt.missions.create(task, { context: ctx, cwd: rt.root, isolation: 'none', kind: 'analysis', readOnly: true, provider: plan.provider, complexity: this.complexityOf(task) });
@@ -1005,7 +1008,7 @@ export class Orchestrator {
       return src ? { ...f, source: src.title, reference: src.reference, retrievedAt: src.retrievedAt, excerpt: src.excerpt } : f;
     });
     let deliverable = null;
-    if (task.deliverable || ['deliverable', 'document', 'planning', 'analysis', 'breakdown'].includes(task.type)) {
+    if (task.deliverable || ['deliverable', 'research', 'document', 'planning', 'analysis', 'breakdown'].includes(task.type)) {
       deliverable = rt.deliverables.save({ name: task.deliverable ?? task.title, taskId: task.id, workflowRunId: task.workflowRunId, content: output, producedBy: `${task.assignedAgent ?? 'orchestrator'} via ${providerInfo.provider} (read-only mission ${mission.id})`, evidence: { contextId: ctx.id, missionId: mission.id, sources: output.findings.filter((f) => f.sourceId).map((f) => f.sourceId) } });
       if (task.assignedAgent) rt.bus.send({ type: 'DELIVERABLE', from: task.assignedAgent, to: 'orchestrator', taskId: task.id, payload: { deliverableId: deliverable.id } });
     }
