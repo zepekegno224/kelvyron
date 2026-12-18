@@ -7,7 +7,7 @@ import { createServer } from 'node:http';
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { tempDir, scriptedEnv, makeRuntime, grantAll, cli, HUMAN } from '../helpers.mjs';
-import { isPrivateAddress, htmlToText, selectExcerpt } from '../../runtime/adapters/research/web-research.mjs';
+import { isPrivateAddress, htmlToText, selectExcerpt, citedUrls, researchQuery } from '../../runtime/adapters/research/web-research.mjs';
 import { grantMandate } from '../../runtime/core/orchestrator/autonomy.mjs';
 
 let server, base, hits = [];
@@ -192,6 +192,48 @@ test('the mandate does not lift the refusal of private addresses', async () => {
     assert.equal(report.searched, false);
     assert.match(report.errors.join(' '), /private or local address/);
     assert.equal(hits.length, before);
+  } finally { s.cleanup(); }
+});
+
+test('helpers: addresses a task cites, and a short search query from its technical terms', () => {
+  assert.deepEqual(citedUrls('Selon https://nodejs.org/en/about/previous-releases, puis (https://nodejs.org/api/test.html). Encore https://nodejs.org/api/test.html; ftp://x/y'), ['https://nodejs.org/en/about/previous-releases', 'https://nodejs.org/api/test.html']);
+  assert.deepEqual(citedUrls('a https://a.example/1 b https://b.example/2', 1), ['https://a.example/1']);
+  const forRun = ' (for: Rédiger une note sur la couverture de code du lanceur de tests intégré de Node.js (node --test), appuyée sur la documentation officielle de Node.js.)';
+  assert.equal(researchQuery({ title: 'Délimiter les pages officielles et établir la LTS', objective: `Lister les pages de nodejs.org pour node --test, selon https://nodejs.org/en/about/previous-releases.${forRun}` }), 'site:nodejs.org node --test Node.js');
+  assert.equal(researchQuery({ title: 'Collecter les informations de couverture', objective: `Relever les options.${forRun}` }), 'Node.js node --test');
+  assert.equal(researchQuery({ title: 'Compare', objective: 'Use `vitest --coverage` and `c8`, see docs.example.org and other.example.com' }), 'vitest --coverage c8');
+  assert.equal(researchQuery({ title: 'Size the regional bakery market', objective: 'Size the regional bakery market in 2026' }), 'Size the regional bakery market');
+  assert.equal(researchQuery({ title: 'word '.repeat(40), objective: '' }).length <= 120, true);
+  assert.ok(researchQuery({ title: 't', objective: Array.from({ length: 30 }, (_, i) => `tool${i}.js`).join(' ') }).length <= 120);
+});
+
+test('a research task reads the pages it cites first, then searches with a short query for what remains of its page budget', async () => {
+  const s = setup();
+  try {
+    const a = s.rt.approvals.request({ action: 'research.web', target: 'host:127.0.0.1' }); s.rt.approvals.grant(a.id, { approver: HUMAN, maxUses: 10 });
+    await s.rt.orchestrator.init({ mode: 'GENERIC_MODE' });
+    const task = s.rt.tasks.create({ title: 'Mesurer le marché de la boulangerie', objective: `Relever la taille du marché selon ${base}/market, puis compléter avec \`bakery.stats\` et d'autres sources.`, type: 'research', acceptanceCriteria: ['taille estimée'] });
+    const before = hits.length;
+    const report = await s.rt.orchestrator.gatherWebSources(task, 'human');
+    assert.deepEqual(report.cited, [`${base}/market`]);
+    assert.equal(report.query, 'bakery.stats');
+    assert.equal(report.searched, true);
+    const mine = hits.slice(before);
+    assert.equal(mine[0], '/market', 'the cited page is read before the search');
+    assert.equal(new URL(mine[1], 'http://x').searchParams.get('q'), 'bakery.stats');
+    assert.equal(mine.filter((h) => h === '/market').length, 1, 'a page already read is not read again from the results');
+    assert.equal(report.fetched.length, 1); assert.deepEqual(report.needsApproval, ['localhost']);
+    // When the cited pages use the whole budget, nothing is searched.
+    const s2 = setup({ research: { searchProvider: 'searxng', searxngUrl: base, timeoutMs: 1000, maxFetchPerTask: 1 } });
+    try {
+      const b = s2.rt.approvals.request({ action: 'research.web', target: 'host:127.0.0.1' }); s2.rt.approvals.grant(b.id, { approver: HUMAN, maxUses: 10 });
+      await s2.rt.orchestrator.init({ mode: 'GENERIC_MODE' });
+      const t2 = s2.rt.tasks.create({ title: 'Marché', objective: `Lire ${base}/market et ${base}/other`, type: 'research', acceptanceCriteria: ['x'] });
+      const b2 = hits.length;
+      const r2 = await s2.rt.orchestrator.gatherWebSources(t2, 'human');
+      assert.deepEqual(r2.cited, [`${base}/market`]); assert.equal(r2.searched, false); assert.equal(r2.query, undefined);
+      assert.deepEqual(hits.slice(b2), ['/market']);
+    } finally { s2.cleanup(); }
   } finally { s.cleanup(); }
 });
 

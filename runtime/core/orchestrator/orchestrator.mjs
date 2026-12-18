@@ -20,6 +20,7 @@ import { missionPrompt } from '../../adapters/agent-providers/base.mjs';
 import { terminalText } from '../util/terminal.mjs';
 import { redactString } from '../../security/secret-redaction.mjs';
 import { approvalText } from '../../security/approval-engine.mjs';
+import { citedUrls, researchQuery } from '../../adapters/research/web-research.mjs';
 import { CONFIG_VERSION, readProjectConfigOnce, writeTrustedProjectConfig, fileDigest } from '../config/config.mjs';
 import { renderActive } from '../reporting/reports.mjs';
 import { outOfScope as outOfScopeOf } from '../validation/scope.mjs';
@@ -818,7 +819,8 @@ export class Orchestrator {
   // to a run the person gave the autonomy mandate, a grant derived from that mandate for this host
   // and this task (one use, short-lived, audited approval.derived, revoked with the mandate). Other
   // hosts are listed in the task notes so a human can approve them. Nothing is fetched without
-  // authorization, and the number of requests stays bounded (one search, maxFetchPerTask pages).
+  // authorization, and the number of requests stays bounded (one search, maxFetchPerTask pages,
+  // the pages the task cites counted first).
   async gatherWebSources(task, actor) {
     const rt = this.rt; const web = rt.webResearch;
     const sp = web.searchProvider();
@@ -843,18 +845,30 @@ export class Orchestrator {
         return false;
       }
     };
-    if (!allowed(searchHost)) report.needsApproval.push(searchHost);
-    else {
-      try {
-        const { results } = await web.search(`${task.title} ${task.objective}`.slice(0, 300), { limit: 5, actor, context });
-        report.searched = true;
-        for (const r of results.slice(0, rt.config.research.maxFetchPerTask ?? 3)) {
-          const host = new URL(r.url).hostname;
-          if (!allowed(host)) { report.needsApproval.push(host); continue; }
-          try { report.fetched.push((await web.fetchSource(r.url, { query: task.objective, actor, context })).id); }
-          catch (e) { report.errors.push(`${r.url}: ${e.message}`); }
-        }
-      } catch (e) { report.errors.push(e.message); }
+    // The pages the task names itself are read first, then a short query (researchQuery) fills
+    // what remains of the page budget.
+    const max = rt.config.research.maxFetchPerTask ?? 3;
+    const tried = [];
+    const read = async (url) => {
+      tried.push(url);
+      const host = new URL(url).hostname;
+      if (!allowed(host)) { report.needsApproval.push(host); return; }
+      try { report.fetched.push((await web.fetchSource(url, { query: task.objective, actor, context })).id); }
+      catch (e) { report.errors.push(`${url}: ${e.message}`); }
+    };
+    report.cited = citedUrls([task.objective, task.description, ...(task.acceptanceCriteria ?? [])].filter(Boolean).join('\n')).slice(0, max);
+    for (const url of report.cited) await read(url);
+    if (tried.length < max) {
+      report.query = researchQuery(task);
+      if (!report.query) { /* nothing to search for */ }
+      else if (!allowed(searchHost)) report.needsApproval.push(searchHost);
+      else {
+        try {
+          const { results } = await web.search(report.query, { limit: 8, actor, context });
+          report.searched = true;
+          for (const r of results.filter((x) => !tried.includes(x.url)).slice(0, max - tried.length)) await read(r.url);
+        } catch (e) { report.errors.push(e.message); }
+      }
     }
     rt.state.update('tasks', task.id, (t) => ({ ...t, webResearch: report }));
     rt.audit.record('research.web.gathered', { taskId: task.id, ...report }, actor);
