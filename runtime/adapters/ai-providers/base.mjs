@@ -89,7 +89,10 @@ export async function* streamLines(provider, url, { headers = {}, body, timeoutM
 export function extractJson(text) {
   if (typeof text !== 'string') return null;
   const cleaned = text.replace(/<think>[\s\S]*?<\/think>/g, '');
-  const fenced = cleaned.match(/```(?:json)?\s*([\s\S]*?)```/);
+  // A fence counts only at the start of a line: a code block inside a JSON string (a note with
+  // examples) is on escaped line breaks and is not taken for the answer.
+  const fenced = cleaned.match(/(?:^|\n)[ \t]*```(?:json)?[ \t]*\n([\s\S]*?)\n[ \t]*```/);
+  try { return JSON.parse(cleaned.trim()); } catch { /* not a bare JSON answer */ }
   const candidates = [fenced?.[1], cleaned];
   for (const c of candidates) {
     if (!c) continue;

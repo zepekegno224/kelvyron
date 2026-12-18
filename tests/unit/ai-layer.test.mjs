@@ -23,6 +23,10 @@ test('json extraction and error normalization', () => {
   assert.deepEqual(extractJson('<think>hmm</think>Here:\n```json\n{"a":1}\n```'), { a: 1 });
   assert.deepEqual(extractJson('text {"b":[1,2]} trailing'), { b: [1, 2] });
   assert.equal(extractJson('no json'), null);
+  // A code block inside a JSON string is part of the answer, not the answer.
+  const answer = { summary: 's', content: 'Config:\n\n```json\n[1, 2]\n```\n\nRun:\n\n```bash\nnode --watch index.js\n```' };
+  assert.deepEqual(extractJson(JSON.stringify(answer)), answer);
+  assert.deepEqual(extractJson('Here:\n```json\n' + JSON.stringify(answer) + '\n```'), answer);
   assert.equal(kindFromStatus(401), 'AUTH'); assert.equal(kindFromStatus(429), 'RATE_LIMIT'); assert.equal(kindFromStatus(503), 'UNAVAILABLE');
 });
 
