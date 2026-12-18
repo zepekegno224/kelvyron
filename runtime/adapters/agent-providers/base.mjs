@@ -97,7 +97,9 @@ export function parseResultBlock(text) {
   const i = text.lastIndexOf(RESULT_BEGIN);
   const j = text.lastIndexOf(RESULT_END);
   if (i < 0 || j < i) return null;
-  const body = text.slice(i + RESULT_BEGIN.length, j).replace(/```(json)?/g, '').trim();
+  // Only a fence around the whole block is removed: a fence inside a JSON string is the agent's
+  // Markdown (a code block in a note) and stays (seen live: every code block of a note was lost).
+  const body = text.slice(i + RESULT_BEGIN.length, j).trim().replace(/^```(?:json)?[ \t]*\n?/, '').replace(/\n?```$/, '').trim();
   try { return JSON.parse(body); } catch { /* below */ }
   // Seen live: an agent left a raw line break inside a JSON string. Control characters inside a
   // string are escaped and the block is read again; nothing else is repaired.

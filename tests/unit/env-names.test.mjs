@@ -74,6 +74,16 @@ test('an agent result block is read under the current and the former markers; th
   assert.equal(parseResultBlock('no block here'), null);
 });
 
+// Seen live (2026-12-18): every code block of a delivered note lost its fences, so the acceptance
+// critic sent the note back twice for code blocks the agent had written.
+test('a code block inside the result keeps its fences; a fence around the whole block is removed', () => {
+  const note = 'Example:\n\n```bash\nnode --watch index.js\n```\n\nConfig:\n\n```json\n{"a": 1}\n```';
+  const block = (inner) => `done\nKELVYRON_RESULT_BEGIN\n${inner}\nKELVYRON_RESULT_END`;
+  assert.equal(parseResultBlock(block(JSON.stringify({ summary: 's', content: note }))).content, note);
+  assert.equal(parseResultBlock(block('```json\n' + JSON.stringify({ summary: 's', content: note }) + '\n```')).content, note);
+  assert.deepEqual(parseResultBlock(block('```\n{"summary":"c"}\n```')), { summary: 'c' });
+});
+
 // Seen live (2026-12-17): Claude Code left a raw line break inside a JSON string of its result block
 // and the clarify step failed with "no result block".
 test('a result block with raw control characters inside its strings is read; other broken JSON is not', () => {
