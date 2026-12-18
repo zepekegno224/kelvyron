@@ -91,6 +91,24 @@ test('a critic answer outside the schema is not taken: the person decides, with 
   } finally { s.cleanup(); }
 });
 
+test('a critic whose provider fails on its side (a model refused) is handed to the other provider at once, a review model, and the entry says it is the author\'s provider', { skip: noBwrap }, async () => {
+  // Seen live: Codex refused its default model for a ChatGPT account and the gate went to the person.
+  const s = setup({ fake: { FAKE_CODEX_MODE: 'model-refused' } });
+  try {
+    const { run, gate, mandate } = await planned(s.rt);
+    const r = await deliberate(s.rt.orchestrator, gate, run, mandate, 'test');
+    assert.equal(r.agreed, true, JSON.stringify(r));
+    const ms = s.rt.missions.list().filter((m) => m.kind === 'judgement');
+    assert.deepEqual(ms.map((m) => [m.provider, m.status]), [['codex', 'FAILED'], ['claude-code', 'COLLECTED']]);
+    assert.equal(ms[1].model, 'opus', 'the built-in model of a review');
+    const [relay] = s.rt.audit.read({ type: 'mission.provider.relay' });
+    assert.equal(relay.data.from, 'codex'); assert.equal(relay.data.to, 'claude-code'); assert.equal(relay.data.missionId, ms[0].id);
+    const entry = s.rt.workflows.getRun(run.id).deliberation['plan-and-tasks-approval'].entries.find((e) => e.role === 'critic');
+    assert.equal(entry.provider, 'claude-code'); assert.equal(entry.relayedFrom, 'codex');
+    assert.equal(typeof entry.sameProviderAsAuthor, 'boolean');
+  } finally { s.cleanup(); }
+});
+
 test('a critic mission that ends without its result block is asked once more, and its answer is taken', { skip: noBwrap }, async () => {
   // Seen live: the Codex critic ended without its result block and the gate went to the person.
   const s = setup({ fake: { FAKE_MODE: 'no-result-once' } });

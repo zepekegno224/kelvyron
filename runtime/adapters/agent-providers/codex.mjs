@@ -14,7 +14,7 @@ import { homedir } from 'node:os';
 import { DEFAULT_EGRESS } from '../../security/egress-proxy.mjs';
 import { AgentProvider, detectCommand, runProcess, missionPrompt, readText, missionFiles, runQuick, agentEnv, classifyFromText, errorInfo, unsupported } from './base.mjs';
 import { redactString } from '../../security/secret-redaction.mjs';
-import { agentTuning, EFFORT_LEVELS, MODEL_NAME } from '../tuning.mjs';
+import { agentTuning, EFFORT_LEVELS, MODEL_NAME, roleOf } from '../tuning.mjs';
 
 export const CODEX_SANDBOXES = ['read-only', 'workspace-write', 'danger-full-access'];
 // Refused unless the global security config sets security.allowAgentPermissionBypass.
@@ -84,7 +84,7 @@ export class CodexProvider extends AgentProvider {
 
   // Model and effort by task complexity (runtime/adapters/tuning.mjs): -m and -c model_reasoning_effort.
   tuningSupport() { return { models: true, efforts: EFFORT_LEVELS.codex }; }
-  tuning(mission) { return agentTuning(this.config, mission?.complexity, { id: this.id }); }
+  tuning(mission) { return agentTuning(this.config, mission?.complexity, { id: this.id, role: roleOf(mission) }); }
 
   // The model of the person's own Codex configuration (the top-level "model" of
   // $CODEX_HOME/config.toml, read only, never written). A mission runs with a private CODEX_HOME

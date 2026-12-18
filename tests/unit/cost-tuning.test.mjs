@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { agentTuning, effortFor, costPolicyOf } from '../../runtime/adapters/tuning.mjs';
+import { agentTuning, effortFor, costPolicyOf, roleOf } from '../../runtime/adapters/tuning.mjs';
 import { ClaudeCodeProvider } from '../../runtime/adapters/agent-providers/claude-code.mjs';
 import { CodexProvider } from '../../runtime/adapters/agent-providers/codex.mjs';
 import { AnthropicProvider } from '../../runtime/adapters/ai-providers/anthropic.mjs';
@@ -19,15 +19,41 @@ const TIERED = { models: { low: 'haiku', medium: 'sonnet', high: 'opus' }, effor
 const mission = (complexity) => ({ id: 'msn-x', taskId: 'task-x', complexity, acceptanceCriteria: ['done'] });
 const after = (args, flag) => { const i = args.indexOf(flag); return i < 0 ? null : args[i + 1]; };
 
+const pick = (t) => ({ complexity: t.complexity, model: t.model, effort: t.effort });
 test('agent tuning: per complexity, else the single model and effort, else nothing', () => {
-  assert.deepEqual(agentTuning(TIERED, 'high', { id: 'claude-code' }), { complexity: 'high', model: 'opus', effort: 'xhigh' });
-  assert.deepEqual(agentTuning(TIERED, 'low', { id: 'claude-code' }), { complexity: 'low', model: 'haiku', effort: 'low' });
+  assert.deepEqual(pick(agentTuning(TIERED, 'high', { id: 'claude-code' })), { complexity: 'high', model: 'opus', effort: 'xhigh' });
+  assert.deepEqual(pick(agentTuning(TIERED, 'low', { id: 'claude-code' })), { complexity: 'low', model: 'haiku', effort: 'low' });
   // Unknown or missing complexity: medium.
   assert.equal(agentTuning(TIERED, undefined, { id: 'claude-code' }).model, 'sonnet');
   assert.equal(agentTuning(TIERED, 'huge', { id: 'claude-code' }).model, 'sonnet');
   // A complexity without its own entry falls back to model / effort.
-  assert.deepEqual(agentTuning({ model: 'sonnet', effort: 'high', models: { high: 'opus' } }, 'low', { id: 'claude-code' }), { complexity: 'low', model: 'sonnet', effort: 'high' });
-  assert.deepEqual(agentTuning({}, 'high', { id: 'claude-code' }), { complexity: 'high', model: null, effort: null });
+  assert.deepEqual(pick(agentTuning({ model: 'sonnet', effort: 'high', models: { high: 'opus' } }, 'low', { id: 'claude-code' })), { complexity: 'low', model: 'sonnet', effort: 'high' });
+  assert.deepEqual(pick(agentTuning({}, 'high', { id: 'claude-code' })), { complexity: 'high', model: null, effort: null }, 'no role: nothing');
+});
+
+test('agent tuning by role: the strongest model judges and plans, a fast one brainstorms; settings first, then roles, then the built-in ones', () => {
+  const m = (kind, taskType) => ({ kind, taskType, complexity: 'medium' });
+  assert.equal(roleOf(m('judgement')), 'review'); assert.equal(roleOf(m('review')), 'review');
+  assert.equal(roleOf(m('analysis', 'planning')), 'plan'); assert.equal(roleOf(m('analysis', 'breakdown')), 'plan');
+  assert.equal(roleOf(m('analysis', 'analysis')), 'brainstorm'); assert.equal(roleOf(m('analysis', 'research')), 'write'); assert.equal(roleOf(m('analysis', 'document')), 'write');
+  assert.equal(roleOf(m('implementation')), 'code'); assert.equal(roleOf(m('implementation', 'test-fix')), 'code');
+  const cc = new ClaudeCodeProvider({ config: {}, env: {} });
+  assert.deepEqual(['judgement', 'review'].map((k) => cc.tuning(m(k)).model), ['opus', 'opus']);
+  assert.equal(cc.tuning(m('analysis', 'planning')).model, 'opus');
+  assert.equal(cc.tuning(m('analysis', 'analysis')).model, 'haiku');
+  assert.equal(cc.tuning(m('analysis', 'research')).model, 'sonnet');
+  assert.equal(cc.tuning(m('implementation')).model, 'sonnet');
+  assert.equal(cc.tuning(m('review')).modelSource, 'role-default');
+  // roles replace the built-in ones one by one; a model set for a complexity or for all comes first.
+  const roles = new ClaudeCodeProvider({ config: { roles: { brainstorm: 'sonnet' } }, env: {} });
+  assert.equal(roles.tuning(m('analysis', 'analysis')).model, 'sonnet'); assert.equal(roles.tuning(m('analysis', 'analysis')).modelSource, 'role');
+  assert.equal(roles.tuning(m('review')).model, 'opus');
+  assert.equal(new ClaudeCodeProvider({ config: { model: 'sonnet', roles: { review: 'haiku' } }, env: {} }).tuning(m('review')).model, 'sonnet');
+  // No built-in model for Codex (its models depend on the account); roles apply when set.
+  assert.equal(new CodexProvider({ config: {}, env: { HOME: '/nonexistent' } }).tuning(m('review')).model, null);
+  assert.equal(new CodexProvider({ config: { roles: { review: 'gpt-x' } }, env: { HOME: '/nonexistent' } }).tuning(m('review')).model, 'gpt-x');
+  assert.throws(() => new ClaudeCodeProvider({ config: { roles: { review: '--bad' } }, env: {} }).tuning(m('review')), /roles\.review is not a valid model name/);
+  assert.throws(() => new ClaudeCodeProvider({ config: { roles: 'opus' }, env: {} }).tuning(m('review')), /roles must be an object/);
 });
 
 test('agent tuning: a wrong value is an error, never ignored or passed as an option', () => {
@@ -45,8 +71,11 @@ test('Claude Code: --model and --effort from the mission complexity; nothing whe
   assert.equal(after(high, '--model'), 'opus'); assert.equal(after(high, '--effort'), 'xhigh');
   const low = p.args(mission('low'), { cwd: '/w' });
   assert.equal(after(low, '--model'), 'haiku'); assert.equal(after(low, '--effort'), 'low');
+  // Nothing set: the built-in model of the role (a change: code), no effort.
   const plain = new ClaudeCodeProvider({ config: {}, env: {} }).args(mission('high'), { cwd: '/w' });
-  assert.equal(after(plain, '--model'), null); assert.equal(after(plain, '--effort'), null);
+  assert.equal(after(plain, '--model'), 'sonnet'); assert.equal(after(plain, '--effort'), null);
+  const off = new ClaudeCodeProvider({ config: { roles: false }, env: {} }).args(mission('high'), { cwd: '/w' });
+  assert.equal(after(off, '--model'), null, 'roles: false turns the built-in models off');
   assert.deepEqual(p.tuningSupport().efforts, ['low', 'medium', 'high', 'xhigh', 'max']);
 });
 

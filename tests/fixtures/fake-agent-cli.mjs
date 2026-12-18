@@ -15,7 +15,9 @@ import { readFileSync, writeFileSync, appendFileSync, mkdirSync } from 'node:fs'
 import { randomUUID } from 'node:crypto';
 
 const [kind, ...argv] = process.argv.slice(2);
-const mode = process.env.FAKE_MODE ?? 'ok';
+// FAKE_CLAUDE_MODE / FAKE_CODEX_MODE: a mode for one provider only (the other one keeps FAKE_MODE).
+// model-refused (codex): the model is refused for the account, as Codex says it.
+const mode = process.env[`FAKE_${String(kind).toUpperCase()}_MODE`] ?? process.env.FAKE_MODE ?? 'ok';
 if (process.env.FAKE_ARGS_LOG) appendFileSync(process.env.FAKE_ARGS_LOG, `${JSON.stringify({ kind, argv, cwd: process.cwd(), mission: process.env.KELVYRON_MISSION_ID ?? null, agentSession: process.env.KELVYRON_AGENT_SESSION ?? null, hasClaudeCodeMarker: Boolean(process.env.CLAUDECODE) })}\n`);
 const out = (o) => process.stdout.write(`${JSON.stringify(o)}\n`);
 const flag = (name) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : undefined; };
@@ -128,6 +130,7 @@ if (kind === 'codex') {
   out({ type: 'turn.started' });
   if (mode === 'auth-error') { process.stderr.write('Error: 401 Unauthorized: please run codex login\n'); out({ type: 'turn.failed', error: { message: 'unexpected status 401 Unauthorized' } }); process.exit(1); }
   if (mode === 'rate-limit') { out({ type: 'error', message: 'stream error: 429 Too Many Requests, usage limit reached' }); out({ type: 'turn.failed', error: { message: 'usage limit reached' } }); process.exit(1); }
+  if (mode === 'model-refused') { out({ type: 'error', message: "The 'gpt-6.3-astra' model is not supported when using Codex with a ChatGPT account." }); out({ type: 'turn.failed', error: { message: "The 'gpt-6.3-astra' model is not supported when using Codex with a ChatGPT account." } }); process.exit(1); }
   if (mode === 'crash') { process.stderr.write('panic\n'); process.exit(101); }
   out({ type: 'item.started', item: { id: 'item_0', type: 'command_execution', command: 'ls', aggregated_output: '', exit_code: null, status: 'in_progress' } });
   out({ type: 'item.completed', item: { id: 'item_0', type: 'command_execution', command: 'ls', aggregated_output: 'src\n', exit_code: 0, status: 'completed' } });
