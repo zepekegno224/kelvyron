@@ -19,23 +19,25 @@ const MD = {
     columns: ['Statement', 'Evidence level', 'Source', 'Confidence', 'Limitations'], na: 'n/a', technologies: 'Technology choices', reason: 'Reason', setAside: 'Set aside',
     assumptions: 'Assumptions', recommendations: 'Recommendations', openQuestions: 'Open questions', researchPlan: 'Research plan (research not yet performed)',
     footer: '_Generated content. Statements are not established company facts until verified by a human._',
+    confidence: {}, statuses: {},
     levels: { VERIFIED_FACT: 'Verified fact', SOURCE_SUPPORTED_FINDING: 'Source-supported finding', ESTIMATE: 'Estimate', ASSUMPTION: 'Assumption', HYPOTHESIS: 'Hypothesis', RECOMMENDATION: 'Recommendation', UNKNOWN: 'Unknown' } },
   fr: { task: 'Tâche', run: 'Exécution du workflow', none: 'aucune', by: 'Produit par', status: 'Statut', approvedBy: 'par', summary: 'Synthèse', findings: 'Constats et niveaux de preuve',
     columns: ['Constat', 'Niveau de preuve', 'Source', 'Confiance', 'Limites'], na: 'n.d.', technologies: 'Choix techniques', reason: 'Raison', setAside: 'Écartés',
     assumptions: 'Hypothèses retenues', recommendations: 'Recommandations', openQuestions: 'Questions ouvertes', researchPlan: 'Recherches restant à faire',
     footer: "_Contenu généré. Ses affirmations ne sont pas des faits établis de l'entreprise tant qu'une personne ne les a pas vérifiées._",
+    confidence: { low: 'faible', medium: 'moyenne', high: 'élevée' }, statuses: { DRAFT: 'brouillon', APPROVED: 'approuvé' },
     levels: { VERIFIED_FACT: 'Fait vérifié', SOURCE_SUPPORTED_FINDING: 'Appuyé par une source', ESTIMATE: 'Estimation', ASSUMPTION: 'Supposition', HYPOTHESIS: 'Hypothèse', RECOMMENDATION: 'Recommandation', UNKNOWN: 'Inconnu' } },
 };
 
 export function renderMarkdown(d) {
   const c = d.content;
   const t = MD[d.language] ?? MD.en;
-  const lines = [`# ${d.name} (v${d.version})`, '', `${t.task}: ${d.taskId} | ${t.run}: ${d.workflowRunId ?? t.none} | ${t.by}: ${d.producedBy} | ${t.status}: ${d.status}${d.approvedBy ? ` (${t.approvedBy} ${d.approvedBy}, ${d.approvedAt})` : ''}`, ''];
+  const lines = [`# ${d.name} (v${d.version})`, '', `${t.task}: ${d.taskId} | ${t.run}: ${d.workflowRunId ?? t.none} | ${t.by}: ${d.producedBy} | ${t.status}: ${t.statuses[d.status] ?? d.status}${d.approvedBy ? ` (${t.approvedBy} ${d.approvedBy}, ${d.approvedAt})` : ''}`, ''];
   if (c.summary) lines.push(`## ${t.summary}`, '', c.summary, '');
   if (c.content) lines.push(c.content, '');
   if (c.findings?.length) {
     lines.push(`## ${t.findings}`, '', `| ${t.columns.join(' | ')} |`, '|---|---|---|---|---|');
-    for (const f of c.findings) lines.push(`| ${String(f.statement).replace(/\|/g, '/')} | ${t.levels[f.level] ?? f.level} | ${f.sourceId ? `${f.source ?? ''} ${f.reference ?? ''} (${f.retrievedAt ?? t.na})` : t.none} | ${f.confidence ?? t.na} | ${f.limitations ?? ''} |`);
+    for (const f of c.findings) lines.push(`| ${String(f.statement).replace(/\|/g, '/')} | ${t.levels[f.level] ?? f.level} | ${f.sourceId ? `${f.source ?? ''} ${f.reference ?? ''} (${f.retrievedAt ?? t.na})` : t.none} | ${t.confidence[f.confidence] ?? f.confidence ?? t.na} | ${f.limitations ?? ''} |`);
     lines.push('');
   }
   // A list the author already wrote as a section of the content is not added a second time (the
