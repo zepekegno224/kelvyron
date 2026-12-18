@@ -101,7 +101,7 @@ SearXNG (an instance you run or trust):
 
 Then, for both:
 
-- Every host KELVYRON contacts needs an approval, the search host included: `kelvyron approval request research.web host:api.search.brave.com` (or the host of your instance, or of a page to read), granted by you with `kelvyron approval grant ID`; or add `research.web` to `security.preAuthorized` in the global file to allow every host. Hosts that a research task still needs are listed in the task (`webResearch.needsApproval`).
+- Every host KELVYRON contacts needs an approval, the search host included: `kelvyron approval request research.web host:api.search.brave.com` (or the host of your instance, or of a page to read), granted by you with `kelvyron approval grant ID`; or start the objective with the autonomy mandate (`--agents-decide`, or "Let the agents decide between themselves" on the web): the research tasks of that run then contact the hosts they need without asking, one grant per host and use, bound to the task (docs/objective-delivery.md); or add `research.web` to `security.preAuthorized` in the global file to allow every host everywhere. Hosts that a research task still needs are listed in the task (`webResearch.needsApproval`).
 - Check it: `kelvyron research search "node test runner"` lists results; `kelvyron research fetch URL --query "terms"` records a page as a source.
 - Restart the web service (`systemctl --user restart kelvyron-web`) so that it reads the new configuration.
 

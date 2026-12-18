@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Web research adapter. Every outbound request is EXTERNAL (it sends the query or URL to a third
-// party) and goes through the Execution Guard: approval per host, or "research.web" pre-authorized
-// in the GLOBAL security config. Private, loopback and link-local addresses are refused unless the
+// party) and goes through the Execution Guard: approval per host, a grant derived from the autonomy
+// mandate of a run for one host and one task of that run, or "research.web" pre-authorized in the
+// GLOBAL security config. Private, loopback and link-local addresses are refused unless the
 // global setting security.allowPrivateResearchHosts is true. Fetched pages become recorded sources
 // marked as automatically retrieved, so findings can cite them but a human still reviews them.
 import { lookup } from 'node:dns/promises';
@@ -131,12 +132,13 @@ export class WebResearch {
     if (addrs.some((a) => isPrivateAddress(a.address))) throw new KelvyronError('UNAUTHORIZED', `Host ${host} resolves to a private or local address; refused (global setting security.allowPrivateResearchHosts)`);
   }
 
-  authorize(host, actor) { return this.guard.authorize({ action: 'research.web', target: `host:${host}` }, actor); }
+  // context ({ taskId }) lets a grant bound to that task count (web research covered by a run's mandate).
+  authorize(host, actor, context = null) { return this.guard.authorize({ action: 'research.web', target: `host:${host}`, ...(context ? { context } : {}) }, actor); }
 
-  async request(rawUrl, { actor, headers = {}, accept } = {}) {
+  async request(rawUrl, { actor, headers = {}, accept, context = null } = {}) {
     let url = new URL(rawUrl);
     const host = url.hostname;
-    this.authorize(host, actor);
+    this.authorize(host, actor, context);
     for (let hop = 0; ; hop++) {
       await this.assertHostAllowed(url);
       const ctrl = new AbortController();
@@ -172,18 +174,18 @@ export class WebResearch {
     }
   }
 
-  async search(query, { limit = 8, actor = 'human' } = {}) {
+  async search(query, { limit = 8, actor = 'human', context = null } = {}) {
     if (!query?.trim()) throw new KelvyronError('USAGE', 'A search query is required');
     const p = this.searchProvider();
     if (!p.available) throw new KelvyronError('PROVIDER', p.detail);
     let results;
     if (p.id === 'searxng') {
       const u = new URL('/search', this.cfg.searxngUrl); u.searchParams.set('q', query); u.searchParams.set('format', 'json');
-      const r = await this.request(u.href, { actor, accept: 'application/json' });
+      const r = await this.request(u.href, { actor, accept: 'application/json', context });
       results = (JSON.parse(r.body).results ?? []).map((x) => ({ title: x.title, url: x.url, snippet: x.content ?? '' }));
     } else {
       const u = new URL('https://api.search.brave.com/res/v1/web/search'); u.searchParams.set('q', query); u.searchParams.set('count', String(limit));
-      const r = await this.request(u.href, { actor, accept: 'application/json', headers: { 'x-subscription-token': this.braveKey() } });
+      const r = await this.request(u.href, { actor, context, accept: 'application/json', headers: { 'x-subscription-token': this.braveKey() } });
       results = (JSON.parse(r.body).web?.results ?? []).map((x) => ({ title: x.title, url: x.url, snippet: x.description ?? '' }));
     }
     results = results.filter((x) => x.url && /^https?:\/\//.test(x.url)).slice(0, limit).map((x) => ({ ...x, snippet: redact(htmlToText(x.snippet).text) }));
@@ -192,8 +194,8 @@ export class WebResearch {
     return { provider: p.id, query, results };
   }
 
-  async fetchSource(rawUrl, { query, actor = 'human' } = {}) {
-    const r = await this.request(rawUrl, { actor });
+  async fetchSource(rawUrl, { query, actor = 'human', context = null } = {}) {
+    const r = await this.request(rawUrl, { actor, context });
     const parsed = /html|xhtml/i.test(r.type) ? htmlToText(r.body) : { title: '', text: r.body.trim() };
     if (!parsed.text) throw new KelvyronError('VALIDATION', `No readable text at ${r.url}`);
     const excerpt = selectExcerpt(parsed.text, query);

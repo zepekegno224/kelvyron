@@ -23,8 +23,15 @@ const DAY_MIN = 24 * 60;
 export const DERIVABLE = Object.freeze([
   { action: 'agent.execute', class: 'SENSITIVE', target: (t) => /^task:task-[A-Za-z0-9-]+$/.test(t), expiryMin: DERIVED_EXPIRY_MIN, maxUses: DERIVED_MAX_USES },
   { action: 'ai.invoke.remote', class: 'EXTERNAL', target: (t) => /^provider:[a-z0-9][a-z0-9_-]{0,40}$/.test(t), taskBound: true, expiryMin: DAY_MIN, maxUses: 10 },
-  { action: 'decision.approve', class: 'SENSITIVE', target: (t, runId) => t.startsWith(`gate:${runId}:`), mandateOnly: true, expiryMin: 60, maxUses: 1 },
+  { action: 'decision.approve', class: 'SENSITIVE', target: (t, runId) => t.startsWith(`gate:${runId}:`), mandateOnly: true, agentsDecide: true, expiryMin: 60, maxUses: 1 },
+  // Web research of a task of the run (the search host and the pages it returned), from the mandate
+  // only: one host, bound to one task, one use, short-lived. Private addresses stay refused by the
+  // research adapter unless the global setting allows them.
+  { action: 'research.web', class: 'EXTERNAL', target: (t) => RESEARCH_HOST.test(t), taskBound: true, mandateOnly: true, expiryMin: 30, maxUses: 1 },
 ]);
+// A host name or an IPv4 address, as URL.hostname gives it (lower case, no port).
+const RESEARCH_HOST = /^host:(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*$/;
+export const DERIVED_CHILDREN = 'agent.execute on one task, ai.invoke.remote for one task, a decision gate of the run, or web research of one task of the run';
 const rule = (r) => DERIVABLE.find((d) => d.action === r.action) ?? {};
 const VAGUE_TARGETS = new Set(['*', 'all', 'any', 'everything', 'go ahead', 'yes', 'ok', '']);
 
@@ -111,8 +118,8 @@ export class ApprovalEngine {
   //   derived from it).
   // What a child may be (DERIVABLE below): agent.execute on one task, ai.invoke.remote on one
   // provider bound to one task, and, from the mandate only, decision.approve on a gate of that run
-  // once the agents agreed (deliberation). Never anything DESTRUCTIVE, no push, deploy or other
-  // external operation. In daemon mode the parent must carry a daemon grant and the daemon itself
+  // once the agents agreed (deliberation) and research.web on one host for one task of the run.
+  // Never anything DESTRUCTIVE, no push, deploy or other external operation. In daemon mode the parent must carry a daemon grant and the daemon itself
   // signs the child (op "derive"), after checking the same table, that the parent is still valid in
   // its ledger and, for a gate decided by the agents, the digest of their deliberation; revoking the
   // parent in the daemon makes every child unusable there. The child keeps who approved, through
@@ -133,9 +140,9 @@ export class ApprovalEngine {
     const checkChild = (r) => {
       if (r.status !== 'PENDING') throw new KelvyronError('CONFLICT', `Approval ${id} is ${r.status}, not PENDING`);
       const rl = DERIVABLE.find((d) => d.action === r.action);
-      if (!rl || r.class !== rl.class || !rl.target(r.target, runId) || (rl.taskBound && !r.context?.taskId)) throw new KelvyronError('UNAUTHORIZED', 'A derived grant only covers agent.execute on one task, ai.invoke.remote for one task, or a decision gate of the run');
-      if (rl.mandateOnly && kind !== 'mandate') throw new KelvyronError('UNAUTHORIZED', 'Only the autonomy mandate lets the agents decide a gate');
-      if (rl.mandateOnly && !(deliberation && typeof deliberation === 'object')) throw new KelvyronError('UNAUTHORIZED', 'A gate decided by the agents needs the record of their deliberation');
+      if (!rl || r.class !== rl.class || !rl.target(r.target, runId) || (rl.taskBound && !r.context?.taskId)) throw new KelvyronError('UNAUTHORIZED', `A derived grant only covers ${DERIVED_CHILDREN}`);
+      if (rl.mandateOnly && kind !== 'mandate') throw new KelvyronError('UNAUTHORIZED', rl.agentsDecide ? 'Only the autonomy mandate lets the agents decide a gate' : `Only the autonomy mandate covers ${r.action}`);
+      if (rl.agentsDecide && !(deliberation && typeof deliberation === 'object')) throw new KelvyronError('UNAUTHORIZED', 'A gate decided by the agents needs the record of their deliberation');
       return rl;
     };
     let remoteGrant = null;
@@ -150,7 +157,7 @@ export class ApprovalEngine {
       if (!r) throw new KelvyronError('NOT_FOUND', `Approval ${id} not found`);
       const rule = checkChild(r);
       Object.assign(r, {
-        status: 'APPROVED', approver: { name: parent.approver.name, channel: parent.approver.channel, kind: 'human', derivedFrom: parent.id, ...(rule.mandateOnly ? { decidedBy: 'agents' } : {}) },
+        status: 'APPROVED', approver: { name: parent.approver.name, channel: parent.approver.channel, kind: 'human', derivedFrom: parent.id, ...(rule.agentsDecide ? { decidedBy: 'agents' } : {}) },
         decidedAt: now(), expiresAt: new Date(this.clock() + rule.expiryMin * 60000).toISOString(), maxUses: rule.maxUses, uses: 0,
         ...(deliberation ? { deliberation } : {}),
       });
@@ -158,10 +165,10 @@ export class ApprovalEngine {
         if (!this.remote.verifyGrant({ ...r, daemonGrant: remoteGrant.token })) throw new KelvyronError('CONFLICT', `Approval ${id} changed while the daemon signed it`);
         Object.assign(r, { daemonGrant: remoteGrant.token, expiresAt: remoteGrant.payload.expiresAt, maxUses: remoteGrant.payload.maxUses, approver: { ...r.approver, daemonKeyId: remoteGrant.payload.keyId } });
       }
-      r.history.push({ at: now(), event: 'APPROVED', by: parent.approver.name, channel: parent.approver.channel, derivedFrom: parent.id, ...(rule.mandateOnly ? { decidedBy: 'agents' } : {}) });
+      r.history.push({ at: now(), event: 'APPROVED', by: parent.approver.name, channel: parent.approver.channel, derivedFrom: parent.id, ...(rule.agentsDecide ? { decidedBy: 'agents' } : {}) });
       return r;
     });
-    this.audit?.record('approval.derived', { id, action: rec.action, target: rec.target, parent: parent.id, parentKind: kind, runId, approver: parent.approver.name, ...(rule(rec).mandateOnly ? { decidedBy: 'agents' } : {}), expiresAt: rec.expiresAt, maxUses: rec.maxUses }, by);
+    this.audit?.record('approval.derived', { id, action: rec.action, target: rec.target, parent: parent.id, parentKind: kind, runId, approver: parent.approver.name, ...(rule(rec).agentsDecide ? { decidedBy: 'agents' } : {}), expiresAt: rec.expiresAt, maxUses: rec.maxUses }, by);
     return rec;
   }
 
