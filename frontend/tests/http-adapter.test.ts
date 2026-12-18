@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ApiAuthError, ApiResponseError, ApiUnavailableError, OperationUnavailableError } from '../src/services/api/errors';
 import { HttpRuntimeAdapter } from '../src/services/api/http-adapter';
 import { fakeHttp, jsonResponse, offlineAdapter } from './helpers';
+import { setLanguageForTests } from '../src/i18n';
 
 describe('HttpRuntimeAdapter', () => {
   it('reports unavailable when no server answers', async () => {
@@ -186,6 +187,20 @@ describe('HttpRuntimeAdapter', () => {
     await expect(adapter.startTaskMission('task-1')).rejects.toMatchObject({ status: 429, code: 'TOO_MANY_RUNS' });
     await expect(adapter.sendMissionMessage('msn-1', '')).rejects.toBeInstanceOf(OperationUnavailableError);
     await expect(adapter.sendMissionMessage('../x', 'hello')).rejects.toThrow(/Invalid mission id/);
+  });
+
+  it('shows a known runtime error message in the interface language; an unknown one as written', async () => {
+    const { adapter } = fakeHttp({
+      '/session': human,
+      '/missions/msn-1/cancel': () => jsonResponse({ error: { code: 'NOT_FOUND', message: 'Unknown endpoint.' } }, 409),
+      '/tasks/task-1/run': () => jsonResponse({ error: { code: 'CONFLICT', message: 'Something only this provider says.' } }, 409),
+    });
+    setLanguageForTests('fr');
+    try {
+      await expect(adapter.cancelMission('msn-1')).rejects.toMatchObject({ status: 409, message: expect.not.stringMatching(/Unknown endpoint/) });
+      await expect(adapter.startTaskMission('task-1')).rejects.toMatchObject({ message: 'Something only this provider says.' });
+    } finally { setLanguageForTests('en'); }
+    await expect(adapter.cancelMission('msn-1')).rejects.toMatchObject({ message: 'Unknown endpoint.' });
   });
 
   it('passkey sign-in posts the assertion and keeps the new CSRF token in memory only', async () => {

@@ -20,6 +20,8 @@ import type { GeneratedExport } from '../../types/control';
 import { connectEventStream } from '../events/event-stream';
 import { bindingDigest, browserPasskeys, canonical, sha256Hex, type PasskeyClient } from '../auth/webauthn';
 import { visibleText } from '../../utils/visible';
+import { getLanguage } from '../../i18n';
+import { runtimeText } from '../../i18n/runtime';
 
 type Intent = 'auth' | 'approval-decision' | 'mission' | 'provider-config' | 'deliverable-export' | 'deliverable-approval' | 'security-self-test' | 'settings';
 const APPROVAL_ID_RE = /^apr-[A-Za-z0-9-]{1,80}$/;
@@ -110,7 +112,8 @@ export class HttpRuntimeAdapter implements RuntimeAdapter {
     if (!response.ok) {
       const err = obj(obj(raw).error);
       const code = typeof err.code === 'string' && /^[A-Z_]{1,40}$/.test(err.code) ? err.code : undefined;
-      const message = typeof err.message === 'string' ? visibleText(err.message).slice(0, 400) : `The runtime answered with HTTP ${response.status}.`;
+      // A runtime message in the interface language (only known texts are translated).
+      const message = typeof err.message === 'string' ? runtimeText(visibleText(err.message).slice(0, 400)) : `The runtime answered with HTTP ${response.status}.`;
       if (response.status === 401 || response.status === 403) {
         if (code === 'SESSION_REQUIRED' || code === 'CSRF_REFUSED') this.csrf = null;
         // The session itself is gone (not a refused passkey confirmation): the page checks it again.
@@ -395,7 +398,8 @@ export class HttpRuntimeAdapter implements RuntimeAdapter {
     if (UNSAFE_INPUT.test(objective)) throw new OperationUnavailableError('The objective contains control or invisible formatting characters.');
     const b = req.budgetUsd ?? null;
     if (b !== null && !(Number.isFinite(b) && b > 0 && b <= 10000)) throw new OperationUnavailableError('The budget must be above 0 and at most 10000 USD.');
-    return { objective, agentsDecide: req.agentsDecide === true, budgetUsd: b === null ? null : Math.round(b * 100) / 100 };
+    // The interface language: the agents write in it when the project has no language of its own.
+    return { objective, agentsDecide: req.agentsDecide === true, budgetUsd: b === null ? null : Math.round(b * 100) / 100, language: getLanguage() };
   }
   private createdObjective(raw: unknown): CreatedObjective {
     try { return mapCreatedObjective(raw); } catch { throw new ApiResponseError('The runtime returned an unexpected answer for the new objective.'); }

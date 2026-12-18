@@ -76,6 +76,13 @@ test('without "let the agents decide": the run is created, no mandate, no confir
   assert.equal((await create(c, { objective: 'x', agentsDecide: false })).status, 422);
   assert.equal((await create(c, { objective: 'Plan an offsite', agentsDecide: 'yes' })).status, 422);
   assert.equal((await create(c, { ...OBJ, budgetUsd: -1 })).status, 422);
+  assert.equal((await create(c, { objective: 'Plan an offsite', agentsDecide: false, language: 'de' })).status, 422, 'an unknown language is refused');
+  // The interface language of the person is recorded on the run (the agents write in it when the
+  // project has no language of its own).
+  const fr = await create(c, { objective: 'Plan a small team offsite in French', agentsDecide: false, language: 'fr' });
+  assert.equal(fr.status, 201, fr.text);
+  assert.equal(rt().state.get('workflowRuns', fr.json.runId).language, 'fr');
+  assert.equal(rt().state.get('workflowRuns', r.json.runId).language, undefined, 'no language sent: none recorded');
   assert.equal((await create(client(), { objective: 'Plan an offsite', agentsDecide: false })).status, 401);
   assert.equal((await options(c, { objective: 'Plan an offsite', agentsDecide: false })).status, 422, 'nothing to confirm');
 });

@@ -34,6 +34,7 @@ import { SessionManager, LoginLimiter, LocalWebAuthority, DaemonWebAuthority, Ra
 import { approverInstallation } from '../security/approver-names.mjs';
 import { exportDeliverable } from '../../company/deliverables/export.mjs';
 import { runIsolationSelfTest, writeSelfTestRecord, ISOLATION_CAPABILITIES } from '../security/isolation-self-test.mjs';
+import { LANGUAGES } from '../core/util/writing.mjs';
 
 // Shown by the API and the web UI when web decisions need the separate approver identity
 // (security.web.allowInProcessDecisions false, the default, in in-process mode). The commands name
@@ -846,7 +847,11 @@ export function createWebLayer({ root, served = root, env = process.env, overrid
     if (typeof body.agentsDecide !== 'boolean') throw http(422, 'VALIDATION', 'agentsDecide must be true or false.');
     const budgetUsd = body.budgetUsd ?? null;
     if (budgetUsd !== null && !(typeof budgetUsd === 'number' && Number.isFinite(budgetUsd) && budgetUsd > 0 && budgetUsd <= 10000)) throw http(422, 'VALIDATION', 'budgetUsd must be a number above 0 and at most 10000, or null.');
-    return { objective, agentsDecide: body.agentsDecide, budgetUsd: budgetUsd === null ? null : Math.round(budgetUsd * 100) / 100 };
+    // The interface language of the person, for the texts the agents write (used when the project
+    // has no language of its own). Not part of the passkey binding: it changes no permission.
+    const language = body.language ?? null;
+    if (language !== null && !LANGUAGES.includes(language)) throw http(422, 'VALIDATION', `language must be one of ${LANGUAGES.join(', ')}, or null.`);
+    return { objective, agentsDecide: body.agentsDecide, budgetUsd: budgetUsd === null ? null : Math.round(budgetUsd * 100) / 100, language };
   }
   function mandateAllowed(rt) {
     if (!decisionsEnabled) throw decisionsOff();
@@ -909,7 +914,7 @@ export function createWebLayer({ root, served = root, env = process.env, overrid
     }
     let planned;
     // A pending mandate (daemon mode): no autopilot yet, so nothing starts before the person decides.
-    try { planned = await rt.orchestrator.plan(o.objective, { actor: `web:${principal}`, autopilot: !later }); } catch (e) {
+    try { planned = await rt.orchestrator.plan(o.objective, { actor: `web:${principal}`, autopilot: !later, language: o.language }); } catch (e) {
       if (e?.code === 'VALIDATION') throw http(422, 'VALIDATION', safeMessage(e, env));
       if (e?.code === 'NOT_FOUND') throw http(409, 'NOT_INITIALIZED', safeMessage(e, env));
       throw e;

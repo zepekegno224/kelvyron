@@ -12,6 +12,7 @@ import { bindingDigest, sha256Hex } from '../src/services/auth/webauthn';
 import { mapWorkflowRun, mapApproval } from '../src/services/api/mappers';
 import { journey, nextStep, redoable } from '../src/utils/objective';
 import { OperationUnavailableError } from '../src/services/api/errors';
+import { setLanguageForTests } from '../src/i18n';
 import type { Approval, Task, WorkflowRun } from '../src/types/domain';
 import { jsonResponse, renderApp } from './helpers';
 
@@ -127,15 +128,21 @@ describe('HTTP adapter: objectives', () => {
     });
     const r = await adapter.createObjective({ objective: 'Plan an offsite', agentsDecide: true });
     expect([r.runId, r.autonomy, r.started?.status]).toEqual(['run-new-2', null, 'RUNNING']);
-    expect(posts()[0].body).toEqual({ objective: 'Plan an offsite', agentsDecide: false, budgetUsd: null });
+    expect(posts()[0].body).toEqual({ objective: 'Plan an offsite', agentsDecide: false, budgetUsd: null, language: 'en' });
     await adapter.requestChanges('run-new-2', ' Add an FAQ ');
     expect(posts()[1]).toEqual({ path: '/workflow-runs/run-new-2/revise', body: { feedback: 'Add an FAQ' } });
+    // The interface language goes with the objective: the agents write in it when the project has none.
+    setLanguageForTests('fr');
+    try {
+      await adapter.createObjective({ objective: 'Plan an offsite', agentsDecide: false });
+      expect(posts()[2].body).toEqual({ objective: 'Plan an offsite', agentsDecide: false, budgetUsd: null, language: 'fr' });
+    } finally { setLanguageForTests('en'); }
     await expect(adapter.createObjective({ objective: 'no', agentsDecide: false })).rejects.toThrow(/3 to 2000/);
     await expect(adapter.createObjective({ objective: 'Plan ‮ an offsite', agentsDecide: false })).rejects.toThrow(/control or invisible/);
     await expect(adapter.prepareObjective({ objective: 'Plan an offsite', agentsDecide: true, budgetUsd: 0 })).rejects.toThrow(/budget/);
     await expect(adapter.requestChanges('bad id', 'Add an FAQ')).rejects.toThrow(/Invalid workflow run id/);
     await expect(adapter.requestChanges('run-new-2', 'x')).rejects.toThrow(/3 to 4000/);
-    expect(posts()).toHaveLength(2);
+    expect(posts()).toHaveLength(3);
   });
 
   it('daemon mode: nothing signed before the objective exists; it is created with the mandate pending, and a mandate decision is always 7 days, once', async () => {
@@ -150,7 +157,7 @@ describe('HTTP adapter: objectives', () => {
     const r = await adapter.confirmObjective(p);
     expect(r).toMatchObject({ runId: 'run-new-4', autonomy: { approvalId: 'apr-m4', status: 'PENDING' }, started: null });
     expect(passkeys.get).not.toHaveBeenCalled();
-    expect(posts()[1]).toEqual({ path: '/objectives', body: { objective: OBJECTIVE, agentsDecide: true, budgetUsd: null } });
+    expect(posts()[1]).toEqual({ path: '/objectives', body: { objective: OBJECTIVE, agentsDecide: true, budgetUsd: null, language: 'en' } });
     // A mandate decision asks for exactly 7 days and one use; anything else is refused before sending.
     await expect(adapter.prepareDecision({ approvalId: 'apr-m4', decision: 'APPROVE', reason: 'let them', expiresInMinutes: 60, maxUses: 1, mandate: true })).rejects.toThrow(/7 days, once/);
     await expect(adapter.prepareDecision({ approvalId: 'apr-m4', decision: 'APPROVE', reason: 'let them', expiresInMinutes: 10080, maxUses: 1 })).rejects.toThrow(/1 to 1440/);
@@ -184,7 +191,7 @@ describe('Objectives pages', () => {
     await user.click(within(form).getByTestId('objective-start'));
     await waitFor(() => expect(posts().some((p) => p.path === '/objectives')).toBe(true));
     expect(passkeys.get).not.toHaveBeenCalled();
-    expect(posts().find((p) => p.path === '/objectives')!.body).toEqual({ objective: OBJECTIVE, agentsDecide: true, budgetUsd: null, stepUpId: 'n1' });
+    expect(posts().find((p) => p.path === '/objectives')!.body).toEqual({ objective: OBJECTIVE, agentsDecide: true, budgetUsd: null, language: 'en', stepUpId: 'n1' });
     // The page of the new objective opens.
     expect(await screen.findByText(/Objective not found|run-new-1/)).toBeInTheDocument();
   });
@@ -203,7 +210,7 @@ describe('Objectives pages', () => {
     await user.type(within(form).getByTestId('objective-input'), 'Plan an offsite');
     await user.click(within(form).getByTestId('objective-start'));
     await waitFor(() => expect(posts().map((p) => p.path)).toEqual(['/objectives']));
-    expect(posts()[0].body).toEqual({ objective: 'Plan an offsite', agentsDecide: false, budgetUsd: null });
+    expect(posts()[0].body).toEqual({ objective: 'Plan an offsite', agentsDecide: false, budgetUsd: null, language: 'en' });
   });
 
   it('the demo explains why nothing can start', async () => {

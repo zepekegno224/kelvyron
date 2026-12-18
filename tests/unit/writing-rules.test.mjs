@@ -5,7 +5,7 @@
 // does the project language when it is set.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { WRITING_RULES, languageOf, languageRule, writingRules } from '../../runtime/core/util/writing.mjs';
+import { WRITING_RULES, languageOf, languageRule, runLanguage, writingRules } from '../../runtime/core/util/writing.mjs';
 import { missionPrompt } from '../../runtime/adapters/agent-providers/base.mjs';
 import { tempDir, scriptedEnv, makeRuntime } from '../helpers.mjs';
 
@@ -58,5 +58,39 @@ test('the project language: every AI call and agent mission is asked to write in
     rt.config.language = 'de';
     await assert.rejects(rt.ai.invoke({ purpose: 'test', messages: [{ role: 'user', content: 'hi' }] }), /language must be one of en, fr/);
     assert.equal(seen.length, 1, 'nothing is sent with a wrong setting');
+  } finally { t.cleanup(); }
+});
+
+test('the language of a run: an objective sent in French gets French texts when the project has no language; the project language wins', async () => {
+  const t = tempDir();
+  try {
+    const rt = makeRuntime(t.dir, scriptedEnv(t.dir, [{ match: '.', text: 'ok' }]));
+    await rt.orchestrator.init({ name: 'lang-fixture' });
+    const provider = rt.aiProviders.get('scripted');
+    const seen = [];
+    const generate = provider.generate.bind(provider);
+    provider.generate = (req) => { seen.push(req.system); return generate(req); };
+    const { run, tasks } = await rt.orchestrator.plan('Write a short guide', { language: 'fr' });
+    assert.equal(rt.state.get('workflowRuns', run.id).language, 'fr');
+    assert.equal(runLanguage(rt.state, { taskId: tasks[0].id }), 'fr');
+    assert.equal(runLanguage(rt.state, { runId: run.id }), 'fr');
+    await rt.ai.invoke({ purpose: 'test', taskId: tasks[0].id, messages: [{ role: 'user', content: 'hi' }] });
+    assert.equal(seen.at(-1), writingRules('fr'), 'a call for a task of the run is asked to write in French');
+    await rt.ai.invoke({ purpose: 'test', messages: [{ role: 'user', content: 'hi' }] });
+    assert.equal(seen.at(-1), WRITING_RULES, 'a call for no task gets no language rule');
+    // Without a language, or with an unknown one: nothing recorded, no rule.
+    const plain = await rt.orchestrator.plan('Write another guide');
+    assert.equal(rt.state.get('workflowRuns', plain.run.id).language, undefined);
+    assert.equal(runLanguage(rt.state, { runId: plain.run.id }), null);
+    const odd = await rt.orchestrator.plan('Write a third guide', { language: 'de' });
+    assert.equal(rt.state.get('workflowRuns', odd.run.id).language, undefined);
+    assert.equal(runLanguage(rt.state, { taskId: 'task-missing' }), null);
+    assert.equal(runLanguage(null, { taskId: tasks[0].id }), null);
+    // The project language wins over the one the person sent.
+    rt.config.language = 'en';
+    const en = await rt.orchestrator.plan('Write a fourth guide', { language: 'fr' });
+    assert.equal(rt.state.get('workflowRuns', en.run.id).language, 'en');
+    await rt.ai.invoke({ purpose: 'test', taskId: tasks[0].id, messages: [{ role: 'user', content: 'hi' }] });
+    assert.equal(seen.at(-1), writingRules('en'), 'the project language wins for every task');
   } finally { t.cleanup(); }
 });

@@ -10,7 +10,7 @@ import { redactString } from '../../security/secret-redaction.mjs';
 import { validate as schemaValidate } from '../../core/util/schema.mjs';
 import { KelvyronError } from '../../core/util/errors.mjs';
 import { envValue } from '../../core/util/env.mjs';
-import { languageOf, writingRules } from '../../core/util/writing.mjs';
+import { languageOf, runLanguage, writingRules } from '../../core/util/writing.mjs';
 
 // Waits between retries; a cancellation ends the wait at once (the loop then stops).
 const sleep = (ms, signal) => new Promise((r) => {
@@ -20,8 +20,8 @@ const sleep = (ms, signal) => new Promise((r) => {
 });
 
 export class AIService {
-  constructor({ providers, registry, guard, audit, resources, config, logger, env = process.env, secrets = null }) {
-    Object.assign(this, { providers, registry, guard, audit, resources, config, logger, env, secrets });
+  constructor({ providers, registry, guard, audit, resources, config, logger, env = process.env, secrets = null, state = null }) {
+    Object.assign(this, { providers, registry, guard, audit, resources, config, logger, env, secrets, state });
   }
 
   async refresh() { await Promise.all([...this.providers.keys()].map((id) => this.registry.discover(id))); }
@@ -55,8 +55,9 @@ export class AIService {
     // providers about to be called are fetched now so that a prompt can never carry one of them.
     const redactEnv = this.redactionEnv(chain);
     const safeMessages = messages.map((m) => ({ role: m.role, content: redactString(m.content, { env: redactEnv }) }));
-    // Every AI call gets the writing rule (core/util/writing.mjs) after its own instructions.
-    const rules = writingRules(languageOf(this.config));
+    // Every AI call gets the writing rule (core/util/writing.mjs) after its own instructions: the
+    // project language, else the language of the run the task belongs to.
+    const rules = writingRules(languageOf(this.config) ?? (taskId ? runLanguage(this.state, { taskId }) : null));
     const safeSystem = redactString(system ? `${system}\n\n${rules}` : rules, { env: redactEnv });
     const attempts = [];
     // After an answer that was refused, the next attempt is told why (it was asked the same prompt

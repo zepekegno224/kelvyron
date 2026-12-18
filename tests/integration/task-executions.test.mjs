@@ -368,6 +368,21 @@ test('the project language reaches the prompt of an agent mission; a wrong value
   } finally { s.cleanup(); }
 });
 
+test('the language of the run reaches the prompt of an agent mission when the project has none', { skip: noBwrap }, async () => {
+  const s = agentSetup();
+  try {
+    await s.rt.orchestrator.init({ mode: 'GENERIC_MODE' });
+    delete s.rt.config.language;
+    const { run } = await s.rt.orchestrator.plan('Write a short guide', { language: 'fr' });
+    const task = s.rt.tasks.create({ title: 'Clarify', objective: 'Clarify scope', type: 'analysis', acceptanceCriteria: ['scope listed'], workflowRunId: run.id });
+    assert.equal(s.rt.tasks.get(task.id).workflowRunId, run.id);
+    s.rt.approvals.request({ action: 'agent.execute', target: `task:${task.id}` }); grantAll(s.rt);
+    const o = await s.rt.orchestrator.runTask(task.id);
+    assert.equal(o.status, 'COMPLETED', JSON.stringify(o));
+    assert.ok(readFileSync(join(s.logDir, 'prompt.log'), 'utf8').includes(`- ${languageRule('fr')}`));
+  } finally { s.cleanup(); }
+});
+
 test('startability: dependencies, approvals, review, retries, AGENT_FIRST and CLI-only executors give the precise reason', async () => {
   const t = tempDir('bs-exe-');
   try {

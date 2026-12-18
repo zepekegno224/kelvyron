@@ -362,13 +362,15 @@ POST /workflow-runs/{id}/stop       X-Kelvyron-Intent: mission   Body: {}
 
 ```
 POST /objectives/options            X-Kelvyron-Intent: mission   (only when agentsDecide is true)
-Body: { "objective": string (3..2000), "agentsDecide": true, "budgetUsd": number (0 < x <= 10000) | null }
+Body: { "objective": string (3..2000), "agentsDecide": true, "budgetUsd": number (0 < x <= 10000) | null, "language"?: "en" | "fr" | null }
 200: { stepUpId, binding: ObjectiveBinding, windowed, windowExpiresAt?, publicKey? }   (in-process approver mode)
 200: { confirmAfter: true, mode: "daemon" }   (daemon mode: nothing to sign before the objective exists)
      ObjectiveBinding = { v: 1, kind: "kelvyron.web.objective-mandate", rpId, nonce, issuedAt, notAfter, action: "run.autonomy",
                           objective: { sha256 (hex, of the trimmed text with \n line endings), length }, budgetUsd }
 POST /objectives                    X-Kelvyron-Intent: mission
-Body: { objective, agentsDecide, budgetUsd? } plus { stepUpId, assertion? } when agentsDecide is true (in-process mode only)
+Body: { objective, agentsDecide, budgetUsd?, language? } plus { stepUpId, assertion? } when agentsDecide is true (in-process mode only)
+     language: the interface language of the person ("en" or "fr"), recorded on the run; the agents and AI calls of the run
+     write in it when the project has no "language" of its own. Not part of the binding (it grants nothing). Another value: 422.
 201: { runId, workflowId, autonomy: { approvalId, status: "ACTIVE" | "PENDING", until } | null, started: chain result | null, warning? }
 POST /workflow-runs/{id}/revise     X-Kelvyron-Intent: mission   Body: { "feedback": string (3..4000), "tasks"?: string[] (1..12 task keys) }
 202: { runId, status: "REVISING" (the plan goes back to the author) | "REWORKING" (the delivered work goes back to the agents), started }
