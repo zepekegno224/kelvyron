@@ -59,6 +59,10 @@ export class AIService {
     const rules = writingRules(languageOf(this.config));
     const safeSystem = redactString(system ? `${system}\n\n${rules}` : rules, { env: redactEnv });
     const attempts = [];
+    // After an answer that was refused, the next attempt is told why (it was asked the same prompt
+    // again before, so the same answer came back).
+    let refused = null;
+    const promptFor = () => (refused ? [...safeMessages.slice(0, -1), { ...safeMessages.at(-1), content: `${safeMessages.at(-1).content}\n\nYOUR PREVIOUS ANSWER WAS NOT ACCEPTED:\n${refused.map((i) => `- ${i}`).join('\n')}\nAnswer again with the whole JSON object, fixing these points.` }] : safeMessages);
     const maxAttempts = chain.length * (maxRetries + 1);
     const notify = (ev) => { try { onAttempt?.({ maxAttempts, ...ev }); } catch { /* progress reporting never breaks the call */ } };
     const cancelled = (provider) => new ProviderError('CANCELLED', `${purpose ?? 'request'} cancelled`, { provider });
@@ -80,7 +84,7 @@ export class AIService {
         const release = await limit?.acquire();
         let res; let error;
         try {
-          res = await provider.generate({ model: model.id, system: safeSystem, messages: safeMessages, schema, maxTokens, temperature, timeoutMs: timeoutMs ?? this.config.resources?.taskTimeoutMs, signal, ...(effort ? { effort } : {}) });
+          res = await provider.generate({ model: model.id, system: safeSystem, messages: promptFor(), schema, maxTokens, temperature, timeoutMs: timeoutMs ?? this.config.resources?.taskTimeoutMs, signal, ...(effort ? { effort } : {}) });
         } catch (e) { error = e instanceof ProviderError ? e : new ProviderError('UNKNOWN', e.message, { provider: model.provider }); } finally { release?.(); }
         let validation = null;
         if (res) {
@@ -88,6 +92,7 @@ export class AIService {
           if (schema) issues.push(...schemaValidate(schema, res.json));
           if (validateOutput) issues.push(...[].concat(validateOutput(res) ?? []));
           validation = issues.length ? { status: 'FAIL', issues: issues.slice(0, 10) } : { status: 'PASS' };
+          if (issues.length) refused = issues.slice(0, 10).map((i) => redactString(String(i).slice(0, 500), { env: redactEnv }));
         }
         const outcome = error ? `error:${error.kind}` : validation.status === 'PASS' ? 'success' : 'invalid-output';
         this.resources?.record({ provider: model.provider, model: model.id, taskId, purpose, usage: res?.usage, pricing: model.cost, durationMs: Date.now() - started, outcome });

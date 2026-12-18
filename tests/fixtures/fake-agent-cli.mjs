@@ -6,7 +6,7 @@
 // codex 0.153.x exec --json JSONL events), and performs real file changes so verification can be
 // tested. It is NOT the real provider. First argument: "claude" or "codex".
 // Behavior: FAKE_MODE = ok | review-approve | review-reject | review-writes | slow | auth-error |
-// rate-limit | no-result | no-result-once | crash | analysis-invalid | analysis-invalid-once | analysis-writes | scratch | review-tests | review-translated | review-translated-not. FAKE_AUTH = in | out.
+// rate-limit | no-result | no-result-once | crash | analysis-invalid | analysis-invalid-once | analysis-unmet | analysis-unmet-once | analysis-writes | scratch | review-tests | review-translated | review-translated-not. FAKE_AUTH = in | out.
 // FAKE_ARGS_LOG = file receiving argv lines. A read-only ANALYSIS mission answers with
 // the work output of the AI path (summary, content, findings, criteria) and changes nothing.
 // FAKE_PROMPT_LOG = file receiving the mission prompt. A read-only JUDGEMENT mission answers with
@@ -63,7 +63,7 @@ async function work() {
     return { summary: `Analysis of: ${objective}`, content: `## Scope\n${objective}\n\n## Constraints\nNone found in the workspace.\n\n## Open questions\n- Who decides the budget?`,
       findings: [{ statement: 'The budget is not stated', level: 'UNKNOWN' }, { statement: 'Assume one delivery team', level: 'ASSUMPTION', limitations: 'not confirmed' }],
       assumptions: ['One delivery team'], openQuestions: ['Who decides the budget?'], researchPlan: ['Ask the owner for the budget'],
-      criteria: criteria.map((c) => ({ criterion: c, met: true, evidence: 'see the Scope and Open questions sections' })), filesChanged: [] };
+      criteria: criteria.map((c) => ({ criterion: c, met: !(mode === 'analysis-unmet' || (mode === 'analysis-unmet-once' && !refusedBefore)), evidence: 'see the Scope and Open questions sections' })), filesChanged: [] };
   }
   if (review) {
     if (mode === 'review-writes') writeFileSync('reviewer-was-here.txt', 'x\n');
