@@ -14,6 +14,9 @@
 // A provider chosen by 1 to 3 is never silently replaced. If it is unusable, the mission fails with
 // a clear reason, unless providers.agents.fallback lists explicit alternatives; any fallback is
 // recorded (selection.fellBackFrom) and audited.
+// Failures of a provider on its side, after which a read-only mission is handed to another provider
+// (relayProvider). Not a refused answer, a file change, a sandbox or approval refusal, or a budget.
+export const RELAY_CLASSES = Object.freeze(['AUTH', 'RATE_LIMIT', 'TIMEOUT', 'UNAVAILABLE', 'PROVIDER_ERROR', 'NOT_INSTALLED', 'AGENT_ERROR', 'UNKNOWN']);
 import { readUntrustedText } from '../util/fs.mjs';
 import { join } from 'node:path';
 import { existsSync, readFileSync, chmodSync, lstatSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -129,6 +132,22 @@ export class MissionService {
   }
 
   missingCapabilities(p, required = []) { return required.filter((c) => !p.supports(c)); }
+
+  // The provider a read-only mission is handed to at once when its own provider failed on its side
+  // (RELAY_CLASSES: a model refused, the connection, a quota, the login): another usable provider
+  // that runs read-only missions. When a person chose the provider (the task, the agent assignment
+  // or the project default), only the fallbacks configured for it (providers.agents.fallback), as
+  // when a mission starts. null when there is none.
+  relayProvider(task = {}, failed) {
+    const cfg = this.agentsConfig();
+    const chosen = task.executionPolicy?.provider || (task.assignedAgent ? cfg.assignments?.[task.assignedAgent] : null) || cfg.default;
+    const candidates = chosen ? (cfg.fallback?.[failed] ?? []) : [...new Set([...(cfg.order ?? []), ...this.providers.keys()])];
+    for (const id of candidates) {
+      if (id === failed || !this.providers.has(id)) continue;
+      try { if (this.health(id).usable && this.providers.get(id).supports('readOnlyMode')) return id; } catch { /* not usable */ }
+    }
+    return null;
+  }
 
   // Returns { provider, selection } or throws PROVIDER with every reason considered.
   // task.autoRetry.avoidProvider (an automatic retry after a passing error of that provider): the
@@ -253,7 +272,7 @@ export class MissionService {
     try { tuning = provider.tuning?.(mission) ?? null; } catch (e) { this.setStatus(mission.id, 'FAILED', { reason: e.message.slice(0, 300), errorClass: 'NOT_CONFIGURED' }); throw e; }
     // The project language (config "language"), given to the agent with the writing rules.
     try { const language = languageOf(this.config); if (language && !mission.language) mission.language = language; } catch (e) { this.setStatus(mission.id, 'FAILED', { reason: e.message.slice(0, 300), errorClass: 'NOT_CONFIGURED' }); throw e; }
-    this.setStatus(mission.id, 'VALIDATED', { provider: provider.id, selection, providerVersion: this.health(provider.id).version ?? null, ...(tuning ? { model: tuning.model ?? null, effort: tuning.effort ?? null } : {}) });
+    this.setStatus(mission.id, 'VALIDATED', { provider: provider.id, selection, providerVersion: this.health(provider.id).version ?? null, ...(tuning ? { model: tuning.model ?? null, effort: tuning.effort ?? null, role: tuning.role ?? null, modelSource: tuning.modelSource ?? null } : {}) });
     try {
       this.guard.authorize({ action: 'agent.execute', target: `task:${mission.taskId}` }, actor);
     } catch (e) { this.setStatus(mission.id, 'FAILED', { reason: 'not authorized', errorClass: 'PERMISSION_DENIED' }); throw e; }
@@ -292,7 +311,7 @@ export class MissionService {
     const manifestExclude = [...(atRoot ? [`${this.paths.workspaceDir}/worktrees`] : []), ...(atRoot && mission.readOnly && boundary.sandboxed ? hostWritten(this.paths) : []), ...(lease?.kind === 'workspace' ? [WRITER_LOCK_FILE, WRITER_LOCK_TRANSIENT] : []), ...(scratch ? [SCRATCH_DIR] : [])];
     const manifestBefore = takeManifest(mission.cwd, { exclude: manifestExclude });
     this.setStatus(mission.id, 'RUNNING', { startedAt: now() });
-    this.audit?.record('mission.started', { id: mission.id, taskId: mission.taskId, provider: provider.id, selection, resume: Boolean(mission.resumeSessionId), readOnly: mission.readOnly, complexity: mission.complexity ?? null, model: tuning?.model ?? null, effort: tuning?.effort ?? null }, actor);
+    this.audit?.record('mission.started', { id: mission.id, taskId: mission.taskId, provider: provider.id, selection, resume: Boolean(mission.resumeSessionId), readOnly: mission.readOnly, complexity: mission.complexity ?? null, model: tuning?.model ?? null, effort: tuning?.effort ?? null, role: tuning?.role ?? null }, actor);
     const started = Date.now();
     // Live monitoring: progress is persisted at most once per second so status commands can follow it.
     const progress = { events: 0, lastEvent: null, tools: 0, filesChanged: [], sessionId: null };

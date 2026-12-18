@@ -27,7 +27,7 @@ function agentSetup({ fake = {}, ai = {}, codex = '/nonexistent/codex-cli' } = {
   initRepo(t.dir, { 'README.md': '# newsletter\n' });
   const logDir = `${t.dir}.log`; mkdirSync(logDir, { recursive: true });
   const env = bareEnv(t.dir, { FAKE_ARGS_LOG: join(logDir, 'args.log'), FAKE_PROMPT_LOG: join(logDir, 'prompt.log'), ...fake });
-  const overrides = { providers: { ai, agents: { order: ['claude-code', 'codex'], 'claude-code': { command: process.execPath, commandArgs: [FAKE, 'claude'] }, codex: { command: codex } } }, security: { sandboxExtraWritable: [logDir], agentEnvPassthrough: TEST_ENV_PASSTHROUGH } };
+  const overrides = { providers: { ai, agents: { order: ['claude-code', 'codex'], 'claude-code': { command: process.execPath, commandArgs: [FAKE, 'claude'] }, codex: codex === 'fake' ? { command: process.execPath, commandArgs: [FAKE, 'codex'] } : { command: codex } } }, security: { sandboxExtraWritable: [logDir], agentEnvPassthrough: TEST_ENV_PASSTHROUGH } };
   const rt = makeRuntime(t.dir, env, overrides);
   return { ...t, env, overrides, rt, logDir, cleanup: () => { t.cleanup(); rmSync(logDir, { recursive: true, force: true }); } };
 }
@@ -254,6 +254,33 @@ test('an agent analysis answer refused (work schema, or no result block) is aske
       assert.doesNotMatch(prompts[0], /PREVIOUS ANSWER WAS REFUSED/); assert.match(prompts[1], reason);
       const [refused] = s.rt.audit.read({ type: 'analysis.answer.refused' });
       assert.equal(refused.data.attempt, 1); assert.equal(refused.data.missionId, ms[0].id);
+    } finally { s.cleanup(); }
+  }
+});
+
+test('an agent analysis whose provider fails on its side is handed once to the other provider; a provider chosen by the person is not replaced without a configured fallback', { skip: noBwrap }, async () => {
+  for (const [what, fake, policy, expected] of [
+    ['rate limit, any provider', { FAKE_CLAUDE_MODE: 'rate-limit' }, {}, 'COMPLETED'],
+    ['chosen by the person', { FAKE_CLAUDE_MODE: 'rate-limit' }, { provider: 'claude-code' }, 'FAILED'],
+  ]) {
+    const s = agentSetup({ fake, codex: 'fake' });
+    try {
+      await s.rt.orchestrator.init({ mode: 'GENERIC_MODE' });
+      const task = s.rt.tasks.create({ title: 'Clarify', objective: 'Clarify scope', type: 'analysis', acceptanceCriteria: ['scope listed'], executionPolicy: policy });
+      const req = s.rt.approvals.request({ action: 'agent.execute', target: `task:${task.id}` }); s.rt.approvals.grant(req.id, { approver: HUMAN, maxUses: 3 });
+      const o = await s.rt.orchestrator.runTask(task.id);
+      assert.equal(o.status, expected, `${what}: ${JSON.stringify(o)}`);
+      const ms = s.rt.missions.list().filter((m) => m.taskId === task.id);
+      const relays = s.rt.audit.read({ type: 'mission.provider.relay' });
+      if (expected === 'COMPLETED') {
+        assert.deepEqual(ms.map((m) => [m.provider, m.status]), [['claude-code', 'FAILED'], ['codex', 'COLLECTED']], what);
+        assert.equal(relays.length, 1); assert.equal(relays[0].data.errorClass, 'RATE_LIMIT');
+        const t = s.rt.tasks.get(task.id);
+        assert.equal(t.result.provider.provider, 'codex'); assert.equal(t.result.provider.relayedFrom, 'claude-code');
+        assert.deepEqual(s.rt.state.get('executions', o.executionId).attempts.map((x) => [x.role, x.status]), [['primary', 'failed'], ['relay', 'succeeded']]);
+      } else {
+        assert.equal(ms.length, 1, what); assert.equal(relays.length, 0, what);
+      }
     } finally { s.cleanup(); }
   }
 });

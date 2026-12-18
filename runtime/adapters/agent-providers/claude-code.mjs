@@ -13,7 +13,7 @@ import { appendFileSync } from 'node:fs';
 import { AgentProvider, detectCommand, runProcess, missionPrompt, readText, missionFiles, runQuick, agentEnv, classifyFromText, errorInfo, unsupported } from './base.mjs';
 import { redactString } from '../../security/secret-redaction.mjs';
 import { envPairs } from '../../core/util/env.mjs';
-import { agentTuning, EFFORT_LEVELS } from '../tuning.mjs';
+import { agentTuning, EFFORT_LEVELS, roleOf } from '../tuning.mjs';
 
 const HOOK = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'integrations', 'claude-code', 'hooks', 'pretooluse-guard.mjs');
 // Modes that skip Claude Code's own permission checks. Refused unless the global security config
@@ -133,7 +133,7 @@ export class ClaudeCodeProvider extends AgentProvider {
 
   // Model and effort by task complexity (runtime/adapters/tuning.mjs): --model and --effort.
   tuningSupport() { return { models: true, efforts: EFFORT_LEVELS['claude-code'] }; }
-  tuning(mission) { return agentTuning(this.config, mission?.complexity, { id: this.id }); }
+  tuning(mission) { return agentTuning(this.config, mission?.complexity, { id: this.id, role: roleOf(mission) }); }
 
   args(mission, { projectRoot, cwd, resumeSessionId, readOnly, sandboxed = false }) {
     const args = [...this.prefixArgs(), '-p', '--output-format', 'stream-json', '--verbose', '--permission-mode', this.permissionMode(readOnly), '--settings', this.settings(projectRoot ?? cwd)];

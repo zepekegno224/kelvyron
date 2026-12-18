@@ -40,6 +40,7 @@ import { validate as schemaValidate } from '../util/schema.mjs';
 import { now } from '../util/ids.mjs';
 import { approvalText } from '../../security/approval-engine.mjs';
 import { technologyIssues, technologyLine, TECHNOLOGY_LIMITS } from './work-schema.mjs';
+import { RELAY_CLASSES } from '../execution/mission-service.mjs';
 
 export const MAX_REVISIONS = 2;
 export const MAX_REWORKS = 2;
@@ -282,24 +283,36 @@ function templateOf(schema) {
 // answer in the result block), validated against the same schema and rules as the AI path. An answer
 // outside them gets one more attempt with the problems listed (the AI path escalates likewise).
 export const JUDGEMENT_ATTEMPTS = 2;
-async function invokeAgent(orc, gateTask, parent, { agent, provider, system, user, schema, template, validateOutput, actor }) {
+async function invokeAgent(orc, gateTask, parent, { agent, provider, avoid = null, system, user, schema, template, validateOutput, actor }) {
   const rt = orc.rt;
   if (parent) await coverTask(orc, gateTask, 'agent', actor);
   const task = { ...gateTask, acceptanceCriteria: ['Answer with the JSON object described below, every required field filled'], executionPolicy: { ...(gateTask.executionPolicy ?? {}), requiredCapabilities: ['readOnlyMode'] } };
-  let refused = null;
+  let refused = null; let relayedFrom = null;
   for (let attempt = 1; ; attempt++) {
     const message = refused ? `${user}\n\nYOUR PREVIOUS ANSWER WAS REFUSED: ${refused.join('; ')}\nAnswer again with the corrected JSON object.` : user;
     const mission = rt.missions.create(task, { cwd: rt.root, isolation: 'none', kind: 'judgement', readOnly: true, provider, message, complexity: 'high' });
     Object.assign(mission, { instructions: `${contractText(rt, agent)}\n${system}`, resultTemplate: template ?? templateOf(schema) });
     const res = await rt.missions.execute(mission, { actor, task, preferredProvider: provider });
+    const why = res.mission.history.at(-1)?.reason ?? '';
+    // A failure of the provider on its side (a model refused, the connection, a quota, the login)
+    // hands the judgement once to another provider (audited mission.provider.relay), even the one of
+    // the author: the entry then says so (sameProviderAsAuthor), and the role model of a review
+    // (tuning.mjs) is not the one that wrote the work unless the person set it so.
+    if (res.status === 'FAILED' && !relayedFrom && RELAY_CLASSES.includes(res.mission.errorClass) && !res.verification?.readOnlyViolation) {
+      const to = rt.missions.relayProvider(task, provider);
+      if (to) {
+        rt.audit.record('mission.provider.relay', { taskId: gateTask.id, missionId: mission.id, from: provider, to, errorClass: res.mission.errorClass, reason: why.slice(0, 300) }, actor);
+        relayedFrom = provider; provider = to; attempt--;
+        continue;
+      }
+    }
     // A mission that ended without its result block is asked again like a refused answer; any other
     // failure ends the deliberation step at once.
-    const why = res.mission.history.at(-1)?.reason ?? '';
     const noBlock = res.status === 'FAILED' && res.mission.errorClass === 'INVALID_OUTPUT' && why === 'no result block' && !res.verification?.readOnlyViolation;
     if (res.status !== 'COLLECTED' && !(noBlock && attempt < JUDGEMENT_ATTEMPTS)) throw new KelvyronError('PROVIDER', `read-only ${provider} mission ${mission.id} ${res.status}: ${why}`.slice(0, 400));
     const json = res.status === 'COLLECTED' ? res.result : null;
     const issues = res.status === 'COLLECTED' ? [...schemaValidate(schema, json), ...(validateOutput?.({ json }) ?? [])] : ['no result block: end the answer with exactly one result block holding the JSON object'];
-    if (!issues.length) return { json, provider, model: 'read-only mission', missionId: mission.id };
+    if (!issues.length) return { json, provider, model: 'read-only mission', missionId: mission.id, ...(relayedFrom ? { relayedFrom, sameProviderAsAuthor: Boolean(avoid && provider === avoid) } : {}) };
     rt.audit.record('deliberation.answer.refused', { taskId: gateTask.id, missionId: mission.id, provider, attempt, issues: issues.slice(0, 5).map((i) => String(i).slice(0, 200)) }, actor);
     if (attempt >= JUDGEMENT_ATTEMPTS) throw new KelvyronError('PROVIDER', `the ${provider} read-only mission ${mission.id} answered outside the expected format: ${issues.slice(0, 3).join('; ')}`.slice(0, 400));
     refused = issues.slice(0, 10).map((i) => String(i).slice(0, 300));
@@ -309,7 +322,7 @@ async function invokeAgent(orc, gateTask, parent, { agent, provider, system, use
 async function invoke(orc, gateTask, parent, { agent, provider, avoid = null, system, user, schema, template, validateOutput, actor }) {
   const rt = orc.rt;
   const viaAgent = judgementAgent(orc, avoid);
-  if (viaAgent) return invokeAgent(orc, gateTask, parent, { agent, provider: viaAgent, system, user, schema, template, validateOutput, actor });
+  if (viaAgent) return invokeAgent(orc, gateTask, parent, { agent, provider: viaAgent, avoid, system, user, schema, template, validateOutput, actor });
   const requirements = { complexity: 'high', ...(provider ? { provider } : {}) };
   if (parent) await coverTask(orc, gateTask, 'gate', actor, requirements);
   const res = await rt.ai.invoke({ purpose: `deliberation:${agent}`, taskId: gateTask.id, actor, schema, requirements, system: `${contractText(rt, agent)}\n\n${system}`,
@@ -337,7 +350,7 @@ async function critiquePlan(orc, gateTask, run, parent, actor) {
     system: 'Review the plan, its technology choices and the task list proposed for the objective. Answer "agree" when they deliver the objective with checkable tasks and sensible dependencies, even if you would phrase things differently. Answer "revise" only for problems that matter: a missing part of the objective, a wrong order, an unverifiable task, an unrealistic scope, a technology that does not fit the objective or the project, or a task that needs a technology the plan does not list. List each problem in "issues" as an instruction the author can apply. Respond only with the JSON object.',
     user: `OBJECTIVE: ${run.objective}\n\nPLAN:\n${clip(m.planText, 12000)}${techBlock(m.technologies)}\n\nTASKS:\n${clip(JSON.stringify(m.tasks, null, 2), 12000)}`,
   });
-  return { ...res.json, agent: 'product-owner', provider: res.provider };
+  return { ...res.json, agent: 'product-owner', provider: res.provider, relayedFrom: res.relayedFrom ?? null, sameProviderAsAuthor: res.sameProviderAsAuthor ?? false };
 }
 
 async function critiqueWork(orc, gateTask, run, parent, actor) {
@@ -353,7 +366,7 @@ async function critiqueWork(orc, gateTask, run, parent, actor) {
     system: 'Review the delivered work against the objective and each task\'s acceptance criteria. Answer "agree" when the objective is delivered and every criterion is met with evidence (a criterion that applies only under a condition is met when the condition does not arise). Answer "revise" when something required is missing or wrong, list each problem in "issues" as an instruction the author of the task can apply, and list in "redo" the keys (shown in brackets) of the tasks that must be redone, including a task that must change because a task it depends on changes. Respond only with the JSON object.',
     user: `OBJECTIVE: ${run.objective}\n\n${deliveredWork(work, { all: rt.tasks.list({ workflowRunId: run.id }) })}`,
   });
-  return { ...res.json, agent, provider: res.provider };
+  return { ...res.json, agent, provider: res.provider, relayedFrom: res.relayedFrom ?? null, sameProviderAsAuthor: res.sameProviderAsAuthor ?? false };
 }
 
 /** The author revises the plan and the task list with a critique or a person's comment, then both are saved as new versions. */
@@ -403,7 +416,7 @@ export async function deliberate(orc, gateTask, run, parent, actor) {
       save(rt, run.id, gate, { escalated: true, add: [{ at: now(), role: 'system', summary }] });
       return { escalate: true, summary };
     }
-    const entry = { at: now(), role: 'critic', agent: c.agent, provider: c.provider, verdict: c.verdict, summary: clip(c.summary, 1500), issues: (c.issues ?? []).slice(0, 10).map((i) => clip(i, 500)) };
+    const entry = { at: now(), role: 'critic', agent: c.agent, provider: c.provider, ...(c.relayedFrom ? { relayedFrom: c.relayedFrom, sameProviderAsAuthor: c.sameProviderAsAuthor } : {}), verdict: c.verdict, summary: clip(c.summary, 1500), issues: (c.issues ?? []).slice(0, 10).map((i) => clip(i, 500)) };
     st = state(rt, run.id, gate);
     save(rt, run.id, gate, { critiques: st.critiques + 1, add: [entry] });
     rt.audit.record('deliberation.critique', { runId: run.id, gate, verdict: c.verdict, agent: c.agent, provider: c.provider }, actor);

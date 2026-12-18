@@ -5,7 +5,8 @@
 // executionPolicy.modelRequirements.complexity overrides it). docs/provider-reference.md,
 // "Cost: models, effort and cost policy".
 //
-//   Agent providers (Claude Code, Codex): providers.agents.<id>.models.<complexity>, else .model;
+//   Agent providers (Claude Code, Codex): providers.agents.<id>.models.<complexity>, else .model,
+//     else .roles.<role>, else the built-in model of the role (Claude Code only, ROLE_MODELS);
 //     providers.agents.<id>.efforts.<complexity>, else .effort. Unset: the CLI's own default.
 //   AI providers (direct API calls): the model is chosen by tier (model-selection.mjs, with
 //     providers.ai.costPolicy); the effort is providers.ai.<id>.efforts.<complexity>, else .effort,
@@ -42,15 +43,43 @@ export function effortFor(settings, complexity, { id, path }) {
   return effort;
 }
 
-/** Model and effort of an agent mission of this complexity. */
-export function agentTuning(settings, complexity, { id }) {
+// The role of an agent mission, from its kind and task type: plan (plan, task list), review (review,
+// critic of a run), code (a change), write (research, document), brainstorm (an analysis).
+export const ROLES = Object.freeze(['plan', 'review', 'code', 'write', 'brainstorm']);
+const ROLE_OF_TYPE = Object.freeze({ planning: 'plan', breakdown: 'plan', review: 'review', 'code-review': 'review', implementation: 'code', 'code-change': 'code', 'test-fix': 'code', refactor: 'code', operation: 'code', research: 'write', document: 'write', deliverable: 'write', analysis: 'brainstorm' });
+export function roleOf(mission) {
+  if (!mission) return null;
+  if (mission.kind === 'judgement' || mission.kind === 'review') return 'review';
+  if (mission.kind === 'analysis') return ROLE_OF_TYPE[mission.taskType] ?? 'write';
+  return ROLE_OF_TYPE[mission.taskType] ?? 'code';
+}
+// Built-in model per role when nothing is set (providers.agents.<id>.roles replaces them, false turns
+// them off): the strongest model judges and plans, a fast one brainstorms. Claude Code aliases, which
+// follow the latest model of each family. No built-in for Codex: its models depend on the account.
+export const ROLE_MODELS = Object.freeze({ 'claude-code': Object.freeze({ plan: 'opus', review: 'opus', code: 'sonnet', write: 'sonnet', brainstorm: 'haiku' }) });
+
+const badModel = (where) => new KelvyronError('VALIDATION', `${where} is not a valid model name (a letter or digit, then letters, digits and . _ : / @ [ ] -, at most 100 characters)`);
+
+/**
+ * Model and effort of an agent mission of this complexity and role. The model: models.<complexity>,
+ * else model, else roles.<role>, else the built-in model of the role (ROLE_MODELS), else none (the
+ * CLI's own default). modelSource says which one was used.
+ */
+export function agentTuning(settings, complexity, { id, role = null }) {
   const c = normComplexity(complexity);
   const path = `providers.agents.${id}`;
-  const model = per(settings, 'model', c);
-  if (model != null && (typeof model !== 'string' || !MODEL_NAME.test(model))) {
-    throw new KelvyronError('VALIDATION', `${path}.models.${c} (or ${path}.model) is not a valid model name (a letter or digit, then letters, digits and . _ : / @ [ ] -, at most 100 characters)`);
+  let model = per(settings, 'model', c);
+  let modelSource = model != null ? 'setting' : null;
+  if (model != null && (typeof model !== 'string' || !MODEL_NAME.test(model))) throw badModel(`${path}.models.${c} (or ${path}.model)`);
+  if (model == null && role && settings?.roles !== false) {
+    if (settings?.roles != null && !isObj(settings.roles)) throw new KelvyronError('VALIDATION', `${path}.roles must be an object (a model per role: ${ROLES.join(', ')}) or false`);
+    const set = isObj(settings?.roles) ? settings.roles[role] : null;
+    if (set != null) {
+      if (typeof set !== 'string' || !MODEL_NAME.test(set)) throw badModel(`${path}.roles.${role}`);
+      model = set; modelSource = 'role';
+    } else if (ROLE_MODELS[id]?.[role]) { model = ROLE_MODELS[id][role]; modelSource = 'role-default'; }
   }
-  return { complexity: c, model, effort: effortFor(settings, c, { id, path }) };
+  return { complexity: c, role, model, modelSource, effort: effortFor(settings, c, { id, path }) };
 }
 
 /** The cost policy of model selection: cheapest, balanced (default) or best. */
