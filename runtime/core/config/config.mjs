@@ -47,7 +47,7 @@ export const DEFAULTS = Object.freeze({
   },
   resources: { maxConcurrency: 5, maxAgentSessions: 2, taskTimeoutMs: 600000, maxRetries: 2, contextBudgetChars: 48000, budgetUsd: null },
   security: { preAuthorized: [], protectedBranches: ['main', 'master', 'production', 'release/*'], trustedApprovalChannels: ['cli-tty'], allowPrivateResearchHosts: false, allowAgentPermissionBypass: false, agentSandbox: 'required' },
-  research: { searchProvider: 'none', searxngUrl: null, braveApiKeyEnv: 'BRAVE_API_KEY', timeoutMs: 15000, maxFetchPerTask: 3 },
+  research: { searchProvider: 'none', searxngUrl: null, braveApiKeyEnv: 'BRAVE_API_KEY', timeoutMs: 15000, maxFetchPerTask: 3, excerptPassages: 3, excerptChars: 1200 },
   // auto: existing JSON state keeps file storage; a project without state gets sqlite (pinned at init).
   storage: { backend: 'auto' },
   companyOs: { enabled: false, domains: [] },

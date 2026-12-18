@@ -44,7 +44,7 @@
       }
     },
     "storage": { "type": "object", "properties": { "backend": { "enum": ["auto", "file", "sqlite"] } } },
-    "research": { "type": "object", "properties": { "searchProvider": { "enum": ["none", "searxng", "brave"] }, "searxngUrl": { "type": ["string", "null"] }, "braveApiKeyEnv": { "type": "string" }, "timeoutMs": { "type": "integer", "minimum": 1000 }, "maxFetchPerTask": { "type": "integer", "minimum": 0 } } },
+    "research": { "type": "object", "properties": { "searchProvider": { "enum": ["none", "searxng", "brave"] }, "searxngUrl": { "type": ["string", "null"] }, "braveApiKeyEnv": { "type": "string" }, "timeoutMs": { "type": "integer", "minimum": 1000 }, "maxFetchPerTask": { "type": "integer", "minimum": 0 }, "excerptPassages": { "type": "integer", "minimum": 1, "maximum": 5 }, "excerptChars": { "type": "integer", "minimum": 200, "maximum": 4000 } } },
     "companyOs": { "type": "object", "properties": { "enabled": { "type": "boolean" }, "domains": { "type": "array", "items": { "type": "string" } } } },
     "language": { "enum": ["en", "fr", null] },
     "deliverables": { "type": "object", "properties": { "export": { "type": "object", "properties": { "organization": { "type": ["string", "null"], "maxLength": 120 }, "logo": { "type": ["string", "null"] }, "accentColor": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" }, "language": { "enum": ["en", "fr", null] }, "evidence": { "enum": ["annex", "inline", "none"] }, "requireApproval": { "type": "boolean" } } } } },
