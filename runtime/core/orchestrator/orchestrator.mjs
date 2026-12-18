@@ -14,7 +14,7 @@ import { discover } from '../../discovery/discovery-engine.mjs';
 import { gatesForTask, reviewTestCommands } from '../validation/quality-gates.mjs';
 import { autopilotConfig, setAutopilot } from './autopilot.mjs';
 import { planBatch, runPool } from '../parallelism/scheduler.mjs';
-import { WORK_SCHEMA, EVIDENCE_RULES, BREAKDOWN_RULES, TECHNOLOGY_RULES, breakdownIssues, technologyIssues, technologyLine } from './work-schema.mjs';
+import { WORK_SCHEMA, EVIDENCE_RULES, BREAKDOWN_RULES, TECHNOLOGY_RULES, DECISION_RULES, breakdownIssues, technologyIssues, technologyLine } from './work-schema.mjs';
 import { checkFindingSources, researchCapability } from '../../adapters/research/research.mjs';
 import { missionPrompt } from '../../adapters/agent-providers/base.mjs';
 import { terminalText } from '../util/terminal.mjs';
@@ -43,7 +43,7 @@ const reviewText = (o) => {
 const techText = (o) => (Array.isArray(o.technologies) && o.technologies.length
   ? `\nTECHNOLOGY CHOICES OF THE PLAN (use these; adding another technology needs the person's approval): ${o.technologies.slice(0, 15).map((t) => `${String(t.name).slice(0, 100)}: ${String(t.purpose).slice(0, 300)}`).join('; ')}` : '');
 // The rules added to the prompt of a task, by type.
-const rulesFor = (type) => (type === 'breakdown' ? [BREAKDOWN_RULES] : type === 'planning' ? [TECHNOLOGY_RULES] : []);
+const rulesFor = (type) => (type === 'breakdown' ? [BREAKDOWN_RULES] : type === 'planning' ? [TECHNOLOGY_RULES, DECISION_RULES] : []);
 // The one human decision of objective delivery 2.0.0: the plan and its tasks (and their agent runs).
 const ONE_DECISION_GATE = 'plan-and-tasks-approval';
 // Complexity of a task by type: it chooses the model tier of AI calls, and the model and effort of

@@ -7,7 +7,9 @@
 //
 // Security-relevant settings (sandbox, approver mode, bwrapPath, trusted channels, any command,
 // apiKeyEnv, remote base URLs) are not in the list and cannot be changed from the UI.
-import { COMPLEXITIES, COST_POLICIES, EFFORT_LEVELS, MODEL_NAME } from '../adapters/tuning.mjs';
+import { COMPLEXITIES, COST_POLICIES, EFFORT_LEVELS, MODEL_NAME, ROLES, ROLE_MODELS } from '../adapters/tuning.mjs';
+
+const ROLE_HELP = Object.freeze({ plan: 'plan and task list', review: 'reviews and the critic of a run', code: 'code changes', write: 'research and documents', brainstorm: 'analyses' });
 import { join } from 'node:path';
 import { chmodSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -52,6 +54,8 @@ export function settingSpecs(rt) {
     specs.push({ path: `providers.agents.${id}.model`, label: `${id} model`, kind: 'model', nullable: true });
     const tuning = tuningSupport(rt, id);
     if (tuning?.models) for (const c of COMPLEXITIES) specs.push({ path: `providers.agents.${id}.models.${c}`, label: `${id} model for ${c} complexity tasks`, kind: 'model', nullable: true });
+    // A model per role (runtime/adapters/tuning.mjs): empty keeps the built-in model of the role, if any.
+    if (tuning?.models) for (const r of ROLES) specs.push({ path: `providers.agents.${id}.roles.${r}`, label: `${id} model for the ${r} role (${ROLE_HELP[r]})`, kind: 'model', nullable: true, builtin: ROLE_MODELS[id]?.[r] ?? null });
     if (tuning?.efforts) for (const c of COMPLEXITIES) specs.push({ path: `providers.agents.${id}.efforts.${c}`, label: `${id} effort for ${c} complexity tasks`, kind: 'choice', options: [...tuning.efforts], nullable: true });
     if (reportsCost(rt, id)) specs.push({ path: `providers.agents.${id}.maxBudgetUsd`, label: `${id} per-mission budget (USD, reported by the CLI)`, kind: 'usd', min: 0.01, max: SETTINGS_LIMITS.maxMissionBudgetUsd, nullable: true });
   }

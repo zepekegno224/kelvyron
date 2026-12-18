@@ -288,6 +288,7 @@ function deliberationView(run) {
       entries: (Array.isArray(v.entries) ? v.entries : []).slice(-30).map((e) => ({
         at: e?.at ?? null, role: ['critic', 'author', 'person', 'system'].includes(e?.role) ? e.role : 'system', agent: e?.agent ? homeless(String(e.agent).slice(0, 80)) : null,
         provider: e?.provider ? String(e.provider).slice(0, 40) : null, verdict: ['agree', 'revise'].includes(e?.verdict) ? e.verdict : null,
+        relayedFrom: e?.relayedFrom ? String(e.relayedFrom).slice(0, 40) : null, sameProviderAsAuthor: e?.sameProviderAsAuthor === true,
         summary: homeless(redactString(String(e?.summary ?? '')).slice(0, 1600)), issues: (Array.isArray(e?.issues) ? e.issues : []).slice(0, 10).map((i) => homeless(redactString(String(i)).slice(0, 500))),
       })),
     };

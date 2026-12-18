@@ -152,6 +152,12 @@ export function DeliberationLog({ d, gate }: { d: GateDeliberation; gate: string
               {e.provider && <span className="text-xs font-normal text-faint">{tr('via {provider}', { provider: e.provider })}</span>}
               {e.at && <time className="text-xs font-normal text-faint" dateTime={e.at} title={dateTime(e.at)}>{relativeTime(e.at)}</time>}
             </p>
+            {e.relayedFrom && (
+              <p className="mt-0.5 pl-5 text-xs text-warning" data-testid="deliberation-relay">
+                {tr('{from} failed, so {provider} took this review over.', { from: e.relayedFrom, provider: e.provider ?? '' })}
+                {e.sameProviderAsAuthor ? ` ${tr('It is the provider that wrote the work: the review is less independent.')}` : ''}
+              </p>
+            )}
             {e.summary && <p className="mt-0.5 whitespace-pre-line pl-5 text-text/85">{e.summary}</p>}
             {e.issues.length > 0 && <ul className="mt-0.5 list-disc pl-10 text-text/85">{e.issues.map((x, j) => <li key={j}>{x}</li>)}</ul>}
           </li>
