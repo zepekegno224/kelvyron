@@ -28,17 +28,11 @@ import { reportedFor } from '../validation/criteria-text.mjs';
 import { validate as schemaValidate } from '../util/schema.mjs';
 import { ExecutionTracker } from '../execution/execution-tracker.mjs';
 import { RELAY_CLASSES } from '../execution/mission-service.mjs';
-import { mandateFor, deliberationOf, deliberate, applyPendingRevision, coverTask, agentReview, DELIBERATED_GATES, grantMandate, requestMandate, requestChanges, coverParent, scheduleRework, planTechnologies } from './autonomy.mjs';
+import { mandateFor, deliberationOf, deliberate, applyPendingRevision, coverTask, agentReview, DELIBERATED_GATES, grantMandate, requestMandate, requestChanges, coverParent, scheduleRework, planTechnologies, reviewText } from './autonomy.mjs';
 
 const AI_TYPES = new Set(['analysis', 'planning', 'document', 'deliverable', 'research', 'review', 'breakdown']);
+const REVIEW_TYPES = new Set(['review', 'code-review']);
 const AGENT_TYPES = new Set(['implementation', 'code-change', 'test-fix', 'refactor', 'operation', 'code-review']);
-// A review's verdict and findings, for the tasks that depend on it (a fix task must see what to fix).
-const reviewText = (o) => {
-  const f = Array.isArray(o.findings) ? o.findings.filter((x) => x && typeof x === 'object' && typeof x.issue === 'string').slice(0, 30) : [];
-  if (!f.length && typeof o.verdict !== 'string') return '';
-  const line = (x) => `- [${String(x.severity ?? '?').slice(0, 10)}] ${String(x.file ?? '').slice(0, 200)}: ${x.issue.slice(0, 600)}${typeof x.recommendation === 'string' ? ` Recommendation: ${x.recommendation.slice(0, 400)}` : ''}`;
-  return `${typeof o.verdict === 'string' ? `\nREVIEW VERDICT: ${o.verdict.slice(0, 40)}` : ''}${f.length ? `\nREVIEW FINDINGS:\n${f.map(line).join('\n')}` : ''}`;
-};
 // The technology choices of a plan, in the context of the tasks that follow it.
 const techText = (o) => (Array.isArray(o.technologies) && o.technologies.length
   ? `\nTECHNOLOGY CHOICES OF THE PLAN (use these; adding another technology needs the person's approval): ${o.technologies.slice(0, 15).map((t) => `${String(t.name).slice(0, 100)}: ${String(t.purpose).slice(0, 300)}`).join('; ')}` : '');
@@ -801,11 +795,19 @@ export class Orchestrator {
     const items = [...extra];
     const profile = this.profile();
     if (profile) items.push({ ref: 'state:profile', kind: 'profile', priority: 3, text: JSON.stringify({ name: profile.identity.name.value, classification: profile.classification.types, purpose: profile.purpose.value, stack: Object.fromEntries(Object.entries(profile.stack).map(([k, v]) => [k, v.map((x) => x.name)])), risks: profile.risks.map((r) => r.value), missing: profile.missingCapabilities }, null, 1) });
-    for (const depId of task.dependencies) {
+    // A review in the dependencies brings the work it checked (through chained reviews): a task
+    // that depends only on the review of a text must still see that text (seen live: a note saved
+    // after its review had only the verdict, not the note).
+    const seen = new Set();
+    const addDep = (depId, kind) => {
+      if (seen.has(depId)) return;
+      seen.add(depId);
       const d = rt.tasks.get(depId);
-      const o = d.result?.output;
-      if (o) items.push({ ref: `task:${depId}`, kind: 'dependency', priority: 4, text: `${d.title}\n${o.summary ?? ''}\n${typeof o.content === 'string' ? o.content : ''}${techText(o)}${reviewText(o)}` });
-    }
+      const o = d?.result?.output;
+      if (o) items.push({ ref: `task:${depId}`, kind, priority: 4, text: `${d.title}\n${o.summary ?? ''}\n${typeof o.content === 'string' ? o.content : ''}${techText(o)}${reviewText(o)}` });
+      if (d && REVIEW_TYPES.has(d.type)) for (const id of d.dependencies) if (!task.dependencies.includes(id)) addDep(id, 'reviewed');
+    };
+    for (const depId of task.dependencies) addDep(depId, 'dependency');
     if (task.inputs?.parentTask) { const p = rt.tasks.get(task.inputs.parentTask); items.push({ ref: `task:${p.id}`, kind: 'parent', priority: 4, text: `${p.title}: ${p.objective}` }); }
     for (const s of rt.sources.list()) items.push({ ref: `source:${s.id}`, kind: 'source', priority: 5, text: `sourceId=${s.id}\ntitle=${s.title}\nreference=${s.reference}\nretrieved=${s.retrievedAt}\nexcerpt=${s.excerpt}` });
     for (const k of rt.knowledge.facts()) items.push({ ref: `knowledge:${k.id}`, kind: 'knowledge', priority: 2, text: `[${k.kind}] ${k.statement}` });

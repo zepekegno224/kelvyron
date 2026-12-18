@@ -83,6 +83,8 @@ test('validation of a proposed breakdown: structure, dependencies, paths and age
   assert.match(BREAKDOWN_RULES_HINT, /Only "research" tasks read the web/);
   // Seen live: a planning task "get the decisions from the requester" failed, since no one could answer it.
   for (const rules of [BREAKDOWN_RULES, BREAKDOWN_RULES_HINT]) assert.match(rules, /No task waits for an answer from the person: .*written in the plan as a decision with a proposed default, which that approval confirms/);
+  // Seen live: a go or no-go task said no-go, and the task after it, which could only save the note, failed.
+  for (const rules of [BREAKDOWN_RULES, BREAKDOWN_RULES_HINT]) assert.match(rules, /A review reports what it found .*does not decide whether the tasks after it run \(no go or no-go task.*depends on the task that produces that text/);
 });
 
 test('research hints of the approved breakdown reach the created research task', async () => {
@@ -327,4 +329,9 @@ test('the critic reads the final deliverables first and whole, the intermediate 
   const rest = text.slice(text.indexOf('INTERMEDIATE WORK'));
   for (const k of ['plan', 'r1', 'r2', 'r3', 'r4', 'cons']) assert.ok(rest.includes(`## [${k}]`), k);
   assert.ok(text.length < 26000, `bounded: ${text.length}`);
+  // Seen live: a code review has no written content, only a summary, a verdict and findings; the critic
+  // said "the review report is not there" and sent the work back.
+  const cr = { ...task('t-cr', 'cr', 'code-review', ['t-note2'], undefined), result: { output: { summary: 'Six points', verdict: 'REQUEST_CHANGES', findings: [{ severity: 'medium', file: 'notes/n.md:27', issue: 'Deduction shown as a fact', recommendation: 'Mark it as a deduction' }] } } };
+  const withCr = deliveredWork([...work, cr], { all: [...all, cr] });
+  assert.match(withCr, /## \[cr\][\s\S]*Six points\nREVIEW VERDICT: REQUEST_CHANGES\nREVIEW FINDINGS:\n- \[medium\] notes\/n\.md:27: Deduction shown as a fact Recommendation: Mark it as a deduction/);
 });

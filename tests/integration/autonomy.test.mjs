@@ -154,6 +154,8 @@ test('acceptance: the critic names the task to redo, the agents redo it with the
     assert.equal(k['work:outline~r1'], undefined);
     assert.equal(redo.status, 'COMPLETED');
     assert.ok(redo.dependencies.includes(k['work:draft'].id), 'the previous result is in its context');
+    // Seen live: a rework depended only on its previous version and lost the review it had to apply.
+    assert.ok(redo.dependencies.includes(k['work:outline'].id), 'and what the first version depended on');
     assert.match(redo.objective, /^Produce draft/);
     assert.match(redo.objective, /Rework 1 of 2: the product-owner did not accept the delivered work\.\nThe draft misses the setup section\.\n- Add the setup section/);
     assert.equal(redo.title, 'Task draft (rework 1)');
