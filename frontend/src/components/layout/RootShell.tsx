@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
+import { Suspense } from 'react';
 import { Link, Outlet, useLocation } from 'react-router-dom';
 import { Coins, LogIn, Monitor, Moon, ScrollText, Sun, UserCircle2 } from 'lucide-react';
 import { useTheme, type ThemePreference } from '../../app/theme';
@@ -8,6 +9,7 @@ import { visibleText } from '../../utils/visible';
 import { RouteErrorBoundary } from '../shared/ErrorBoundary';
 import { BrandLogo } from './BrandLogo';
 import { SessionGate } from '../../app/SessionGate';
+import { Loading } from '../shared/states';
 import { LanguageSelect } from './LanguageSelect';
 import { LicenseNotice } from './LicenseNotice';
 import { N_, tr } from '../../i18n';
@@ -63,7 +65,7 @@ export function RootShell() {
       </header>
       <main id="main" className="mx-auto w-full max-w-[1100px] flex-1 px-4 pb-10 pt-6 lg:px-8">
         <h1 className="mb-1.5 text-[22px] font-semibold leading-tight tracking-[-0.02em]">{title}</h1>
-        <RouteErrorBoundary label={title}><SessionGate><Outlet /></SessionGate></RouteErrorBoundary>
+        <RouteErrorBoundary label={title}><SessionGate><Suspense fallback={<Loading label={tr('Loading')} rows={2} />}><Outlet /></Suspense></SessionGate></RouteErrorBoundary>
       </main>
       <footer className="mx-auto w-full max-w-[1100px] px-4 pb-6 lg:px-8"><LicenseNotice /></footer>
     </div>

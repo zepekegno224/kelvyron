@@ -826,6 +826,16 @@ export class Orchestrator {
   // hosts are listed in the task notes so a human can approve them. Nothing is fetched without
   // authorization, and the number of requests stays bounded (one search, maxFetchPerTask pages,
   // the pages the task cites counted first).
+  /** The hosts of the pages the tasks of a run name (research hints, links in their objective or criteria). */
+  plannedHosts(runId) {
+    const hosts = new Set();
+    for (const t of this.rt.tasks.list({ workflowRunId: runId })) {
+      const urls = [...(Array.isArray(t.inputs?.research?.urls) ? t.inputs.research.urls : []), ...citedUrls([t.objective, t.description, ...(t.acceptanceCriteria ?? [])].filter(Boolean).join('\n'))];
+      for (const u of urls) { try { const h = new URL(u).hostname.toLowerCase(); if (h) hosts.add(h.replace(/^www\./, '')); } catch { /* not a URL */ } }
+    }
+    return hosts;
+  }
+
   async gatherWebSources(task, actor) {
     const rt = this.rt; const web = rt.webResearch;
     const sp = web.searchProvider();
@@ -833,10 +843,16 @@ export class Orchestrator {
     const searchHost = new URL(sp.id === 'brave' ? 'https://api.search.brave.com' : rt.config.research.searxngUrl).hostname;
     const context = { taskId: task.id };
     const mandate = mandateFor(rt, task.workflowRunId);
-    const report = { searched: false, fetched: [], needsApproval: [], errors: [], ...(mandate ? { coveredByMandate: [] } : {}) };
+    const report = { searched: false, fetched: [], needsApproval: [], errors: [], ...(mandate ? { coveredByMandate: [], notInPlan: [] } : {}) };
+    // The mandate covers only the sites the approved plan names (the pages its tasks give, and the
+    // search service): another host waits for a person, as without the mandate. Seen live: the plan
+    // said "official Node.js documentation only" and the research read a page of another site.
+    const planned = mandate ? this.plannedHosts(task.workflowRunId) : null;
+    const inPlan = (host) => host === searchHost || [...planned].some((p) => host === p || host.endsWith(`.${p}`));
     const allowed = (host) => {
       if (rt.guard.check({ action: 'research.web', target: `host:${host}`, context }).allowed) return true;
       if (!mandate) return false;
+      if (!inPlan(host)) { if (!report.notInPlan.includes(host)) report.notInPlan.push(host); return false; }
       let req = null;
       try {
         req = rt.approvals.request({ action: 'research.web', target: `host:${host}`, environment: 'local', context, requestedBy: actor,

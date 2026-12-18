@@ -12,7 +12,7 @@ import assert from 'node:assert/strict';
 import { tempDir, scriptedEnv, makeRuntime, grantAll, cli, WORK_OK, HUMAN } from '../helpers.mjs';
 import { Autopilot } from '../../runtime/core/orchestrator/autopilot.mjs';
 import { breakdownIssues, BREAKDOWN_LIMITS, BREAKDOWN_RULES } from '../../runtime/core/orchestrator/work-schema.mjs';
-import { BREAKDOWN_RULES_HINT, deliveredWork } from '../../runtime/core/orchestrator/autonomy.mjs';
+import { BREAKDOWN_RULES_HINT, PLAN_CRITIC_RULES, deliveredWork } from '../../runtime/core/orchestrator/autonomy.mjs';
 import { criterionCommand } from '../../runtime/core/validation/quality-gates.mjs';
 import { createApiServer } from '../../runtime/api/server.mjs';
 
@@ -84,6 +84,12 @@ test('validation of a proposed breakdown: structure, dependencies, paths and age
   // Seen live: a planning task "get the decisions from the requester" failed, since no one could answer it.
   for (const rules of [BREAKDOWN_RULES, BREAKDOWN_RULES_HINT]) assert.match(rules, /No task waits for an answer from the person: .*written in the plan as a decision with a proposed default, which that approval confirms/);
   // Seen live: a go or no-go task said no-go, and the task after it, which could only save the note, failed.
+  // Seen live: a task asked for a text identical to its review and for renumbered sources at once.
+  for (const rules of [BREAKDOWN_RULES, BREAKDOWN_RULES_HINT]) assert.match(rules, /acceptance criteria of a task must all be possible together/);
+  for (const rules of [BREAKDOWN_RULES, BREAKDOWN_RULES_HINT]) assert.match(rules, /under the autonomy mandate, research reads without asking only the sites of the pages the tasks name/i);
+  assert.match(PLAN_CRITIC_RULES, /a task whose acceptance criteria cannot all be met together/);
+  assert.match(PLAN_CRITIC_RULES, /a go or no-go step/);
+  assert.match(PLAN_CRITIC_RULES, /a research task that needs a site no task names a page of/);
   for (const rules of [BREAKDOWN_RULES, BREAKDOWN_RULES_HINT]) assert.match(rules, /A review reports what it found .*does not decide whether the tasks after it run \(no go or no-go task.*depends on the task that produces that text/);
 });
 

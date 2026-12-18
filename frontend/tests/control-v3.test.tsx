@@ -127,7 +127,8 @@ describe('process map v3', () => {
 
   it('counts the followed run\'s deliverables, not every deliverable', async () => {
     renderApp(new DemoRuntimeAdapter(), '/control?facet=deliverables&run=run-cr-0031');
-    const summary = screen.getByRole('region', { name: 'Deliverables summary' });
+    // The page is loaded when first opened: wait for it.
+    const summary = await screen.findByRole('region', { name: 'Deliverables summary' });
     expect(await within(summary).findByText(/from Cross-provider implementation and review/)).toBeInTheDocument();
     expect(within(summary).getByText(/in all/)).toBeInTheDocument();
   });

@@ -125,11 +125,12 @@ test('research task gathers web sources before the AI call, only from allowed ho
 // A research task of a run the person gave the autonomy mandate: the hosts are covered by grants
 // derived from the mandate, one per host and use, bound to that task. Without the mandate, or once it
 // is revoked, nothing is contacted and the hosts are listed for a person.
-async function researchTaskInRun(s, { mandate }) {
+async function researchTaskInRun(s, { mandate, urls = [`${base}/market`] }) {
   await s.rt.orchestrator.init({ mode: 'GENERIC_MODE' });
   const run = s.rt.workflows.start('project-discovery', { objective: 'Size the regional bakery market', mode: 'GENERIC_MODE' });
   const m = mandate ? grantMandate(s.rt, run.id, { approver: HUMAN }) : null;
-  const task = s.rt.tasks.create({ title: `Bakery market ${run.id}`, objective: 'Size the regional bakery market', type: 'research', acceptanceCriteria: ['market size estimated'], workflowRunId: run.id });
+  // The page the approved plan names for this task (its research hints).
+  const task = s.rt.tasks.create({ title: `Bakery market ${run.id}`, objective: 'Size the regional bakery market', type: 'research', acceptanceCriteria: ['market size estimated'], workflowRunId: run.id, inputs: { research: { urls } } });
   assert.equal(s.rt.tasks.get(task.id).workflowRunId, run.id);
   return { run, m, task };
 }
@@ -142,21 +143,24 @@ test('with the autonomy mandate, a research task searches and reads pages withou
     const report = await s.rt.orchestrator.gatherWebSources(task, 'orchestrator');
     assert.equal(report.searched, true);
     assert.equal(report.fetched.length, 1, 'the market page was read');
-    assert.deepEqual(report.needsApproval, []);
-    assert.deepEqual(report.coveredByMandate, ['127.0.0.1', '127.0.0.1', 'localhost'], 'search host, the page, and the other result host');
+    // The page the plan names and the search service are covered; the other result host is not named
+    // by the plan, so it waits for a person (seen live: a page of another site than the plan decided).
+    assert.deepEqual(report.needsApproval, ['localhost']);
+    assert.deepEqual(report.notInPlan, ['localhost']);
+    assert.deepEqual(report.coveredByMandate, ['127.0.0.1', '127.0.0.1'], 'the page the plan names, then the search host');
     assert.ok(hits.slice(before).some((h) => h.startsWith('/search')) && hits.slice(before).includes('/market'));
     const derived = s.rt.approvals.list().filter((a) => a.action === 'research.web');
-    assert.equal(derived.length, 3);
+    assert.equal(derived.length, 2, 'nothing derived for the host outside the plan');
     for (const a of derived) {
       assert.equal(a.approver.derivedFrom, m.id); assert.equal(a.approver.name, HUMAN.name); assert.equal(a.approver.decidedBy, undefined);
       assert.equal(a.context.taskId, task.id); assert.equal(a.maxUses, 1);
       assert.ok(Date.parse(a.expiresAt) - Date.now() <= 30 * 60000);
     }
-    // The localhost grant was used by the failed request (nothing listens on port 9): every grant was spent.
-    assert.equal(derived.filter((a) => a.uses === 1).length, 3);
+    assert.equal(derived.filter((a) => a.uses === 1).length, 2, 'every grant was spent');
+    assert.ok(!hits.slice(before).some((h) => /localhost/.test(h)), 'the host outside the plan was not contacted');
     assert.equal(s.rt.approvals.list({ status: 'PENDING' }).length, 0, 'nothing was asked');
     const audited = s.rt.audit.read({ type: 'approval.derived' }).filter((e) => (e.data ?? e.details ?? e.payload)?.action === 'research.web');
-    assert.equal(audited.length, 3);
+    assert.equal(audited.length, 2);
     for (const e of audited) assert.equal((e.data ?? e.details ?? e.payload).runId, run.id);
     // A grant bound to this task cannot be used outside it (a direct fetch, another task).
     const left = s.rt.approvals.request({ action: 'research.web', target: 'host:127.0.0.1', context: { taskId: task.id }, requestedBy: 'orchestrator' });
@@ -170,16 +174,25 @@ test('with the autonomy mandate, a research task searches and reads pages withou
 test('without the mandate, or once it is revoked, a research task of a run contacts nothing and lists the hosts for a person', async () => {
   const s = setup();
   try {
-    const plain = await researchTaskInRun(s, { mandate: false });
+    const plain = await researchTaskInRun(s, { mandate: false, urls: [] });
     const before = hits.length;
     const r1 = await s.rt.orchestrator.gatherWebSources(plain.task, 'orchestrator');
     assert.equal(r1.searched, false); assert.deepEqual(r1.needsApproval, ['127.0.0.1']); assert.equal(r1.coveredByMandate, undefined);
-    const revoked = await researchTaskInRun(s, { mandate: true });
+    const revoked = await researchTaskInRun(s, { mandate: true, urls: [] });
     s.rt.approvals.decide(revoked.m.id, 'REVOKED', { approver: HUMAN, reason: 'taken back' });
     const r2 = await s.rt.orchestrator.gatherWebSources(revoked.task, 'orchestrator');
     assert.equal(r2.searched, false); assert.deepEqual(r2.needsApproval, ['127.0.0.1']);
     assert.equal(hits.length, before, 'no request left');
     assert.equal(s.rt.approvals.list().filter((a) => a.action === 'research.web').length, 0, 'nothing derived');
+  } finally { s.cleanup(); }
+});
+
+test('the sites the plan names: the pages of its tasks and the links in their objectives, a subdomain included', async () => {
+  const s = setup();
+  try {
+    const { run } = await researchTaskInRun(s, { mandate: true, urls: ['https://www.nodejs.org/api/cli.html'] });
+    s.rt.tasks.create({ title: 'Other', objective: 'Read https://docs.example.org/guide first', type: 'analysis', acceptanceCriteria: ['read'], workflowRunId: run.id });
+    assert.deepEqual([...s.rt.orchestrator.plannedHosts(run.id)].sort(), ['docs.example.org', 'nodejs.org']);
   } finally { s.cleanup(); }
 });
 

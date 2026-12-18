@@ -31,6 +31,22 @@ const apiToken = setting('API_TOKEN')?.trim();
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  // The libraries go in their own files, apart from the application code: each stays under the
+  // 500 kB warning, and an update of the application does not invalidate the cached libraries.
+  build: {
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            { name: 'react', test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/, priority: 3 },
+            { name: 'router', test: /node_modules[\\/](react-router|react-router-dom)[\\/]/, priority: 2 },
+            { name: 'icons', test: /node_modules[\\/]lucide-react[\\/]/, priority: 2 },
+            { name: 'vendor', test: /node_modules[\\/]/, priority: 1 },
+          ],
+        },
+      },
+    },
+  },
   define: {
     __KELVYRON_SOURCE_URL__: JSON.stringify(sourceUrl(rootPackage as { repository?: string | { url?: string } })),
     __KELVYRON_LICENSE__: JSON.stringify(typeof (rootPackage as { license?: unknown }).license === 'string' ? (rootPackage as { license: string }).license : ''),
