@@ -149,6 +149,17 @@ export class MissionService {
     return null;
   }
 
+  // A usable provider that runs read-only missions and is none of `avoid` (the providers that wrote
+  // the work a review checks), so that the review is independent of its author. null when there is none.
+  independentProvider(avoid = []) {
+    const cfg = this.agentsConfig();
+    for (const id of [...new Set([...(cfg.order ?? []), ...this.providers.keys()])]) {
+      if (avoid.includes(id) || !this.providers.has(id)) continue;
+      try { if (this.health(id).usable && this.providers.get(id).supports('readOnlyMode')) return id; } catch { /* not usable */ }
+    }
+    return null;
+  }
+
   // Returns { provider, selection } or throws PROVIDER with every reason considered.
   // task.autoRetry.avoidProvider (an automatic retry after a passing error of that provider): the
   // provider is tried last, after the configured fallbacks or the other usable providers, unless a

@@ -115,9 +115,9 @@ Show a forgotten project in the web UI again
 
 Create a workflow run and task plan for an objective
 
-- Usage: `kelvyron plan "objective" [--workflow ID] [--no-autopilot] [--agents-decide]`
+- Usage: `kelvyron plan "objective" [--workflow ID] [--language en|fr] [--no-autopilot] [--agents-decide]`
 - Security class: LOCAL_WRITE
-- New runs advance by themselves (autopilot, on by default: autopilot.enabledByDefault) while "kelvyron serve" or "kelvyron autopilot watch" runs. They stop at every approval, review and failure, and pause at the run budget (autopilot.budgetUsd). --no-autopilot leaves the run to be started by hand. --agents-decide grants the agents an autonomy mandate for this objective (approver passphrase, interactive terminal): a critic reviews the plan and the tasks, the author revises them, and you are asked only when they do not agree. With the separate approver identity the approval daemon verifies the passphrase, signs the mandate and signs every grant derived from it.
+- New runs advance by themselves (autopilot, on by default: autopilot.enabledByDefault) while "kelvyron serve" or "kelvyron autopilot watch" runs. They stop at every approval, review and failure, and pause at the run budget (autopilot.budgetUsd). --no-autopilot leaves the run to be started by hand. --agents-decide grants the agents an autonomy mandate for this objective (approver passphrase, interactive terminal): a critic reviews the plan and the tasks, the author revises them, and you are asked only when they do not agree. With the separate approver identity the approval daemon verifies the passphrase, signs the mandate and signs every grant derived from it. --language en|fr sets the language the agents write in for this run (the project language, when set, wins); without it an objective written in French makes the run French.
 
 ### kelvyron objective revise
 

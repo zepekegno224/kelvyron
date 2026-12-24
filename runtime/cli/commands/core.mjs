@@ -6,6 +6,7 @@ import { MANDATE_SCOPE, MANDATE_DAYS } from '../../core/orchestrator/autonomy.mj
 import { statusSummary, buildReport, reportToMarkdown, renderActive } from '../../core/reporting/reports.mjs';
 import { getPath, setProjectConfig, trustProjectConfig, readRegularFile, describeExecutableSettings, MODES } from '../../core/config/config.mjs';
 import { KelvyronError } from '../../core/util/errors.mjs';
+import { LANGUAGES } from '../../core/util/writing.mjs';
 import { terminalText, terminalVisible } from '../../core/util/terminal.mjs';
 import { atomicWrite } from '../../core/util/fs.mjs';
 import { resolve, join } from 'node:path';
@@ -88,8 +89,8 @@ export const coreCommands = {
   },
   plan: {
     group: 'Work', class: 'LOCAL_WRITE', summary: 'Create a workflow run and task plan for an objective', agentRoot: true,
-    usage: 'kelvyron plan "objective" [--workflow ID] [--no-autopilot] [--agents-decide]',
-    details: 'New runs advance by themselves (autopilot, on by default: autopilot.enabledByDefault) while "kelvyron serve" or "kelvyron autopilot watch" runs. They stop at every approval, review and failure, and pause at the run budget (autopilot.budgetUsd). --no-autopilot leaves the run to be started by hand. --agents-decide grants the agents an autonomy mandate for this objective (approver passphrase, interactive terminal): a critic reviews the plan and the tasks, the author revises them, and you are asked only when they do not agree. With the separate approver identity the approval daemon verifies the passphrase, signs the mandate and signs every grant derived from it.',
+    usage: 'kelvyron plan "objective" [--workflow ID] [--language en|fr] [--no-autopilot] [--agents-decide]',
+    details: 'New runs advance by themselves (autopilot, on by default: autopilot.enabledByDefault) while "kelvyron serve" or "kelvyron autopilot watch" runs. They stop at every approval, review and failure, and pause at the run budget (autopilot.budgetUsd). --no-autopilot leaves the run to be started by hand. --agents-decide grants the agents an autonomy mandate for this objective (approver passphrase, interactive terminal): a critic reviews the plan and the tasks, the author revises them, and you are asked only when they do not agree. With the separate approver identity the approval daemon verifies the passphrase, signs the mandate and signs every grant derived from it. --language en|fr sets the language the agents write in for this run (the project language, when set, wins); without it an objective written in French makes the run French.',
     async run(ctx) {
       const objective = requireArg(ctx.args.join(' ').trim(), 'objective', this.usage);
       const rt = runtime(ctx);
@@ -97,7 +98,8 @@ export const coreCommands = {
       if (ctx.flags['agents-decide']) {
         approver = await humanApprover(ctx, 'mandate', `Let the agents decide for: ${objective.slice(0, 300)}\n${MANDATE_SCOPE}\nValid ${MANDATE_DAYS} days; revoke it with "kelvyron approval revoke ID".`);
       }
-      const { run, tasks, autopilot } = await rt.orchestrator.plan(objective, { workflowId: typeof ctx.flags.workflow === 'string' ? ctx.flags.workflow : undefined, ...(ctx.flags['no-autopilot'] ? { autopilot: false } : {}) });
+      if (ctx.flags.language !== undefined && !LANGUAGES.includes(ctx.flags.language)) throw new KelvyronError('USAGE', `--language must be one of ${LANGUAGES.join(', ')}`);
+      const { run, tasks, autopilot } = await rt.orchestrator.plan(objective, { workflowId: typeof ctx.flags.workflow === 'string' ? ctx.flags.workflow : undefined, ...(ctx.flags.language ? { language: ctx.flags.language } : {}), ...(ctx.flags['no-autopilot'] ? { autopilot: false } : {}) });
       const mandate = approver ? rt.orchestrator.grantMandate(run.id, { approver }) : null;
       const next = (mandate ? `The agents decide for this objective (mandate ${mandate.id}, until ${mandate.expiresAt}); you are asked when they do not agree.\n` : '') + (autopilot?.enabled
         ? `Autopilot on (budget ${autopilot.budgetUsd === null ? 'none' : `$${autopilot.budgetUsd}`}): the run advances by itself while "kelvyron serve" or "kelvyron autopilot watch" runs, and waits for you at each approval.\nBy hand instead: kelvyron autopilot off ${run.id}, then kelvyron run --workflow ${run.id}`

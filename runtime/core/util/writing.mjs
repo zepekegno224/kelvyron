@@ -35,3 +35,18 @@ export function runLanguage(state, { taskId = null, runId = null } = {}) {
 }
 /** The writing rules for a language ("en", "fr" or null). */
 export const writingRules = (language) => [WRITING_RULES, languageRule(language)].filter(Boolean).join('\n');
+
+// The language of an objective written in French, or null. Used for a run started without a language
+// (a terminal, an API call) in a project that has none: the agents and the fixed texts of a workflow
+// (task titles and criteria are in English) then still write in the language of the person's request.
+// Conservative: "fr" only when French function words clearly outnumber English ones (at least 3, and
+// twice as many); anything else gives null (no language rule, as before).
+const FR_WORDS = new Set(['le', 'la', 'les', 'des', 'du', 'un', 'une', 'et', 'est', 'pour', 'avec', 'sans', 'dans', 'qui', 'que', 'sur', 'par', 'aux', 'au', 'ce', 'cette', 'ces', 'ses', 'nous', 'vous', 'ou', 'mais', 'donc', 'sont', 'doit', 'chaque', 'entre', 'aussi', 'petit', 'ligne', 'afficher', 'livrer']);
+const EN_WORDS = new Set(['the', 'and', 'is', 'are', 'for', 'with', 'without', 'in', 'that', 'of', 'to', 'an', 'this', 'be', 'each', 'must', 'should', 'from', 'by', 'it', 'or']);
+export function detectObjectiveLanguage(text) {
+  const words = String(text ?? '').toLowerCase().replace(/`[^`]*`/g, ' ').split(/[^a-zà-öø-ÿœ']+/).map((w) => w.replace(/^.*'/, '')).filter(Boolean);
+  let fr = 0; let en = 0;
+  for (const w of words) { if (FR_WORDS.has(w)) fr++; if (EN_WORDS.has(w)) en++; }
+  fr += Math.min(3, (String(text ?? '').match(/[àâçéèêëîïôùûœ]/gi) ?? []).length);
+  return fr >= 3 && fr >= 2 * en ? 'fr' : null;
+}

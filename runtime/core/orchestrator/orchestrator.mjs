@@ -29,7 +29,7 @@ import { validate as schemaValidate } from '../util/schema.mjs';
 import { ExecutionTracker } from '../execution/execution-tracker.mjs';
 import { RELAY_CLASSES } from '../execution/mission-service.mjs';
 import { mandateFor, deliberationOf, deliberate, applyPendingRevision, coverTask, agentReview, DELIBERATED_GATES, grantMandate, requestMandate, requestChanges, coverParent, scheduleRework, planTechnologies, reviewText } from './autonomy.mjs';
-import { LANGUAGES } from '../util/writing.mjs';
+import { LANGUAGES, detectObjectiveLanguage } from '../util/writing.mjs';
 
 const AI_TYPES = new Set(['analysis', 'planning', 'document', 'deliverable', 'research', 'review', 'breakdown']);
 const REVIEW_TYPES = new Set(['review', 'code-review']);
@@ -184,7 +184,7 @@ export class Orchestrator {
     this.requireProject();
     const profile = this.profile() ?? await this.discover({ probeTools: false, checkProviders: false });
     const wf = workflowId ?? this.chooseWorkflow(profile);
-    const run = this.rt.workflows.start(wf, { inputs: { objective, ...inputs }, mode: this.rt.config.mode, profile, objective, startedBy: actor, language: this.rt.config.language ?? (LANGUAGES.includes(language) ? language : null) });
+    const run = this.rt.workflows.start(wf, { inputs: { objective, ...inputs }, mode: this.rt.config.mode, profile, objective, startedBy: actor, language: this.rt.config.language ?? (LANGUAGES.includes(language) ? language : detectObjectiveLanguage(objective)) });
     this.rt.state.update('project', 'current', (p) => ({ ...p, objective, activeWorkflowRun: run.id, updatedAt: now() }));
     for (const id of new Set(this.rt.tasks.list({ workflowRunId: run.id }).map((t) => t.assignedAgent).filter(Boolean))) this.rt.agents.activate(id, 'orchestrator');
     // New runs advance by themselves (autopilot.enabledByDefault) unless asked otherwise.
@@ -685,12 +685,47 @@ export class Orchestrator {
       { key: 'delivery-acceptance', taskId: acceptance.id, title: acceptance.title, type: 'gate', gate: 'delivery-acceptance', agent: null, dependsOn: leaves.map((id) => `work:${record.children.find((c) => c.taskId === id).key}`) }], actor);
     for (const id of new Set(created.map((c) => c.agent))) rt.agents.activate(id, 'orchestrator');
     const agentRuns = this.coverAgentRuns(task, run, created, actor);
+    const reviewers = this.pinIndependentReviews(created, actor);
     const content = ['## Tasks created from the approved breakdown', '', ...created.map((c) => `- **${c.title}** (${c.type}, ${c.agent})${c.dependsOn.length ? `, after ${c.dependsOn.join(', ')}` : ''}: ${c.taskId}`), '',
+      ...(reviewers.length ? [...reviewers.map((r) => r.line), ''] : []),
       ...(agentRuns.note ? [agentRuns.note, ''] : []), `Final human acceptance: ${acceptance.id}`].join('\n');
     return { output: { summary: `Created ${created.length} task${created.length === 1 ? '' : 's'} from the approved breakdown (${record.id}), then a final human acceptance gate (${acceptance.id}).`, content,
       tasks: created, delegationId: record.id, acceptanceTaskId: acceptance.id, agentRuns: agentRuns.granted, findings: [],
       criteria: task.acceptanceCriteria.map((c) => ({ criterion: c, met: true, evidence: `${created.length} tasks created (${record.id}) with acceptance gate ${acceptance.id}` })) },
     checks: [{ method: 'nonEmpty' }] };
+  }
+
+  // A code review of the created tasks is made by an agent provider other than the one that wrote
+  // the work it checks, when another one is installed and logged in (a review by the author is not
+  // independent). The reviewer is set on the task (executionPolicy.provider, with independentOf: the
+  // providers it is independent of), audited review.independent. Left as it is when a person chose the
+  // provider of the review agent (providers.agents.assignments), when the providers of the work are
+  // unknown, or when no other provider is usable: the review then runs on the default provider, as before.
+  pinIndependentReviews(created, actor) {
+    const rt = this.rt; const out = [];
+    const cfg = rt.config.providers?.agents ?? {};
+    for (const c of created.filter((x) => x.type === 'code-review')) {
+      const review = rt.tasks.get(c.taskId);
+      if (review.executionPolicy?.provider || (review.assignedAgent && cfg.assignments?.[review.assignedAgent])) continue;
+      const authors = new Set();
+      for (const dep of (review.dependencies ?? []).map((id) => rt.tasks.get(id)).filter((d) => AGENT_TYPES.has(d.type) && d.type !== 'code-review')) {
+        let id = this.plannedAgentProvider(dep);
+        if (!id || id === 'auto') { try { id = rt.missions.resolveProvider({ task: dep }).selection.provider; } catch { id = null; } }
+        if (!id) { authors.clear(); break; }
+        authors.add(id);
+      }
+      if (!authors.size) continue;
+      const reviewer = rt.missions.independentProvider([...authors]);
+      if (!reviewer) {
+        rt.audit.record('review.independent', { taskId: review.id, reviewer: null, authors: [...authors], reason: 'no other agent provider is usable' }, actor);
+        out.push({ taskId: review.id, reviewer: null, line: `Review "${c.title}": no other agent provider is usable, so ${[...authors].join(', ')} reviews its own work (less independent).` });
+        continue;
+      }
+      rt.state.update('tasks', review.id, (x) => { x.executionPolicy = { ...(x.executionPolicy ?? {}), provider: reviewer, independentOf: [...authors] }; return x; });
+      rt.audit.record('review.independent', { taskId: review.id, reviewer, authors: [...authors] }, actor);
+      out.push({ taskId: review.id, reviewer, line: `Review "${c.title}": made by ${reviewer}, independent of ${[...authors].join(', ')} which writes the work.` });
+    }
+    return out;
   }
 
   // Objective delivery 2.0.0: the human approval of "the plan and its tasks" also covers the agent

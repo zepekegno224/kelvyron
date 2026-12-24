@@ -94,3 +94,32 @@ test('the language of a run: an objective sent in French gets French texts when 
     assert.equal(seen.at(-1), writingRules('en'), 'the project language wins for every task');
   } finally { t.cleanup(); }
 });
+
+test('the language of an objective written in French is recognised, anything doubtful is not', async () => {
+  const { detectObjectiveLanguage } = await import('../../runtime/core/util/writing.mjs');
+  assert.equal(detectObjectiveLanguage('Créer un petit outil en ligne de commande qui répartit une addition au restaurant, avec des tests et un README.'), 'fr');
+  assert.equal(detectObjectiveLanguage('Écrire un guide pour les nouveaux utilisateurs et le publier dans le dossier docs.'), 'fr');
+  assert.equal(detectObjectiveLanguage('Create a small command line tool that splits a restaurant bill, with tests and a README.'), null);
+  assert.equal(detectObjectiveLanguage('Add a health endpoint'), null);
+  assert.equal(detectObjectiveLanguage('tipcalc.js --people 3 --tip 15'), null);
+  assert.equal(detectObjectiveLanguage('Create a tool for the cafe, with café, thé and crème features'), null, 'a few accents in an English text are not enough');
+  assert.equal(detectObjectiveLanguage(''), null);
+  assert.equal(detectObjectiveLanguage(undefined), null);
+});
+
+test('a run started without a language takes French from a French objective; --language and the project language win', async () => {
+  const t = tempDir('bs-lang-detect-');
+  try {
+    const rt = makeRuntime(t.dir, scriptedEnv(t.dir, [{ match: '.', text: 'ok' }]));
+    await rt.orchestrator.init({ name: 'lang-detect' });
+    const fr = await rt.orchestrator.plan('Créer un petit outil qui répartit une addition avec des tests et un guide pour les utilisateurs');
+    assert.equal(rt.state.get('workflowRuns', fr.run.id).language, 'fr');
+    const sent = await rt.orchestrator.plan('Créer un petit outil qui répartit une addition avec des tests et un guide pour les utilisateurs', { language: 'en' });
+    assert.equal(rt.state.get('workflowRuns', sent.run.id).language, 'en', 'the language sent with the objective wins over the guess');
+    const en = await rt.orchestrator.plan('Create a small tool that splits a bill, with tests and a guide for the users');
+    assert.equal(rt.state.get('workflowRuns', en.run.id).language, undefined);
+    rt.config.language = 'en';
+    const proj = await rt.orchestrator.plan('Créer un petit outil qui répartit une addition avec des tests et un guide pour les utilisateurs');
+    assert.equal(rt.state.get('workflowRuns', proj.run.id).language, 'en', 'the project language wins');
+  } finally { t.cleanup(); }
+});
