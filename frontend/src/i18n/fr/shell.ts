@@ -406,6 +406,7 @@ const fr: Record<string, string> = {
   'Succeeded': 'Réussi',
   'Interrupted': 'Interrompu',
   'Timed out': 'Délai dépassé',
+  'Awaiting approval': 'En attente d\'approbation',
   'Aborted': 'Abandonné',
   'Met': 'Satisfait',
   'Not met': 'Non satisfait',

@@ -36,7 +36,7 @@ test('agent mission requires authorization, executes through the provider, and i
     const t = s.rt.tasks.get(s.task.id);
     assert.deepEqual(t.result.verification.observedChanges, ['src/feature.txt']);
     const ms = s.rt.missions.list();
-    assert.equal(ms[0].status, 'FAILED', 'unauthorized attempt recorded as failed');
+    assert.equal(ms[0].status, 'CANCELLED', 'the attempt that waited for its approval never started, and is replaced');
     const m = ms.at(-1);
     assert.equal(m.status, 'COLLECTED');
     assert.ok(existsSync(join(s.rt.paths.missions, m.id, 'result.json')));
@@ -127,5 +127,42 @@ test('mission timeout and cancellation', async () => {
     assert.equal(c.status, 'CANCELLED'); assert.equal(c.signalled, true);
     const o2 = await running;
     assert.equal(o2.status, 'FAILED'); assert.match(o2.reason, /cancelled/);
+  } finally { s.cleanup(); }
+});
+
+test('a mission without its approval waits (not FAILED), and is closed by the next one, a refusal or the end of its task', async () => {
+  const { HUMAN } = await import('../helpers.mjs');
+  const s = await setup('ok');
+  try {
+    const only = (st) => s.rt.missions.list().filter((m) => m.status === st);
+    assert.equal((await s.rt.orchestrator.runTask(s.task.id)).status, 'BLOCKED');
+    const [first] = s.rt.missions.list();
+    assert.equal(first.status, 'AWAITING_APPROVAL'); assert.equal(first.errorClass ?? null, null);
+    assert.equal(first.reason, 'waiting for the approval of its agent run');
+    assert.ok(!existsSync(join(s.dir, 'src/feature.txt')), 'nothing ran');
+
+    // Refused: the mission does not go on waiting for a decision already made.
+    const [apr] = s.rt.approvals.list({ status: 'PENDING' });
+    s.rt.approvals.reject(apr.id, { approver: HUMAN, reason: 'not now' });
+    assert.equal(s.rt.state.get('missions', first.id).status, 'CANCELLED');
+    assert.equal(s.rt.state.get('missions', first.id).reason, 'never started: its approval was refused');
+
+    // Asked again, approved: the mission that runs replaces the one that waited.
+    s.rt.tasks.unblock(s.task.id);
+    assert.equal((await s.rt.orchestrator.runTask(s.task.id)).status, 'BLOCKED');
+    const [waiting] = only('AWAITING_APPROVAL');
+    grantAll(s.rt); s.rt.tasks.unblock(s.task.id);
+    assert.equal((await s.rt.orchestrator.runTask(s.task.id)).status, 'COMPLETED');
+    const [ran] = only('COLLECTED');
+    assert.equal(s.rt.state.get('missions', waiting.id).reason, `never started: replaced by mission ${ran.id}`);
+    assert.equal(only('FAILED').length + only('AWAITING_APPROVAL').length, 0);
+
+    // A cancelled task leaves no mission waiting; a waiting mission can also be cancelled itself.
+    const mk = (title) => s.rt.tasks.create({ title, objective: 'Create src/feature.txt', type: 'implementation', assignedAgent: 'software-engineer', files: ['src/'], acceptanceCriteria: ['src/feature.txt exists'] });
+    const b = mk('Second'); await s.rt.orchestrator.runTask(b.id);
+    s.rt.tasks.transition(b.id, 'CANCELLED', { by: 'human', reason: 'no longer needed' });
+    assert.equal(s.rt.missions.list().find((m) => m.taskId === b.id).status, 'CANCELLED');
+    const c = mk('Third'); await s.rt.orchestrator.runTask(c.id);
+    assert.equal(s.rt.missions.cancel(only('AWAITING_APPROVAL')[0].id).status, 'CANCELLED');
   } finally { s.cleanup(); }
 });

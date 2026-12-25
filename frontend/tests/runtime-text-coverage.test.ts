@@ -171,6 +171,12 @@ describe('runtime text coverage', () => {
       'no AI provider with an API key is configured; codex is available and authenticated, so it runs as a read-only sandbox mission',
       'no AI provider with an API key and no usable agent provider (codex is not authenticated: not reported); trying the local model provider (ollama)',
       'mission mis-1 BUDGET_EXCEEDED: mission budget exceeded',
+      'waiting for the approval of its agent run',
+      'never started: replaced by mission msn-2',
+      'never started: its approval was refused',
+      'never started: its task is closed',
+      'the agent stopped with exit code 1 before giving its result: Error: Missing optional dependency',
+      'the agent was stopped by SIGKILL before giving its result (it wrote no error message)',
     ];
     expect(built.filter((s) => runtimeText(s) === s)).toEqual([]);
     expect(runtimeText('Sent back for rework (1 of 2): Write the export, Test it. The agents redo them, then the work is reviewed again.'))

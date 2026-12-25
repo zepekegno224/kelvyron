@@ -93,6 +93,15 @@ test('validation of a proposed breakdown: structure, dependencies, paths and age
   for (const rules of [BREAKDOWN_RULES, BREAKDOWN_RULES_HINT]) assert.match(rules, /A review reports what it found .*does not decide whether the tasks after it run \(no go or no-go task.*depends on the task that produces that text/);
 });
 
+test('the planner is told the size limits its task list is checked against (seen live: a task objective of more than 2000 characters failed the breakdown)', () => {
+  assert.match(BREAKDOWN_RULES, /"title": "at most 200 characters"/);
+  assert.match(BREAKDOWN_RULES, /at most 2000 characters: refer to the decisions of the plan by their number instead of copying them/);
+  assert.match(BREAKDOWN_RULES, /each at most 500 characters/);
+  assert.match(issues_of('x'.repeat(2001)), /objective must be text of at most 2000 characters/);
+  assert.deepEqual(breakdownIssues([task('a', 'document', [], { objective: 'x'.repeat(2000) })]), []);
+});
+const issues_of = (objective) => breakdownIssues([task('a', 'document', [], { objective })]).join(' | ');
+
 test('research hints of the approved breakdown reach the created research task', async () => {
   const research = { urls: ['https://nodejs.org/api/test.html'], query: 'node test runner coverage' };
   const proposal = [task('find', 'research', [], { research }), task('note', 'document', ['find'])];
@@ -244,6 +253,50 @@ test('the approved list is checked again before creation; implementation tasks g
   } finally { t.cleanup(); }
 });
 
+// A code review of the created tasks is made by an agent provider other than the one that wrote the
+// work, when another one is usable (mock CLIs, tests/fixtures/fake-agent-cli.mjs).
+const FAKE_CLI = new URL('../fixtures/fake-agent-cli.mjs', import.meta.url).pathname;
+const twoAgents = (extra = {}) => ({ providers: { agents: { order: ['claude-code', 'codex'], default: 'claude-code', 'claude-code': { command: process.execPath, commandArgs: [FAKE_CLI, 'claude'] }, codex: { command: process.execPath, commandArgs: [FAKE_CLI, 'codex'] }, ...extra } } });
+async function createdTasks(overrides) {
+  const proposal = [task('change', 'implementation', [], { files: ['src/app.mjs'] }), task('review-change', 'code-review', ['change'])];
+  const { t, rt } = await project([breakdownRule(proposal)], overrides);
+  const { run } = await rt().orchestrator.plan('Add a health endpoint', { autopilot: false });
+  for (let i = 0; i < 12 && byKey(rt, run.id)['create-tasks'].status !== 'READY'; i++) { await rt().orchestrator.runWorkflow(run.id, { actor: 'test', maxTasks: 1 }); grantAll(rt()); rt().orchestrator.unblockApproved(run.id); }
+  const k = byKey(rt, run.id);
+  const ok = await rt().orchestrator.runTask(k['create-tasks'].id, { actor: 'test' });
+  assert.equal(ok.status, 'COMPLETED', ok.reason);
+  return { t, rt, k: byKey(rt, run.id) };
+}
+
+test('a code review is given to another agent provider than the one that writes the work', async () => {
+  const { t, rt, k } = await createdTasks(twoAgents());
+  try {
+    const review = k['work:review-change'];
+    assert.equal(review.executionPolicy.provider, 'codex');
+    assert.deepEqual(review.executionPolicy.independentOf, ['claude-code']);
+    assert.equal(k['work:change'].executionPolicy?.provider, undefined, 'the work itself stays on the default provider');
+    const ev = rt().audit.read({ type: 'review.independent' });
+    assert.equal(ev.length, 1);
+    assert.deepEqual({ reviewer: ev[0].data.reviewer, authors: ev[0].data.authors }, { reviewer: 'codex', authors: ['claude-code'] });
+    assert.match(k['create-tasks'].result.output.content, /made by codex, independent of claude-code/);
+  } finally { t.cleanup(); }
+});
+
+test('a code review keeps the provider a person chose, and the default one when no other provider is usable', async () => {
+  const chosen = await createdTasks(twoAgents({ assignments: { 'qa-engineer': 'claude-code' } }));
+  try {
+    assert.equal(chosen.k['work:review-change'].executionPolicy?.provider, undefined, 'the person assigned the review agent a provider');
+    assert.equal(chosen.rt().audit.read({ type: 'review.independent' }).length, 0);
+  } finally { chosen.t.cleanup(); }
+  const alone = await createdTasks(twoAgents({ codex: { command: '/nonexistent/codex-cli' } }));
+  try {
+    assert.equal(alone.k['work:review-change'].executionPolicy?.provider, undefined, 'codex is not usable: nothing is pinned');
+    const ev = alone.rt().audit.read({ type: 'review.independent' });
+    assert.equal(ev.length, 1); assert.equal(ev[0].data.reviewer, null);
+    assert.match(alone.k['create-tasks'].result.output.content, /no other agent provider is usable, so claude-code reviews its own work/);
+  } finally { alone.t.cleanup(); }
+});
+
 test('a derived grant needs the human approval of the plan and its tasks of the same run; in daemon mode only a decision the daemon signed covers anything', async () => {
   const { t, rt } = await project([]);
   try {
@@ -307,6 +360,13 @@ test('CLI: kelvyron plan uses objective-delivery in GENERIC mode; generic-plan s
     const only = cli(['plan', 'Write a FAQ', '--workflow', 'generic-plan', '--no-autopilot', '--json'], { cwd: t.dir, env });
     assert.equal(only.code, 0, only.err);
     assert.match(only.out, /generic-plan/);
+    // --language records the language of the run; an unknown one is refused, and nothing is created.
+    const fr = cli(['plan', 'Write a FAQ', '--language', 'fr', '--no-autopilot', '--json'], { cwd: t.dir, env });
+    assert.equal(fr.code, 0, fr.err);
+    const parsed = JSON.parse(fr.out); assert.equal((parsed.data ?? parsed).run.language, 'fr');
+    const bad = cli(['plan', 'Write a FAQ', '--language', 'de', '--no-autopilot'], { cwd: t.dir, env });
+    assert.equal(bad.code, 2, bad.out + bad.err);
+    assert.match(bad.err, /--language must be one of en, fr/);
     const list = cli(['workflow', 'list'], { cwd: t.dir, env });
     assert.equal(list.code, 0, list.err);
     assert.match(list.out, /objective-delivery/);
