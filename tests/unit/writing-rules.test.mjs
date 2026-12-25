@@ -127,7 +127,10 @@ test('a run started without a language takes French from a French objective; --l
 test('an independent review is told to try limit values and to question the decisions of the plan; other missions are not', () => {
   const prompt = (kind) => missionPrompt({ id: 'msn-x', kind, title: 'T', objective: 'O', acceptanceCriteria: ['done'] });
   assert.match(prompt('review'), /Try limit values/);
-  assert.match(prompt('review'), /Question the decisions of the plan too/);
+  assert.match(prompt('review'), /on the result the person gets: run the real command/);
+  assert.ok(prompt('review').includes("`printf '...' | <command> /dev/stdin`"), 'a read-only reviewer is told how to give an input without creating a file');
+  assert.match(prompt('review'), /Question the decisions of the plan\. Take one by one/);
+  assert.match(prompt('review'), /Do not stop at the first problem/);
   assert.match(prompt('review'), /do not invent any/);
   for (const kind of ['agent', 'analysis', 'judgement']) assert.doesNotMatch(prompt(kind), /Try limit values|Question the decisions/);
 });

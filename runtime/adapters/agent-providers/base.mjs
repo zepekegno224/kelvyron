@@ -34,10 +34,14 @@ export const CAPABILITY_KEYS = [
   'readOnlyMode', 'worktreeIsolation', 'authDetection', 'sdk',
 ];
 // What an independent review looks for beyond "the code does what the plan says" (seen live: a plan
-// rounded to 12 significant digits, the code followed it, and the average shown was below the minimum).
-export const REVIEW_RULES = `- Do not stop at checking that the code follows the plan. Try limit values: empty, zero, negative, very large and very small numbers, many digits, unusual text, missing or malformed input. Run the program on them when you can without changing a file, otherwise follow the code by hand. Check that the results agree with each other (an average is never below the minimum, parts add up to the total).
-- Question the decisions of the plan too. A decision that gives a wrong or misleading result for the person's objective is a finding, even when the code applies it exactly and its tests pass: name the decision, the input, the result obtained and the result expected.
-- Report only problems you can show with an input and its result, or with the code itself; do not invent any. Say in the summary which limit values you tried and which decisions you questioned.`;
+// rounded to 12 significant digits, the code followed it, and the average shown was below the minimum;
+// told only to try limit values, the reviewer tried them on an inner function, before the rounding).
+export const REVIEW_RULES = `- Do not stop at checking that the code follows the plan. Try limit values: empty, zero, negative, very large and very small numbers, many digits, unusual text, missing or malformed input.
+- Try them on the result the person gets: run the real command (or call the outermost function) and read what it prints or returns. Calling an inner function is not enough: formatting, rounding and units are applied after it. You cannot create files, but you can give the input through a pipe: \`printf '...' | <command> /dev/stdin\`. Without a way to run it, follow the value by hand up to the final text.
+- For each result obtained, check that its parts agree with each other and with the input: an exact input comes back exact, an average is between the minimum and the maximum, parts add up to the total, a unit stays in its range.
+- Question the decisions of the plan. Take one by one those that lose or change information (rounding, truncation, default value, limit, ignored case). For each, choose an ordinary input that shows the loss, run it, and compare the result with the exact one. A decision that gives a wrong or misleading result is a finding, even when the code applies it exactly and its tests pass: name the decision, the input, the result obtained and the result expected.
+- Do not stop at the first problem: read every value of each result, and report each cause separately.
+- Report only problems you can show with an input and its result, or with the code itself; do not invent any. Say in the summary, for each decision you questioned, the input you tried and the result it gave.`;
 export const unsupported = (reason) => ({ supported: false, reason });
 
 export const ERROR_CLASSES = ['NOT_INSTALLED', 'AUTH', 'RATE_LIMIT', 'BUDGET', 'TIMEOUT', 'CANCELLED', 'PERMISSION_DENIED', 'INVALID_OUTPUT', 'AGENT_ERROR', 'PROVIDER_ERROR', 'UNKNOWN'];
