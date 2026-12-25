@@ -93,6 +93,15 @@ test('validation of a proposed breakdown: structure, dependencies, paths and age
   for (const rules of [BREAKDOWN_RULES, BREAKDOWN_RULES_HINT]) assert.match(rules, /A review reports what it found .*does not decide whether the tasks after it run \(no go or no-go task.*depends on the task that produces that text/);
 });
 
+test('the planner is told the size limits its task list is checked against (seen live: a task objective of more than 2000 characters failed the breakdown)', () => {
+  assert.match(BREAKDOWN_RULES, /"title": "at most 200 characters"/);
+  assert.match(BREAKDOWN_RULES, /at most 2000 characters: refer to the decisions of the plan by their number instead of copying them/);
+  assert.match(BREAKDOWN_RULES, /each at most 500 characters/);
+  assert.match(issues_of('x'.repeat(2001)), /objective must be text of at most 2000 characters/);
+  assert.deepEqual(breakdownIssues([task('a', 'document', [], { objective: 'x'.repeat(2000) })]), []);
+});
+const issues_of = (objective) => breakdownIssues([task('a', 'document', [], { objective })]).join(' | ');
+
 test('research hints of the approved breakdown reach the created research task', async () => {
   const research = { urls: ['https://nodejs.org/api/test.html'], query: 'node test runner coverage' };
   const proposal = [task('find', 'research', [], { research }), task('note', 'document', ['find'])];
