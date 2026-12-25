@@ -22,6 +22,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { createWriteStream, existsSync, readFileSync, readdirSync, chmodSync } from 'node:fs';
 import { join } from 'node:path';
 import { redactString } from '../../security/secret-redaction.mjs';
+import { terminalText } from '../../core/util/terminal.mjs';
 import { writingRules } from '../../core/util/writing.mjs';
 
 export const RESULT_BEGIN = 'KELVYRON_RESULT_BEGIN';
@@ -32,6 +33,11 @@ export const CAPABILITY_KEYS = [
   'sessionContinuation', 'cancellation', 'usageReporting', 'costReporting', 'nativePermissions', 'kelvyronGuardHook',
   'readOnlyMode', 'worktreeIsolation', 'authDetection', 'sdk',
 ];
+// What an independent review looks for beyond "the code does what the plan says" (seen live: a plan
+// rounded to 12 significant digits, the code followed it, and the average shown was below the minimum).
+export const REVIEW_RULES = `- Do not stop at checking that the code follows the plan. Try limit values: empty, zero, negative, very large and very small numbers, many digits, unusual text, missing or malformed input. Run the program on them when you can without changing a file, otherwise follow the code by hand. Check that the results agree with each other (an average is never below the minimum, parts add up to the total).
+- Question the decisions of the plan too. A decision that gives a wrong or misleading result for the person's objective is a finding, even when the code applies it exactly and its tests pass: name the decision, the input, the result obtained and the result expected.
+- Report only problems you can show with an input and its result, or with the code itself; do not invent any. Say in the summary which limit values you tried and which decisions you questioned.`;
 export const unsupported = (reason) => ({ supported: false, reason });
 
 export const ERROR_CLASSES = ['NOT_INSTALLED', 'AUTH', 'RATE_LIMIT', 'BUDGET', 'TIMEOUT', 'CANCELLED', 'PERMISSION_DENIED', 'INVALID_OUTPUT', 'AGENT_ERROR', 'PROVIDER_ERROR', 'UNKNOWN'];
@@ -61,6 +67,7 @@ export function missionPrompt(mission) {
     '- Report honestly. Never claim a test passed unless you ran it.',
     ...writingRules(mission.language).split('\n').map((r) => `- ${r}`),
     review ? '- This is an independent REVIEW. Do not modify any file. Inspect the work and report findings. When the context holds TESTS RUN BY KELVYRON BEFORE THIS REVIEW, use those results and say they were run by KELVYRON; list in testsRun only what you ran yourself.' : '',
+    review ? REVIEW_RULES : '',
     analysis ? '- This is a read-only ANALYSIS. Do not modify, create or delete any file and do not run commands that change anything. Read what you need and write the deliverable in the result block only.' : '',
     analysis && mission.evidenceRules ? mission.evidenceRules : '',
     judgement ? '- This is a read-only JUDGEMENT. Do not modify, create or delete any file and do not run commands that change anything. Read what you need and answer in the result block only.' : '',
@@ -232,6 +239,17 @@ export function classifyFromText({ exitCode, error, timedOut, cancelled, stderr 
   if (/overloaded|5\d\d\b|service unavailable|connection (reset|refused)|network error|econn/.test(s)) return 'PROVIDER_ERROR';
   if (exitCode !== 0 && exitCode != null) return 'AGENT_ERROR';
   return error ? 'UNKNOWN' : null;
+}
+// Why an agent process stopped with an error before giving its result, in one line from the end of its
+// error output (already redacted): the line that names the error, else the last one. null when it
+// ended normally, timed out or was cancelled.
+const ERROR_LINE = /^(?:uncaught )?(?:[\w.]*(?:error|exception)(?: \[\w+\])?|fatal(?: error)?|panic(?:ked)?)\s*:/i;
+export function earlyStopReason({ exitCode, signal, timedOut, cancelled, stderrTail = '' }) {
+  if (timedOut || cancelled || exitCode === 0 || (exitCode == null && !signal)) return null;
+  const how = exitCode == null ? `was stopped by ${signal}` : `stopped with exit code ${exitCode}`;
+  const lines = terminalText(stderrTail.replace(/\x1b\[[0-9;]*m/g, '')).split('\n').map((l) => l.trim()).filter(Boolean);
+  const line = lines.find((l) => ERROR_LINE.test(l)) ?? lines.at(-1);
+  return `the agent ${how} before giving its result${line ? `: ${line.slice(0, 300)}` : ' (it wrote no error message)'}`;
 }
 export const errorInfo = (cls, detail) => (cls ? { class: cls, retryable: RETRYABLE.has(cls), detail: detail ?? null } : null);
 

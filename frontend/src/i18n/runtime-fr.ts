@@ -174,6 +174,10 @@ export const RUNTIME_FR: Readonly<Record<string, string>> = Object.freeze({
   'No search provider configured (research.searchProvider = searxng | brave). Direct URL fetch is still available.': 'Aucun moteur de recherche configuré (research.searchProvider = searxng | brave). La lecture directe d\'une URL reste disponible.',
   'interactive sessions require the agent sandbox': 'les sessions interactives demandent la sandbox des agents',
   'not authorized': 'non autorisée',
+  'no other agent provider is usable': 'aucun autre fournisseur d\'agent n\'est utilisable',
+  'waiting for the approval of its agent run': 'en attente de l\'approbation de son exécution',
+  'never started: its approval was refused': 'jamais démarrée : son approbation a été refusée',
+  'never started: its task is closed': 'jamais démarrée : sa tâche est close',
 
   // Discovery capabilities (runtime/discovery/capabilities.mjs).
   'Git operations': 'Opérations Git',

@@ -108,6 +108,9 @@ export function createRuntime(root, { env = process.env, overrides = {} } = {}) 
   const git = new GitAdapter({ root: paths.root, guard, audit });
   const gitGuard = new GitGuard({ git, guard, audit, config });
   const missions = new MissionService({ state, paths, providers: agentProviders, guard, audit, git, config, resources });
+  // A mission waiting for its approval ends with the request that was refused, or with its task.
+  approvals.onRefused = (a) => { if (a.action === 'agent.execute' && a.target?.startsWith('task:')) missions.closeAwaiting(a.target.slice(5), 'never started: its approval was refused'); };
+  tasks.onClosed = (id) => missions.closeAwaiting(id, 'never started: its task is closed');
   const sourcesStore = new SourceStore({ state, audit });
   const webResearch = new WebResearch({ config, env: aiEnv, guard, audit, sources: sourcesStore, secrets });
   const knowledge = new KnowledgeStore({ state, audit, approvals });

@@ -23,7 +23,7 @@ import { existsSync, readFileSync, chmodSync, lstatSync, mkdirSync, rmSync, writ
 import { ensureDir, atomicWriteJson } from '../util/fs.mjs';
 import { newId, now } from '../util/ids.mjs';
 import { KelvyronError } from '../util/errors.mjs';
-import { parseResultBlock, signalMission } from '../../adapters/agent-providers/base.mjs';
+import { earlyStopReason, parseResultBlock, signalMission } from '../../adapters/agent-providers/base.mjs';
 import { CLAUDE_BYPASS_MODES } from '../../adapters/agent-providers/claude-code.mjs';
 import { CODEX_BYPASS_SANDBOXES } from '../../adapters/agent-providers/codex.mjs';
 import { tryLockName } from '../../security/workspace-lock.mjs';
@@ -94,6 +94,9 @@ export function budgetCheck(provider, raw) {
 }
 
 const ACTIVE = ['CREATED', 'VALIDATED', 'AUTHORIZED', 'RUNNING'];
+// Refused only because nobody approved its agent.execute yet: it never started and is not a failure.
+// Not ACTIVE: it holds nothing, and the run that follows the approval is a new mission that replaces it.
+const AWAITING = 'AWAITING_APPROVAL';
 
 // KELVYRON's own files in the project's workspace folder that the host writes while missions run:
 // deliverables, their exports, reports and knowledge of other tasks, logs, ACTIVE.md. A parallel task saving its
@@ -241,6 +244,12 @@ export class MissionService {
     });
   }
 
+  // Ends the missions of a task that still wait for their approval: another mission replaces them, the
+  // approval was refused, or the task is closed.
+  closeAwaiting(taskId, reason, except = null) {
+    for (const m of this.state.list('missions', (x) => x.taskId === taskId && x.status === AWAITING && x.id !== except)) this.setStatus(m.id, 'CANCELLED', { reason });
+  }
+
   // Exclusive use of a writable workspace (H5). A writable workspace path is used by one mission at
   // a time; isolated worktrees have their own path and never wait for each other. Two locks
   // (security/workspace-writer-lock.mjs, acquireWorkspaceLease):
@@ -285,9 +294,16 @@ export class MissionService {
     // agent with the writing rules.
     try { const language = languageOf(this.config) ?? runLanguage(this.state, { taskId: mission.taskId }); if (language && !mission.language) mission.language = language; } catch (e) { this.setStatus(mission.id, 'FAILED', { reason: e.message.slice(0, 300), errorClass: 'NOT_CONFIGURED' }); throw e; }
     this.setStatus(mission.id, 'VALIDATED', { provider: provider.id, selection, providerVersion: this.health(provider.id).version ?? null, ...(tuning ? { model: tuning.model ?? null, effort: tuning.effort ?? null, role: tuning.role ?? null, modelSource: tuning.modelSource ?? null } : {}) });
+    this.closeAwaiting(mission.taskId, `never started: replaced by mission ${mission.id}`, mission.id);
     try {
       this.guard.authorize({ action: 'agent.execute', target: `task:${mission.taskId}` }, actor);
-    } catch (e) { this.setStatus(mission.id, 'FAILED', { reason: 'not authorized', errorClass: 'PERMISSION_DENIED' }); throw e; }
+    } catch (e) {
+      // details.action: the guard found no approval (nobody decided yet). Anything else (an approval
+      // that could not be used) is a refusal.
+      if (e.code === 'UNAUTHORIZED' && e.details?.action === 'agent.execute') this.setStatus(mission.id, AWAITING, { reason: 'waiting for the approval of its agent run' });
+      else this.setStatus(mission.id, 'FAILED', { reason: 'not authorized', errorClass: 'PERMISSION_DENIED' });
+      throw e;
+    }
     // Trust boundary: decided here, never by the provider, through the shared execution boundary
     // (sandbox self-test, broker, egress proxy, private home, minimal environment). Fails closed.
     let boundary;
@@ -394,7 +410,9 @@ export class MissionService {
     if (budget.exceeded) verification.budget = budget;
     const ok = raw.exitCode === 0 && !raw.error && result && !verification.readOnlyViolation && !budget.exceeded;
     const status = ok ? 'COLLECTED' : budget.exceeded ? 'BUDGET_EXCEEDED' : 'FAILED';
-    const reason = ok ? undefined : budget.exceeded ? budget.reason : (verification.readOnlyViolation ? `read-only mission changed files: ${verification.readOnlyViolation.join(', ')}` : raw.error ?? (result ? `exit ${raw.exitCode}` : 'no result block'));
+    // An agent that stopped by itself without a result: its own error message, not "no result block".
+    const early = !result && (!raw.error || raw.error === 'no result event in stream') ? earlyStopReason(raw) : null;
+    const reason = ok ? undefined : budget.exceeded ? budget.reason : (verification.readOnlyViolation ? `read-only mission changed files: ${verification.readOnlyViolation.join(', ')}` : early ?? raw.error ?? (result ? `exit ${raw.exitCode}` : 'no result block'));
     this.setStatus(mission.id, status, { sessionId: raw.sessionId, finishedAt: now(), verification, usage: raw.usage, errorClass: ok ? null : budget.exceeded ? 'BUDGET' : (errorInfo?.class ?? (result ? 'AGENT_ERROR' : 'INVALID_OUTPUT')), retryable: ok || budget.exceeded ? false : Boolean(errorInfo?.retryable) && !observedChanges?.length, resumable: Boolean(raw.sessionId && provider.supports('sessionContinuation')), reason });
     if (budget.exceeded) this.audit?.record('mission.budget_exceeded', { id: mission.id, taskId: mission.taskId, provider: provider.id, capUsd: budget.capUsd, reportedCostUsd: budget.reportedCostUsd, enforcement: 'provider-soft-cap' }, actor);
     this.audit?.record('mission.finished', { id: mission.id, status, exitCode: raw.exitCode, sessionId: raw.sessionId, errorClass: errorInfo?.class ?? null, provider: provider.id }, actor);
@@ -509,7 +527,7 @@ export class MissionService {
   cancel(id, by = 'human') {
     const m = this.state.get('missions', id);
     if (!m) throw new KelvyronError('NOT_FOUND', `Mission ${id} not found`);
-    if (!ACTIVE.includes(m.status)) throw new KelvyronError('CONFLICT', `Mission ${id} is ${m.status}`);
+    if (!ACTIVE.includes(m.status) && m.status !== AWAITING) throw new KelvyronError('CONFLICT', `Mission ${id} is ${m.status}`);
     const child = this.children.get(id);
     let signalled = false;
     if (child) { (child.killTree ?? ((s) => child.kill(s)))('SIGTERM'); signalled = true; } else {

@@ -13,6 +13,8 @@ const TONES: Record<string, Tone> = {
   COMPLETED: 'success', FAILED: 'danger', CANCELLED: 'neutral',
   // workflow run
   PENDING: 'warning',
+  // mission not started yet
+  AWAITING_APPROVAL: 'warning',
   // approval status
   APPROVED: 'success', REJECTED: 'danger', REVOKED: 'neutral', CONSUMED: 'neutral', EXPIRED: 'neutral',
   // approval class
@@ -38,7 +40,7 @@ export const STATUS_WORDS: readonly string[] = [
   N_('Cancelled'), N_('Pending'), N_('Approved'), N_('Rejected'), N_('Revoked'), N_('Consumed'), N_('Expired'),
   N_('Read only'), N_('Local write'), N_('Sensitive'), N_('Destructive'), N_('External'), N_('Verified'), N_('Unverified'),
   N_('Deprecated'), N_('Available'), N_('Unavailable'), N_('Not configured'), N_('Authenticated'), N_('Not authenticated'), N_('Not required'),
-  N_('Active'), N_('Idle'), N_('Inactive'), N_('Archived'), N_('Succeeded'), N_('Interrupted'), N_('Timed out'),
+  N_('Active'), N_('Idle'), N_('Inactive'), N_('Archived'), N_('Succeeded'), N_('Interrupted'), N_('Timed out'), N_('Awaiting approval'),
   N_('Aborted'), N_('Met'), N_('Not met'), N_('Info'), N_('Warning'), N_('Error'), N_('Critical'),
   N_('Demo'), N_('Software project'), N_('Business project'), N_('Startup project'), N_('Documentation project'), N_('Infrastructure project'), N_('Mixed project'),
   N_('Empty workspace'), N_('Unknown project'), N_('Generic mode'), N_('Project mode'), N_('Startup mode'), N_('Custom mode'),

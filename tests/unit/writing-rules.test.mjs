@@ -123,3 +123,11 @@ test('a run started without a language takes French from a French objective; --l
     assert.equal(rt.state.get('workflowRuns', proj.run.id).language, 'en', 'the project language wins');
   } finally { t.cleanup(); }
 });
+
+test('an independent review is told to try limit values and to question the decisions of the plan; other missions are not', () => {
+  const prompt = (kind) => missionPrompt({ id: 'msn-x', kind, title: 'T', objective: 'O', acceptanceCriteria: ['done'] });
+  assert.match(prompt('review'), /Try limit values/);
+  assert.match(prompt('review'), /Question the decisions of the plan too/);
+  assert.match(prompt('review'), /do not invent any/);
+  for (const kind of ['agent', 'analysis', 'judgement']) assert.doesNotMatch(prompt(kind), /Try limit values|Question the decisions/);
+});

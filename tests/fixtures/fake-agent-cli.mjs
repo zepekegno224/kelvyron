@@ -6,7 +6,7 @@
 // codex 0.153.x exec --json JSONL events), and performs real file changes so verification can be
 // tested. It is NOT the real provider. First argument: "claude" or "codex".
 // Behavior: FAKE_MODE = ok | review-approve | review-reject | review-writes | slow | auth-error |
-// rate-limit | no-result | no-result-once | crash | analysis-invalid | analysis-invalid-once | analysis-unmet | analysis-unmet-once | analysis-writes | scratch | review-tests | review-translated | review-translated-not. FAKE_AUTH = in | out.
+// rate-limit | no-result | no-result-once | crash | broken-install | analysis-invalid | analysis-invalid-once | analysis-unmet | analysis-unmet-once | analysis-writes | scratch | review-tests | review-translated | review-translated-not. FAKE_AUTH = in | out.
 // FAKE_ARGS_LOG = file receiving argv lines. A read-only ANALYSIS mission answers with
 // the work output of the AI path (summary, content, findings, criteria) and changes nothing.
 // FAKE_PROMPT_LOG = file receiving the mission prompt. A read-only JUDGEMENT mission answers with
@@ -32,6 +32,12 @@ if (kind === 'claude' && argv[0] === 'auth' && argv[1] === 'status') {
 if (kind === 'codex' && argv[0] === 'login' && argv[1] === 'status') {
   if (process.env.FAKE_AUTH === 'out') { process.stderr.write('Not logged in\n'); process.exit(1); }
   process.stdout.write('Logged in using ChatGPT\n'); process.exit(0);
+}
+
+// The CLI dies at startup with a Node stack trace (seen live: a Codex update without its binary).
+if (mode === 'broken-install') {
+  process.stderr.write("file:///opt/codex/bin/codex.js:100\n    throw new Error(\n          ^\n\nError: Missing optional dependency @openai/codex-linux-x64. Reinstall Codex: npm install -g @openai/codex@latest\n    at findBinary (file:///opt/codex/bin/codex.js:100:11)\n    at main (file:///opt/codex/bin/codex.js:120:3)\n\nNode.js v24.18.0\n");
+  process.exit(1);
 }
 
 const prompt = readFileSync(0, 'utf8');

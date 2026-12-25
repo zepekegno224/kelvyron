@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, statSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tempDir, scriptedEnv, makeRuntime, grantAll, initRepo, REPO } from '../helpers.mjs';
-import { CAPABILITY_KEYS } from '../../runtime/adapters/agent-providers/base.mjs';
+import { CAPABILITY_KEYS, earlyStopReason } from '../../runtime/adapters/agent-providers/base.mjs';
 import { normalizeClaudeEvent } from '../../runtime/adapters/agent-providers/claude-code.mjs';
 import { normalizeCodexEvent } from '../../runtime/adapters/agent-providers/codex.mjs';
 
@@ -449,3 +449,32 @@ for (const [mode, expected] of [['review-translated', []], ['review-translated-n
     } finally { s.cleanup(); }
   });
 }
+
+test('an agent CLI that dies at startup: the mission gives its own error message, not "no result block"', async () => {
+  for (const id of ['claude-code', 'codex']) {
+    for (const [mode, want] of [
+      ['broken-install', /^the agent stopped with exit code 1 before giving its result: Error: Missing optional dependency @openai\/codex-linux-x64\. Reinstall Codex: npm install -g @openai\/codex@latest$/],
+      ['crash', id === 'codex' ? /^the agent stopped with exit code 101 before giving its result: panic$/ : /^the agent stopped with exit code 3 before giving its result: fatal: internal error$/],
+    ]) {
+      const s = await setup({ env: { FAKE_MODE: mode }, agents: { default: id } });
+      try {
+        const o = await runApproved(s.rt, newTask(s.rt).id);
+        assert.equal(o.status, 'FAILED');
+        assert.match(s.rt.missions.list().at(-1).reason, want, `${id} ${mode}`);
+        assert.match(o.reason, /before giving its result/, 'the task says it too');
+      } finally { s.cleanup(); }
+    }
+  }
+});
+
+test('earlyStopReason: signal, silent exit, colours and control characters, length; nothing for a normal end', () => {
+  assert.equal(earlyStopReason({ exitCode: 0, stderrTail: 'Error: x' }), null);
+  assert.equal(earlyStopReason({ exitCode: null, stderrTail: '' }), null, 'the process never started: raw.error says why');
+  assert.equal(earlyStopReason({ exitCode: 1, timedOut: true }), null);
+  assert.equal(earlyStopReason({ exitCode: 1, cancelled: true }), null);
+  assert.equal(earlyStopReason({ exitCode: 2 }), 'the agent stopped with exit code 2 before giving its result (it wrote no error message)');
+  assert.equal(earlyStopReason({ exitCode: null, signal: 'SIGKILL', stderrTail: 'last words\n' }), 'the agent was stopped by SIGKILL before giving its result: last words');
+  assert.equal(earlyStopReason({ exitCode: 1, stderrTail: '\x1b[31mTypeError [ERR_X]: bad\x1b[0m\n    at f (a.js:1:1)\n' }), 'the agent stopped with exit code 1 before giving its result: TypeError [ERR_X]: bad');
+  const long = earlyStopReason({ exitCode: 1, stderrTail: `Error: ${'a'.repeat(900)}\x1b]0;t\x07` });
+  assert.ok(long.length < 400); assert.ok(!/[\x00-\x1f]/.test(long));
+});

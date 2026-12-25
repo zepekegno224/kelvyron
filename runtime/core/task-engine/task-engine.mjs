@@ -176,6 +176,7 @@ export class TaskEngine {
       return task;
     });
     this.audit?.record('task.transition', { id, to, by, reason });
+    if (to === 'COMPLETED' || to === 'CANCELLED') this.onClosed?.(id);
     return t;
   }
 

@@ -90,6 +90,9 @@ const RULES: readonly Rule[] = [
   [/^Deployment configuration \((.+)\)$/, (m) => `Configuration de déploiement (${m[1]})`],
   [/^AI model access via (\S+)$/, (m) => `Accès aux modèles d'IA via ${m[1]}`],
   [/^Agent execution via (\S+)$/, (m) => `Exécution d'agents via ${m[1]}`],
+  [/^never started: replaced by mission (\S+)$/, (m) => `jamais démarrée : remplacée par la mission ${m[1]}`],
+  [/^the agent (?:stopped with exit code (-?\d+)|was stopped by (\w+)) before giving its result(?:: ([\s\S]+)| \(it wrote no error message\))$/,
+    (m) => `l'agent ${m[1] === undefined ? `a été arrêté par ${m[2]}` : `s'est arrêté avec le code de sortie ${m[1]}`} avant de donner son résultat${m[3] === undefined ? ' (il n\'a écrit aucun message d\'erreur)' : ` : ${m[3]}`}`],
   [/^exit (-?\d+|null)$/, (m) => `code de sortie ${m[1]}`],
   // Orchestrator: results, reviews, analysis routing (runtime/core/orchestrator/orchestrator.mjs).
   [/^executable configuration changed \(([\s\S]+)\): requires human review: kelvyron task review <id> --accept\|--reject$/,

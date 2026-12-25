@@ -209,6 +209,7 @@ export class ApprovalEngine {
       return r;
     });
     this.audit?.record(`approval.${status.toLowerCase()}`, { id, reason }, approver.name);
+    this.onRefused?.(rec);
     return rec;
   }
   reject(id, opts) { return this.decide(id, 'REJECTED', opts); }
