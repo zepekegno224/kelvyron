@@ -64,7 +64,7 @@ export const DEFAULTS = Object.freeze({
   // paused when its spend reaches budgetUsd (reported or estimated cost of its calls).
   // retry: passing provider errors (rate limit, timeout, unavailable) of tasks that change nothing
   // are retried by the supervisor after baseDelayMs, doubled each time (docs/autopilot.md).
-  autopilot: { enabledByDefault: true, budgetUsd: 5, intervalMs: 5000, maxIdleChains: 3, idleBackoffMs: 30000, maxParallelRuns: 2,
+  autopilot: { enabledByDefault: true, budgetUsd: 15, intervalMs: 5000, maxIdleChains: 3, idleBackoffMs: 30000, maxParallelRuns: 2,
     retry: { enabled: true, maxAuto: 2, baseDelayMs: 60000, maxDelayMs: 900000 }, stallGraceMs: 300000, staleApprovalHours: 24 },
 });
 

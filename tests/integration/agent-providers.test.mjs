@@ -440,6 +440,19 @@ test('a review is not asked again when its approval has no use left', { skip: !e
   } finally { c.cleanup(); }
 });
 
+// Seen live: a review that could check 2 criteria of 8 (read-only: no temporary directory, no server)
+// was marked successful.
+test('a review that could not check a criterion is not a success: it waits for a decision', { skip: !existsSync('/usr/bin/bwrap') && 'bwrap not installed' }, async () => {
+  const { c, done, missions } = await reviewWith('review-unchecked');
+  try {
+    assert.equal(done.status, 'REVIEW', JSON.stringify(done.result));
+    assert.equal(done.validation.status, 'UNKNOWN');
+    assert.equal(missions.length, 1, 'not asked again: it assessed every criterion');
+    assert.deepEqual(done.result.output.criteria.map((x) => [x.met, x.evidence]), [[true, 'assessed by the reviewer as met: inspected src/feature.txt'], [null, 'NOT CHECKED by the reviewer: cannot create a temporary directory']]);
+    assert.deepEqual(done.validation.results.find((r) => r.method === 'acceptance').evidence.notChecked, [TWO[1]]);
+  } finally { c.cleanup(); }
+});
+
 // A review runs read-only and could not run tests that write files (seen live with Codex: EROFS on
 // /tmp). KELVYRON runs them before the review, in its validation sandbox on a disposable copy, and
 // gives the results to the reviewer.
@@ -488,7 +501,7 @@ test('review: without a test command, nothing runs before it', { skip: !existsSy
 
 // Seen live (xconflict-1, 2026-12-17): in a French project Codex wrote the criteria of its review in
 // French; consolidation compared the exact text and escalated two "criterion-not-assessed" conflicts.
-for (const [mode, expected] of [['review-translated', []], ['review-translated-not', ['criterion-disagreement']]]) {
+for (const [mode, expected] of [['review-translated', []], ['review-translated-not', ['criterion-disagreement']], ['review-translated-unchecked', ['criterion-not-assessed']]]) {
   test(`cross-provider consolidation matches criteria a reviewer translated (${mode})`, { skip: !existsSync('/usr/bin/bwrap') && 'bwrap not installed' }, async () => {
     const s = await setup({ env: { FAKE_MODE: 'ok' } });
     try {
@@ -497,7 +510,15 @@ for (const [mode, expected] of [['review-translated', []], ['review-translated-n
       await s.rt.orchestrator.runWorkflow(run.id);
       s.rt.agentProviders.get('codex').env = { ...s.rt.agentProviders.get('codex').env, FAKE_MODE: mode };
       for (let i = 0; i < 3; i++) { await s.rt.orchestrator.runWorkflow(run.id); grantAll(s.rt, (a) => a.action === 'agent.execute'); }
-      const byKey = Object.fromEntries(s.rt.tasks.list({ workflowRunId: run.id }).map((t) => [t.workflowKey, t]));
+      const tasks = () => Object.fromEntries(s.rt.tasks.list({ workflowRunId: run.id }).map((t) => [t.workflowKey, t]));
+      let byKey = tasks();
+      if (mode === 'review-translated-unchecked') {
+        // The review waits for the person; once accepted, consolidation still sees the criterion as not assessed.
+        assert.equal(byKey.review.status, 'REVIEW', JSON.stringify(byKey.review.history.at(-1)));
+        s.rt.orchestrator.review(byKey.review.id, { accept: true, approver: HUMAN });
+        for (let i = 0; i < 2; i++) { await s.rt.orchestrator.runWorkflow(run.id); grantAll(s.rt, (a) => a.action === 'agent.execute'); }
+        byKey = tasks();
+      }
       assert.equal(byKey.review.status, 'COMPLETED', JSON.stringify(byKey.review.history.at(-1)));
       const report = byKey.consolidate.result.output;
       assert.deepEqual(report.conflicts.map((c) => c.kind), expected, JSON.stringify(report.conflicts));

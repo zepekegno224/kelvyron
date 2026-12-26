@@ -782,7 +782,7 @@ export class Orchestrator {
     const verdict = String(ro.verdict ?? '').toUpperCase();
     if (verdict === 'REQUEST_CHANGES') conflicts.push({ kind: 'review-verdict', detail: `reviewer (${revProvider}) requested changes` });
     else if (verdict !== 'APPROVE') conflicts.push({ kind: 'missing-verdict', detail: `reviewer (${revProvider}) gave no explicit APPROVE verdict (${ro.verdict == null ? 'none' : JSON.stringify(String(ro.verdict).slice(0, 40))})` });
-    for (const [i, c] of (io.criteria ?? []).entries()) if (!assessedOf(i)) conflicts.push({ kind: 'criterion-not-assessed', criterion: c.criterion });
+    for (const [i, c] of (io.criteria ?? []).entries()) if (!assessedOf(i) || assessedOf(i).met === null) conflicts.push({ kind: 'criterion-not-assessed', criterion: c.criterion });
     if (implProvider && revProvider && implProvider === revProvider) conflicts.push({ kind: 'same-provider-review', detail: `implementation and review both by ${implProvider}: not an independent review` });
     for (const f of ro.findings ?? []) if (String(f.severity).toLowerCase() === 'high') conflicts.push({ kind: 'high-severity-finding', file: f.file ?? null, issue: f.issue, recommendation: f.recommendation ?? null });
     const independent = Boolean(implProvider && revProvider && implProvider !== revProvider);
@@ -1247,9 +1247,12 @@ export class Orchestrator {
     if (review) {
       // A review succeeds when it was carried out and reported, whatever it found. Its judgement of
       // the implementation is kept as assessedCriteria for consolidation, not used to fail the review.
+      // A criterion it could not check ("met": null) is not a success: the validation is left undecided,
+      // for the agents or a person (seen live: a review that could check 2 criteria of 8 passed).
       const assessed = res.result.criteria ?? [];
       const output = { ...res.result, assessedCriteria: assessed, ...(tests ? { testsRunByKelvyron: tests } : {}),
-        criteria: task.acceptanceCriteria.map((c, i) => { const a = reviewedCriterion(assessed, task.acceptanceCriteria, i); return { criterion: c, met: Boolean(a), evidence: a ? `assessed by the reviewer as ${a.met ? 'met' : 'NOT met'}: ${a.evidence ?? ''}` : 'not assessed by the reviewer' }; }) };
+        criteria: task.acceptanceCriteria.map((c, i) => { const a = reviewedCriterion(assessed, task.acceptanceCriteria, i); const unchecked = a && a.met === null;
+          return { criterion: c, met: unchecked ? null : Boolean(a), evidence: !a ? 'not assessed by the reviewer' : `${unchecked ? 'NOT CHECKED by the reviewer' : `assessed by the reviewer as ${a.met ? 'met' : 'NOT met'}`}: ${a.evidence ?? ''}` }; }) };
       return { output, verification: { ...v, missionId: mission.id }, provider: { provider: res.mission.provider, selection: res.mission.selection, sessionId: res.mission.sessionId ?? null, usage: res.mission.usage ?? null }, checks };
     }
     const out = { output: { ...res.result, unclaimedChanges: v.unclaimedChanges }, verification: { ...v, missionId: mission.id, worktree: isolation === 'worktree' ? cwd : null }, provider: { provider: res.mission.provider, selection: res.mission.selection, sessionId: res.mission.sessionId ?? null, usage: res.mission.usage ?? null }, checks };

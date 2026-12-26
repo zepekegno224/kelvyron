@@ -44,3 +44,15 @@ test('the acceptance check reads a criterion reported with other typography', as
   assert.equal(r.status, 'FAIL');
   assert.deepEqual(r.results[0].evidence.unmet, [crit[0]]);
 });
+
+test('the acceptance check leaves a criterion that could not be checked undecided, never passed', async () => {
+  const v = new ValidationEngine();
+  const crit = ['It reads', 'The server answers'];
+  const out = { criteria: [{ criterion: crit[0], met: true, evidence: 'checked' }, { criterion: crit[1], met: null, evidence: 'read-only: no server' }] };
+  const r = await v.run('t', [{ method: 'acceptance', criteria: crit }], out);
+  assert.equal(r.status, 'UNKNOWN');
+  assert.deepEqual(r.results[0].evidence.notChecked, [crit[1]]);
+  assert.deepEqual(r.results[0].evidence.unmet, []);
+  out.criteria[0].met = false;
+  assert.equal((await v.run('t', [{ method: 'acceptance', criteria: crit }], out)).status, 'FAIL', 'an unmet criterion still fails');
+});

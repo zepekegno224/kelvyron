@@ -83,7 +83,7 @@ test('Run the workflow chains the tasks by itself and stops at the decision gate
   assert.equal(again.status, 200, again.text); assert.equal(again.json.status, 'WAITING');
   assert.match(again.json.reason, /^Waiting for an approval \(apr-[\w-]+\)\. Decide it on the Approvals page: the workflow then continues by itself\.$/);
   const listed = await runItem(plan.run.id);
-  assert.equal(listed.autopilot.enabled, true); assert.equal(listed.autopilot.budgetUsd, 5); assert.equal(listed.autopilot.spentUsd, 0);
+  assert.equal(listed.autopilot.enabled, true); assert.equal(listed.autopilot.budgetUsd, 15); assert.equal(listed.autopilot.spentUsd, 0);
 });
 
 test('approving the gate from the web resumes the workflow by itself until it is complete', async () => {

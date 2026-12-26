@@ -12,7 +12,7 @@ import assert from 'node:assert/strict';
 import { tempDir, scriptedEnv, makeRuntime, grantAll, cli, WORK_OK, HUMAN } from '../helpers.mjs';
 import { Autopilot } from '../../runtime/core/orchestrator/autopilot.mjs';
 import { breakdownIssues, BREAKDOWN_LIMITS, BREAKDOWN_RULES } from '../../runtime/core/orchestrator/work-schema.mjs';
-import { BREAKDOWN_RULES_HINT, PLAN_CRITIC_RULES, deliveredWork } from '../../runtime/core/orchestrator/autonomy.mjs';
+import { BREAKDOWN_RULES_HINT, PLAN_CRITIC_RULES, WORK_CRITIC_RULES, deliveredWork } from '../../runtime/core/orchestrator/autonomy.mjs';
 import { criterionCommand } from '../../runtime/core/validation/quality-gates.mjs';
 import { createApiServer } from '../../runtime/api/server.mjs';
 
@@ -89,6 +89,10 @@ test('validation of a proposed breakdown: structure, dependencies, paths and age
   for (const rules of [BREAKDOWN_RULES, BREAKDOWN_RULES_HINT]) assert.match(rules, /under the autonomy mandate, research reads without asking only the sites of the pages the tasks name/i);
   assert.match(PLAN_CRITIC_RULES, /a task whose acceptance criteria cannot all be met together/);
   assert.match(PLAN_CRITIC_RULES, /a go or no-go step/);
+  // Seen live: a final review was asked for a temporary directory, a server and a browser.
+  for (const rules of [BREAKDOWN_RULES, BREAKDOWN_RULES_HINT]) assert.match(rules, /"code-review" runs read-only[^.]*server[^.]*browser/);
+  assert.match(PLAN_CRITIC_RULES, /a check that a read-only reviewer cannot make/);
+  assert.match(WORK_CRITIC_RULES, /Do not redo a code review to obtain such a check/);
   assert.match(PLAN_CRITIC_RULES, /a research task that needs a site no task names a page of/);
   for (const rules of [BREAKDOWN_RULES, BREAKDOWN_RULES_HINT]) assert.match(rules, /A review reports what it found .*does not decide whether the tasks after it run \(no go or no-go task.*depends on the task that produces that text/);
 });
@@ -400,4 +404,17 @@ test('the critic reads the final deliverables first and whole, the intermediate 
   const cr = { ...task('t-cr', 'cr', 'code-review', ['t-note2'], undefined), result: { output: { summary: 'Six points', verdict: 'REQUEST_CHANGES', findings: [{ severity: 'medium', file: 'notes/n.md:27', issue: 'Deduction shown as a fact', recommendation: 'Mark it as a deduction' }] } } };
   const withCr = deliveredWork([...work, cr], { all: [...all, cr] });
   assert.match(withCr, /## \[cr\][\s\S]*Six points\nREVIEW VERDICT: REQUEST_CHANGES\nREVIEW FINDINGS:\n- \[medium\] notes\/n\.md:27: Deduction shown as a fact Recommendation: Mark it as a deduction/);
+});
+
+// Seen live: the critic had of a review only its summary and sent back work whose proof existed.
+test('the critic reads the evidence of each criterion, the tests and the limitations of code and reviews', () => {
+  const task = (key, type, deps, output) => ({ id: `t-${key}`, workflowKey: `work:${key}`, type, title: key, status: 'COMPLETED', dependencies: deps, acceptanceCriteria: ['first', 'second', 'third'], validation: { status: 'PASS' }, result: { output } });
+  const impl = task('impl', 'implementation', [], { summary: 'Wrote it', criteria: [{ criterion: 'second', met: false, evidence: 'fails on an empty file' }, { criterion: 'first', met: true, evidence: 'node --test: 12 passed' }], testsRun: [{ command: 'node --test', exitCode: 0 }], limitations: ['no Windows run'] });
+  const reviewed = [{ criterion: 'first', met: true, evidence: 'assessed by the reviewer as met: tried 0 and -1, got an error' }, { criterion: 'second', met: null, evidence: 'NOT CHECKED by the reviewer: no server' }, { criterion: 'third', met: false, evidence: 'not assessed by the reviewer' }];
+  const review = task('rev', 'code-review', ['t-impl'], { summary: 'Six points', verdict: 'APPROVE', assessedCriteria: [], criteria: reviewed, testsRunByKelvyron: [{ command: 'node --test', result: 'PASS', exitCode: 0 }] });
+  const text = deliveredWork([impl, review]);
+  assert.match(text, /EVIDENCE BY CRITERION \(same order as the criteria\):\n1\. met: node --test: 12 passed\n2\. NOT met: fails on an empty file\n3\. not reported\nCOMMANDS REPORTED BY THE AGENT: `node --test` \(exit 0\)\nLIMITATIONS: no Windows run/);
+  assert.match(text, /REVIEW VERDICT: APPROVE\nEVIDENCE BY CRITERION[^\n]*\n1\. assessed by the reviewer as met: tried 0 and -1, got an error\n2\. NOT CHECKED by the reviewer: no server\n3\. not assessed by the reviewer\nTESTS RUN BY KELVYRON: `node --test` PASS \(exit 0\)/);
+  // A written deliverable is read as before.
+  assert.doesNotMatch(deliveredWork([task('note', 'document', [], { content: 'The note', criteria: reviewed })]), /EVIDENCE BY CRITERION/);
 });

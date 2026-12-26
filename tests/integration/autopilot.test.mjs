@@ -26,7 +26,7 @@ test('new runs get the autopilot on by default with the configured budget; --no-
   const { t, env, rt } = await project();
   try {
     const { run, autopilot } = await rt().orchestrator.plan('Launch a newsletter');
-    assert.equal(autopilot.enabled, true); assert.equal(autopilot.budgetUsd, 5); assert.equal(autopilot.by, 'human');
+    assert.equal(autopilot.enabled, true); assert.equal(autopilot.budgetUsd, 15); assert.equal(autopilot.by, 'human');
     assert.deepEqual(autopilotOf(rt().workflows.getRun(run.id)), autopilot);
     assert.ok(rt().audit.read({ type: 'autopilot.on' }).some((e) => e.data.runId === run.id));
     const off = await rt().orchestrator.plan('Write a FAQ', { autopilot: false });
@@ -35,7 +35,7 @@ test('new runs get the autopilot on by default with the configured budget; --no-
     assert.equal(byConfig.autopilot, null);
     // CLI: --no-autopilot, and the next-step text says what happens.
     const on = cli(['plan', 'Organize a workshop'], { cwd: t.dir, env });
-    assert.equal(on.code, 0, on.err); assert.match(on.out, /Autopilot on \(budget \$5\): the run advances by itself/);
+    assert.equal(on.code, 0, on.err); assert.match(on.out, /Autopilot on \(budget \$15\): the run advances by itself/);
     const manual = cli(['plan', 'Organize a dinner', '--no-autopilot'], { cwd: t.dir, env });
     assert.equal(manual.code, 0, manual.err); assert.match(manual.out, /Next: kelvyron run --workflow run-/);
   } finally { t.cleanup(); }
@@ -132,7 +132,7 @@ test('CLI: status lists runs with budget and spend; on is refused to an agent se
   try {
     const { run } = await rt().orchestrator.plan('Launch a newsletter');
     const st = cli(['autopilot', 'status'], { cwd: t.dir, env });
-    assert.equal(st.code, 0, st.err); assert.match(st.out, /on by default, budget \$5 per run/); assert.match(st.out, new RegExp(`${run.id}.*ON.*\\$5`));
+    assert.equal(st.code, 0, st.err); assert.match(st.out, /on by default, budget \$15 per run/); assert.match(st.out, new RegExp(`${run.id}.*ON.*\\$15`));
     const off = cli(['autopilot', 'off', run.id], { cwd: t.dir, env });
     assert.equal(off.code, 0, off.err);
     assert.equal(autopilotOf(rt().workflows.getRun(run.id)).pausedReason, 'paused from the CLI');

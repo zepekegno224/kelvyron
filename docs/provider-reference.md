@@ -150,6 +150,8 @@ An unknown capability is treated as unsupported. A provider that cannot run insi
 
 A `code-review` mission is asked for one entry per acceptance criterion of its task, in order, with its number (`n`) and its text copied. An entry is matched by its text, else by its number, else by its position when there are as many entries as criteria. A review that still leaves criteria unassessed is asked once more, told which ones, when its `agent.execute` approval has a use left (audited `review.answer.refused`); the second answer is kept when it assesses more. A criterion nobody assessed fails the review.
 
+"met" is true when the reviewer checked the criterion and it holds, false when it checked it and it does not, and null when it could not check it (it runs read-only). A criterion reported false does not fail the review: finding a defect is its work, and the verdict and the acceptance of the delivered work decide what follows. A criterion reported null leaves the validation of the task undecided (UNKNOWN): under an autonomy mandate the critic settles it, accepting only when the tests KELVYRON ran or what the reviewer did check already show it; otherwise the task waits for `kelvyron task review`. In the `cross-provider-review` workflow it counts as not assessed.
+
 ### Cross-provider review (`cross-provider-review` workflow)
 
 Claude Code implements, Codex reviews in read-only mode, and the tech lead's consolidation compares them: criteria the implementer marked met but the reviewer did not, a REQUEST_CHANGES verdict, and high severity findings are conflicts. Conflicts block the consolidation and ask the human owner for a decision; nothing is applied automatically.
