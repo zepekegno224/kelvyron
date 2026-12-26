@@ -45,7 +45,7 @@ export const DEFAULTS = Object.freeze({
     },
     agents: { order: ['claude-code', 'codex'], default: null, assignments: {}, fallback: {}, 'claude-code': { command: 'claude', permissionMode: 'acceptEdits' }, codex: { command: 'codex', sandbox: 'workspace-write' } },
   },
-  resources: { maxConcurrency: 5, maxAgentSessions: 2, taskTimeoutMs: 600000, maxRetries: 2, contextBudgetChars: 48000, budgetUsd: null },
+  resources: { maxConcurrency: 5, maxAgentSessions: 2, taskTimeoutMs: 600000, taskTimeoutExtension: 3, maxRetries: 2, contextBudgetChars: 48000, budgetUsd: null },
   security: { preAuthorized: [], protectedBranches: ['main', 'master', 'production', 'release/*'], trustedApprovalChannels: ['cli-tty'], allowPrivateResearchHosts: false, allowAgentPermissionBypass: false, agentSandbox: 'required' },
   research: { searchProvider: 'none', searxngUrl: null, braveApiKeyEnv: 'BRAVE_API_KEY', timeoutMs: 15000, maxFetchPerTask: 3, excerptPassages: 3, excerptChars: 1200 },
   // auto: existing JSON state keeps file storage; a project without state gets sqlite (pinned at init).
@@ -289,4 +289,10 @@ export function describeExecutableSettings(raw) {
   for (const s of e.settings) if (!/^qualityGates\.gates\[\d+\]\.command$/.test(s.path)) lines.push(`  ${s.path} = ${JSON.stringify(s.value)}`);
   if (e.duplicates.length) lines.push(`  WARNING duplicate keys (only the last one applies): ${e.duplicates.join(', ')}`);
   return lines.join('\n');
+}
+
+/** How many times its time limit an agent still at work may go on (1 to 10; resources.taskTimeoutExtension). */
+export function timeoutExtension(config) {
+  const n = config?.resources?.taskTimeoutExtension;
+  return Number.isFinite(n) && n >= 1 && n <= 10 ? n : 3;
 }

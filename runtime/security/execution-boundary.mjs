@@ -68,7 +68,7 @@ export async function openAgentBoundary({ config, paths, audit, guard, mission, 
     };
     audit?.record('mission.sandbox.started', { id: mission.id, provider: provider.id, check: sb.selfTest, bwrap: sb.bwrap, nested: sb.nested ?? null, readOnly, egress: allow, envNames: Object.keys(env).filter((k) => !/TOKEN|KEY|SECRET/i.test(k)), credentialNotes: notes }, 'orchestrator');
     return {
-      sandboxed: true, sandbox, info: { ...sb, egress: allow, notes, brokerSocket: broker.socket, egressSocket: proxy?.socket ?? null },
+      sandboxed: true, sandbox, info: { ...sb, egress: allow, notes, brokerSocket: broker.socket, egressSocket: proxy?.socket ?? null, egressStats: proxy?.stats ?? null },
       close: async () => { for (const c of cleanups) c(); for (const f of opened.reverse()) { try { await f(); } catch { /* best effort */ } } },
     };
   } catch (e) {

@@ -28,11 +28,19 @@ Spend is the cost of the run's calls from the usage ledger: the cost the provide
 
 | Failure | What happens |
 | --- | --- |
-| A passing provider error (rate limit, timeout, provider unavailable) of a task that changes nothing (AI task, read-only agent mission, code review) | Retried by itself after 1 minute, then 2 minutes (doubled, at most 15), up to 2 times and within the task's own retry budget. A retried read-only mission uses another agent provider when one can run it (never instead of a provider a person chose for the task). Audited `task.retry.scheduled` and `task.retry.auto`. |
+| A passing error (rate limit, time limit, provider unavailable, network lost) of a task that changes nothing (AI task, read-only agent mission, code review) | Retried by itself after 1 minute, then 2 minutes (doubled, at most 15; 1 then 5 minutes when the network was lost), up to 2 times and within the task's own retry budget. A retried read-only mission uses another agent provider when one can run it (never instead of a provider a person chose for the task). Audited `task.retry.scheduled` and `task.retry.auto`. |
+| A passing error of an agent task that may have changed files | Its agent session is continued after the same delays and within the same limits: the agent is told it was interrupted and looks at its files before going on, and what it changed before the interruption is checked against its scope together with the rest. Without a session to continue, the task is started again only when it changed nothing. |
+| The same, when the interrupted agent changed files outside its scope or executable configuration | The task waits for you: you look at it first. |
 | The same error after the automatic retries, or any other error (authentication, an output the model could not get right, a failed validation) | The task waits for you, with the reason, a Retry button (Home, the objective and the task) and `kelvyron task retry`. |
-| A task that may have changed files (implementation, operation) | Never retried automatically: you look at it first. |
-| An execution still running beyond its time limit plus 5 minutes | Listed as stalled. |
+| A task that may have changed files and is not run by an agent (operation) | Never retried automatically. |
+| An execution still running beyond its time limit (times `resources.taskTimeoutExtension`) plus 5 minutes | Listed as stalled. |
 | An approval pending for more than 24 hours | Listed again as waiting for long. |
+
+**Time limit of an agent.** `resources.taskTimeoutMs` (10 minutes by default) counts the time the agent could work: a time the computer was asleep is not counted. At the limit, an agent that wrote something in the last minutes (the last quarter of the limit, 3 minutes at most) is still at work and goes on while it writes, up to `resources.taskTimeoutExtension` times the limit (3 by default, 1 for a strict limit).
+
+**Lost network.** An agent that cannot reach its provider (computer asleep, Wi-Fi changed, offline) fails with the class `NETWORK` and says so. Agents blame the proxy and its credentials in that case; they are not the cause. The retries cover a short loss (about a quarter of an hour, counting the runs); after that the task waits for you.
+
+A continued session needs an `agent.execute` approval with a use left, as derived from the plan approval or the mandate (5 uses); a single-use approval asks you again. `autopilot.retry.resumeWrites: false` keeps every task that may have changed files waiting for you.
 
 Within one attempt the AI layer already retries a passing error and falls back to the next configured model or provider.
 
@@ -71,11 +79,12 @@ autopilot.intervalMs         5000      supervisor pass interval
 autopilot.maxIdleChains      3         chains without progress before pausing
 autopilot.idleBackoffMs      30000     first back-off, doubled each time
 autopilot.maxParallelRuns    2         runs advanced at the same time by one supervisor
-autopilot.retry.enabled      true      automatic retries of passing provider errors
+autopilot.retry.enabled      true      automatic retries of passing errors
+autopilot.retry.resumeWrites true      continue the agent session of an interrupted task that writes
 autopilot.retry.maxAuto      2         automatic retries per task
 autopilot.retry.baseDelayMs  60000     first delay, doubled each time
 autopilot.retry.maxDelayMs   900000    longest delay
-autopilot.stallGraceMs       300000    beyond the task time limit before an execution is listed as stalled
+autopilot.stallGraceMs       300000    beyond the longest task time (limit times extension) before an execution is listed as stalled
 autopilot.staleApprovalHours 24        before a pending approval is listed again
 ```
 

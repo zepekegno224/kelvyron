@@ -30,6 +30,7 @@ const SAMPLES: Record<string, string> = {
   'executable configuration changed (${}${}): requires human review: kelvyron task review <id> --accept|--reject': 'executable configuration changed (package.json, Makefile): requires human review: kelvyron task review <id> --accept|--reject',
   'agents review ${}: ${}': 'agents review accepted: every criterion is met',
   'human review accepted${}': 'human review accepted: looks good',
+  'execution timeout${}': 'execution timeout, after the computer slept for 180 min during the run',
   'human review rejected${}': 'human review rejected: tests missing',
   'no AI provider with an API key and no usable agent provider (${}); ${}': 'no AI provider with an API key and no usable agent provider (codex is not authenticated: not reported); trying the configured AI providers',
   '${} is ${} and needs no approval': 'git.status is READ_ONLY and needs no approval',

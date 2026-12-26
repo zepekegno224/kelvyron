@@ -42,11 +42,14 @@ export const REVIEW_RULES = `- Do not stop at checking that the code follows the
 - Question the decisions of the plan. Take one by one those that lose or change information (rounding, truncation, default value, limit, ignored case). For each, choose an ordinary input that shows the loss, run it, and compare the result with the exact one. A decision that gives a wrong or misleading result is a finding, even when the code applies it exactly and its tests pass: name the decision, the input, the result obtained and the result expected.
 - Do not stop at the first problem: read every value of each result, and report each cause separately.
 - Report only problems you can show with an input and its result, or with the code itself; do not invent any. Say in the summary, for each decision you questioned, the input you tried and the result it gave.`;
+// Seen live: a reviewer of 8 criteria answered with 12 rephrased entries (those of earlier tasks
+// among them), none of which could be matched, and a good run stopped on "not assessed".
+export const REVIEW_CRITERIA_RULE = '- In the result block, "criteria" holds exactly one entry for each of the ACCEPTANCE CRITERIA listed below, in the same order: its number in "n" and its text copied word for word, neither reworded, translated, merged nor split. Never add another entry: anything else you assessed goes in the evidence of the criterion it belongs to, or in "findings".';
 export const unsupported = (reason) => ({ supported: false, reason });
 
-export const ERROR_CLASSES = ['NOT_INSTALLED', 'AUTH', 'RATE_LIMIT', 'BUDGET', 'TIMEOUT', 'CANCELLED', 'PERMISSION_DENIED', 'INVALID_OUTPUT', 'AGENT_ERROR', 'PROVIDER_ERROR', 'UNKNOWN'];
+export const ERROR_CLASSES = ['NOT_INSTALLED', 'AUTH', 'RATE_LIMIT', 'BUDGET', 'TIMEOUT', 'NETWORK', 'CANCELLED', 'PERMISSION_DENIED', 'INVALID_OUTPUT', 'AGENT_ERROR', 'PROVIDER_ERROR', 'UNKNOWN'];
 // Only provider-side transient failures are retryable. Agent errors may have changed files already.
-const RETRYABLE = new Set(['RATE_LIMIT', 'PROVIDER_ERROR']);
+const RETRYABLE = new Set(['RATE_LIMIT', 'PROVIDER_ERROR', 'NETWORK']);
 
 // Result block of a read-only analysis mission: the same structured output the AI
 // provider path requires (core/orchestrator/work-schema.mjs WORK_SCHEMA), validated the same way.
@@ -72,6 +75,8 @@ export function missionPrompt(mission) {
     ...writingRules(mission.language).split('\n').map((r) => `- ${r}`),
     review ? '- This is an independent REVIEW. Do not modify any file. Inspect the work and report findings. When the context holds TESTS RUN BY KELVYRON BEFORE THIS REVIEW, use those results and say they were run by KELVYRON; list in testsRun only what you ran yourself.' : '',
     review ? REVIEW_RULES : '',
+    review ? REVIEW_CRITERIA_RULE : '',
+    review && mission.refused?.length ? `YOUR PREVIOUS ANSWER WAS REFUSED BY KELVYRON: ${mission.refused.join('; ')}\nReview again and follow the rule on "criteria" above exactly.` : '',
     analysis ? '- This is a read-only ANALYSIS. Do not modify, create or delete any file and do not run commands that change anything. Read what you need and write the deliverable in the result block only.' : '',
     analysis && mission.evidenceRules ? mission.evidenceRules : '',
     judgement ? '- This is a read-only JUDGEMENT. Do not modify, create or delete any file and do not run commands that change anything. Read what you need and answer in the result block only.' : '',
@@ -94,7 +99,7 @@ export function missionPrompt(mission) {
     `When finished, print exactly one block with this format as the last thing in your answer:`,
     RESULT_BEGIN,
     judgement ? (mission.resultTemplate ?? '{}') : analysis ? (mission.taskType === 'breakdown' ? BREAKDOWN_RESULT_TEMPLATE : mission.taskType === 'planning' ? PLANNING_RESULT_TEMPLATE : ANALYSIS_RESULT_TEMPLATE) : review
-      ? '{"summary": "what you reviewed", "verdict": "APPROVE or REQUEST_CHANGES", "criteria": [{"criterion": "<criterion text>", "met": true, "evidence": "what you checked"}], "findings": [{"severity": "high|medium|low", "file": "path", "issue": "...", "recommendation": "..."}], "filesChanged": [], "testsRun": [{"command": "...", "exitCode": 0}], "limitations": ["..."]}'
+      ? '{"summary": "what you reviewed", "verdict": "APPROVE or REQUEST_CHANGES", "criteria": [{"n": 1, "criterion": "<criterion text>", "met": true, "evidence": "what you checked"}], "findings": [{"severity": "high|medium|low", "file": "path", "issue": "...", "recommendation": "..."}], "filesChanged": [], "testsRun": [{"command": "...", "exitCode": 0}], "limitations": ["..."]}'
       : '{"summary": "what you did", "criteria": [{"criterion": "<criterion text>", "met": true, "evidence": "how you verified it"}], "filesChanged": ["path"], "testsRun": [{"command": "...", "exitCode": 0}], "limitations": ["..."]}',
     RESULT_END,
   ].filter(Boolean).join('\n');
@@ -177,12 +182,37 @@ export function signalMission(missionId, sig) {
   return n;
 }
 
+// A gap this long between two ticks is time the computer slept or the process was stopped.
+const SLEEP_GAP_MS = 30000;
+
+// The time limit of an agent counts the time it could work. A tick that comes much later than it
+// was set means the computer slept: that gap is not counted (seen live: a task cut one second after
+// a 3 hour sleep, after 14 seconds of work). At the limit, an agent that wrote something lately is
+// still working (seen live: a check of everything cut at 10 minutes in the middle of its 46th tool
+// call): it goes on while it writes, up to `extension` times the limit.
+export function awakeLimit({ timeoutMs, extension = 1, clock = Date.now }) {
+  const tickMs = Math.max(20, Math.min(5000, Math.floor(timeoutMs / 20)));
+  const idleMs = Math.min(180000, Math.floor(timeoutMs / 4));
+  let last = clock(); let worked = 0; let heard = 0; let slept = 0;
+  const count = () => {
+    const now = clock(); const gap = Math.max(0, now - last); const kept = Math.min(gap, 2 * tickMs);
+    last = now; worked += kept;
+    if (gap - kept >= SLEEP_GAP_MS) slept += gap - kept;
+  };
+  return {
+    tickMs,
+    output() { count(); heard = worked; },
+    expired() { count(); return worked >= timeoutMs * extension || (worked >= timeoutMs && worked - heard > idleMs); },
+    get sleptMs() { return slept; },
+  };
+}
+
 // Runs a provider process. Output streams to files (0600) and, line by line, to onLine for live
 // event parsing. The child gets its own process group so cancellation and timeouts stop every
 // process the agent started, not only the CLI.
 // When `sandbox` is given (agent missions), the command is launched through it: see
 // runtime/security/agent-sandbox.mjs. The provider never chooses whether it is sandboxed.
-export function runProcess({ command, args, cwd, env, outFile, errFile, timeoutMs, onSpawn, stdin, onLine, signal, sandbox }) {
+export function runProcess({ command, args, cwd, env, outFile, errFile, timeoutMs, extension, onSpawn, stdin, onLine, signal, sandbox }) {
   const missionId = envValue(env, 'MISSION_ID') ?? null;
   if (sandbox) ({ command, args, env } = sandbox.wrap({ command, args, cwd, env }));
   return new Promise((resolve) => {
@@ -219,18 +249,22 @@ export function runProcess({ command, args, cwd, env, outFile, errFile, timeoutM
     if (stdin != null) { child.stdin.on('error', () => {}); child.stdin.write(stdin); child.stdin.end(); }
     let timedOut = false; let cancelled = false;
     const stop = () => killTree('SIGTERM');
-    const timer = setTimeout(() => { timedOut = true; stop(); }, timeoutMs);
+    const limit = awakeLimit({ timeoutMs, extension });
+    child.stdout.on('data', () => limit.output());
+    const timer = setInterval(() => { if (limit.expired()) { clearInterval(timer); timedOut = true; stop(); } }, limit.tickMs);
     const onAbort = () => { cancelled = true; stop(); };
     signal?.addEventListener?.('abort', onAbort, { once: true });
-    child.on('error', (e) => { clearTimeout(timer); resolve({ exitCode: null, error: e.code ?? e.message, timedOut, cancelled }); });
+    child.on('error', (e) => { clearInterval(timer); resolve({ exitCode: null, error: e.code ?? e.message, timedOut, cancelled, sleptMs: limit.sleptMs }); });
     child.on('close', (code, sig) => {
       closed = true;
-      clearTimeout(timer); signal?.removeEventListener?.('abort', onAbort);
-      Promise.all([new Promise((r) => out.end(r)), new Promise((r) => err.end(r))]).then(() => resolve({ exitCode: code, signal: sig, timedOut, cancelled }));
+      limit.expired(); // counts a sleep that ended just before the process did
+      clearInterval(timer); signal?.removeEventListener?.('abort', onAbort);
+      Promise.all([new Promise((r) => out.end(r)), new Promise((r) => err.end(r))]).then(() => resolve({ exitCode: code, signal: sig, timedOut, cancelled, sleptMs: limit.sleptMs }));
     });
   });
 }
 
+const NETWORK_ERROR = /econnreset|econnrefused|enotfound|eai_again|etimedout|ehostunreach|enetunreach|err_proxy_tunnel|couldn't connect through your proxy|connection (dropped|reset|refused|error|lost|closed)|network (error|is unreachable)|fetch failed|socket hang up|stream disconnected|could not resolve/i;
 export function classifyFromText({ exitCode, error, timedOut, cancelled, stderr = '', text = '' }) {
   const s = `${error ?? ''}\n${stderr}\n${text}`.toLowerCase();
   if (cancelled) return 'CANCELLED';
@@ -240,7 +274,9 @@ export function classifyFromText({ exitCode, error, timedOut, cancelled, stderr 
   if (/rate limit|429\b|too many requests|usage limit|quota/.test(s)) return 'RATE_LIMIT';
   if (/budget|max.?budget|spend limit/.test(s)) return 'BUDGET';
   if (/permission denied|not permitted|blocked by|denied by/.test(s)) return 'PERMISSION_DENIED';
-  if (/overloaded|5\d\d\b|service unavailable|connection (reset|refused)|network error|econn/.test(s)) return 'PROVIDER_ERROR';
+  // The connection, not the provider: read from the error itself, not from what the agent wrote.
+  if (NETWORK_ERROR.test(`${error ?? ''}\n${stderr}`)) return 'NETWORK';
+  if (/overloaded|5\d\d\b|service unavailable/.test(s)) return 'PROVIDER_ERROR';
   if (exitCode !== 0 && exitCode != null) return 'AGENT_ERROR';
   return error ? 'UNKNOWN' : null;
 }

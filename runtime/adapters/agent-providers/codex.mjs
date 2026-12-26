@@ -139,7 +139,7 @@ export class CodexProvider extends AgentProvider {
     return { command: this.command(), args: [...this.prefixArgs(), '--sandbox', this.sandbox(false), '-C', cwd, missionPrompt(mission)], cwd };
   }
 
-  async execute(mission, { dir, cwd, projectRoot, signal, timeoutMs, onSpawn, onEvent, resumeSessionId, readOnly, sandbox }) {
+  async execute(mission, { dir, cwd, projectRoot, signal, timeoutMs, extension, onSpawn, onEvent, resumeSessionId, readOnly, sandbox }) {
     const f = missionFiles(dir);
     // Inside the sandbox the mission directory is hidden: the agent writes its last message to the
     // exchange directory instead.
@@ -164,10 +164,10 @@ export class CodexProvider extends AgentProvider {
       appendFileSync(f.events, `${JSON.stringify(safe)}\n`, { mode: 0o600 });
       onEvent?.(safe);
     };
-    const run = await runProcess({ command: this.command(), args: this.args(mission, { cwd, lastFile: f.last, resumeSessionId, readOnly }), cwd, env: agentEnv(this.env, { missionId: mission.id, projectRoot: projectRoot ?? cwd }), outFile: f.out, errFile: f.err, timeoutMs, onSpawn, stdin: missionPrompt(mission), onLine, signal, sandbox });
+    const run = await runProcess({ command: this.command(), args: this.args(mission, { cwd, lastFile: f.last, resumeSessionId, readOnly }), cwd, env: agentEnv(this.env, { missionId: mission.id, projectRoot: projectRoot ?? cwd }), outFile: f.out, errFile: f.err, timeoutMs, extension, onSpawn, stdin: missionPrompt(mission), onLine, signal, sandbox });
     const stderr = readText(f.err);
     const raw = {
-      exitCode: run.exitCode, signal: run.signal ?? null, timedOut: run.timedOut, cancelled: run.cancelled,
+      exitCode: run.exitCode, signal: run.signal ?? null, timedOut: run.timedOut, cancelled: run.cancelled, sleptMs: run.sleptMs,
       error: run.error ?? (errors.length ? errors.at(-1) : null),
       text: readText(f.last) || redactString(lastMessage), sessionId: sessionId ?? resumeSessionId ?? null, events: count,
       usage: usage ?? { reported: false },

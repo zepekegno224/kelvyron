@@ -16,8 +16,9 @@
 // recorded (selection.fellBackFrom) and audited.
 // Failures of a provider on its side, after which a read-only mission is handed to another provider
 // (relayProvider). Not a refused answer, a file change, a sandbox or approval refusal, or a budget.
-export const RELAY_CLASSES = Object.freeze(['AUTH', 'RATE_LIMIT', 'TIMEOUT', 'UNAVAILABLE', 'PROVIDER_ERROR', 'NOT_INSTALLED', 'AGENT_ERROR', 'UNKNOWN']);
+export const RELAY_CLASSES = Object.freeze(['AUTH', 'RATE_LIMIT', 'TIMEOUT', 'UNAVAILABLE', 'PROVIDER_ERROR', 'NETWORK', 'NOT_INSTALLED', 'AGENT_ERROR', 'UNKNOWN']);
 import { readUntrustedText } from '../util/fs.mjs';
+import { timeoutExtension } from '../config/config.mjs';
 import { join } from 'node:path';
 import { existsSync, readFileSync, chmodSync, lstatSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { ensureDir, atomicWriteJson } from '../util/fs.mjs';
@@ -361,7 +362,7 @@ export class MissionService {
     try {
       raw = await provider.execute(mission, {
         sandbox: boundary.sandbox,
-        dir, cwd: mission.cwd, projectRoot: this.paths.root, signal, timeoutMs: timeoutMs ?? this.config.resources?.taskTimeoutMs ?? 600000,
+        dir, cwd: mission.cwd, projectRoot: this.paths.root, signal, timeoutMs: timeoutMs ?? this.config.resources?.taskTimeoutMs ?? 600000, extension: timeoutExtension(this.config),
         resumeSessionId: mission.resumeSessionId ?? null, readOnly: Boolean(mission.readOnly), onEvent: handle,
         onSpawn: (child) => { this.children.set(mission.id, child); this.state.update('missions', mission.id, (m) => { m.pid = child.pid; return m; }); },
       });
@@ -372,31 +373,40 @@ export class MissionService {
       closeScratch(scratch);
       lease?.release();
     }
-    const workspaceDiff = diffManifests(manifestBefore, takeManifest(mission.cwd, { exclude: manifestExclude }), { sensitiveExtra: this.config.security?.sensitiveWorkspacePaths ?? [] });
+    const diff = diffManifests(manifestBefore, takeManifest(mission.cwd, { exclude: manifestExclude }), { sensitiveExtra: this.config.security?.sensitiveWorkspacePaths ?? [] });
+    // A mission that continues an interrupted one answers for what that one changed too.
+    const workspaceDiff = withCarried(diff, mission.carried);
     save(true);
+    // Changes are observed from the integrity manifest (content hashes; untracked, ignored and hidden
+    // files included), not from git status, and never from the agent's own report.
+    const observedChanges = workspaceDiff.files.filter((f) => !f.startsWith(`${this.paths.workspaceDir}/`) || workspaceDiff.sensitive.includes(f));
+    const changes = {
+      workspace: { added: workspaceDiff.added, deleted: workspaceDiff.deleted, modified: workspaceDiff.modified, renamed: workspaceDiff.renamed, special: workspaceDiff.special, complete: workspaceDiff.complete, limitations: workspaceDiff.limitations },
+      // Executable configuration changed by the agent: never accepted without a human review (V-04).
+      sensitiveConfigChanges: workspaceDiff.sensitive.length ? workspaceDiff.sensitive : null,
+      observedChanges,
+      // R-2: normalized directory matching, no prefix or link tricks (core/validation/scope.mjs).
+      outOfScope: outOfScopeOf(observedChanges, mission.files, { root: mission.cwd, dirs: workspaceDiff.dirs ?? [] }),
+      dirs: workspaceDiff.dirs ?? [],
+    };
     const current = this.state.get('missions', mission.id);
     if (current.status === 'CANCELLED') return { mission: current, status: 'CANCELLED', raw };
     this.resources?.record({ kind: 'agent', provider: provider.id, model: tuning?.model ?? provider.config.model ?? 'provider-default', taskId: mission.taskId, missionId: mission.id, purpose: mission.kind, usage: raw.usage, pricing: null, durationMs: Date.now() - started, outcome: raw.error || raw.exitCode !== 0 ? 'error' : 'success' });
     const errorInfo = raw.errorInfo ?? null;
-    if (raw.cancelled) { this.setStatus(mission.id, 'CANCELLED', { reason: 'cancelled', sessionId: raw.sessionId, errorClass: 'CANCELLED' }); return { mission: this.state.get('missions', mission.id), status: 'CANCELLED', raw }; }
+    const resumable = (sessionId) => Boolean(sessionId && provider.supports('sessionContinuation') && provider.config.sessionPersistence !== false);
+    if (raw.cancelled) { this.setStatus(mission.id, 'CANCELLED', { reason: 'cancelled', sessionId: raw.sessionId, errorClass: 'CANCELLED', verification: changes, resumable: resumable(raw.sessionId) }); return { mission: this.state.get('missions', mission.id), status: 'CANCELLED', raw }; }
     if (raw.timedOut) {
-      this.setStatus(mission.id, 'TIMED_OUT', { reason: 'execution timeout', sessionId: raw.sessionId, errorClass: 'TIMEOUT', resumable: Boolean(raw.sessionId && provider.supports('sessionContinuation')) });
+      // The changes are kept with the mission: whoever continues it answers for them.
+      this.setStatus(mission.id, 'TIMED_OUT', { reason: `execution timeout${sleptText(raw.sleptMs)}`, sessionId: raw.sessionId, errorClass: 'TIMEOUT', resumable: resumable(raw.sessionId), verification: changes });
       this.audit?.record('mission.finished', { id: mission.id, status: 'TIMED_OUT', sessionId: raw.sessionId }, actor);
       return { mission: this.state.get('missions', mission.id), status: 'TIMED_OUT', raw };
     }
     const result = parseResultBlock(raw.text);
-    // Changes are observed from the integrity manifest (content hashes; untracked, ignored and hidden
-    // files included), not from git status, and never from the agent's own report.
-    const observedChanges = workspaceDiff.files.filter((f) => !f.startsWith(`${this.paths.workspaceDir}/`) || workspaceDiff.sensitive.includes(f));
     const verification = {
-      workspace: { added: workspaceDiff.added, deleted: workspaceDiff.deleted, modified: workspaceDiff.modified, renamed: workspaceDiff.renamed, special: workspaceDiff.special, complete: workspaceDiff.complete, limitations: workspaceDiff.limitations },
-      // Executable configuration changed by the agent: never accepted without a human review (V-04).
-      sensitiveConfigChanges: workspaceDiff.sensitive.length ? workspaceDiff.sensitive : null,
+      ...changes,
       providerExitCode: raw.exitCode, providerError: raw.error ?? null, errorClass: errorInfo?.class ?? null, resultBlock: result ? 'PRESENT' : 'MISSING',
-      observedChanges, claimedChanges: result?.filesChanged ?? null,
+      claimedChanges: result?.filesChanged ?? null,
       unclaimedChanges: observedChanges && result?.filesChanged ? observedChanges.filter((f) => !result.filesChanged.includes(f)) : null,
-      // R-2: normalized directory matching, no prefix or link tricks (core/validation/scope.mjs).
-      outOfScope: outOfScopeOf(observedChanges, mission.files, { root: mission.cwd, dirs: workspaceDiff.dirs ?? [] }),
       // A read-only mission (review) must not change anything.
       readOnlyViolation: mission.readOnly && workspaceDiff.changed ? workspaceDiff.files : null,
       costUsdReportedByProvider: raw.usage?.costUsdReportedByProvider ?? null,
@@ -412,8 +422,12 @@ export class MissionService {
     const status = ok ? 'COLLECTED' : budget.exceeded ? 'BUDGET_EXCEEDED' : 'FAILED';
     // An agent that stopped by itself without a result: its own error message, not "no result block".
     const early = !result && (!raw.error || raw.error === 'no result event in stream') ? earlyStopReason(raw) : null;
-    const reason = ok ? undefined : budget.exceeded ? budget.reason : (verification.readOnlyViolation ? `read-only mission changed files: ${verification.readOnlyViolation.join(', ')}` : early ?? raw.error ?? (result ? `exit ${raw.exitCode}` : 'no result block'));
-    this.setStatus(mission.id, status, { sessionId: raw.sessionId, finishedAt: now(), verification, usage: raw.usage, errorClass: ok ? null : budget.exceeded ? 'BUDGET' : (errorInfo?.class ?? (result ? 'AGENT_ERROR' : 'INVALID_OUTPUT')), retryable: ok || budget.exceeded ? false : Boolean(errorInfo?.retryable) && !observedChanges?.length, resumable: Boolean(raw.sessionId && provider.supports('sessionContinuation')), reason });
+    // The network when the proxy could not reach the provider, whatever the agent concluded from it.
+    const lost = !ok && !result && !budget.exceeded && (errorInfo?.class === 'NETWORK' || (boundary.info?.egressStats?.unreachable > 0 && [undefined, 'AGENT_ERROR', 'PROVIDER_ERROR', 'UNKNOWN'].includes(errorInfo?.class)));
+    const errorClass = ok ? null : budget.exceeded ? 'BUDGET' : lost ? 'NETWORK' : (errorInfo?.class ?? (result ? 'AGENT_ERROR' : 'INVALID_OUTPUT'));
+    // Its own words first, when it lost the network: an agent blames the proxy and its credentials.
+    const reason = ok ? undefined : budget.exceeded ? budget.reason : (verification.readOnlyViolation ? `read-only mission changed files: ${verification.readOnlyViolation.join(', ')}` : lost ? `the network connection was lost before the agent finished (computer asleep or offline)${sleptText(raw.sleptMs)}. Your account and its credentials are not the cause. The agent reported: ${String(early ?? raw.error ?? 'no result').slice(0, 300)}` : early ?? raw.error ?? (result ? `exit ${raw.exitCode}` : 'no result block'));
+    this.setStatus(mission.id, status, { sessionId: raw.sessionId, finishedAt: now(), verification, usage: raw.usage, errorClass, retryable: ok || budget.exceeded ? false : (lost || Boolean(errorInfo?.retryable)) && !observedChanges?.length, resumable: resumable(raw.sessionId), reason });
     if (budget.exceeded) this.audit?.record('mission.budget_exceeded', { id: mission.id, taskId: mission.taskId, provider: provider.id, capUsd: budget.capUsd, reportedCostUsd: budget.reportedCostUsd, enforcement: 'provider-soft-cap' }, actor);
     this.audit?.record('mission.finished', { id: mission.id, status, exitCode: raw.exitCode, sessionId: raw.sessionId, errorClass: errorInfo?.class ?? null, provider: provider.id }, actor);
     return { mission: this.state.get('missions', mission.id), status, result, verification, text: raw.text, raw };
@@ -443,6 +457,8 @@ export class MissionService {
     if (!existsSync(prev.cwd)) throw new KelvyronError('CONFLICT', `The working directory of mission ${missionId} no longer exists; continuation refused`);
     if (task.validation) this.state.update('tasks', task.id, (t) => { t.validation = { ...t.validation, stale: true, staleReason: `continued by mission after ${missionId}` }; return t; });
     const m = this.create(task, { provider: prev.provider, cwd: prev.cwd, isolation: prev.isolation, kind: prev.kind, readOnly: prev.readOnly, parentMissionId: prev.id, resumeSessionId: prev.sessionId, message, complexity: prev.complexity ?? null });
+    // What an unfinished mission changed was never accepted: it is checked with this one.
+    if (prev.status !== 'COLLECTED' && prev.verification?.observedChanges) m.carried = prev.verification;
     return this.execute(m, { actor, preferredProvider: prev.provider, timeoutMs, signal, task: { ...task, executionPolicy: { ...(task.executionPolicy ?? {}), provider: prev.provider } }, onEvent });
   }
 
@@ -555,4 +571,22 @@ function isOurAgent(pid) {
   const f = `/proc/${pid}/environ`;
   if (!existsSync(f)) return false;
   try { const text = readFileSync(f, 'utf8'); return text.includes(`${envName('MISSION_ID')}=`); } catch { return false; }
+}
+
+// ", after the computer slept for N min" when it did, else nothing.
+const sleptText = (ms) => (ms >= 60000 ? `, after the computer slept for ${Math.round(ms / 60000)} min during the run` : '');
+
+// The changes of this run together with those of the unfinished mission it continues (verification).
+function withCarried(diff, before) {
+  if (!before) return diff;
+  const both = (a, b) => [...new Set([...(a ?? []), ...(b ?? [])])];
+  const w = before.workspace ?? {};
+  const files = both(before.observedChanges, diff.files);
+  return {
+    ...diff, files, changed: diff.changed || files.length > 0,
+    added: both(w.added, diff.added), modified: both(w.modified, diff.modified), deleted: both(w.deleted, diff.deleted),
+    renamed: [...(w.renamed ?? []), ...(diff.renamed ?? [])], special: both(w.special, diff.special),
+    complete: diff.complete && w.complete !== false, limitations: both(w.limitations, diff.limitations),
+    sensitive: both(before.sensitiveConfigChanges, diff.sensitive), dirs: both(before.dirs, diff.dirs),
+  };
 }

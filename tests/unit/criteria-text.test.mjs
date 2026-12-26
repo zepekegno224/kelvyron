@@ -23,6 +23,17 @@ test('the reported entry: same text first, else the same position unless it is a
   assert.equal(reportedFor(null, crit, 0), undefined);
 });
 
+test('a numbered entry is matched by its number, only when asked, and never against another criterion', () => {
+  const crit = ['A first', 'B second'];
+  const reported = [{ n: 2, criterion: 'reworded B' }, { n: 1, criterion: 'reworded A' }, { criterion: 'something else' }];
+  const opts = { sameCount: true, numbered: true };
+  assert.equal(reportedFor(reported, crit, 0, opts).criterion, 'reworded A', 'more entries than criteria: the number decides');
+  assert.equal(reportedFor(reported, crit, 1, opts).criterion, 'reworded B');
+  assert.equal(reportedFor(reported, crit, 0, { sameCount: true }), undefined, 'numbers are read only for the list the agent was given');
+  assert.equal(reportedFor([{ n: 1, criterion: 'B second' }, {}, {}], crit, 0, opts), undefined, 'the text of another criterion wins over a wrong number');
+  assert.equal(reportedFor([{ n: 1, criterion: 'x' }, { n: 1, criterion: 'y' }, {}], crit, 0, opts), undefined, 'two entries with the same number: neither');
+});
+
 test('the acceptance check reads a criterion reported with other typography', async () => {
   const v = new ValidationEngine();
   const crit = ["L'absence de dépendance est vérifiée", "Une conclusion dit s'il reste des points bloquants"];
