@@ -4,6 +4,10 @@ The version numbering restarts at 0.1.0 for the first public release. Earlier in
 
 ## Unreleased
 
+- Changed: the default budget of an autopilot run is $15 instead of $5 (`autopilot.budgetUsd`) (seen live: 4 small objectives of 7 paused at $5; they cost an estimated $4.46 to $12.87 each). A budget set in the config, and the budget of existing runs, are unchanged.
+- Fixed: the critic of the delivered work saw of a code task or a code review only its summary, verdict and findings, and sent work back because the proof its criteria asked for was "missing". It now reads the evidence given for each criterion, the tests KELVYRON ran, the commands and the limitations.
+- Fixed: a plan asked a read-only reviewer for checks it cannot make (a temporary directory, a running server, a browser), which led to useless reworks. The breakdown, the critic of the plan, the reviewer and the critic of the delivered work are now told what a review can do.
+- Fixed: a review that could not check some of its criteria was still marked successful. It now reports them as `"met": null`, and its validation is left undecided for the agents or a person.
 - Fixed: a good run stopped on "not assessed by the reviewer" when the reviewer rephrased the criteria (seen live: 8 criteria, 12 reworded entries). A review is now asked for one numbered entry per criterion, an entry is matched by its text, its number or its position, and a review that still leaves criteria unassessed is asked once more (audited `review.answer.refused`).
 - Fixed: the time limit of an agent counted the time the computer was asleep (seen live: a task cut one second after a 3 hour sleep, after 14 seconds of work). Only the time it could work counts.
 - Changed: an agent still writing at its time limit goes on, up to `resources.taskTimeoutExtension` times the limit (3 by default) (seen live: a final check cut at 10 minutes in the middle of its work).

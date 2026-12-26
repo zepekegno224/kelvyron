@@ -29,7 +29,7 @@ export function autopilotConfig(rt) {
   const num = (v, d, min, max) => (Number.isFinite(v) && v >= min && v <= max ? v : d);
   return {
     enabledByDefault: c.enabledByDefault !== false,
-    budgetUsd: c.budgetUsd === null ? null : num(c.budgetUsd, 5, 0, 100000),
+    budgetUsd: c.budgetUsd === null ? null : num(c.budgetUsd, 15, 0, 100000),
     intervalMs: num(c.intervalMs, 5000, 500, 3600000),
     maxIdleChains: num(c.maxIdleChains, 3, 1, 100),
     idleBackoffMs: num(c.idleBackoffMs, 30000, 0, 3600000),

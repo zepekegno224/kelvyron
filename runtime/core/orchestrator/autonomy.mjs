@@ -41,6 +41,7 @@ import { now } from '../util/ids.mjs';
 import { approvalText } from '../../security/approval-engine.mjs';
 import { technologyIssues, technologyLine, TECHNOLOGY_LIMITS } from './work-schema.mjs';
 import { RELAY_CLASSES } from '../execution/mission-service.mjs';
+import { reportedFor } from '../validation/criteria-text.mjs';
 
 export const MAX_REVISIONS = 2;
 export const MAX_REWORKS = 2;
@@ -79,6 +80,7 @@ const REVISION_SCHEMA = {
   },
 };
 
+const READ_ONLY_REVIEW = 'A code review runs read-only: it cannot create a file or a temporary directory, start a server or use a browser.';
 const clip = (s, n) => { const t = String(s ?? ''); return t.length > n ? `${t.slice(0, n)}\n[...]` : t; };
 const contentOf = (task) => (task?.result?.output?.content ?? '');
 // A review's verdict and findings, for the tasks that depend on it (a fix task must see what to fix)
@@ -90,6 +92,25 @@ export const reviewText = (o) => {
   return `${typeof o.verdict === 'string' ? `\nREVIEW VERDICT: ${o.verdict.slice(0, 40)}` : ''}${f.length ? `\nREVIEW FINDINGS:\n${f.map(line).join('\n')}` : ''}`;
 };
 
+// What an agent reported on each criterion and the commands run, for a task with no written content of
+// its own (code, code review): with the summary alone, the critic sent back work whose proof existed.
+export const evidenceText = (task) => {
+  const o = task?.result?.output;
+  const reported = Array.isArray(o?.criteria) ? o.criteria : [];
+  if (contentOf(task) || !reported.length) return '';
+  const criteria = task.acceptanceCriteria;
+  const lines = criteria.map((c, i) => {
+    const r = reportedFor(reported, criteria, i, { sameCount: true, numbered: true });
+    if (!r) return `${i + 1}. not reported`;
+    // A review already says in its evidence whether it found the criterion met, not met or unchecked.
+    const state = o.assessedCriteria ? '' : r.met === true ? 'met: ' : r.met === null ? 'NOT CHECKED: ' : 'NOT met: ';
+    return `${i + 1}. ${state}${String(r.evidence ?? '').slice(0, 600)}`;
+  });
+  const command = (x) => (typeof x === 'string' ? x : `\`${String(x?.command ?? '').slice(0, 200)}\`${x?.result ? ` ${x.result}` : ''}${Number.isInteger(x?.exitCode) ? ` (exit ${x.exitCode})` : ''}`);
+  const list = (title, items) => (Array.isArray(items) && items.length ? `\n${title}: ${items.slice(0, 8).map(command).join('; ')}` : '');
+  return `\nEVIDENCE BY CRITERION (same order as the criteria):\n${lines.join('\n')}${list('TESTS RUN BY KELVYRON', o.testsRunByKelvyron)}${list('COMMANDS REPORTED BY THE AGENT', o.testsRun)}${list('LIMITATIONS', o.limitations)}`;
+};
+
 // The delivered work as the critic reads it. The final deliverables (the tasks no other task of the
 // run depends on, and what such a review checks: the note and its review) come first and whole, up to 12 000 characters each; the
 // intermediate work shares what is left of 24 000 characters. Seen live: the work was cut at 24 000
@@ -99,7 +120,7 @@ export const DELIVERED_LIMITS = Object.freeze({ total: 24000, finalMax: 12000, f
 // A task counts by its key (a rework replaces the task it redoes): `all` (every task of the run, older
 // versions included) maps a dependency on an older version to its key.
 export function deliveredWork(work, { all = work, limits = DELIVERED_LIMITS } = {}) {
-  const part = (t, n) => `## [${workBase(t.workflowKey)}] ${t.title} (${t.status})\nCriteria: ${t.acceptanceCriteria.join('; ')}\nValidation: ${t.validation?.status ?? 'UNKNOWN'}\n${clip(`${contentOf(t) || t.result?.output?.summary || '(no written output)'}${reviewText(t.result?.output)}`, n)}`;
+  const part = (t, n) => `## [${workBase(t.workflowKey)}] ${t.title} (${t.status})\nCriteria: ${t.acceptanceCriteria.join('; ')}\nValidation: ${t.validation?.status ?? 'UNKNOWN'}\n${clip(`${contentOf(t) || t.result?.output?.summary || '(no written output)'}${reviewText(t.result?.output)}${evidenceText(t)}`, n)}`;
   const baseOf = new Map(all.map((t) => [t.id, workBase(t.workflowKey)]));
   const depsOf = (t) => (t.dependencies ?? []).map((d) => baseOf.get(d)).filter((k) => k && k !== workBase(t.workflowKey));
   const needed = new Set(all.filter((t) => baseOf.has(t.id) && t.workflowKey?.startsWith('work:')).flatMap(depsOf));
@@ -350,7 +371,7 @@ const techBlock = (list) => (list.length ? `\n\nTECHNOLOGIES:\n${clip(JSON.strin
 
 // What the critic of a plan checks. Seen live: a task asked for a text identical to its review and
 // for renumbered sources at once, and failed on one of them; a go or no-go task failed the run.
-export const PLAN_CRITIC_RULES = 'Review the plan, its technology choices and the task list proposed for the objective. Answer "agree" when they deliver the objective with checkable tasks and sensible dependencies, even if you would phrase things differently. Answer "revise" only for problems that matter: a missing part of the objective, a wrong order, an unverifiable task, an unrealistic scope, a technology that does not fit the objective or the project, a task that needs a technology the plan does not list, a task whose acceptance criteria cannot all be met together (for example an unchanged copy of a text and a change to that text), a task that waits for an answer from the person or decides whether the tasks after it run (a go or no-go step), or a research task that needs a site no task names a page of. List each problem in "issues" as an instruction the author can apply. Respond only with the JSON object.';
+export const PLAN_CRITIC_RULES = 'Review the plan, its technology choices and the task list proposed for the objective. Answer "agree" when they deliver the objective with checkable tasks and sensible dependencies, even if you would phrase things differently. Answer "revise" only for problems that matter: a missing part of the objective, a wrong order, an unverifiable task, an unrealistic scope, a technology that does not fit the objective or the project, a task that needs a technology the plan does not list, a task whose acceptance criteria cannot all be met together (for example an unchanged copy of a text and a change to that text), a code review asked for a check that a read-only reviewer cannot make (creating a file or a temporary directory, starting a server, using a browser), a task that waits for an answer from the person or decides whether the tasks after it run (a go or no-go step), or a research task that needs a site no task names a page of. List each problem in "issues" as an instruction the author can apply. Respond only with the JSON object.';
 
 async function critiquePlan(orc, gateTask, run, parent, actor) {
   const rt = orc.rt;
@@ -375,11 +396,13 @@ async function critiqueWork(orc, gateTask, run, parent, actor) {
   const provider = await criticProvider(rt, author);
   const res = await invoke(orc, gateTask, parent, {
     agent, provider, avoid: author, schema: WORK_CRITIC_SCHEMA, actor,
-    system: 'Review the delivered work against the objective and each task\'s acceptance criteria. Answer "agree" when the objective is delivered and every criterion is met with evidence (a criterion that applies only under a condition is met when the condition does not arise). Answer "revise" when something required is missing or wrong, list each problem in "issues" as an instruction the author of the task can apply, and list in "redo" the keys (shown in brackets) of the tasks that must be redone, including a task that must change because a task it depends on changes. Respond only with the JSON object.',
+    system: WORK_CRITIC_RULES,
     user: `OBJECTIVE: ${run.objective}\n\n${deliveredWork(work, { all: rt.tasks.list({ workflowRunId: run.id }) })}`,
   });
   return { ...res.json, agent, provider: res.provider, relayedFrom: res.relayedFrom ?? null, sameProviderAsAuthor: res.sameProviderAsAuthor ?? false };
 }
+
+export const WORK_CRITIC_RULES = `Review the delivered work against the objective and each task's acceptance criteria. Answer "agree" when the objective is delivered and every criterion is met with evidence (a criterion that applies only under a condition is met when the condition does not arise). Answer "revise" when something required is missing or wrong, list each problem in "issues" as an instruction the author of the task can apply, and list in "redo" the keys (shown in brackets) of the tasks that must be redone, including a task that must change because a task it depends on changes. ${READ_ONLY_REVIEW} Do not redo a code review to obtain such a check: when it matters, redo the implementation task and ask it for a test that makes it. Respond only with the JSON object.`;
 
 /** The author revises the plan and the task list with a critique or a person's comment, then both are saved as new versions. */
 export async function revisePlan(orc, gateTask, run, { feedback, from }, parent, actor) {
@@ -406,7 +429,7 @@ export async function revisePlan(orc, gateTask, run, { feedback, from }, parent,
   rt.audit.record('deliberation.revised', { runId: run.id, from, tasks: tasks.length }, actor);
   return { summary, tasks: tasks.length, provider: res.provider };
 }
-export const BREAKDOWN_RULES_HINT = 'Each task: {"key": "lowercase-hyphenated-id", "title": "at most 200 characters", "type": one of analysis, research, document, deliverable, planning, review, implementation, code-review, "objective": "at most 2000 characters", "acceptanceCriteria": ["1 to 8 checkable criteria, each at most 500 characters"], "dependsOn": ["keys"], "files": ["relative paths, implementation tasks only"], "research": {"urls": ["up to 3 https addresses to read first"], "query": "short web search query, at most 120 characters, in the language of the pages"} (research tasks only, optional)}. 1 to 12 tasks, no cycle. Under the autonomy mandate, research reads without asking only the sites of the pages the tasks name: name a page of every site the research may use. No task waits for an answer from the person: they approve the plan and its tasks once, before the work starts, and a planning, analysis, research or document task cannot ask them anything. What must be decided (the audience, a length, a file name or location, a version) is written in the plan as a decision with a proposed default, which that approval confirms, and the tasks apply it. A review reports what it found and corrects what it can in its own result; it does not decide whether the tasks after it run (no go or no-go task, no criterion that waits for a verdict): they always run, and the acceptance of the delivered work decides. A task that writes or uses a text depends on the task that produces that text, not only on its review. The acceptance criteria of a task must all be possible together (not an unchanged copy of a text and a change to it). Only "research" tasks read the web: KELVYRON fetches their pages before they run. Every other type works only from the project and the results of the tasks it depends on, so a task that must consult a web page, check a fact online or find the current version of something is a "research" task (with its "research" hints), and the tasks that use its findings depend on it. Any change to files of the project (code, tests, configuration, README.md, docs/) is an "implementation" task. KELVYRON checks two criteria forms itself, written in English whatever the project language: `<command>` passes (for example `node --test` passes) and <path> contains "<text>".';
+export const BREAKDOWN_RULES_HINT = 'Each task: {"key": "lowercase-hyphenated-id", "title": "at most 200 characters", "type": one of analysis, research, document, deliverable, planning, review, implementation, code-review, "objective": "at most 2000 characters", "acceptanceCriteria": ["1 to 8 checkable criteria, each at most 500 characters"], "dependsOn": ["keys"], "files": ["relative paths, implementation tasks only"], "research": {"urls": ["up to 3 https addresses to read first"], "query": "short web search query, at most 120 characters, in the language of the pages"} (research tasks only, optional)}. 1 to 12 tasks, no cycle. Under the autonomy mandate, research reads without asking only the sites of the pages the tasks name: name a page of every site the research may use. No task waits for an answer from the person: they approve the plan and its tasks once, before the work starts, and a planning, analysis, research or document task cannot ask them anything. What must be decided (the audience, a length, a file name or location, a version) is written in the plan as a decision with a proposed default, which that approval confirms, and the tasks apply it. A review reports what it found and corrects what it can in its own result; it does not decide whether the tasks after it run (no go or no-go task, no criterion that waits for a verdict): they always run, and the acceptance of the delivered work decides. A task that writes or uses a text depends on the task that produces that text, not only on its review. The acceptance criteria of a task must all be possible together (not an unchanged copy of a text and a change to it). Only "research" tasks read the web: KELVYRON fetches their pages before they run. Every other type works only from the project and the results of the tasks it depends on, so a task that must consult a web page, check a fact online or find the current version of something is a "research" task (with its "research" hints), and the tasks that use its findings depend on it. Any change to files of the project (code, tests, configuration, README.md, docs/) is an "implementation" task. A "code-review" runs read-only (no file or temporary directory created, no server, no browser): its criteria only ask for what reading the code and running commands that write nothing can show; a check that needs more is a test the implementation task writes, asked for as `<command>` passes. KELVYRON checks two criteria forms itself, written in English whatever the project language: `<command>` passes (for example `node --test` passes) and <path> contains "<text>".';
 const TECHNOLOGY_HINT = `Each technology: {"name": "at most 100 characters", "purpose": "what it is used for", "reason": "why this one", "alternatives": ["options set aside"]}, at most ${TECHNOLOGY_LIMITS.maxTechnologies}: every language, runtime, framework, library, storage, test tool or external service the work uses or adds, and nothing the tasks do not need.`;
 // What the author revising a plan as a read-only mission must print (the task list in full).
 const REVISION_TEMPLATE = JSON.stringify({ plan: 'the full revised plan in Markdown', technologies: [{ name: '...', purpose: '...', reason: '...', alternatives: ['...'] }], tasks: [{ key: 'lowercase-hyphenated-id', title: '...', type: 'implementation', objective: '...', acceptanceCriteria: ['1 to 8 criteria, each at most 500 characters'], dependsOn: ['keys'], files: ['relative paths, implementation tasks only'] }], summary: '... (at most 1500 characters)' });
@@ -620,8 +643,8 @@ export async function agentReview(orc, task, actor) {
     const provider = await criticProvider(rt, author);
     res = await invoke(orc, task, parent, {
       agent, provider, avoid: author, schema: CRITIC_SCHEMA, actor,
-      system: 'The automatic checks could not decide whether this result meets its acceptance criteria. Answer "agree" when every criterion is met with evidence (a criterion that applies only under a condition is met when the condition does not arise), "revise" otherwise, listing what is missing in "issues". Respond only with the JSON object.',
-      user: `TASK: ${task.title}\nOBJECTIVE: ${task.objective}\nCRITERIA:\n${task.acceptanceCriteria.map((c, i) => `${i + 1}. ${c}`).join('\n')}\n\nRESULT:\n${clip(contentOf(task) || task.result?.output?.summary || '(no written output)', 16000)}`,
+      system: 'The automatic checks could not decide whether this result meets its acceptance criteria. Answer "agree" when every criterion is met with evidence (a criterion that applies only under a condition is met when the condition does not arise), "revise" otherwise, listing what is missing in "issues".' + (task.type === 'code-review' ? ` ${READ_ONLY_REVIEW} For a criterion it could not check, answer "agree" only when the tests KELVYRON ran or what it did check already show it.` : '') + ' Respond only with the JSON object.',
+      user: `TASK: ${task.title}\nOBJECTIVE: ${task.objective}\nCRITERIA:\n${task.acceptanceCriteria.map((c, i) => `${i + 1}. ${c}`).join('\n')}\n\nRESULT:\n${clip(`${contentOf(task) || task.result?.output?.summary || '(no written output)'}${reviewText(task.result?.output)}${evidenceText(task)}`, 16000)}`,
     });
   } catch (e) {
     rt.audit.record('deliberation.review.unavailable', { taskId: task.id, reason: String(e.message).slice(0, 200) }, actor);

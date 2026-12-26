@@ -10,7 +10,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { tempDir, scriptedEnv, makeRuntime, grantAll, cli, WORK_OK, HUMAN } from '../helpers.mjs';
 import { Autopilot } from '../../runtime/core/orchestrator/autopilot.mjs';
-import { MAX_REVISIONS, grantMandate, mandateFor, mandateTerms, requestMandate } from '../../runtime/core/orchestrator/autonomy.mjs';
+import { MAX_REVISIONS, agentReview, grantMandate, mandateFor, mandateTerms, requestMandate } from '../../runtime/core/orchestrator/autonomy.mjs';
 import { setAutopilot, startAfterMandate } from '../../runtime/core/orchestrator/autopilot.mjs';
 
 const grantMandateOn = (r, runId) => grantMandate(r, runId, { approver: HUMAN });
@@ -431,6 +431,17 @@ test('under a mandate, a result the checks left undecided is settled by the crit
       }
     } finally { pilot.close(); }
   }
+});
+
+test('under a mandate, the critic of an undecided review reads what the reviewer could not check', async () => {
+  const unchecked = { match: 'NOT CHECKED by the reviewer: no server', json: { verdict: 'revise', summary: 'The server was never tried.', issues: ['try the server'] } };
+  const { rt } = await project([unchecked, planCritic(AGREE), acceptance(AGREE), breakdownRule]);
+  const { run } = await rt().orchestrator.plan('Write an onboarding guide', { autopilot: false });
+  rt().orchestrator.grantMandate(run.id, { approver: HUMAN });
+  const review = { ...rt().tasks.list({ workflowRunId: run.id })[0], type: 'code-review', acceptanceCriteria: ['the server answers'],
+    result: { output: { summary: 'Read the code', verdict: 'APPROVE', assessedCriteria: [], criteria: [{ criterion: 'the server answers', met: null, evidence: 'NOT CHECKED by the reviewer: no server' }] } } };
+  const verdict = await agentReview(rt().orchestrator, review, 'test');
+  assert.equal(verdict?.accept, false, JSON.stringify(verdict));
 });
 
 test('CLI: --agents-decide needs the approver in an interactive terminal (nothing is created otherwise); objective revise only while the plan waits', async () => {
