@@ -37,6 +37,8 @@ const AGENT_TYPES = new Set(['implementation', 'code-change', 'test-fix', 'refac
 // The technology choices of a plan, in the context of the tasks that follow it.
 const techText = (o) => (Array.isArray(o.technologies) && o.technologies.length
   ? `\nTECHNOLOGY CHOICES OF THE PLAN (use these; adding another technology needs the person's approval): ${o.technologies.slice(0, 15).map((t) => `${String(t.name).slice(0, 100)}: ${String(t.purpose).slice(0, 300)}`).join('; ')}` : '');
+// The reviewer's entry for criterion i of its own task: it was given these criteria, numbered.
+const reviewedCriterion = (reported, criteria, i) => reportedFor(reported, criteria, i, { sameCount: true, numbered: true });
 // The rules added to the prompt of a task, by type.
 const rulesFor = (type) => (type === 'breakdown' ? [BREAKDOWN_RULES] : type === 'planning' ? [TECHNOLOGY_RULES, DECISION_RULES] : []);
 // The one human decision of objective delivery 2.0.0: the plan and its tasks (and their agent runs).
@@ -331,7 +333,7 @@ export class Orchestrator {
         rt.tasks.transition(taskId, 'CANCELLED', { by: actor, reason: out.superseded });
         outcome = { taskId, status: 'CANCELLED', reason: out.superseded, superseded: true };
       } else if (out.failed) {
-        rt.tasks.setResult(taskId, { executor, output: out.output ?? null, error: out.failed, errorClass: out.errorClass ?? null, ...(out.provider ? { provider: out.provider } : {}), finishedAt: now() });
+        rt.tasks.setResult(taskId, { executor, output: out.output ?? null, error: out.failed, errorClass: out.errorClass ?? null, ...(out.provider ? { provider: out.provider } : {}), ...(out.missionId ? { missionId: out.missionId } : {}), finishedAt: now() });
         rt.tasks.transition(taskId, 'FAILED', { by: actor, reason: out.failed });
         outcome = { taskId, status: 'FAILED', reason: out.failed, ...(out.budgetExceeded ? { budgetExceeded: true } : {}) };
         errorInfo = { errorClass: out.errorClass ?? null, error: out.failed };
@@ -411,7 +413,7 @@ export class Orchestrator {
       const out = this.agentOutcome(task, res, { cwd: prev?.cwd ?? rt.root, isolation: prev?.isolation ?? 'none', review: false });
       if (out.question) outcome = this.waitForAnswer(task, 'agent', out, actor);
       else if (out.failed) {
-        rt.tasks.setResult(taskId, { executor: 'agent', output: out.output ?? null, error: out.failed, errorClass: out.errorClass ?? null, finishedAt: now() });
+        rt.tasks.setResult(taskId, { executor: 'agent', output: out.output ?? null, error: out.failed, errorClass: out.errorClass ?? null, ...(out.missionId ? { missionId: out.missionId } : {}), finishedAt: now() });
         rt.tasks.transition(taskId, 'FAILED', { by: actor, reason: out.failed });
         outcome = { taskId, status: 'FAILED', reason: out.failed };
       } else outcome = await this.finalize(task, 'agent', out, actor);
@@ -1156,6 +1158,7 @@ export class Orchestrator {
 
   async exec_agent(task, { actor, signal }) {
     const rt = this.rt;
+    if (task.type !== 'code-review' && task.autoRetry?.resumeMissionId) return this.resumeAgent(task, { actor, signal });
     const pre = rt.gitGuard.preflight();
     let cwd = rt.root;
     let isolation = 'none';
@@ -1171,8 +1174,48 @@ export class Orchestrator {
     const ctx = this.buildContext(task, tests?.item ? [tests.item] : []);
     const mission = rt.missions.create(task, { context: ctx, cwd, isolation, kind: review ? 'review' : 'implementation', readOnly: review || task.executionPolicy?.readOnly === true, complexity: this.complexityOf(task) });
     mission.scope = this.scopeOf(task);
-    const res = await rt.missions.execute(mission, { actor, signal, timeoutMs: task.timeoutMs, task });
+    let res = await rt.missions.execute(mission, { actor, signal, timeoutMs: task.timeoutMs, task });
+    if (review) res = await this.askForMissingCriteria(task, res, { context: ctx, cwd, isolation, actor, signal });
     return this.agentOutcome(task, res, { cwd, isolation, review, tests: tests?.results ?? null });
+  }
+
+  // An automatic retry of a task that writes (retry-policy.mjs): the interrupted session goes on,
+  // in the same directory, and its changes are checked together with the earlier ones.
+  async resumeAgent(task, { actor, signal }) {
+    const rt = this.rt;
+    const prev = rt.state.get('missions', task.autoRetry.resumeMissionId);
+    // Used once: a later retry by a person starts again from the task.
+    const mark = (id) => rt.state.update('tasks', task.id, (t) => { if (t.autoRetry) t.autoRetry.resumeMissionId = id; return t; });
+    mark(null);
+    const message = [
+      'Continue this task: your previous attempt was interrupted before it finished (the network, the computer asleep or the time limit), not because of your work.',
+      'Look at what is already in the files before changing anything, finish what is missing, and report every file changed, the earlier ones included. Your temporary directory was emptied.',
+      `ORIGINAL OBJECTIVE: ${task.objective}`,
+    ].join('\n');
+    let res;
+    try {
+      res = await rt.missions.continue(prev.id, message, { actor, signal, timeoutMs: task.timeoutMs });
+    } catch (e) {
+      if (e.code === 'UNAUTHORIZED') mark(prev.id); // not started: resumed once the approval is given
+      throw e;
+    }
+    return this.agentOutcome(task, res, { cwd: prev.cwd, isolation: prev.isolation, review: false });
+  }
+
+  // A review that leaves criteria of its task unassessed is asked once more, told which ones, when
+  // its agent.execute approval still allows it. The second answer is kept only when it assesses more.
+  async askForMissingCriteria(task, first, { context, cwd, isolation, actor, signal }) {
+    const rt = this.rt;
+    const missing = (res) => task.acceptanceCriteria.map((c, i) => (reviewedCriterion(res.result?.criteria, task.acceptanceCriteria, i) ? null : i)).filter((i) => i !== null);
+    if (first.status !== 'COLLECTED' || signal?.aborted) return first;
+    const left = missing(first);
+    if (!left.length || !rt.guard.check({ action: 'agent.execute', target: `task:${task.id}` }).allowed) return first;
+    const issues = left.slice(0, 10).map((i) => `acceptance criterion ${i + 1} is not assessed: ${task.acceptanceCriteria[i].slice(0, 200)}`);
+    rt.audit.record('review.answer.refused', { taskId: task.id, missionId: first.mission.id, provider: first.mission.provider, issues: issues.slice(0, 5) }, actor);
+    const mission = rt.missions.create(task, { context, cwd, isolation, kind: 'review', readOnly: true, provider: first.mission.provider, complexity: this.complexityOf(task) });
+    Object.assign(mission, { scope: this.scopeOf(task), refused: issues });
+    const second = await rt.missions.execute(mission, { actor, signal, timeoutMs: task.timeoutMs, task, preferredProvider: first.mission.provider });
+    return second.status === 'COLLECTED' && missing(second).length < left.length ? second : first;
   }
 
   // Before a code review, KELVYRON runs the tests itself, like the validation of a task: in the
@@ -1198,7 +1241,7 @@ export class Orchestrator {
     const mission = res.mission;
     if (res.status === 'CANCELLED') return { failed: 'mission cancelled' };
     if (res.status === 'BUDGET_EXCEEDED') return { failed: `mission ${mission.id} BUDGET_EXCEEDED: ${res.mission.history.at(-1)?.reason ?? ''}`, output: res.result ?? null, budgetExceeded: true };
-    if (res.status !== 'COLLECTED') return { failed: `mission ${mission.id} ${res.status}: ${res.mission.history.at(-1)?.reason ?? ''}`, output: res.result ?? null, errorClass: res.mission.errorClass ?? res.status, provider: { provider: res.mission.provider ?? null } };
+    if (res.status !== 'COLLECTED') return { failed: `mission ${mission.id} ${res.status}: ${res.mission.history.at(-1)?.reason ?? ''}`, output: res.result ?? null, errorClass: res.mission.errorClass ?? res.status, provider: { provider: res.mission.provider ?? null }, missionId: mission.id };
     const v = res.verification;
     const checks = [{ method: 'scope', mandatory: true, observedChanges: v.observedChanges, outOfScope: v.outOfScope }];
     if (review) {
@@ -1206,7 +1249,7 @@ export class Orchestrator {
       // the implementation is kept as assessedCriteria for consolidation, not used to fail the review.
       const assessed = res.result.criteria ?? [];
       const output = { ...res.result, assessedCriteria: assessed, ...(tests ? { testsRunByKelvyron: tests } : {}),
-        criteria: task.acceptanceCriteria.map((c, i) => { const a = reportedFor(assessed, task.acceptanceCriteria, i, { sameCount: true }); return { criterion: c, met: Boolean(a), evidence: a ? `assessed by the reviewer as ${a.met ? 'met' : 'NOT met'}: ${a.evidence ?? ''}` : 'not assessed by the reviewer' }; }) };
+        criteria: task.acceptanceCriteria.map((c, i) => { const a = reviewedCriterion(assessed, task.acceptanceCriteria, i); return { criterion: c, met: Boolean(a), evidence: a ? `assessed by the reviewer as ${a.met ? 'met' : 'NOT met'}: ${a.evidence ?? ''}` : 'not assessed by the reviewer' }; }) };
       return { output, verification: { ...v, missionId: mission.id }, provider: { provider: res.mission.provider, selection: res.mission.selection, sessionId: res.mission.sessionId ?? null, usage: res.mission.usage ?? null }, checks };
     }
     const out = { output: { ...res.result, unclaimedChanges: v.unclaimedChanges }, verification: { ...v, missionId: mission.id, worktree: isolation === 'worktree' ? cwd : null }, provider: { provider: res.mission.provider, selection: res.mission.selection, sessionId: res.mission.sessionId ?? null, usage: res.mission.usage ?? null }, checks };

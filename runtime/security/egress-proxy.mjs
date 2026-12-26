@@ -100,11 +100,19 @@ export function forbiddenAddress(ip) {
 }
 
 export async function startEgressProxy({ socket, allow, audit, missionId, resolve = lookup, connectTimeoutMs = 15000 }) {
-  const stats = { allowed: 0, denied: 0, hosts: new Set() };
+  // unreachable: allowed destinations that could not be reached (no network), not refusals.
+  const stats = { allowed: 0, denied: 0, unreachable: 0, hosts: new Set() };
   const deny = (sock, code, reason, host) => {
     stats.denied++;
     audit?.record('egress.denied', { missionId, host: String(host ?? '').slice(0, 120), reason }, 'orchestrator');
     try { sock.end(`HTTP/1.1 ${code} ${code === 403 ? 'Forbidden' : 'Bad Request'}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n`); } catch { /* gone */ }
+  };
+  // 502, not 403: a client told "forbidden" blames its proxy credentials (seen live after a sleep
+  // and after a change of Wi-Fi, when the name did not resolve).
+  const unreachable = (sock, reason, host) => {
+    stats.unreachable++;
+    audit?.record('egress.unreachable', { missionId, host: String(host ?? '').slice(0, 120), reason }, 'orchestrator');
+    try { sock.end('HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n'); } catch { /* gone */ }
   };
   const open = new Set();
   const server = createServer((client) => {
@@ -126,7 +134,7 @@ export async function startEgressProxy({ socket, allow, audit, missionId, resolv
       if (Number(portStr) !== 443) { deny(client, 403, `port ${portStr} not allowed`, host); return; }
       if (!hostAllowed(host, allow)) { deny(client, 403, 'destination not on the allowlist', host); return; }
       let addrs;
-      try { addrs = await resolve(host, { all: true, verbatim: true }); } catch { deny(client, 403, 'name did not resolve', host); return; }
+      try { addrs = await resolve(host, { all: true, verbatim: true }); } catch { unreachable(client, 'name did not resolve', host); return; }
       if (!addrs.length || addrs.some((x) => forbiddenAddress(x.address))) { deny(client, 403, 'name resolves to a non-public address', host); return; }
       const upstream = connect({ host: addrs[0].address, port: 443 });
       const t = setTimeout(() => upstream.destroy(new Error('connect timeout')), connectTimeoutMs);
@@ -137,7 +145,9 @@ export async function startEgressProxy({ socket, allow, audit, missionId, resolv
         if (rest.length) upstream.write(rest);
         client.pipe(upstream); upstream.pipe(client); client.resume();
       });
-      upstream.on('error', () => { clearTimeout(t); try { client.end('HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n'); } catch { /* gone */ } });
+      let connected = false;
+      upstream.on('connect', () => { connected = true; });
+      upstream.on('error', (e) => { clearTimeout(t); if (!connected) unreachable(client, e.message === 'connect timeout' ? 'connect timeout' : String(e.code ?? 'connect failed'), host); else client.destroy(); });
       client.on('close', () => upstream.destroy());
       upstream.on('close', () => client.destroy());
     };

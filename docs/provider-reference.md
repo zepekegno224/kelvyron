@@ -115,7 +115,7 @@ Every provider implements `detect()`, `authStatus()`, `capabilities()`, `execute
 
 Order of precedence: `task.executionPolicy.provider`, then `providers.agents.assignments.<agentId>`, then `providers.agents.default`, then the first provider in `providers.agents.order` that is installed, logged in and supports every capability in `task.executionPolicy.requiredCapabilities`. A provider chosen by the first three rules is never replaced silently: if it is unusable the task is blocked with the reason. Alternatives are used only when listed in `providers.agents.fallback.<id>`, and each fallback is recorded on the mission (`selection.fellBackFrom`) and in the audit log. Workflow runs can choose providers per step with `inputs.providers = { "<stepKey>": "<providerId>" }`.
 
-Relay of a read-only mission. When the provider of a read-only analysis or of a critic's judgement fails on its side (a model refused for the account, the connection, a quota, the login: errorClass AUTH, RATE_LIMIT, TIMEOUT, UNAVAILABLE, PROVIDER_ERROR, NOT_INSTALLED, AGENT_ERROR or UNKNOWN), the mission is handed once, at once, to another usable provider that runs read-only missions (audited `mission.provider.relay`; the task result names `relayedFrom`). A provider chosen by a person (the task, the agent assignment, the project default) is replaced only by the fallbacks configured for it. Not relayed: a refused answer (asked again instead), a file change, a sandbox or approval refusal, a budget. A critic relayed to the provider that wrote the work keeps the review model of its role, and its entry says so (`sameProviderAsAuthor`). A mission that may change files is not relayed; the autopilot retries those (docs/autopilot.md).
+Relay of a read-only mission. When the provider of a read-only analysis or of a critic's judgement fails on its side (a model refused for the account, the connection, a quota, the login: errorClass AUTH, RATE_LIMIT, TIMEOUT, UNAVAILABLE, PROVIDER_ERROR, NETWORK, NOT_INSTALLED, AGENT_ERROR or UNKNOWN), the mission is handed once, at once, to another usable provider that runs read-only missions (audited `mission.provider.relay`; the task result names `relayedFrom`). A provider chosen by a person (the task, the agent assignment, the project default) is replaced only by the fallbacks configured for it. Not relayed: a refused answer (asked again instead), a file change, a sandbox or approval refusal, a budget. A critic relayed to the provider that wrote the work keeps the review model of its role, and its entry says so (`sameProviderAsAuthor`). A mission that may change files is not relayed; the autopilot retries those (docs/autopilot.md).
 
 Parallelism: at most `resources.maxAgentSessions` agent missions at once and `providers.agents.<id>.maxConcurrent` (default 1) per provider, so a Claude Code mission and a Codex mission can run together when their file scopes do not overlap.
 
@@ -124,7 +124,7 @@ Parallelism: at most `resources.maxAgentSessions` agent missions at once and `pr
 - Every mission, continuation and interactive session needs an `agent.execute` approval on `task:<id>`.
 - Native modes that disable the CLI's own protections (`bypassPermissions`, `danger-full-access`) are refused unless the global security config sets `allowAgentPermissionBypass`.
 - Mission files (`<KELVYRON_HOME>/projects/<id>/missions/<mission>/`: stdout, stderr, events, result) are private (0600, folder 0700) and redacted for secrets. Agents run without a shell, in their own process group, so cancellation and timeouts stop everything they started.
-- Only one mission per task can be active. Missions are never retried automatically; a mission is marked `retryable` only for provider-side failures (rate limit, server error) that left no file change. Interrupted missions keep their session id so a human can continue them.
+- Only one mission per task can be active. A mission is marked `retryable` only for passing failures (rate limit, server error, network lost) that left no file change. Interrupted, stopped and timed out missions keep their session id and the list of what they changed: a person can continue them (`kelvyron mission continue`), the autopilot continues those of its tasks (docs/autopilot.md), and the continued mission answers for the earlier changes too.
 - Read-only missions (reviews) run with the workspace mounted read-only; any change is also detected by the workspace manifest.
 
 ### Isolation profile (`isolationProfile()`)
@@ -144,7 +144,11 @@ An unknown capability is treated as unsupported. A provider that cannot run insi
 
 ### Errors
 
-`errorClass` on a mission is one of NOT_INSTALLED, AUTH, RATE_LIMIT, BUDGET, TIMEOUT, CANCELLED, PERMISSION_DENIED, INVALID_OUTPUT, AGENT_ERROR, PROVIDER_ERROR, INTERRUPTED, UNKNOWN.
+`errorClass` on a mission is one of NOT_INSTALLED, AUTH, RATE_LIMIT, BUDGET, TIMEOUT, CANCELLED, PERMISSION_DENIED, INVALID_OUTPUT, AGENT_ERROR, PROVIDER_ERROR, NETWORK, INTERRUPTED, UNKNOWN. `NETWORK` is a provider that could not be reached (the egress proxy could not connect, or the agent reports a lost connection).
+
+### Criteria of a review
+
+A `code-review` mission is asked for one entry per acceptance criterion of its task, in order, with its number (`n`) and its text copied. An entry is matched by its text, else by its number, else by its position when there are as many entries as criteria. A review that still leaves criteria unassessed is asked once more, told which ones, when its `agent.execute` approval has a use left (audited `review.answer.refused`); the second answer is kept when it assesses more. A criterion nobody assessed fails the review.
 
 ### Cross-provider review (`cross-provider-review` workflow)
 

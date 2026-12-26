@@ -6,7 +6,7 @@
 // codex 0.153.x exec --json JSONL events), and performs real file changes so verification can be
 // tested. It is NOT the real provider. First argument: "claude" or "codex".
 // Behavior: FAKE_MODE = ok | review-approve | review-reject | review-writes | slow | auth-error |
-// rate-limit | no-result | no-result-once | crash | broken-install | analysis-invalid | analysis-invalid-once | analysis-unmet | analysis-unmet-once | analysis-writes | scratch | review-tests | review-translated | review-translated-not. FAKE_AUTH = in | out.
+// rate-limit | no-result | no-result-once | crash | broken-install | analysis-invalid | analysis-invalid-once | analysis-unmet | analysis-unmet-once | analysis-writes | scratch | review-tests | review-translated | review-translated-not | review-numbered | review-rephrased-once | review-rephrased | network-once | network-outside | busy (writes a line every 100 ms for FAKE_BUSY_MS). FAKE_AUTH = in | out.
 // FAKE_ARGS_LOG = file receiving argv lines. A read-only ANALYSIS mission answers with
 // the work output of the AI path (summary, content, findings, criteria) and changes nothing.
 // FAKE_PROMPT_LOG = file receiving the mission prompt. A read-only JUDGEMENT mission answers with
@@ -80,6 +80,10 @@ async function work() {
       testsRun: /^### task:.*:review-tests$/m.test(prompt) ? [...prompt.matchAll(/^- `([^`]+)`: (PASSED|FAILED|NOT RUN)/gm)].map((m) => `${m[1]} => ${m[2]}`) : [], limitations: [] };
     // review-translated: the criteria come back translated (seen live with Codex in a French project).
     // review-translated-NOT: the same, the first one assessed as not met.
+    // review-numbered: rephrased criteria plus entries of its own, the right ones carrying their number.
+    // review-rephrased(-once): the same without numbers (-once: until KELVYRON refused a first answer).
+    const reworded = (numbered) => [...criteria.map((c, i) => ({ ...(numbered ? { n: i + 1 } : {}), criterion: `Point ${i + 1} reworded`, met: true, evidence: 'inspected src/feature.txt' })), { criterion: 'A criterion of an earlier task', met: false, evidence: 'not asked' }];
+    if (mode === 'review-numbered' || mode === 'review-rephrased' || (mode === 'review-rephrased-once' && !refusedBefore)) return { summary: 'Reviewed the change', verdict: 'APPROVE', criteria: reworded(mode === 'review-numbered'), findings: [], filesChanged: [], testsRun: [], limitations: [] };
     if (mode === 'review-translated' || mode === 'review-translated-not') return { summary: 'Relecture faite', verdict: 'APPROVE', criteria: criteria.map((c, i) => ({ criterion: `Critère ${i + 1} traduit en français.`, met: !(mode === 'review-translated-not' && i === 0), evidence: 'src/feature.txt inspecté' })), findings: [], filesChanged: [], testsRun: [], limitations: [] };
     if (mode === 'review-typography') return { summary: 'Reviewed the change', verdict: 'APPROVE', criteria: criteria.map((c) => ({ criterion: c.replace(/'/g, '\u2019'), met: true, evidence: 'inspected src/feature.txt' })).reverse(), findings: [], filesChanged: [], testsRun: [], limitations: [] };
     return { summary: 'Reviewed the change', verdict: reject ? 'REQUEST_CHANGES' : 'APPROVE', criteria: criteria.map((c) => ({ criterion: c, met: !reject, evidence: reject ? 'src/feature.txt lacks input validation' : 'inspected src/feature.txt' })),
@@ -119,8 +123,17 @@ if (kind === 'claude') {
   }
   if (mode === 'crash') { process.stderr.write('fatal: internal error\n'); process.exit(3); }
   out({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'toolu_1', name: 'Write', input: { file_path: 'src/feature.txt' } }] }, session_id: session });
+  // busy: at work for FAKE_BUSY_MS, saying so as a real agent does.
+  if (mode === 'busy') for (const end = Date.now() + Number(process.env.FAKE_BUSY_MS); Date.now() < end; await sleep(100)) out({ type: 'assistant', message: { content: [{ type: 'text', text: 'still at work' }] }, session_id: session });
   const r = await work();
   out({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_1', is_error: false }] }, session_id: session });
+  // network-once: the connection is lost after the files are written, as Claude Code says it (seen
+  // live after a sleep); the resumed session finishes. network-outside also writes outside its scope.
+  if (mode === 'network-outside') writeFileSync('outside.txt', 'x\n');
+  if ((mode === 'network-once' && !flag('--resume')) || mode === 'network-outside') {
+    out({ type: 'result', subtype: 'success', is_error: true, result: "API Error: Couldn't connect through your proxy (ERR_PROXY_TUNNEL) \u2014 the proxy refused the tunnel: check its credentials and that it allows this host", session_id: session, num_turns: 2, usage: { input_tokens: 1, output_tokens: 1 }, total_cost_usd: 0 });
+    process.exit(1);
+  }
   const text = noBlock ? 'done, trust me' : block(r);
   out({ type: 'assistant', message: { content: [{ type: 'text', text }] }, session_id: session });
   out({ type: 'result', subtype: 'success', is_error: false, result: text, session_id: session, num_turns: 2, duration_ms: 5, usage: { input_tokens: 120, output_tokens: 45, cache_read_input_tokens: 10, cache_creation_input_tokens: 5 }, total_cost_usd: 0.0123, permission_denials: [] });

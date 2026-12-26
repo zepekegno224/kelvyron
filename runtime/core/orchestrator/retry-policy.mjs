@@ -3,19 +3,23 @@
 // Automatic retries and attention (docs/autopilot.md, "Errors, retries and what waits for you").
 //
 // A task of a run on autopilot that failed for a passing reason (the provider was rate limited,
-// timed out or unavailable) is put back to READY by the supervisor after a growing delay, up to
-// autopilot.retry.maxAuto times and within the task's own retry budget. Only tasks that change
-// nothing are retried this way: AI tasks (provider calls, or a read-only agent mission instead)
-// and code reviews. A task that may have changed files, an output the model could not get right,
-// a failed validation or an exhausted budget waits for a person. A retried read-only mission
-// avoids the agent provider that just failed when another one can run it.
+// timed out or unavailable, or the network was lost) is put back to READY by the supervisor after a
+// growing delay, up to autopilot.retry.maxAuto times and within the task's own retry budget. Tasks
+// that change nothing (AI tasks, or a read-only agent mission instead, and code reviews) are started
+// again. An agent task that writes is never started again on top of what it may have changed: its
+// agent session is continued, and what it changed before stays checked against its scope (without
+// a session, it is started again only when it changed nothing). An output the model could not get
+// right, a failed validation, a change that needs a review or an exhausted budget waits for a
+// person. A retried read-only mission avoids the agent provider that just failed when another one
+// can run it.
 //
 // attentionItems lists what waits for a person besides the approvals (failed tasks, human
 // reviews, paused autopilots, stalled executions, old approvals) and the retries scheduled.
 import { now } from '../util/ids.mjs';
 import { autopilotOf } from './autopilot.mjs';
+import { timeoutExtension } from '../config/config.mjs';
 
-export const TRANSIENT_CLASSES = Object.freeze(['RATE_LIMIT', 'TIMEOUT', 'UNAVAILABLE', 'PROVIDER_ERROR']);
+export const TRANSIENT_CLASSES = Object.freeze(['RATE_LIMIT', 'TIMEOUT', 'UNAVAILABLE', 'PROVIDER_ERROR', 'NETWORK']);
 const TRANSIENT = new Set(TRANSIENT_CLASSES);
 const num = (v, d, min, max) => (Number.isFinite(v) && v >= min && v <= max ? v : d);
 
@@ -24,6 +28,7 @@ export function retryConfig(rt) {
   const c = a.retry ?? {};
   return {
     enabled: c.enabled !== false,
+    resumeWrites: c.resumeWrites !== false,
     maxAuto: num(c.maxAuto, 2, 0, 10),
     baseDelayMs: num(c.baseDelayMs, 60000, 0, 86400000),
     maxDelayMs: num(c.maxDelayMs, 900000, 0, 86400000),
@@ -53,7 +58,20 @@ export function changesNothing(rt, task) {
 }
 
 const failedAt = (task) => [...(task.history ?? [])].reverse().find((h) => h.to === 'FAILED')?.at ?? task.updatedAt ?? null;
-const delayFor = (cfg, count) => Math.min(cfg.maxDelayMs, cfg.baseDelayMs * 2 ** count);
+// A network takes longer to come back than a busy provider: 1 then 5 minutes by default.
+const delayFor = (cfg, count, errorClass) => Math.min(cfg.maxDelayMs, cfg.baseDelayMs * (errorClass === 'NETWORK' ? 5 : 2) ** count);
+
+/** How to retry a task that writes: { resume: mission id or null (start again) }, or { reason }. */
+function writingRetry(rt, task, cfg) {
+  const waits = { reason: 'it may have changed files' };
+  if (!cfg.resumeWrites || rt.orchestrator.executorFor(task) !== 'agent') return waits;
+  const mission = task.result?.missionId ? rt.state.get('missions', task.result.missionId) : null;
+  const v = mission?.verification;
+  if (!v || !Array.isArray(v.observedChanges)) return waits;
+  if (v.sensitiveConfigChanges?.length || v.outOfScope?.length) return { reason: 'it changed files that need your review' };
+  if (mission.resumable && mission.sessionId) return { resume: mission.id };
+  return v.observedChanges.length ? { reason: 'it changed files and its agent session cannot be continued' } : { resume: null };
+}
 
 /**
  * The automatic retry of a FAILED task: { eligible, reason, failure, count, nextAt }. reason says
@@ -66,12 +84,13 @@ export function retryPlan(rt, task, cfg = retryConfig(rt)) {
   if (task.status !== 'FAILED') return no('not failed');
   if (!cfg.enabled) return no('automatic retries are off (autopilot.retry.enabled)');
   if (!failure.transient) return no(failure.errorClass === 'VALIDATION' ? 'its validation failed' : failure.errorClass === 'INVALID_OUTPUT' ? 'the model did not produce a valid output' : `the error (${failure.errorClass}) is not a passing one`);
-  if (!changesNothing(rt, task)) return no('it may have changed files');
+  const writing = changesNothing(rt, task) ? { resume: null } : writingRetry(rt, task, cfg);
+  if (writing.reason) return no(writing.reason);
   if (task.attempts > task.retryPolicy.maxRetries) return no(`its retry budget (${task.retryPolicy.maxRetries}) is used`);
   if (count >= cfg.maxAuto) return no(`${count} automatic ${count === 1 ? 'retry' : 'retries'} already made`);
   const at = failedAt(task);
   const base = at ? Date.parse(at) : Date.now();
-  return { eligible: true, reason: null, failure, count, nextAt: new Date(base + delayFor(cfg, count)).toISOString() };
+  return { eligible: true, reason: null, failure, count, resume: writing.resume, nextAt: new Date(base + delayFor(cfg, count, failure.errorClass)).toISOString() };
 }
 
 /**
@@ -91,11 +110,11 @@ export function applyRetries(rt, runId, { actor = 'autopilot', clock = () => Dat
       rt.audit.record('task.retry.scheduled', { taskId: task.id, runId, errorClass: plan.failure.errorClass, at: plan.nextAt, retry: plan.count + 1, of: cfg.maxAuto }, actor);
     }
     if (Date.parse(plan.nextAt) > clock()) continue;
-    const reason = `automatic retry ${plan.count + 1} of ${cfg.maxAuto} after a passing error (${plan.failure.errorClass})`;
+    const reason = `automatic retry ${plan.count + 1} of ${cfg.maxAuto} after a passing error (${plan.failure.errorClass})${plan.resume ? ', continuing the agent session' : ''}`;
     try {
-      rt.tasks.transition(task.id, 'READY', { by: actor, reason, patch: { autoRetry: { count: plan.count + 1, failedAt: at, nextAt: null, errorClass: plan.failure.errorClass, retriedAt: now(), avoidProvider: plan.failure.provider } } });
+      rt.tasks.transition(task.id, 'READY', { by: actor, reason, patch: { autoRetry: { count: plan.count + 1, failedAt: at, nextAt: null, errorClass: plan.failure.errorClass, retriedAt: now(), avoidProvider: plan.failure.provider, ...(plan.resume ? { resumeMissionId: plan.resume } : {}) } } });
     } catch { continue; /* changed meanwhile (retried by a person, budget) */ }
-    rt.audit.record('task.retry.auto', { taskId: task.id, runId, errorClass: plan.failure.errorClass, retry: plan.count + 1, of: cfg.maxAuto, avoidProvider: plan.failure.provider }, actor);
+    rt.audit.record('task.retry.auto', { taskId: task.id, runId, errorClass: plan.failure.errorClass, retry: plan.count + 1, of: cfg.maxAuto, avoidProvider: plan.failure.provider, ...(plan.resume ? { resumes: plan.resume } : {}) }, actor);
     retried.push(task.id);
   }
   return retried;
@@ -131,7 +150,7 @@ export function attentionItems(rt, { clock = () => Date.now(), tasks = rt.tasks.
     } else if (t.status === 'REVIEW') {
       items.push({ ...base, kind: 'review', needsYou: true, reason: 'Waiting for a human review of its result.', since: t.updatedAt ?? null, until: null, command: `kelvyron task review ${t.id} --accept|--reject` });
     } else if (t.status === 'RUNNING' && t.lease?.at) {
-      const limit = (t.timeoutMs ?? 600000) + cfg.stallGraceMs;
+      const limit = (t.timeoutMs ?? 600000) * timeoutExtension(rt.config) + cfg.stallGraceMs;
       const ran = nowMs - Date.parse(t.lease.at);
       if (Number.isFinite(ran) && ran > limit) items.push({ ...base, kind: 'stalled', needsYou: true, reason: `Running for ${Math.round(ran / 60000)} min, beyond its ${Math.round((t.timeoutMs ?? 600000) / 60000)} min limit: the execution may be stuck.`, since: t.lease.at, until: null, command: `kelvyron task show ${t.id}` });
     }

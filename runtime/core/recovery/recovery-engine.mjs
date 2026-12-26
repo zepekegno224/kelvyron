@@ -4,6 +4,7 @@
 // tasks to a safe state within their retry budget, marks interrupted missions and operations, and
 // reports what it did. It never re-runs a completed external operation (see IdempotencyStore).
 import { now } from '../util/ids.mjs';
+import { timeoutExtension } from '../config/config.mjs';
 
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
 
@@ -14,7 +15,8 @@ export class RecoveryEngine {
     if (!lease) return true;
     if (lease.pid === process.pid) return false;
     if (!alive(lease.pid)) return true;
-    return Date.now() - Date.parse(lease.at) > timeoutMs * 2;
+    // An agent still at work may go past its limit (timeoutExtension).
+    return Date.now() - Date.parse(lease.at) > timeoutMs * (timeoutExtension(this.config) + 1);
   }
 
   recover({ actor = 'recovery' } = {}) {

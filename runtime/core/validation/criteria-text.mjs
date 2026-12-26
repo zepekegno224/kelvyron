@@ -14,15 +14,21 @@ export function criterionKey(text) {
 }
 
 /**
- * The reported entry for criterion i of `criteria`: the same text up to typography; else the entry
- * at the same position, unless that entry is another criterion of the task. With sameCount, only
- * when the agent reported as many criteria as the task has (a review, which had no fallback).
+ * The reported entry for criterion i of `criteria`: the same text up to typography; else, with
+ * numbered, the one entry that carries its number (n, from 1, as the mission listed the criteria:
+ * only for a list the agent was given); else the entry at the same position, unless that entry is
+ * another criterion of the task. With sameCount, that last one only when the agent reported as many
+ * criteria as the task has (a review, which had no fallback).
  */
-export function reportedFor(reported, criteria, i, { sameCount = false } = {}) {
+export function reportedFor(reported, criteria, i, { sameCount = false, numbered = false } = {}) {
   const list = Array.isArray(reported) ? reported.filter((x) => x && typeof x === 'object') : [];
   const keys = criteria.map(criterionKey);
   const same = list.find((x) => criterionKey(x.criterion) === keys[i]);
   if (same) return same;
+  if (numbered) {
+    const mine = list.filter((x) => Number(x.n) === i + 1);
+    if (mine.length === 1 && !keys.includes(criterionKey(mine[0].criterion))) return mine[0];
+  }
   const at = !sameCount || list.length === criteria.length ? list[i] : undefined;
   return at && !keys.includes(criterionKey(at.criterion)) ? at : undefined;
 }

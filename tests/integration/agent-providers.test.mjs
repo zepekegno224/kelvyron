@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, statSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { tempDir, scriptedEnv, makeRuntime, grantAll, initRepo, REPO } from '../helpers.mjs';
+import { tempDir, scriptedEnv, makeRuntime, grantAll, initRepo, REPO, HUMAN } from '../helpers.mjs';
 import { CAPABILITY_KEYS, earlyStopReason } from '../../runtime/adapters/agent-providers/base.mjs';
 import { normalizeClaudeEvent } from '../../runtime/adapters/agent-providers/claude-code.mjs';
 import { normalizeCodexEvent } from '../../runtime/adapters/agent-providers/codex.mjs';
@@ -381,6 +381,62 @@ test('a review that reports its criteria with other typography and in another or
     assert.equal(done.status, 'COMPLETED', JSON.stringify(done.result?.output?.criteria));
     assert.deepEqual(done.result.output.criteria.map((x) => [x.criterion, x.met]), [["L'absence de dépendance est vérifiée", true], ["Une conclusion dit s'il reste des points bloquants", true]]);
     assert.ok(done.result.output.criteria.every((x) => x.evidence.startsWith('assessed by the reviewer as met')));
+  } finally { c.cleanup(); }
+});
+
+// Seen live (carnet trial, 2026-12-25): a reviewer of 8 criteria answered with 12 rephrased entries;
+// none could be matched and the run stopped on "not assessed by the reviewer".
+const TWO = ['The change is readable', 'The tests are reported'];
+// uses: 5 is what an approval derived from the mandate or the plan allows; a manual one allows 1.
+async function reviewWith(mode, uses = 5) {
+  const c = await setup({ env: { FAKE_MODE: mode } });
+  const t = newTask(c.rt, { type: 'code-review', title: 'Review it', files: [], acceptanceCriteria: TWO });
+  await c.rt.orchestrator.runTask(t.id);
+  for (const a of c.rt.approvals.list({ status: 'PENDING' })) c.rt.approvals.grant(a.id, { approver: HUMAN, maxUses: uses });
+  c.rt.tasks.unblock(t.id);
+  await c.rt.orchestrator.runTask(t.id);
+  // Without the mission that only waited for the approval.
+  const missions = c.rt.missions.list().filter((m) => m.taskId === t.id && m.startedAt);
+  return { c, done: c.rt.tasks.get(t.id), missions };
+}
+
+test('a review whose rephrased criteria carry their numbers is matched without asking again', { skip: !existsSync('/usr/bin/bwrap') && 'bwrap not installed' }, async () => {
+  const { c, done, missions } = await reviewWith('review-numbered');
+  try {
+    assert.equal(done.status, 'COMPLETED', JSON.stringify(done.result));
+    assert.deepEqual(done.result.output.criteria.map((x) => [x.criterion, x.met]), [[TWO[0], true], [TWO[1], true]]);
+    assert.equal(missions.length, 1);
+  } finally { c.cleanup(); }
+});
+
+test('a review that leaves criteria unassessed is asked once more, told which ones', { skip: !existsSync('/usr/bin/bwrap') && 'bwrap not installed' }, async () => {
+  const { c, done, missions } = await reviewWith('review-rephrased-once');
+  try {
+    assert.equal(done.status, 'COMPLETED', JSON.stringify(done.result));
+    assert.equal(missions.length, 2);
+    assert.ok(done.result.output.criteria.every((x) => x.evidence.startsWith('assessed by the reviewer as met')));
+    const refused = c.rt.audit.read({ type: 'review.answer.refused' });
+    assert.equal(refused.length, 1);
+    assert.match(refused[0].data.issues[0], /acceptance criterion 1 is not assessed: The change is readable/);
+  } finally { c.cleanup(); }
+});
+
+test('a review that still leaves criteria unassessed fails, after one second ask only', { skip: !existsSync('/usr/bin/bwrap') && 'bwrap not installed' }, async () => {
+  const { c, done, missions } = await reviewWith('review-rephrased');
+  try {
+    assert.equal(done.status, 'FAILED');
+    assert.equal(done.validation.status, 'FAIL');
+    assert.equal(missions.length, 2);
+    assert.ok(done.result.output.criteria.every((x) => x.evidence === 'not assessed by the reviewer'));
+  } finally { c.cleanup(); }
+});
+
+test('a review is not asked again when its approval has no use left', { skip: !existsSync('/usr/bin/bwrap') && 'bwrap not installed' }, async () => {
+  const { c, done, missions } = await reviewWith('review-rephrased-once', 1);
+  try {
+    assert.equal(done.status, 'FAILED');
+    assert.equal(done.validation.status, 'FAIL');
+    assert.equal(missions.length, 1);
   } finally { c.cleanup(); }
 });
 

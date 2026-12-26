@@ -23,12 +23,12 @@ export class CommandAgentProvider extends AgentProvider {
       return [k, base[k] ?? unsupported('not declared for this command provider')];
     }));
   }
-  async execute(mission, { dir, cwd, projectRoot, timeoutMs, onSpawn, signal, sandbox }) {
+  async execute(mission, { dir, cwd, projectRoot, timeoutMs, extension, onSpawn, signal, sandbox }) {
     const f = missionFiles(dir);
     const prompt = missionPrompt(mission);
     const viaStdin = !(this.config.args ?? []).some((a) => a.includes('{prompt}'));
     const args = [...this.prefixArgs(), ...(this.config.args ?? []).map((a) => a.replaceAll('{prompt}', prompt).replaceAll('{cwd}', cwd))];
-    const run = await runProcess({ command: this.config.command, args, cwd, env: agentEnv(this.env, { missionId: mission.id, projectRoot: projectRoot ?? cwd }), outFile: f.out, errFile: f.err, timeoutMs, onSpawn, stdin: viaStdin ? prompt : null, signal, sandbox });
+    const run = await runProcess({ command: this.config.command, args, cwd, env: agentEnv(this.env, { missionId: mission.id, projectRoot: projectRoot ?? cwd }), outFile: f.out, errFile: f.err, timeoutMs, extension, onSpawn, stdin: viaStdin ? prompt : null, signal, sandbox });
     const stderr = readText(f.err);
     const raw = { exitCode: run.exitCode, signal: run.signal ?? null, timedOut: run.timedOut, cancelled: run.cancelled, error: run.error ?? null, text: readText(f.out), sessionId: null, events: 0, usage: { reported: false }, stderrTail: stderr.slice(-2000) };
     raw.errorInfo = raw.error || raw.exitCode !== 0 || raw.timedOut || raw.cancelled ? this.classifyError({ ...raw, stderr }) : null;

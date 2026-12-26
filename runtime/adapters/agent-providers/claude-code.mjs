@@ -152,7 +152,7 @@ export class ClaudeCodeProvider extends AgentProvider {
     return { command: this.command(), args: [...this.prefixArgs(), '--permission-mode', this.permissionMode(false), '--settings', this.settings(projectRoot ?? cwd), missionPrompt(mission)], cwd };
   }
 
-  async execute(mission, { dir, cwd, projectRoot, signal, timeoutMs, onSpawn, onEvent, resumeSessionId, readOnly, sandbox }) {
+  async execute(mission, { dir, cwd, projectRoot, signal, timeoutMs, extension, onSpawn, onEvent, resumeSessionId, readOnly, sandbox }) {
     const f = missionFiles(dir);
     let resultEvent = null; let sessionId = null; let lastText = ''; let count = 0;
     const onLine = (line) => {
@@ -168,13 +168,13 @@ export class ClaudeCodeProvider extends AgentProvider {
         onEvent?.(safe);
       }
     };
-    const run = await runProcess({ command: this.command(), args: this.args(mission, { projectRoot, cwd, resumeSessionId, readOnly, sandboxed: Boolean(sandbox) }), cwd, env: agentEnv(this.env, { missionId: mission.id, projectRoot: projectRoot ?? cwd }), outFile: f.out, errFile: f.err, timeoutMs, onSpawn, stdin: missionPrompt(mission), onLine, signal, sandbox });
+    const run = await runProcess({ command: this.command(), args: this.args(mission, { projectRoot, cwd, resumeSessionId, readOnly, sandboxed: Boolean(sandbox) }), cwd, env: agentEnv(this.env, { missionId: mission.id, projectRoot: projectRoot ?? cwd }), outFile: f.out, errFile: f.err, timeoutMs, extension, onSpawn, stdin: missionPrompt(mission), onLine, signal, sandbox });
     const stderr = readText(f.err);
     const text = redactString(resultEvent?.result ?? lastText ?? '');
     const u = resultEvent?.usage;
     const agentError = resultEvent?.is_error ? (resultEvent.subtype === 'success' ? (resultEvent.result ?? 'agent reported error') : resultEvent.subtype) : null;
     const raw = {
-      exitCode: run.exitCode, signal: run.signal ?? null, timedOut: run.timedOut, cancelled: run.cancelled, error: run.error ?? agentError ?? (resultEvent || run.timedOut || run.cancelled ? null : 'no result event in stream'),
+      exitCode: run.exitCode, signal: run.signal ?? null, timedOut: run.timedOut, cancelled: run.cancelled, sleptMs: run.sleptMs, error: run.error ?? agentError ?? (resultEvent || run.timedOut || run.cancelled ? null : 'no result event in stream'),
       text, sessionId: resultEvent?.session_id ?? sessionId, events: count,
       usage: u ? { inputTokens: u.input_tokens ?? null, outputTokens: u.output_tokens ?? null, cacheReadTokens: u.cache_read_input_tokens ?? null, cacheWriteTokens: u.cache_creation_input_tokens ?? null, reported: true, costUsdReportedByProvider: resultEvent.total_cost_usd ?? null, numTurns: resultEvent.num_turns ?? null } : { reported: false },
       permissionDenials: resultEvent?.permission_denials?.length ?? 0,
