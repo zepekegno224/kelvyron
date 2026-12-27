@@ -80,7 +80,7 @@ export function createRuntime(root, { env = process.env, overrides = {} } = {}) 
   const approvals = new ApprovalEngine({ store, audit, trustedChannels, remote });
   const guard = new ExecutionGuard({ approvals, audit, preAuthorized: config.security.preAuthorized });
   const tasks = new TaskEngine({ state, audit, config });
-  const workflows = new WorkflowEngine({ state, tasks, audit, extraDirs: [join(paths.base, 'workflows')], companyOs: config.companyOs });
+  const workflows = new WorkflowEngine({ state, tasks, audit, approvals, extraDirs: [join(paths.base, 'workflows')], companyOs: config.companyOs });
   // Workspace-derived commands (quality gates, detected tests) run only in the validation sandbox.
   const validation = new ValidationEngine({ audit, commandRunner: (o) => runWorkspaceCommand({ ...o, config, paths, audit, hostEnv: env }) });
   const resources = new ResourceManager({ state, config, audit });

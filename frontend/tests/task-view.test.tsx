@@ -39,6 +39,12 @@ describe('why a task is blocked (pure)', () => {
     expect(r.approvalId).toBe('apr-1'); expect(r.needsPerson).toBe(true);
     expect(r.command).toBe('kelvyron approval grant apr-1');
   });
+  it('a task whose agent asked a question is answered, not unblocked', () => {
+    const t = [mk('task-q', 'BLOCKED', [], { blockedReason: 'agent question (mission msn-1)' })];
+    const question = { text: 'hello?', filesNeeded: ['a.test.js'], filesAllowed: [], missionId: 'msn-1', askedAt: null, open: true, answer: null, answeredAt: null, answeredBy: null };
+    const e = explainTask({ ...detail(t, 'task-q'), question });
+    expect(e.reasons.map((r) => [r.kind, r.command])).toEqual([['question', 'kelvyron task answer task-q --text ANSWER [--allow-files]']]);
+  });
   it('reports missing dependencies, provider problems, failed missions and the retry budget', () => {
     const t = [mk('task-m', 'BLOCKED', ['task-gone'], { blockedReason: 'provider unavailable: no API key' })];
     const e = explainTask(detail(t, 'task-m', { missions: [{ id: 'msn-1', status: 'FAILED', provider: 'codex', kind: null, reason: 'sandbox', createdAt: null, updatedAt: null, taskId: 'task-m' } as never] }));

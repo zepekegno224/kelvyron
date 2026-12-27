@@ -23,6 +23,12 @@ export class RecoveryEngine {
     const report = { at: now(), tasks: [], missions: [], operations: [] };
     for (const t of this.tasks.list({ status: 'RUNNING' })) {
       if (!this.isInterrupted(t.lease, t.timeoutMs)) continue;
+      // Interrupted while its result was checked: the work is done and kept, a person reviews it.
+      if (t.lease?.checking) {
+        this.tasks.transition(t.id, 'REVIEW', { by: actor, reason: 'interrupted while its result was checked' });
+        report.tasks.push({ id: t.id, title: t.title, action: 'REVIEW (checks interrupted)' });
+        continue;
+      }
       this.tasks.transition(t.id, 'FAILED', { by: actor, reason: 'interrupted: owner process not running' });
       let action = 'FAILED';
       try { this.tasks.transition(t.id, 'READY', { by: actor, reason: 'recovered for retry' }); action = 'READY (retry)'; } catch { action = 'FAILED (retry budget exhausted)'; }

@@ -76,7 +76,7 @@ test('with a mandate, the agents agree on the plan and accept the work: no quest
 });
 
 test('the critic asks for changes, the author revises the plan and the tasks, then they agree', async () => {
-  const made = await project([breakdownRule, planCritic(AGREE, 'Revised plan'), planCritic(REVISE), revision, acceptance(AGREE)]);
+  const made = await project([breakdownRule, planCritic(AGREE, 'Revised plan'), planCritic(REVISE), { ...revision, json: { ...revision.json, summary: `${'Added an FAQ task. '.repeat(70)}End.` } }, acceptance(AGREE)]);
   const { rt } = made;
   const pilot = new Autopilot({ runtime: rt });
   try {
@@ -87,6 +87,7 @@ test('the critic asks for changes, the author revises the plan and the tasks, th
     const k = byKey(rt, run.id);
     assert.deepEqual(k.breakdown.result.output.tasks.map((x) => x.key), ['outline', 'faq', 'draft'], 'the revised list is the one created');
     assert.match(k.plan.result.output.content, /Revised plan/);
+    assert.ok(k.plan.result.output.summary.endsWith('End.'), 'a long summary is not cut');
     // The revised versions are recorded like the first ones, so "task show" reads them (seen live:
     // the id alone was kept and the command crashed). A record that kept the id alone still shows.
     for (const x of [k.plan, k.breakdown]) assert.match(x.result.deliverable.files.markdown, /\.md$/);
