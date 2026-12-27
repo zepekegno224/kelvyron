@@ -9,7 +9,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, rmSync, existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { tempDir, scriptedEnv, makeRuntime, initRepo, cli, grantAll, REPO, TEST_ENV_PASSTHROUGH } from '../helpers.mjs';
+import { tempDir, scriptedEnv, makeRuntime, initRepo, cli, grantAll, REPO, TEST_ENV_PASSTHROUGH, HUMAN } from '../helpers.mjs';
 import { createApiServer } from '../../runtime/api/server.mjs';
 import { attentionItems } from '../../runtime/core/orchestrator/retry-policy.mjs';
 import { decisionText } from '../../runtime/core/orchestrator/autonomy.mjs';
@@ -221,4 +221,17 @@ test('the web layer allows the named files only with allowFiles: true', { skip }
   const done = await until(() => { const x = rt().tasks.get(task.id); return ['COMPLETED', 'FAILED', 'REVIEW'].includes(x.status) && x; });
   assert.equal(done.status, 'COMPLETED', JSON.stringify(done.history.slice(-4)));
   assert.deepEqual(done.files, ['src/', 'tests/feature.test.js']);
+});
+
+test('a refused approval uses the retry budget, so it is not asked without end; an approval wait does not', { skip }, async () => {
+  const task = newTask('Refused');
+  for (let n = 1; n <= 3; n++) {
+    const o = await rt().orchestrator.runTask(task.id);
+    assert.equal(o.status, 'BLOCKED', JSON.stringify(o));
+    assert.equal(rt().tasks.get(task.id).attempts, n - 1, 'waiting is not counted');
+    rt().approvals.reject(o.approval, { approver: HUMAN, reason: 'no' });
+    rt().orchestrator.unblockApproved(task.workflowRunId ?? undefined);
+    assert.equal(rt().tasks.get(task.id).attempts, n, 'the refusal is');
+  }
+  await assert.rejects(rt().orchestrator.runTask(task.id), /retry budget/);
 });

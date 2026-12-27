@@ -230,6 +230,8 @@ export class Orchestrator {
       if (a?.status === 'APPROVED') this.rt.tasks.unblock(t.id, 'orchestrator');
       if (a && ['REJECTED', 'REVOKED', 'EXPIRED'].includes(a.status)) {
         this.rt.tasks.unblock(t.id, 'orchestrator');
+        // The run asks again: a refusal counts, or it would be asked without end.
+        if (a.status !== 'EXPIRED') this.rt.state.update('tasks', t.id, (x) => { x.attempts += 1; return x; });
       }
     }
   }
