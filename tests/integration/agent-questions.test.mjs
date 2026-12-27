@@ -9,7 +9,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, rmSync, existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { tempDir, scriptedEnv, makeRuntime, initRepo, cli, grantAll, REPO, TEST_ENV_PASSTHROUGH } from '../helpers.mjs';
+import { tempDir, scriptedEnv, makeRuntime, initRepo, cli, grantAll, REPO, TEST_ENV_PASSTHROUGH, HUMAN } from '../helpers.mjs';
 import { createApiServer } from '../../runtime/api/server.mjs';
 import { attentionItems } from '../../runtime/core/orchestrator/retry-policy.mjs';
 import { decisionText } from '../../runtime/core/orchestrator/autonomy.mjs';
@@ -73,6 +73,7 @@ test('the agent asks, the task waits for the person; the answer from the web res
   const waiting = await until(() => { const x = rt().tasks.get(task.id); return x.status === 'BLOCKED' && x; });
   // Waiting for the answer: nothing written, nothing validated, the question shown everywhere.
   assert.equal(waiting.intervention.kind, 'question');
+  assert.equal(waiting.attempts, 0, 'neither the approval wait nor the question uses the retry budget');
   assert.equal(waiting.question.text, QUESTION);
   assert.ok(!existsSync(join(t.dir, 'src', 'feature.txt')), 'the agent did not guess');
   const asked = rt().state.get('missions', waiting.question.missionId);
@@ -100,6 +101,7 @@ test('the agent asks, the task waits for the person; the answer from the web res
   const next = rt().missions.list().find((m) => m.parentMissionId === asked.id);
   assert.equal(next.resumeSessionId, asked.sessionId, 'the same agent session goes on');
   assert.equal(done.question.answer, 'bonjour'); assert.match(done.question.answeredBy, /^web:/);
+  assert.equal(done.attempts, 1);
   assert.equal(done.validation.status, 'PASS');
   assert.ok(!attentionItems(rt()).some((i) => i.taskId === task.id && i.kind === 'question'));
   assert.equal((await c.post(`/api/v1/tasks/${task.id}/answer`, { text: 'again' }, 'mission')).status, 409, 'answered once');
@@ -219,4 +221,17 @@ test('the web layer allows the named files only with allowFiles: true', { skip }
   const done = await until(() => { const x = rt().tasks.get(task.id); return ['COMPLETED', 'FAILED', 'REVIEW'].includes(x.status) && x; });
   assert.equal(done.status, 'COMPLETED', JSON.stringify(done.history.slice(-4)));
   assert.deepEqual(done.files, ['src/', 'tests/feature.test.js']);
+});
+
+test('a refused approval uses the retry budget, so it is not asked without end; an approval wait does not', { skip }, async () => {
+  const task = newTask('Refused');
+  for (let n = 1; n <= 3; n++) {
+    const o = await rt().orchestrator.runTask(task.id);
+    assert.equal(o.status, 'BLOCKED', JSON.stringify(o));
+    assert.equal(rt().tasks.get(task.id).attempts, n - 1, 'waiting is not counted');
+    rt().approvals.reject(o.approval, { approver: HUMAN, reason: 'no' });
+    rt().orchestrator.unblockApproved(task.workflowRunId ?? undefined);
+    assert.equal(rt().tasks.get(task.id).attempts, n, 'the refusal is');
+  }
+  await assert.rejects(rt().orchestrator.runTask(task.id), /retry budget/);
 });

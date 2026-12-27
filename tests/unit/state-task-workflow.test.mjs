@@ -66,6 +66,17 @@ test('task engine: dependencies, readiness, transitions, claims, retries', () =>
     s.tasks.claim(b.id, { by: 't', executionId: 'e2' }); s.tasks.transition(b.id, 'FAILED');
     s.tasks.transition(b.id, 'READY'); s.tasks.claim(b.id, { by: 't', executionId: 'e3' }); s.tasks.transition(b.id, 'FAILED');
     assert.throws(() => s.tasks.transition(b.id, 'READY'), /retry budget/);
+    // A claim that ends waiting (approval, question) did not fail: it is given back.
+    const c = s.tasks.create({ title: 'C', objective: 'z', acceptanceCriteria: ['c'] });
+    for (let i = 0; i < 3; i++) {
+      s.tasks.claim(c.id, { by: 't', executionId: `w${i}` });
+      s.tasks.block(c.id, i === 1 ? 'agent question (mission msn-x-1)' : 'awaiting approval apr-x-1 (agent.execute on task:x)');
+      assert.equal(s.tasks.get(c.id).attempts, 0);
+      s.tasks.unblock(c.id);
+    }
+    s.tasks.claim(c.id, { by: 't', executionId: 'w3' }); s.tasks.transition(c.id, 'FAILED');
+    assert.equal(s.tasks.get(c.id).attempts, 1, 'a failed run still counts');
+    s.tasks.transition(c.id, 'READY');
   } finally { s.cleanup(); }
 });
 

@@ -152,6 +152,9 @@ export class TaskEngine {
     if (!TASK_STATUS.includes(to)) throw new KelvyronError('VALIDATION', `Unknown status ${to}`);
     if (!TRANSITIONS[t.status].includes(to)) throw new KelvyronError('CONFLICT', `Invalid transition ${t.status} -> ${to} for ${t.id}`);
     const ts = now();
+    // A run that stops to wait (an approval, a person's answer, a provider that is not set up) did
+    // not fail: its claim is given back to the retry budget.
+    if (t.status === 'RUNNING' && to === 'BLOCKED') t.attempts = Math.max(0, t.attempts - 1);
     t.history.push({ at: ts, from: t.status, to, by, reason });
     t.status = to; t.updatedAt = ts;
     if (to === 'COMPLETED') t.completedAt = ts;

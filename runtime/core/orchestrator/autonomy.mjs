@@ -433,8 +433,8 @@ export async function revisePlan(orc, gateTask, run, { feedback, from }, parent,
   const bdOut = { ...(m.breakdown.result?.output ?? {}), content: list, tasks, summary: `Revised: ${summary}`.slice(0, 1000) };
   const planDlv = rt.deliverables.save({ name: m.plan.deliverable ?? m.plan.title, taskId: m.plan.id, workflowRunId: run.id, content: planOut, producedBy: by, evidence: { revision: from } });
   const bdDlv = rt.deliverables.save({ name: m.breakdown.deliverable ?? m.breakdown.title, taskId: m.breakdown.id, workflowRunId: run.id, content: bdOut, producedBy: by, evidence: { revision: from } });
-  rt.tasks.setResult(m.plan.id, { ...m.plan.result, output: planOut, deliverable: planDlv?.id ?? m.plan.result?.deliverable ?? null });
-  rt.tasks.setResult(m.breakdown.id, { ...m.breakdown.result, output: bdOut, deliverable: bdDlv?.id ?? m.breakdown.result?.deliverable ?? null });
+  rt.tasks.setResult(m.plan.id, { ...m.plan.result, output: planOut, deliverable: planDlv ?? m.plan.result?.deliverable ?? null });
+  rt.tasks.setResult(m.breakdown.id, { ...m.breakdown.result, output: bdOut, deliverable: bdDlv ?? m.breakdown.result?.deliverable ?? null });
   rt.audit.record('deliberation.revised', { runId: run.id, from, tasks: tasks.length }, actor);
   return { summary, tasks: tasks.length, provider: res.provider };
 }
