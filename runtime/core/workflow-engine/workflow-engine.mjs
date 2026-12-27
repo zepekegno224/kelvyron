@@ -28,8 +28,8 @@ export function evaluateCondition(expr, ctx) {
 }
 
 export class WorkflowEngine {
-  constructor({ state, tasks, audit, extraDirs = [], companyOs = { enabled: true, domains: [] } }) {
-    this.state = state; this.tasks = tasks; this.audit = audit; this.companyOs = companyOs;
+  constructor({ state, tasks, audit, extraDirs = [], companyOs = { enabled: true, domains: [] }, approvals = null }) {
+    this.approvals = approvals; this.state = state; this.tasks = tasks; this.audit = audit; this.companyOs = companyOs;
     this.dirs = [...BUILTIN_DIRS, ...extraDirs];
     this.schema = loadSchema('workflow');
   }
@@ -146,16 +146,26 @@ export class WorkflowEngine {
     const tasks = this.tasks.list({ workflowRunId: runId });
     const run = this.getRun(runId);
     let status = 'RUNNING';
-    if (tasks.every((t) => t.status === 'COMPLETED' || t.status === 'CANCELLED')) status = 'COMPLETED';
+    if (run.status === 'CANCELLED') status = 'CANCELLED';
+    else if (tasks.every((t) => t.status === 'COMPLETED' || t.status === 'CANCELLED')) status = 'COMPLETED';
     else if (tasks.some((t) => t.status === 'FAILED' && t.attempts > t.retryPolicy.maxRetries) && run.failurePolicy === 'STOP') status = 'FAILED';
     else if (tasks.some((t) => t.status === 'BLOCKED' && t.blockedReason?.startsWith('awaiting approval'))) status = 'WAITING_APPROVAL';
-    else if (run.status === 'CANCELLED') status = 'CANCELLED';
     if (status !== run.status) {
       this.state.update('workflowRuns', runId, (r) => { r.status = status; r.updatedAt = now(); if (status === 'COMPLETED') r.completedAt = now(); return r; });
       this.audit?.record('workflow.status', { runId, status });
     }
     const counts = tasks.reduce((a, t) => ({ ...a, [t.status]: (a[t.status] ?? 0) + 1 }), {});
     return { ...this.getRun(runId), counts };
+  }
+
+  // What the run still asked a person (its gates, its tasks, its mandate) is taken back.
+  withdrawRequests(runId, by) {
+    const ids = new Set(this.tasks.list({ workflowRunId: runId }).map((t) => t.id));
+    for (const a of this.approvals?.list({ status: 'PENDING' }) ?? []) {
+      const own = a.target === `run:${runId}` || String(a.target).startsWith(`gate:${runId}:`) || ids.has(a.context?.taskId) || ids.has(/^task:(.+)$/.exec(a.target ?? '')?.[1]);
+      if (!own) continue;
+      try { this.approvals.withdraw(a.id, { by, reason: 'workflow cancelled' }); } catch { /* decided meanwhile */ }
+    }
   }
 
   cancel(runId, by = 'system') {
@@ -165,6 +175,7 @@ export class WorkflowEngine {
       }
     }
     this.state.update('workflowRuns', runId, (r) => { r.status = 'CANCELLED'; r.updatedAt = now(); return r; });
+    this.withdrawRequests(runId, by);
     this.audit?.record('workflow.cancelled', { runId }, by);
   }
 }

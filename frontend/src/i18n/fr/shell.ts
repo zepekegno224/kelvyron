@@ -437,6 +437,7 @@ const fr: Record<string, string> = {
   'Waiting for a human decision on {action} ({target}).': 'En attente d\'une décision humaine sur {action} ({target}).',
   'Waiting for a human decision on an approval request.': 'En attente d\'une décision humaine sur une demande d\'approbation.',
   'Waiting for a human decision at this gate.': 'En attente d\'une décision humaine à cette étape de décision.',
+  'The agent asked a question and waits for your answer.': 'L\'agent a posé une question et attend votre réponse.',
   'Waiting for a human review of the result.': 'En attente d\'une revue humaine du résultat.',
   'The last validation or quality gate failed.': 'La dernière validation ou le dernier contrôle qualité a échoué.',
   'The last mission {status}: {reason}': 'Dernière mission, état {status} : {reason}',

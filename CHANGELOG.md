@@ -4,6 +4,11 @@ The version numbering restarts at 0.1.0 for the first public release. Earlier in
 
 ## Unreleased
 
+- Fixed: a task whose result was still being checked was listed as a review for the person to do. It now stays `RUNNING` until the outcome is known; interrupted during the checks, it waits in `REVIEW` with its result.
+- Fixed: a cancelled run was shown as `COMPLETED`, and what it had asked stayed waiting for the person. It stays `CANCELLED` and its pending requests are withdrawn.
+- Fixed: the page of a task with an open question proposed `kelvyron task unblock` instead of answering.
+- Fixed: the summary of a revised plan was cut in the middle of a sentence.
+- Changed: the planner and the critic of a plan are told to keep a plan to the size of the objective (no personas or extra tasks it does not need) and to ask only for criteria the agents can meet (no shell scripts or shell lines).
 - Fixed: waiting for an approval or for the answer to an agent's question used up the retry budget of a task, so a single interruption could then fail it for good (seen live: 3 attempts of 3 after one approval, one question and one interrupted run). A run that stops to wait is no longer counted; a refused approval still is.
 - Fixed: `kelvyron task show` crashed on the plan and the task list once the critic had had them revised: their deliverable was recorded as its id alone. Tasks recorded that way are shown too.
 - Fixed: the person said yes to an agent's question and the task failed all the same, because the answer changed neither the files the task could change nor its criteria (seen live: an allowed change of a test was refused as out of scope). The agent now names with its question the files the answer needs; `kelvyron task answer --allow-files`, or a box in the web UI, allows them. The answer takes precedence over the criteria it contradicts, and reviews, critics and later tasks are told of it.

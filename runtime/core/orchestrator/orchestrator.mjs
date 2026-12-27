@@ -231,7 +231,7 @@ export class Orchestrator {
       if (a && ['REJECTED', 'REVOKED', 'EXPIRED'].includes(a.status)) {
         this.rt.tasks.unblock(t.id, 'orchestrator');
         // The run asks again: a refusal counts, or it would be asked without end.
-        if (a.status !== 'EXPIRED') this.rt.state.update('tasks', t.id, (x) => { x.attempts += 1; return x; });
+        if (a.status !== 'EXPIRED' && !a.withdrawn) this.rt.state.update('tasks', t.id, (x) => { x.attempts += 1; return x; });
       }
     }
   }
@@ -474,15 +474,22 @@ export class Orchestrator {
     return { taskId: task.id, status: 'FAILED', reason: e.message };
   }
 
-  // Moves an executed task through REVIEW and validation to COMPLETED/FAILED, or leaves it in REVIEW.
+  // Checks an executed task, then moves it through REVIEW to COMPLETED/FAILED, or leaves it in
+  // REVIEW. It stays RUNNING while it is checked: REVIEW means a decision is awaited (seen live: a
+  // task still being checked was listed as a review for the person to do).
   async finalize(task, executor, out, actor) {
     const rt = this.rt;
     rt.tasks.setResult(task.id, { executor, output: out.output, deliverable: out.deliverable ?? null, provider: out.provider ?? null, verification: out.verification ?? null, finishedAt: now() });
-    rt.tasks.transition(task.id, 'REVIEW', { by: actor, reason: 'execution finished' });
+    // The checks have their own start time (stalled runs, recovery).
+    rt.state.update('tasks', task.id, (t) => { if (t.lease) { t.lease.at = now(); t.lease.checking = true; } return t; });
     const fresh = rt.tasks.get(task.id);
+    const review = () => rt.tasks.transition(task.id, 'REVIEW', { by: actor, reason: 'execution finished' });
+    // Cancelled while it was checked: the result is kept, the status is not touched.
+    const gone = () => { const { status } = rt.tasks.get(task.id); return status === 'RUNNING' ? null : { taskId: task.id, status }; };
     const workdir = out.verification?.worktree ?? rt.root;
     const checks = [...gatesForTask(fresh, rt.config, this.profile()).map((c) => (c.method === 'command' ? { ...c, cwd: c.cwd ?? workdir } : (c.method === 'files' || c.method === 'contains') && String(c.gateId).startsWith('criteria:') ? { ...c, root: workdir } : c)), ...(out.checks ?? [])];
     const result = await rt.validation.run(`task:${task.id}`, checks, out.output);
+    if (gone()) return gone();
     rt.tasks.setValidation(task.id, { status: result.status, results: result.results, validatedAt: now() });
     if (task.assignedAgent) rt.bus.send({ type: 'VALIDATION_RESULT', from: 'orchestrator', to: task.assignedAgent, taskId: task.id, payload: { status: result.status } });
     // Executable configuration changed by the agent (editor tasks, agent CLI settings, package
@@ -490,18 +497,23 @@ export class Orchestrator {
     const sensitive = out.verification?.sensitiveConfigChanges ?? null;
     if (sensitive?.length && result.status !== 'FAIL') {
       rt.audit.record('task.sensitive_changes', { id: task.id, files: sensitive.slice(0, 50) }, actor);
+      review();
       return { taskId: task.id, status: 'REVIEW', validation: result.status, sensitiveConfigChanges: sensitive, note: `executable configuration changed (${sensitive.slice(0, 5).join(', ')}${sensitive.length > 5 ? ', ...' : ''}): requires human review: kelvyron task review <id> --accept|--reject` };
     }
     if (result.status === 'PASS' && !fresh.executionPolicy?.humanReview) {
+      review();
       rt.tasks.transition(task.id, 'COMPLETED', { by: actor, reason: 'validation PASS' });
       return { taskId: task.id, status: 'COMPLETED', validation: 'PASS', deliverable: out.deliverable?.id };
     }
     if (result.status === 'FAIL') {
+      review();
       rt.tasks.transition(task.id, 'FAILED', { by: actor, reason: 'validation FAIL' });
       return { taskId: task.id, status: 'FAILED', validation: 'FAIL', failures: result.results.filter((r) => r.result === 'FAIL').map((r) => `${r.method}: ${JSON.stringify(r.evidence).slice(0, 300)}`) };
     }
     // Under an autonomy mandate the critic settles what the checks left undecided.
     const verdict = await agentReview(this, rt.tasks.get(task.id), actor);
+    if (gone()) return gone();
+    review();
     if (verdict) {
       const results = [...(result.results ?? []), { target: `task:${task.id}`, method: 'agents', executionStatus: 'EXECUTED', result: verdict.accept ? 'PASS' : 'FAIL', evidence: verdict.evidence, timestamp: now(), validator: verdict.evidence.reviewer, limitations: ['decided by agents under the person\'s mandate'] }];
       rt.tasks.setValidation(task.id, { status: verdict.accept ? 'PASS' : 'FAIL', results, reviewedBy: verdict.evidence.reviewer, validatedAt: now() });
@@ -1299,6 +1311,7 @@ export class Orchestrator {
     const rt = this.rt;
     const task = rt.tasks.get(taskId);
     if (task.status !== 'RUNNING') throw new KelvyronError('CONFLICT', `Task ${taskId} is ${task.status}; start it with "kelvyron task start" first`);
+    if (task.lease?.checking) throw new KelvyronError('CONFLICT', `Task ${taskId} already has a result that is being checked`);
     if (!result || typeof result !== 'object') throw new KelvyronError('VALIDATION', 'Result must be a JSON object with summary and criteria');
     const baseline = new Set(task.lease?.baseline ?? []);
     const observed = task.lease?.baseline ? rt.git.changedFiles().filter((f) => !baseline.has(f) && !f.startsWith(`${rt.paths.workspaceDir}/`)) : null;

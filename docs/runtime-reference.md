@@ -28,7 +28,7 @@ All services are created by `createRuntime(root, { env, overrides })` in `runtim
 
 ## Task states
 
-DRAFT, READY, BLOCKED, RUNNING, REVIEW, COMPLETED, FAILED, CANCELLED. COMPLETED requires validation PASS or a recorded human exception. RUNNING requires completed dependencies and an atomic claim. FAILED to READY is limited by `retryPolicy.maxRetries`. `attempts` counts the claims that ran to an end: a run that stops to wait (an approval, the answer to an agent's question, a provider that is not set up) goes BLOCKED and its claim is given back. A refused or revoked approval counts, so a request is not repeated without end.
+DRAFT, READY, BLOCKED, RUNNING, REVIEW, COMPLETED, FAILED, CANCELLED. A task stays RUNNING while its result is checked; REVIEW means a decision is awaited (interrupted during its checks, a task goes to REVIEW with its result). COMPLETED requires validation PASS or a recorded human exception. RUNNING requires completed dependencies and an atomic claim. FAILED to READY is limited by `retryPolicy.maxRetries`. `attempts` counts the claims that ran to an end: a run that stops to wait (an approval, the answer to an agent's question, a provider that is not set up) goes BLOCKED and its claim is given back. A refused or revoked approval counts, so a request is not repeated without end.
 
 ## Files
 

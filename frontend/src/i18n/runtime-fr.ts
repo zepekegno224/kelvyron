@@ -156,6 +156,7 @@ export const RUNTIME_FR: Readonly<Record<string, string>> = Object.freeze({
   'manual retry': 'relance manuelle',
   'retry from the web UI': 'relance depuis l\'interface web',
   'interrupted: owner process not running': 'interrompue : le processus propriétaire ne tourne plus',
+  'interrupted while its result was checked': 'interrompue pendant la vérification de son résultat',
   'recovered for retry': 'récupérée pour une relance',
   'human exception': 'exception humaine',
   'not run': 'non exécuté',
