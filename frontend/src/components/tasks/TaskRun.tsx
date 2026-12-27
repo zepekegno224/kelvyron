@@ -192,12 +192,13 @@ function AgentQuestion({ detail, canAnswer }: { detail: TaskDetail; canAnswer: b
   const q = detail.question!;
   const t = detail.task;
   const [text, setText] = useState('');
+  const [allowFiles, setAllowFiles] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<MissionActionResult | null>(null);
   const send = async () => {
     setBusy(true); setError(null); setResult(null);
-    try { const r = await adapter.answerTaskQuestion(t.id, text); setResult(r); if (r.status !== 'APPROVAL_REQUIRED') setText(''); refresh(); }
+    try { const r = await adapter.answerTaskQuestion(t.id, text, allowFiles && q.filesNeeded.length > 0); setResult(r); if (r.status !== 'APPROVAL_REQUIRED') setText(''); refresh(); }
     catch (e) { const info = describeError(e); setError(`${info.title}: ${info.message}`); } finally { setBusy(false); }
   };
   const fieldId = `answer-${t.id}`;
@@ -209,17 +210,25 @@ function AgentQuestion({ detail, canAnswer }: { detail: TaskDetail; canAnswer: b
           {q.askedAt && <span className="ml-1 text-xs text-muted">({dateTime(q.askedAt)}{q.missionId ? <>, <Link className={LINK} to={`/missions/${encodeURIComponent(q.missionId)}`}>{tr('mission {id}', { id: q.missionId })}</Link></> : null})</span>}</span>
       </p>
       {!q.open && q.answer && <p className="pl-6"><span className="font-medium">{tr('Answer:')}</span> <span className="whitespace-pre-wrap">{q.answer}</span>{q.answeredBy && <span className="ml-1 text-xs text-muted">({q.answeredBy}{q.answeredAt ? `, ${dateTime(q.answeredAt)}` : ''})</span>}</p>}
+      {q.open && q.filesNeeded.length > 0 && <p className="pl-6">{tr('It asks to change files outside the task:')} <Mono>{q.filesNeeded.join(', ')}</Mono></p>}
+      {!q.open && q.filesAllowed.length > 0 && <p className="pl-6">{tr('Files allowed with the answer:')} <Mono>{q.filesAllowed.join(', ')}</Mono></p>}
       {q.open && (canAnswer ? (
         <div className="space-y-2 pl-6">
           <label htmlFor={fieldId} className="block text-xs text-muted">{tr('Your answer (plain text). The agent goes on in the same session; the result is checked like any run.')}</label>
           <textarea id={fieldId} value={text} onChange={(e) => setText(e.target.value)} rows={3} maxLength={4000}
             className="block w-full rounded-md border border-border bg-surface-1 px-2 py-1.5 text-[13px] text-text" />
+          {q.filesNeeded.length > 0 && (
+            <label className="flex items-start gap-2 text-xs">
+              <input type="checkbox" checked={allowFiles} onChange={(e) => setAllowFiles(e.target.checked)} className="mt-0.5" />
+              <span>{tr('Allow these files too, with this answer. Without this box, the agent keeps to the current files.')}</span>
+            </label>
+          )}
           <button type="button" onClick={send} disabled={busy || !text.trim()}
             className="flex h-8 items-center gap-1.5 rounded-md bg-primary-strong px-3 text-[13px] font-medium text-on-primary disabled:cursor-not-allowed disabled:opacity-40">
             <Play aria-hidden className="size-3.5" />{busy ? tr('Sending...') : tr('Answer and resume')}
           </button>
         </div>
-      ) : <p className="pl-6 text-xs text-muted">{adapter.mode !== 'live' ? tr('Demo mode: nothing is answered.') : <>{tr('Sign in to answer, or in a terminal:')} <Mono>{`kelvyron task answer ${t.id} --text ANSWER`}</Mono></>}</p>)}
+      ) : <p className="pl-6 text-xs text-muted">{adapter.mode !== 'live' ? tr('Demo mode: nothing is answered.') : <>{tr('Sign in to answer, or in a terminal:')} <Mono>{`kelvyron task answer ${t.id} --text ANSWER${q.filesNeeded.length ? ' [--allow-files]' : ''}`}</Mono></>}</p>)}
       {error && <p role="alert" className="pl-6 text-danger">{error}</p>}
       {result && <div className="pl-6"><ActionOutcome result={result} /></div>}
     </section>

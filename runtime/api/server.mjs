@@ -182,6 +182,8 @@ const annotationSummary = (t) => {
   };
 };
 
+const fileList = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string').slice(0, 20).map((x) => x.slice(0, 300)) : []);
+
 const taskView = (t, projectId) => ({
   id: t.id, title: t.title, objective: t.objective ?? '', projectId, type: t.type, mode: t.mode, status: t.status,
   priority: { score: typeof t.priority?.score === 'number' ? t.priority.score : 0 },
@@ -898,7 +900,7 @@ function taskDetail(rt, id) {
     commentsTotal: comments.length,
     // The question an agent asked the person (untrusted agent text, cleaned and redacted when stored).
     question: t.question && typeof t.question.text === 'string' ? {
-      text: t.question.text.slice(0, 2000), missionId: typeof t.question.missionId === 'string' ? t.question.missionId : null, askedAt: iso(t.question.askedAt),
+      text: t.question.text.slice(0, 2000), filesNeeded: fileList(t.question.filesNeeded), filesAllowed: fileList(t.question.filesAllowed), missionId: typeof t.question.missionId === 'string' ? t.question.missionId : null, askedAt: iso(t.question.askedAt),
       open: t.status === 'BLOCKED' && t.intervention?.kind === 'question' && !t.question.answeredAt,
       answer: typeof t.question.answer === 'string' ? t.question.answer.slice(0, 4000) : null, answeredAt: iso(t.question.answeredAt), answeredBy: typeof t.question.answeredBy === 'string' ? t.question.answeredBy.slice(0, 120) : null,
     } : null,

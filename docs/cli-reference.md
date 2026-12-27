@@ -435,9 +435,9 @@ Mark one acceptance criterion as met, not met or pending
 
 Answer the question an agent asked; its session goes on with the answer
 
-- Usage: `kelvyron task answer TASK_ID --text ANSWER`
+- Usage: `kelvyron task answer TASK_ID --text ANSWER [--allow-files]`
 - Security class: LOCAL_WRITE
-- Only for a task BLOCKED on an agent question (shown by "kelvyron task show" and "kelvyron attention"). The agent resumes its session in a new mission with the answer; the result is validated like any run. That mission needs its own agent.execute approval: without it, the request is created and nothing else changes. Refused inside an agent session: an agent cannot answer its own question.
+- Only for a task BLOCKED on an agent question (shown by "kelvyron task show" and "kelvyron attention"). The agent resumes its session in a new mission with the answer; the result is validated like any run. That mission needs its own agent.execute approval: without it, the request is created and nothing else changes. An answer alone never changes which files the task may change: when the agent names files it needs, --allow-files adds them to the task. The answer takes precedence over the acceptance criteria it contradicts, and reviewers and the acceptance are told of it. Refused inside an agent session: an agent cannot answer its own question.
 
 ### kelvyron task unblock
 

@@ -92,11 +92,17 @@ async function work() {
       findings: reject ? [{ severity: 'high', file: 'src/feature.txt', issue: 'no input validation', recommendation: 'validate input' }] : [{ severity: 'low', file: 'src/feature.txt', issue: 'naming', recommendation: 'optional' }], filesChanged: [], testsRun: [], limitations: [] };
   }
   // "ask": the agent asks the person first; resumed with the answer, it writes it into the file.
+  // NEEDS-TEST-FILE in the objective: the question names a file outside the task (and paths KELVYRON
+  // must drop). ASKS-AFTER-WRITING: it changes a file outside the task before asking.
   if (mode === 'ask') {
     const answer = prompt.match(/ANSWER FROM THE PERSON: (.+)/)?.[1];
-    if (!answer) return { summary: 'Need a decision before writing', question: 'Which greeting should the feature use: hello or bonjour?', criteria: criteria.map((c) => ({ criterion: c, met: false, evidence: 'waiting for the answer' })), filesChanged: [], testsRun: [], limitations: [] };
+    if (!answer) {
+      if (prompt.includes('ASKS-AFTER-WRITING')) writeFileSync('notes.txt', 'written before asking\n');
+      return { summary: 'Need a decision before writing', question: 'Which greeting should the feature use: hello or bonjour?', ...(prompt.includes('NEEDS-TEST-FILE') ? { filesNeeded: ['tests/feature.test.js', '../outside.txt', '.kelvyron/config.yaml', 'src/feature.txt', '.'] } : {}), criteria: criteria.map((c) => ({ criterion: c, met: false, evidence: 'waiting for the answer' })), filesChanged: [], testsRun: [], limitations: [] };
+    }
     mkdirSync('src', { recursive: true });
     writeFileSync('src/feature.txt', `implemented: ${answer}\n`);
+    if (prompt.includes('THE PERSON ALSO ALLOWED YOU TO CHANGE: tests/feature.test.js')) { mkdirSync('tests', { recursive: true }); writeFileSync('tests/feature.test.js', `// expects ${answer}\n`); }
     return { summary: `Wrote the greeting ${answer}`, criteria: criteria.map((c) => ({ criterion: c, met: true, evidence: 'src/feature.txt written' })), filesChanged: ['src/feature.txt'], testsRun: [], limitations: [] };
   }
   mkdirSync('src', { recursive: true });

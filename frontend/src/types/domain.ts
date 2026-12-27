@@ -710,6 +710,9 @@ export interface TaskQuestion {
   missionId: string | null;
   askedAt: string | null;
   open: boolean;
+  /** Files outside the task the agent asks to change; allowed only if the person says so. */
+  filesNeeded: string[];
+  filesAllowed: string[];
   answer: string | null;
   answeredAt: string | null;
   answeredBy: string | null;

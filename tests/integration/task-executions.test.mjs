@@ -303,19 +303,20 @@ test('an agent analysis whose provider fails on its side is handed once to the o
   for (const [what, fake, policy, expected] of [
     ['rate limit, any provider', { FAKE_CLAUDE_MODE: 'rate-limit' }, {}, 'COMPLETED'],
     ['chosen by the person', { FAKE_CLAUDE_MODE: 'rate-limit' }, { provider: 'claude-code' }, 'FAILED'],
+    ['timed out', { FAKE_CLAUDE_MODE: 'slow' }, {}, 'COMPLETED'],
   ]) {
     const s = agentSetup({ fake, codex: 'fake' });
     try {
       await s.rt.orchestrator.init({ mode: 'GENERIC_MODE' });
-      const task = s.rt.tasks.create({ title: 'Clarify', objective: 'Clarify scope', type: 'analysis', acceptanceCriteria: ['scope listed'], executionPolicy: policy });
+      const task = s.rt.tasks.create({ title: 'Clarify', objective: 'Clarify scope', type: 'analysis', acceptanceCriteria: ['scope listed'], executionPolicy: policy, ...(what === 'timed out' ? { timeoutMs: 12000 } : {}) });
       const req = s.rt.approvals.request({ action: 'agent.execute', target: `task:${task.id}` }); s.rt.approvals.grant(req.id, { approver: HUMAN, maxUses: 3 });
       const o = await s.rt.orchestrator.runTask(task.id);
       assert.equal(o.status, expected, `${what}: ${JSON.stringify(o)}`);
       const ms = s.rt.missions.list().filter((m) => m.taskId === task.id);
       const relays = s.rt.audit.read({ type: 'mission.provider.relay' });
       if (expected === 'COMPLETED') {
-        assert.deepEqual(ms.map((m) => [m.provider, m.status]), [['claude-code', 'FAILED'], ['codex', 'COLLECTED']], what);
-        assert.equal(relays.length, 1); assert.equal(relays[0].data.errorClass, 'RATE_LIMIT');
+        assert.deepEqual(ms.map((m) => [m.provider, m.status]), [['claude-code', what === 'timed out' ? 'TIMED_OUT' : 'FAILED'], ['codex', 'COLLECTED']], what);
+        assert.equal(relays.length, 1); assert.equal(relays[0].data.errorClass, what === 'timed out' ? 'TIMEOUT' : 'RATE_LIMIT');
         const t = s.rt.tasks.get(task.id);
         assert.equal(t.result.provider.provider, 'codex'); assert.equal(t.result.provider.relayedFrom, 'claude-code');
         assert.deepEqual(s.rt.state.get('executions', o.executionId).attempts.map((x) => [x.role, x.status]), [['primary', 'failed'], ['relay', 'succeeded']]);

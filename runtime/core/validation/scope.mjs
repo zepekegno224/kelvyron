@@ -68,3 +68,18 @@ export function outOfScope(paths, scopes, opts = {}) {
   if (!paths || !scopes?.length) return [];
   return paths.filter((f) => !inScope(f, scopes, opts));
 }
+
+// The files an agent asks the person to let it change (with its question): paths inside the project
+// and outside the current scope, never the whole project, KELVYRON's own folder or git's. A task
+// without a file list has nothing to widen.
+export function filesToAllow(list, scopes) {
+  if (!Array.isArray(list) || !scopes?.length) return [];
+  const out = [];
+  for (const raw of list.slice(0, 20)) {
+    const p = normalizeScopePath(raw);
+    if (!p || p === '.' || p.length > 300 || /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069]/.test(p)) continue;
+    if (/(^|\/)\.(git|kelvyron)(\/|$)/i.test(p) || inScope(p, scopes) || out.includes(p)) continue;
+    out.push(p);
+  }
+  return out;
+}

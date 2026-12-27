@@ -314,6 +314,8 @@ export const RUNTIME_FR: Readonly<Record<string, string>> = Object.freeze({
   'Task not found.': 'Tâche introuvable.',
   'AGENT_FIRST mode: tasks are claimed by the agent session, not started from the web UI.': 'Mode AGENT_FIRST : les tâches sont prises par la session d\'agent, pas démarrées depuis l\'interface web.',
   'This task is not waiting for an answer.': 'Cette tâche n\'attend pas de réponse.',
+  'allowFiles must be true or false.': 'allowFiles doit valoir true ou false.',
+  'The question names no file to allow.': 'La question ne nomme aucun fichier à autoriser.',
   'Workflow run not found.': 'Exécution de workflow introuvable.',
   'format must be "pdf" or "html".': 'format doit valoir "pdf" ou "html".',
   'draft must be true or false.': 'draft doit valoir true ou false.',
