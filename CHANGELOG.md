@@ -4,6 +4,8 @@ The version numbering restarts at 0.1.0 for the first public release. Earlier in
 
 ## Unreleased
 
+- Fixed: waiting for an approval or for the answer to an agent's question used up the retry budget of a task, so a single interruption could then fail it for good (seen live: 3 attempts of 3 after one approval, one question and one interrupted run). A run that stops to wait is no longer counted.
+- Fixed: `kelvyron task show` crashed on the plan and the task list once the critic had had them revised: their deliverable was recorded as its id alone. Tasks recorded that way are shown too.
 - Fixed: the person said yes to an agent's question and the task failed all the same, because the answer changed neither the files the task could change nor its criteria (seen live: an allowed change of a test was refused as out of scope). The agent now names with its question the files the answer needs; `kelvyron task answer --allow-files`, or a box in the web UI, allows them. The answer takes precedence over the criteria it contradicts, and reviews, critics and later tasks are told of it.
 - Fixed: files an agent changed before asking a question were never checked against its task. They are now checked with the rest.
 - Fixed: a critic or an analysis that reached its time limit was not handed to the other agent provider (seen live: a model at capacity, 12 minutes, and the decision went back to the person), nor was any critic when a default agent was configured.

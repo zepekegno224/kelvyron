@@ -21,6 +21,12 @@ const readJsonArg = (ctx, v) => {
   try { return JSON.parse(text); } catch { throw new KelvyronError('VALIDATION', 'Result is not valid JSON'); }
 };
 
+// The file of a task's deliverable. A plan revised before this was fixed kept its id alone.
+const deliverableLine = (rt, d) => {
+  const file = typeof d === 'string' ? rt.state.get('deliverables', d)?.files?.markdown : d?.files?.markdown;
+  return file ? `Deliverable: ${rt.paths.workspaceDir}/${file}` : '';
+};
+
 export const workCommands = {
   'task list': {
     group: 'Tasks', class: 'READ_ONLY', summary: 'List tasks', agentRoot: true, usage: 'kelvyron task list [--status S] [--workflow RUN_ID]',
@@ -43,7 +49,7 @@ export const workCommands = {
         'Acceptance criteria:', ...criteriaStatus(t).map((c) => `  ${c.index + 1}. [${c.status}] ${c.criterion}${c.note ? ` (${c.note})` : ''}`),
         ...(storedComments(t).length ? ['Comments:', ...storedComments(t).slice(-10).map((c) => `  ${c.at} ${c.kind === 'decision' ? 'DECISION ' : ''}${c.by}: ${c.text.replace(/\s+/g, ' ').slice(0, 300)}`)] : []),
         `Validation: ${t.validation?.status}`, ...v.map((r) => `  ${r.result.padEnd(7)} ${r.method} (${r.executionStatus})${r.limitations?.length ? ` limitations: ${r.limitations.join('; ')}` : ''}`),
-        t.result?.provider ? `Provider: ${JSON.stringify(t.result.provider)}` : '', t.result?.deliverable ? `Deliverable: ${rt.paths.workspaceDir}/${t.result.deliverable.files.markdown}` : '',
+        t.result?.provider ? `Provider: ${JSON.stringify(t.result.provider)}` : '', deliverableLine(rt, t.result?.deliverable),
         t.result?.output?.summary ? `Summary: ${t.result.output.summary}` : '', t.result?.error ? `Error: ${t.result.error}` : '',
         'History:', ...t.history.slice(-8).map((h) => `  ${h.at} ${h.from ?? ''} -> ${h.to ?? h.event} ${h.by ?? ''} ${h.reason ?? ''}`)].filter(Boolean).join('\n') };
     },

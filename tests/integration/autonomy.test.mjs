@@ -76,7 +76,8 @@ test('with a mandate, the agents agree on the plan and accept the work: no quest
 });
 
 test('the critic asks for changes, the author revises the plan and the tasks, then they agree', async () => {
-  const { rt } = await project([breakdownRule, planCritic(AGREE, 'Revised plan'), planCritic(REVISE), revision, acceptance(AGREE)]);
+  const made = await project([breakdownRule, planCritic(AGREE, 'Revised plan'), planCritic(REVISE), revision, acceptance(AGREE)]);
+  const { rt } = made;
   const pilot = new Autopilot({ runtime: rt });
   try {
     const { run } = await rt().orchestrator.plan('Write an onboarding guide');
@@ -86,6 +87,14 @@ test('the critic asks for changes, the author revises the plan and the tasks, th
     const k = byKey(rt, run.id);
     assert.deepEqual(k.breakdown.result.output.tasks.map((x) => x.key), ['outline', 'faq', 'draft'], 'the revised list is the one created');
     assert.match(k.plan.result.output.content, /Revised plan/);
+    // The revised versions are recorded like the first ones, so "task show" reads them (seen live:
+    // the id alone was kept and the command crashed). A record that kept the id alone still shows.
+    for (const x of [k.plan, k.breakdown]) assert.match(x.result.deliverable.files.markdown, /\.md$/);
+    const { t: dir, env } = made;
+    const shown = () => cli(['task', 'show', k.plan.id], { cwd: dir.dir, env });
+    assert.match(shown().out, /Deliverable: \S+\.md/, shown().err);
+    rt().state.update('tasks', k.plan.id, (x) => { x.result.deliverable = x.result.deliverable.id; return x; });
+    assert.match(shown().out, /Deliverable: \S+\.md/, shown().err);
     const versions = rt().deliverables.list().filter((d) => d.taskId === k.plan.id);
     assert.ok(versions.length >= 1);
     const d = rt().workflows.getRun(run.id).deliberation['plan-and-tasks-approval'];

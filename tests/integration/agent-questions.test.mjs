@@ -73,6 +73,7 @@ test('the agent asks, the task waits for the person; the answer from the web res
   const waiting = await until(() => { const x = rt().tasks.get(task.id); return x.status === 'BLOCKED' && x; });
   // Waiting for the answer: nothing written, nothing validated, the question shown everywhere.
   assert.equal(waiting.intervention.kind, 'question');
+  assert.equal(waiting.attempts, 0, 'neither the approval wait nor the question uses the retry budget');
   assert.equal(waiting.question.text, QUESTION);
   assert.ok(!existsSync(join(t.dir, 'src', 'feature.txt')), 'the agent did not guess');
   const asked = rt().state.get('missions', waiting.question.missionId);
@@ -100,6 +101,7 @@ test('the agent asks, the task waits for the person; the answer from the web res
   const next = rt().missions.list().find((m) => m.parentMissionId === asked.id);
   assert.equal(next.resumeSessionId, asked.sessionId, 'the same agent session goes on');
   assert.equal(done.question.answer, 'bonjour'); assert.match(done.question.answeredBy, /^web:/);
+  assert.equal(done.attempts, 1);
   assert.equal(done.validation.status, 'PASS');
   assert.ok(!attentionItems(rt()).some((i) => i.taskId === task.id && i.kind === 'question'));
   assert.equal((await c.post(`/api/v1/tasks/${task.id}/answer`, { text: 'again' }, 'mission')).status, 409, 'answered once');
