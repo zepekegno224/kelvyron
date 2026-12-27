@@ -4,6 +4,9 @@ The version numbering restarts at 0.1.0 for the first public release. Earlier in
 
 ## Unreleased
 
+- Fixed: the person said yes to an agent's question and the task failed all the same, because the answer changed neither the files the task could change nor its criteria (seen live: an allowed change of a test was refused as out of scope). The agent now names with its question the files the answer needs; `kelvyron task answer --allow-files`, or a box in the web UI, allows them. The answer takes precedence over the criteria it contradicts, and reviews, critics and later tasks are told of it.
+- Fixed: files an agent changed before asking a question were never checked against its task. They are now checked with the rest.
+- Fixed: a critic or an analysis that reached its time limit was not handed to the other agent provider (seen live: a model at capacity, 12 minutes, and the decision went back to the person), nor was any critic when a default agent was configured.
 - Changed: the default budget of an autopilot run is $15 instead of $5 (`autopilot.budgetUsd`) (seen live: 4 small objectives of 7 paused at $5; they cost an estimated $4.46 to $12.87 each). A budget set in the config, and the budget of existing runs, are unchanged.
 - Fixed: the critic of the delivered work saw of a code task or a code review only its summary, verdict and findings, and sent work back because the proof its criteria asked for was "missing". It now reads the evidence given for each criterion, the tests KELVYRON ran, the commands and the limitations.
 - Fixed: a plan asked a read-only reviewer for checks it cannot make (a temporary directory, a running server, a browser), which led to useless reworks. The breakdown, the critic of the plan, the reviewer and the critic of the delivered work are now told what a review can do.

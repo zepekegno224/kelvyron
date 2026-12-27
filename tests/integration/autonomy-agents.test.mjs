@@ -16,12 +16,12 @@ const FAKE = join(REPO, 'tests', 'fixtures', 'fake-agent-cli.mjs');
 const noBwrap = !existsSync('/usr/bin/bwrap') && 'bwrap not installed (missions require the sandbox)';
 const TASKS = [{ key: 'draft', title: 'Draft the guide', type: 'document', objective: 'Write the guide', acceptanceCriteria: ['guide written'], dependsOn: [] }];
 
-function setup({ fake = {}, ai = {} } = {}) {
+function setup({ fake = {}, ai = {}, agents = {}, resources } = {}) {
   const t = tempDir('bs-agents-decide-');
   initRepo(t.dir, { 'README.md': '# guide\n' });
   const logDir = `${t.dir}.log`; mkdirSync(logDir, { recursive: true });
   const env = bareEnv(t.dir, { FAKE_PROMPT_LOG: join(logDir, 'prompt.log'), ...fake });
-  const overrides = { providers: { ai, agents: { order: ['claude-code', 'codex'], 'claude-code': { command: process.execPath, commandArgs: [FAKE, 'claude'] }, codex: { command: process.execPath, commandArgs: [FAKE, 'codex'] } } }, security: { sandboxExtraWritable: [logDir], agentEnvPassthrough: TEST_ENV_PASSTHROUGH } };
+  const overrides = { providers: { ai, agents: { order: ['claude-code', 'codex'], 'claude-code': { command: process.execPath, commandArgs: [FAKE, 'claude'] }, codex: { command: process.execPath, commandArgs: [FAKE, 'codex'] }, ...agents } }, ...(resources ? { resources } : {}), security: { sandboxExtraWritable: [logDir], agentEnvPassthrough: TEST_ENV_PASSTHROUGH } };
   const rt = makeRuntime(t.dir, env, overrides);
   return { ...t, env, overrides, rt, logDir, cleanup: () => { t.cleanup(); rmSync(logDir, { recursive: true, force: true }); } };
 }
@@ -106,6 +106,21 @@ test('a critic whose provider fails on its side (a model refused) is handed to t
     const entry = s.rt.workflows.getRun(run.id).deliberation['plan-and-tasks-approval'].entries.find((e) => e.role === 'critic');
     assert.equal(entry.provider, 'claude-code'); assert.equal(entry.relayedFrom, 'codex');
     assert.equal(typeof entry.sameProviderAsAuthor, 'boolean');
+  } finally { s.cleanup(); }
+});
+
+test('a critic mission that times out is handed to the other provider, also when a default agent is configured', { skip: noBwrap }, async () => {
+  // Seen live: the Codex critic waited on a model at capacity until its time limit, and the gate went
+  // to the person. The default (Claude Code) says who works, not who may stand in for a critic.
+  const s = setup({ fake: { FAKE_CODEX_MODE: 'slow' }, agents: { default: 'claude-code' }, resources: { taskTimeoutMs: 12000 } });
+  try {
+    const { run, gate, mandate } = await planned(s.rt);
+    const r = await deliberate(s.rt.orchestrator, gate, run, mandate, 'test');
+    assert.equal(r.agreed, true, JSON.stringify(r));
+    const ms = s.rt.missions.list().filter((m) => m.kind === 'judgement');
+    assert.deepEqual(ms.map((m) => [m.provider, m.status]), [['codex', 'TIMED_OUT'], ['claude-code', 'COLLECTED']]);
+    const [relay] = s.rt.audit.read({ type: 'mission.provider.relay' });
+    assert.equal(relay.data.errorClass, 'TIMEOUT'); assert.equal(relay.data.to, 'claude-code');
   } finally { s.cleanup(); }
 });
 

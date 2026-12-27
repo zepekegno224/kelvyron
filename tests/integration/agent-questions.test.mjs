@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import { tempDir, scriptedEnv, makeRuntime, initRepo, cli, grantAll, REPO, TEST_ENV_PASSTHROUGH } from '../helpers.mjs';
 import { createApiServer } from '../../runtime/api/server.mjs';
 import { attentionItems } from '../../runtime/core/orchestrator/retry-policy.mjs';
+import { decisionText } from '../../runtime/core/orchestrator/autonomy.mjs';
 import { setApproverPassphrase } from '../../runtime/security/approver-secret.mjs';
 import { createEnrollmentCode } from '../../runtime/security/web-credentials.mjs';
 import { SoftAuthenticator } from '../fixtures/soft-authenticator.mjs';
@@ -26,7 +27,7 @@ const skip = !existsSync('/usr/bin/bwrap') && 'bwrap not installed (missions req
 let t; let env; let overrides; let srv; let port; let logDir; let c;
 const auth = new SoftAuthenticator({ origin: ORIGIN });
 const rt = () => makeRuntime(t.dir, env, overrides);
-const newTask = (title) => rt().tasks.create({ title, objective: 'Create src/feature.txt with the greeting', type: 'implementation', assignedAgent: 'senior-engineer', files: ['src/'], acceptanceCriteria: ['src/feature.txt exists'] });
+const newTask = (title, objective = 'Create src/feature.txt with the greeting') => rt().tasks.create({ title, objective, type: 'implementation', assignedAgent: 'senior-engineer', files: ['src/'], acceptanceCriteria: ['src/feature.txt exists'] });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(fn, ms = 20000) { const end = Date.now() + ms; for (;;) { const v = fn(); if (v) return v; if (Date.now() > end) throw new Error('condition not reached'); await sleep(100); } }
 
@@ -130,4 +131,92 @@ test('"kelvyron task answer": refused inside an agent session and for a task tha
   const r = await rt().orchestrator.answerQuestion(task.id, 'hello', { actor: 'human' });
   assert.equal(r.status, 'COMPLETED', JSON.stringify(r));
   assert.equal(readFileSync(join(t.dir, 'src', 'feature.txt'), 'utf8'), 'implemented: hello\n');
+});
+
+// Starts a task with the person's approvals until it waits on the agent's question.
+async function askOf(task) {
+  await rt().orchestrator.runTask(task.id);
+  grantAll(rt()); rt().tasks.unblock(task.id);
+  const o = await rt().orchestrator.runTask(task.id);
+  assert.equal(o.question, QUESTION, JSON.stringify(o));
+  return o;
+}
+// The continuation is a new mission: the first try asks for its approval.
+async function answer(taskId, text, options = {}) {
+  const o = await rt().orchestrator.answerQuestion(taskId, text, { actor: 'human', ...options });
+  if (o.status !== 'APPROVAL_REQUIRED') return o;
+  grantAll(rt());
+  return rt().orchestrator.answerQuestion(taskId, text, { actor: 'human', ...options });
+}
+const messageTo = (taskId) => rt().missions.list().find((m) => m.taskId === taskId && m.parentMissionId).objective;
+
+test('the files an agent names with its question are allowed only when the person says so, and the answer is kept with the task', { skip }, async () => {
+  const objective = 'Create src/feature.txt with the greeting (NEEDS-TEST-FILE)';
+  const kept = newTask('Answer without the files', objective);
+  const o = await askOf(kept);
+  // Outside the project, KELVYRON's folder and what the task already covers are dropped.
+  assert.deepEqual(o.filesNeeded, ['tests/feature.test.js']);
+  assert.match(attentionItems(rt()).find((i) => i.taskId === kept.id).command, /--allow-files/);
+  const shown = cli(['task', 'show', kept.id], { cwd: t.dir, env });
+  assert.match(shown.out, /Agent question: Which greeting/); assert.match(shown.out, /tests\/feature\.test\.js \(allow with: kelvyron task answer \S+ --text ANSWER --allow-files\)/);
+  let r = await answer(kept.id, 'hello');
+  assert.equal(r.status, 'COMPLETED', JSON.stringify(r));
+  assert.deepEqual(rt().tasks.get(kept.id).files, ['src/']);
+  assert.match(messageTo(kept.id), /DID NOT ALLOW CHANGES TO: tests\/feature\.test\.js/);
+  assert.match(messageTo(kept.id), /takes precedence over the objective and the acceptance criteria/);
+  assert.ok(!existsSync(join(t.dir, 'tests', 'feature.test.js')));
+
+  const allowed = newTask('Answer with the files', objective);
+  await askOf(allowed);
+  r = await answer(allowed.id, 'bonjour', { allowFiles: true });
+  assert.equal(r.status, 'COMPLETED', JSON.stringify(r));
+  const done = rt().tasks.get(allowed.id);
+  assert.deepEqual(done.files, ['src/', 'tests/feature.test.js']);
+  assert.deepEqual(done.question.filesAllowed, ['tests/feature.test.js']);
+  assert.equal(readFileSync(join(t.dir, 'tests', 'feature.test.js'), 'utf8'), '// expects bonjour\n');
+  assert.ok(rt().audit.read({}).some((e) => e.type === 'task.scope.widened' && e.data.id === allowed.id));
+  // Whoever judges or continues the work reads what the person decided.
+  const text = decisionText(done);
+  assert.match(text, /DECIDED BY THE PERSON/); assert.match(text, /answered: bonjour/); assert.match(text, /allowed to change: tests\/feature\.test\.js/);
+  const after_ = rt().tasks.create({ title: 'After', objective: 'x', type: 'implementation', assignedAgent: 'senior-engineer', files: ['src/'], acceptanceCriteria: ['done'], dependencies: [allowed.id] });
+  assert.match(JSON.stringify(rt().orchestrator.buildContext(after_)), /answered: bonjour/);
+  assert.match(JSON.stringify(rt().orchestrator.buildContext(done)), /answered: bonjour/);
+});
+
+test('allowing files needs a question that names some', { skip }, async () => {
+  const task = newTask('Nothing to allow');
+  await askOf(task);
+  grantAll(rt());
+  await assert.rejects(rt().orchestrator.answerQuestion(task.id, 'hello', { actor: 'human', allowFiles: true }), /names no file/);
+  assert.equal(rt().tasks.get(task.id).question.answeredAt, null);
+  const web = await c.post(`/api/v1/tasks/${task.id}/answer`, { text: 'hello', allowFiles: true }, 'mission');
+  assert.equal(web.status, 422, web.text);
+  assert.equal((await c.post(`/api/v1/tasks/${task.id}/answer`, { text: 'hello', allowFiles: 'yes' }, 'mission')).status, 422);
+});
+
+test('what was changed before the question is checked with the rest', { skip }, async () => {
+  const task = newTask('Writes before asking', 'Create src/feature.txt with the greeting (ASKS-AFTER-WRITING)');
+  await askOf(task);
+  const r = await answer(task.id, 'hello');
+  assert.notEqual(r.status, 'COMPLETED', JSON.stringify(r));
+  const x = rt().tasks.get(task.id);
+  assert.match(JSON.stringify(x.validation), /notes\.txt/);
+  rmSync(join(t.dir, 'notes.txt'));
+});
+
+test('the web layer allows the named files only with allowFiles: true', { skip }, async () => {
+  const task = newTask('Allowed from the web', 'Create src/feature.txt with the greeting (NEEDS-TEST-FILE)');
+  rmSync(join(t.dir, 'tests'), { recursive: true, force: true });
+  await askOf(task);
+  const detail = await c.call(`/api/v1/tasks/${task.id}`);
+  assert.deepEqual([detail.json.question.filesNeeded, detail.json.question.filesAllowed], [['tests/feature.test.js'], []]);
+  const first = await c.post(`/api/v1/tasks/${task.id}/answer`, { text: 'bonjour', allowFiles: true }, 'mission');
+  assert.equal(first.json.status, 'APPROVAL_REQUIRED', first.text);
+  assert.deepEqual(rt().tasks.get(task.id).files, ['src/'], 'nothing widened without the approval');
+  await approve(first.json.approvalId);
+  const res = await c.post(`/api/v1/tasks/${task.id}/answer`, { text: 'bonjour', allowFiles: true }, 'mission');
+  assert.ok([200, 202].includes(res.status), res.text);
+  const done = await until(() => { const x = rt().tasks.get(task.id); return ['COMPLETED', 'FAILED', 'REVIEW'].includes(x.status) && x; });
+  assert.equal(done.status, 'COMPLETED', JSON.stringify(done.history.slice(-4)));
+  assert.deepEqual(done.files, ['src/', 'tests/feature.test.js']);
 });

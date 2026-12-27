@@ -92,6 +92,15 @@ export const reviewText = (o) => {
   return `${typeof o.verdict === 'string' ? `\nREVIEW VERDICT: ${o.verdict.slice(0, 40)}` : ''}${f.length ? `\nREVIEW FINDINGS:\n${f.map(line).join('\n')}` : ''}`;
 };
 
+// What the person answered to the agent's questions on a task: it amends the task for whoever does
+// or judges its work (seen live: an authorized change of a test was judged as breaking a criterion).
+export const decisionText = (task) => {
+  const q = task?.question;
+  const answered = [...(q?.earlier ?? []), ...(q?.answer ? [q] : [])];
+  if (!answered.length) return '';
+  return `\nDECIDED BY THE PERSON (takes precedence over the criteria where they conflict):\n${answered.map((x) => `- asked: ${clip(x.text, 600)}\n  answered: ${clip(x.answer, 1000)}${x.filesAllowed?.length ? `\n  allowed to change: ${x.filesAllowed.join(', ')}` : ''}`).join('\n')}`;
+};
+
 // What an agent reported on each criterion and the commands run, for a task with no written content of
 // its own (code, code review): with the summary alone, the critic sent back work whose proof existed.
 export const evidenceText = (task) => {
@@ -120,7 +129,7 @@ export const DELIVERED_LIMITS = Object.freeze({ total: 24000, finalMax: 12000, f
 // A task counts by its key (a rework replaces the task it redoes): `all` (every task of the run, older
 // versions included) maps a dependency on an older version to its key.
 export function deliveredWork(work, { all = work, limits = DELIVERED_LIMITS } = {}) {
-  const part = (t, n) => `## [${workBase(t.workflowKey)}] ${t.title} (${t.status})\nCriteria: ${t.acceptanceCriteria.join('; ')}\nValidation: ${t.validation?.status ?? 'UNKNOWN'}\n${clip(`${contentOf(t) || t.result?.output?.summary || '(no written output)'}${reviewText(t.result?.output)}${evidenceText(t)}`, n)}`;
+  const part = (t, n) => `## [${workBase(t.workflowKey)}] ${t.title} (${t.status})\nCriteria: ${t.acceptanceCriteria.join('; ')}\nValidation: ${t.validation?.status ?? 'UNKNOWN'}${decisionText(t)}\n${clip(`${contentOf(t) || t.result?.output?.summary || '(no written output)'}${reviewText(t.result?.output)}${evidenceText(t)}`, n)}`;
   const baseOf = new Map(all.map((t) => [t.id, workBase(t.workflowKey)]));
   const depsOf = (t) => (t.dependencies ?? []).map((d) => baseOf.get(d)).filter((k) => k && k !== workBase(t.workflowKey));
   const needed = new Set(all.filter((t) => baseOf.has(t.id) && t.workflowKey?.startsWith('work:')).flatMap(depsOf));
@@ -327,7 +336,7 @@ async function invokeAgent(orc, gateTask, parent, { agent, provider, avoid = nul
     // hands the judgement once to another provider (audited mission.provider.relay), even the one of
     // the author: the entry then says so (sameProviderAsAuthor), and the role model of a review
     // (tuning.mjs) is not the one that wrote the work unless the person set it so.
-    if (res.status === 'FAILED' && !relayedFrom && RELAY_CLASSES.includes(res.mission.errorClass) && !res.verification?.readOnlyViolation) {
+    if (['FAILED', 'TIMED_OUT'].includes(res.status) && !relayedFrom && RELAY_CLASSES.includes(res.mission.errorClass) && !res.verification?.readOnlyViolation) {
       const to = rt.missions.relayProvider(task, provider);
       if (to) {
         rt.audit.record('mission.provider.relay', { taskId: gateTask.id, missionId: mission.id, from: provider, to, errorClass: res.mission.errorClass, reason: why.slice(0, 300) }, actor);
@@ -644,7 +653,7 @@ export async function agentReview(orc, task, actor) {
     res = await invoke(orc, task, parent, {
       agent, provider, avoid: author, schema: CRITIC_SCHEMA, actor,
       system: 'The automatic checks could not decide whether this result meets its acceptance criteria. Answer "agree" when every criterion is met with evidence (a criterion that applies only under a condition is met when the condition does not arise), "revise" otherwise, listing what is missing in "issues".' + (task.type === 'code-review' ? ` ${READ_ONLY_REVIEW} For a criterion it could not check, answer "agree" only when the tests KELVYRON ran or what it did check already show it.` : '') + ' Respond only with the JSON object.',
-      user: `TASK: ${task.title}\nOBJECTIVE: ${task.objective}\nCRITERIA:\n${task.acceptanceCriteria.map((c, i) => `${i + 1}. ${c}`).join('\n')}\n\nRESULT:\n${clip(`${contentOf(task) || task.result?.output?.summary || '(no written output)'}${reviewText(task.result?.output)}${evidenceText(task)}`, 16000)}`,
+      user: `TASK: ${task.title}\nOBJECTIVE: ${task.objective}\nCRITERIA:\n${task.acceptanceCriteria.map((c, i) => `${i + 1}. ${c}`).join('\n')}${decisionText(task)}\n\nRESULT:\n${clip(`${contentOf(task) || task.result?.output?.summary || '(no written output)'}${reviewText(task.result?.output)}${evidenceText(task)}`, 16000)}`,
     });
   } catch (e) {
     rt.audit.record('deliberation.review.unavailable', { taskId: task.id, reason: String(e.message).slice(0, 200) }, actor);

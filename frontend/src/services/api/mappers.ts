@@ -255,11 +255,13 @@ export function mapCriterionStatus(raw: Json, i: number): CriterionStatus {
   };
 }
 
+const fileNames = (v: unknown): string[] => (Array.isArray(v) ? v.slice(0, 20).map((x) => shownOrNull(x)?.slice(0, 300)).filter((x): x is string => Boolean(x)) : []);
+
 function mapQuestion(v: unknown): TaskQuestion | null {
   const q = obj(v);
   const text = shownOrNull(q.text);
   if (!text) return null;
-  return { text: text.slice(0, 2000), missionId: strOrNull(q.missionId), askedAt: strOrNull(q.askedAt), open: q.open === true,
+  return { text: text.slice(0, 2000), filesNeeded: fileNames(q.filesNeeded), filesAllowed: fileNames(q.filesAllowed), missionId: strOrNull(q.missionId), askedAt: strOrNull(q.askedAt), open: q.open === true,
     answer: shownOrNull(q.answer), answeredAt: strOrNull(q.answeredAt), answeredBy: strOrNull(q.answeredBy) };
 }
 

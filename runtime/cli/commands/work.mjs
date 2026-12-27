@@ -38,6 +38,8 @@ export const workCommands = {
       return { data: t, text: [`${t.id}  ${t.title}`, `Status: ${t.status}${t.blockedReason ? ` (${t.blockedReason})` : ''}   Type: ${t.type}   Agent: ${t.assignedAgent ?? '-'}   Attempts: ${t.attempts}/${t.retryPolicy.maxRetries + 1}`,
         `Objective: ${t.objective}`, `Dependencies: ${t.dependencies.join(', ') || 'none'}`, t.dueAt ? `Due: ${t.dueAt}` : '',
         interventionApprovalId(t) ? `Waiting for approval: ${interventionApprovalId(t)}` : '',
+        ...(t.intervention?.kind === 'question' && t.question && !t.question.answeredAt ? [`Agent question: ${terminalText(t.question.text)}`,
+          t.question.filesNeeded?.length ? `It asks to change files outside the task: ${terminalText(t.question.filesNeeded.join(', '))} (allow with: kelvyron task answer ${t.id} --text ANSWER --allow-files)` : ''] : []),
         'Acceptance criteria:', ...criteriaStatus(t).map((c) => `  ${c.index + 1}. [${c.status}] ${c.criterion}${c.note ? ` (${c.note})` : ''}`),
         ...(storedComments(t).length ? ['Comments:', ...storedComments(t).slice(-10).map((c) => `  ${c.at} ${c.kind === 'decision' ? 'DECISION ' : ''}${c.by}: ${c.text.replace(/\s+/g, ' ').slice(0, 300)}`)] : []),
         `Validation: ${t.validation?.status}`, ...v.map((r) => `  ${r.result.padEnd(7)} ${r.method} (${r.executionStatus})${r.limitations?.length ? ` limitations: ${r.limitations.join('; ')}` : ''}`),
@@ -127,16 +129,16 @@ export const workCommands = {
   },
   'task answer': {
     group: 'Tasks', class: 'LOCAL_WRITE', summary: 'Answer the question an agent asked; its session goes on with the answer',
-    usage: 'kelvyron task answer TASK_ID --text ANSWER',
-    details: 'Only for a task BLOCKED on an agent question (shown by "kelvyron task show" and "kelvyron attention"). The agent resumes its session in a new mission with the answer; the result is validated like any run. That mission needs its own agent.execute approval: without it, the request is created and nothing else changes. Refused inside an agent session: an agent cannot answer its own question.',
+    usage: 'kelvyron task answer TASK_ID --text ANSWER [--allow-files]',
+    details: 'Only for a task BLOCKED on an agent question (shown by "kelvyron task show" and "kelvyron attention"). The agent resumes its session in a new mission with the answer; the result is validated like any run. That mission needs its own agent.execute approval: without it, the request is created and nothing else changes. An answer alone never changes which files the task may change: when the agent names files it needs, --allow-files adds them to the task. The answer takes precedence over the acceptance criteria it contradicts, and reviewers and the acceptance are told of it. Refused inside an agent session: an agent cannot answer its own question.',
     async run(ctx) {
       const id = requireArg(ctx.args[0], 'TASK_ID', this.usage);
       const text = requireArg(ctx.flags.text, '--text', this.usage);
       const inAgent = agentContext(ctx.env);
       if (inAgent) throw new KelvyronError('UNAUTHORIZED', `An agent question is answered by the person, not from inside an agent session (${inAgent} is set).`);
-      const out = await runtime(ctx).orchestrator.answerQuestion(id, String(text), { actor: 'human' });
-      if (out.status === 'APPROVAL_REQUIRED') return { data: out, text: `The agent goes on in a new mission, which needs approval ${out.approval}: kelvyron approval grant ${out.approval}, then answer again.` };
-      return { data: out, text: `${id}: ${out.status}${out.question ? `; the agent asks again: ${terminalText(out.question)}` : out.reason ? ` (${terminalText(String(out.reason))})` : ''}` };
+      const out = await runtime(ctx).orchestrator.answerQuestion(id, String(text), { actor: 'human', allowFiles: Boolean(ctx.flags['allow-files']) });
+      if (out.status === 'APPROVAL_REQUIRED') return { data: out, text: `The agent goes on in a new mission, which needs approval ${out.approval}: kelvyron approval grant ${out.approval}, then answer again (with the same options).` };
+      return { data: out, text: `${id}: ${out.status}${out.question ? `; the agent asks again: ${terminalText(out.question)}${out.filesNeeded?.length ? ` (it needs to change ${terminalText(out.filesNeeded.join(', '))}: allow with --allow-files)` : ''}` : out.reason ? ` (${terminalText(String(out.reason))})` : ''}` };
     },
   },
   'task unblock': {

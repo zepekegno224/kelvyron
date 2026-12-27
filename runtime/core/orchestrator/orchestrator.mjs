@@ -23,12 +23,12 @@ import { approvalText } from '../../security/approval-engine.mjs';
 import { citedUrls, researchQuery } from '../../adapters/research/web-research.mjs';
 import { CONFIG_VERSION, readProjectConfigOnce, writeTrustedProjectConfig, fileDigest } from '../config/config.mjs';
 import { renderActive } from '../reporting/reports.mjs';
-import { outOfScope as outOfScopeOf } from '../validation/scope.mjs';
+import { outOfScope as outOfScopeOf, filesToAllow } from '../validation/scope.mjs';
 import { reportedFor } from '../validation/criteria-text.mjs';
 import { validate as schemaValidate } from '../util/schema.mjs';
 import { ExecutionTracker } from '../execution/execution-tracker.mjs';
 import { RELAY_CLASSES } from '../execution/mission-service.mjs';
-import { mandateFor, deliberationOf, deliberate, applyPendingRevision, coverTask, agentReview, DELIBERATED_GATES, grantMandate, requestMandate, requestChanges, coverParent, scheduleRework, planTechnologies, reviewText } from './autonomy.mjs';
+import { mandateFor, deliberationOf, deliberate, applyPendingRevision, coverTask, agentReview, DELIBERATED_GATES, grantMandate, requestMandate, requestChanges, coverParent, scheduleRework, planTechnologies, reviewText, decisionText } from './autonomy.mjs';
 import { LANGUAGES, detectObjectiveLanguage } from '../util/writing.mjs';
 
 const AI_TYPES = new Set(['analysis', 'planning', 'document', 'deliverable', 'research', 'review', 'breakdown']);
@@ -362,21 +362,27 @@ export class Orchestrator {
   // question and the work reported so far. Nothing is validated until the answer is in.
   waitForAnswer(task, executor, out, actor) {
     const rt = this.rt;
-    const q = { missionId: out.question.missionId, text: out.question.text, askedAt: now(), provider: out.provider?.provider ?? null, answer: null, answeredAt: null, answeredBy: null };
+    // Earlier answers stay with the task: they still amend it (see decisionText).
+    const before = rt.tasks.get(task.id).question;
+    const earlier = [...(before?.earlier ?? []), ...(before?.answer ? [{ text: before.text, answer: before.answer, filesAllowed: before.filesAllowed ?? [] }] : [])].slice(-5);
+    const q = { missionId: out.question.missionId, text: out.question.text, filesNeeded: out.question.filesNeeded ?? [], filesAllowed: [], askedAt: now(), provider: out.provider?.provider ?? null, answer: null, answeredAt: null, answeredBy: null, ...(earlier.length ? { earlier } : {}) };
     rt.tasks.setResult(task.id, { executor, output: out.output ?? null, provider: out.provider ?? null, verification: out.verification ?? null, finishedAt: now() });
     rt.tasks.setQuestion(task.id, q);
     const reason = `agent question (mission ${q.missionId})`;
     rt.tasks.block(task.id, reason, actor);
     rt.audit.record('task.question', { id: task.id, missionId: q.missionId, chars: q.text.length }, actor);
-    return { taskId: task.id, status: 'BLOCKED', reason, question: q.text, missionId: q.missionId };
+    return { taskId: task.id, status: 'BLOCKED', reason, question: q.text, filesNeeded: q.filesNeeded, missionId: q.missionId };
   }
 
   /**
    * The person answers an agent's question: the agent's session goes on (same provider, same
    * working directory) with the answer, and its result is validated as any run of the task.
    * The continuation is a new mission and needs its own agent.execute approval.
+   * An answer alone never widens the files the task may change: the person allows the files the
+   * agent named with its question (allowFiles). The answer takes precedence over the criteria it
+   * contradicts, and is shown to whoever judges the work.
    */
-  async answerQuestion(taskId, answer, { actor = 'human', signal } = {}) {
+  async answerQuestion(taskId, answer, { actor = 'human', signal, allowFiles = false } = {}) {
     const rt = this.rt;
     // Plain text: terminal control sequences removed, values that look like secrets redacted.
     const text = typeof answer === 'string' ? redactString(terminalText(answer)).trim() : '';
@@ -387,6 +393,7 @@ export class Orchestrator {
     if (task.status !== 'BLOCKED' || task.intervention?.kind !== 'question' || !q || q.answeredAt || task.intervention.missionId !== q.missionId) {
       throw new KelvyronError('CONFLICT', `Task ${taskId} is not waiting for an answer`);
     }
+    if (allowFiles && !q.filesNeeded?.length) throw new KelvyronError('VALIDATION', 'The question names no file to allow');
     // Checked, not consumed: the continuing mission uses the approval. Without one, the request is
     // created and nothing else changes (the task keeps waiting for its answer).
     const target = `task:${taskId}`;
@@ -394,8 +401,13 @@ export class Orchestrator {
       const req = rt.approvals.request({ action: 'agent.execute', target, environment: 'local', reason: `Answer to the question of mission ${q.missionId}`, requestedBy: actor });
       return { taskId, status: 'APPROVAL_REQUIRED', approval: req.id, reason: `awaiting approval ${req.id} (agent.execute on ${target})` };
     }
-    rt.tasks.setQuestion(taskId, { ...q, answer: text, answeredAt: now(), answeredBy: actor });
+    const allowed = allowFiles ? q.filesNeeded : [];
+    rt.tasks.setQuestion(taskId, { ...q, filesAllowed: allowed, answer: text, answeredAt: now(), answeredBy: actor });
     rt.audit.record('task.question.answered', { id: taskId, missionId: q.missionId, chars: text.length }, actor);
+    if (allowed.length) {
+      rt.state.update('tasks', taskId, (t) => { t.files = [...new Set([...(t.files ?? []), ...allowed])]; return t; });
+      rt.audit.record('task.scope.widened', { id: taskId, files: allowed }, actor);
+    }
     rt.tasks.unblock(taskId, actor);
     const executionId = newId('exe');
     task = rt.tasks.claim(taskId, { by: actor, executionId });
@@ -404,12 +416,15 @@ export class Orchestrator {
       'Continue this task with the answer the person gave to your question.',
       `YOUR QUESTION: ${q.text}`,
       `ANSWER FROM THE PERSON: ${text}`,
+      allowed.length ? `THE PERSON ALSO ALLOWED YOU TO CHANGE: ${allowed.join(', ')}` : q.filesNeeded?.length ? `THE PERSON DID NOT ALLOW CHANGES TO: ${q.filesNeeded.join(', ')}. Do not change them.` : null,
+      'The answer takes precedence over the objective and the acceptance criteria where they conflict. For a criterion the answer changes, report "met": true when you did what the answer asks, and start its evidence with "PERSON\'S ANSWER:". Read the answer no more widely than it says.',
       `ORIGINAL OBJECTIVE: ${task.objective}`,
-    ].join('\n');
+    ].filter(Boolean).join('\n');
     let outcome;
     try {
       const prev = rt.state.get('missions', q.missionId);
-      const res = await rt.missions.continue(q.missionId, message, { actor, signal, timeoutMs: task.timeoutMs });
+      // carry: what was changed before the question is checked with the rest (the scope check ran on nothing yet).
+      const res = await rt.missions.continue(q.missionId, message, { actor, signal, timeoutMs: task.timeoutMs, carry: true });
       const out = this.agentOutcome(task, res, { cwd: prev?.cwd ?? rt.root, isolation: prev?.isolation ?? 'none', review: false });
       if (out.question) outcome = this.waitForAnswer(task, 'agent', out, actor);
       else if (out.failed) {
@@ -844,10 +859,12 @@ export class Orchestrator {
       seen.add(depId);
       const d = rt.tasks.get(depId);
       const o = d?.result?.output;
-      if (o) items.push({ ref: `task:${depId}`, kind, priority: 4, text: `${d.title}\n${o.summary ?? ''}\n${typeof o.content === 'string' ? o.content : ''}${techText(o)}${reviewText(o)}` });
+      if (o) items.push({ ref: `task:${depId}`, kind, priority: 4, text: `${d.title}${decisionText(d)}\n${o.summary ?? ''}\n${typeof o.content === 'string' ? o.content : ''}${techText(o)}${reviewText(o)}` });
       if (d && REVIEW_TYPES.has(d.type)) for (const id of d.dependencies) if (!task.dependencies.includes(id)) addDep(id, 'reviewed');
     };
     for (const depId of task.dependencies) addDep(depId, 'dependency');
+    // A task started again after an answer keeps it (the agent's session may be gone).
+    if (decisionText(task)) items.push({ ref: `task:${task.id}:answers`, kind: 'parent', priority: 6, text: decisionText(task).trim() });
     if (task.inputs?.parentTask) { const p = rt.tasks.get(task.inputs.parentTask); items.push({ ref: `task:${p.id}`, kind: 'parent', priority: 4, text: `${p.title}: ${p.objective}` }); }
     for (const s of rt.sources.list()) items.push({ ref: `source:${s.id}`, kind: 'source', priority: 5, text: `sourceId=${s.id}\ntitle=${s.title}\nreference=${s.reference}\nretrieved=${s.retrievedAt}\nexcerpt=${s.excerpt}` });
     for (const k of rt.knowledge.facts()) items.push({ ref: `knowledge:${k.id}`, kind: 'knowledge', priority: 2, text: `[${k.kind}] ${k.statement}` });
@@ -1123,7 +1140,7 @@ export class Orchestrator {
         const why = res.mission.history.at(-1)?.reason ?? '';
         const invalid = res.mission.errorClass === 'INVALID_OUTPUT';
         attempt({ phase: 'end', status: invalid ? 'invalid-output' : 'failed', errorKind: res.mission.errorClass ?? res.status, error: why || res.status, durationMs: Date.now() - t0 });
-        if (res.status === 'FAILED' && !res.verification?.readOnlyViolation && relay(providerInfo.provider, res.mission.errorClass, why)) continue;
+        if (['FAILED', 'TIMED_OUT'].includes(res.status) && !res.verification?.readOnlyViolation && relay(providerInfo.provider, res.mission.errorClass, why)) continue;
         // Only a mission that ended without its result block is asked again (not a timeout, an
         // agent error or a read-only violation).
         if (!(invalid && res.status === 'FAILED' && why === 'no result block' && !res.verification?.readOnlyViolation && again)) return { failed: `read-only ${providerInfo.provider} mission ${mission.id} ${res.status}: ${why}`, output: res.result ?? null, provider: providerInfo, errorClass: res.mission.errorClass ?? res.status, ...(res.status === 'BUDGET_EXCEEDED' ? { budgetExceeded: true } : {}) };
@@ -1258,7 +1275,7 @@ export class Orchestrator {
     const out = { output: { ...res.result, unclaimedChanges: v.unclaimedChanges }, verification: { ...v, missionId: mission.id, worktree: isolation === 'worktree' ? cwd : null }, provider: { provider: res.mission.provider, selection: res.mission.selection, sessionId: res.mission.sessionId ?? null, usage: res.mission.usage ?? null }, checks };
     // The agent stopped to ask the person something it cannot decide alone (see missionPrompt).
     const asked = typeof res.result?.question === 'string' ? terminalText(res.result.question).trim().slice(0, 2000) : '';
-    if (asked && res.mission.sessionId) out.question = { missionId: mission.id, text: redactString(asked) };
+    if (asked && res.mission.sessionId) out.question = { missionId: mission.id, text: redactString(asked), filesNeeded: filesToAllow(res.result.filesNeeded, mission.files) };
     return out;
   }
 

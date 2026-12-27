@@ -141,11 +141,13 @@ export class MissionService {
   // (RELAY_CLASSES: a model refused, the connection, a quota, the login): another usable provider
   // that runs read-only missions. When a person chose the provider (the task, the agent assignment
   // or the project default), only the fallbacks configured for it (providers.agents.fallback), as
-  // when a mission starts. null when there is none.
+  // when a mission starts. A failed provider KELVYRON picked itself (a critic other than the author)
+  // goes back to the chosen one. null when there is none.
   relayProvider(task = {}, failed) {
     const cfg = this.agentsConfig();
     const chosen = task.executionPolicy?.provider || (task.assignedAgent ? cfg.assignments?.[task.assignedAgent] : null) || cfg.default;
-    const candidates = chosen ? (cfg.fallback?.[failed] ?? []) : [...new Set([...(cfg.order ?? []), ...this.providers.keys()])];
+    const fallbacks = cfg.fallback?.[failed] ?? [];
+    const candidates = !chosen ? [...new Set([...(cfg.order ?? []), ...this.providers.keys()])] : chosen === failed ? fallbacks : [chosen, ...fallbacks];
     for (const id of candidates) {
       if (id === failed || !this.providers.has(id)) continue;
       try { if (this.health(id).usable && this.providers.get(id).supports('readOnlyMode')) return id; } catch { /* not usable */ }
@@ -436,7 +438,7 @@ export class MissionService {
 
   // Continues a finished mission's agent session with a follow-up message (same provider, same
   // working directory). Requires its own agent.execute authorization like any mission.
-  async continue(missionId, message, { actor = 'human', timeoutMs, signal, onEvent } = {}) {
+  async continue(missionId, message, { actor = 'human', timeoutMs, signal, onEvent, carry = false } = {}) {
     const prev = this.state.get('missions', missionId);
     if (!prev) throw new KelvyronError('NOT_FOUND', `Mission ${missionId} not found`);
     if (ACTIVE.includes(prev.status)) throw new KelvyronError('CONFLICT', `Mission ${missionId} is still ${prev.status}`);
@@ -457,8 +459,9 @@ export class MissionService {
     if (!existsSync(prev.cwd)) throw new KelvyronError('CONFLICT', `The working directory of mission ${missionId} no longer exists; continuation refused`);
     if (task.validation) this.state.update('tasks', task.id, (t) => { t.validation = { ...t.validation, stale: true, staleReason: `continued by mission after ${missionId}` }; return t; });
     const m = this.create(task, { provider: prev.provider, cwd: prev.cwd, isolation: prev.isolation, kind: prev.kind, readOnly: prev.readOnly, parentMissionId: prev.id, resumeSessionId: prev.sessionId, message, complexity: prev.complexity ?? null });
-    // What an unfinished mission changed was never accepted: it is checked with this one.
-    if (prev.status !== 'COLLECTED' && prev.verification?.observedChanges) m.carried = prev.verification;
+    // What an unfinished mission, or one that ended on a question (carry), changed was never accepted:
+    // it is checked with this one.
+    if ((carry || prev.status !== 'COLLECTED') && prev.verification?.observedChanges) m.carried = prev.verification;
     return this.execute(m, { actor, preferredProvider: prev.provider, timeoutMs, signal, task: { ...task, executionPolicy: { ...(task.executionPolicy ?? {}), provider: prev.provider } }, onEvent });
   }
 

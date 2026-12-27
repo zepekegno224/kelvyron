@@ -83,6 +83,7 @@ export function missionPrompt(mission) {
     judgement ? '- This is a read-only JUDGEMENT. Do not modify, create or delete any file and do not run commands that change anything. Read what you need and answer in the result block only.' : '',
     judgement && mission.instructions ? `INSTRUCTIONS: ${mission.instructions}` : '',
     !review && !analysis && !judgement ? '- If you cannot go on without a decision only the person can make (a choice between options, a missing fact), do not guess: stop, report the work done so far, and add "question": "<one plain-text question>" to the result block. The person\'s answer resumes this session.' : '',
+    !review && !analysis && !judgement && mission.files?.length ? '- When the answer you hope for needs you to change a file outside FILES IN SCOPE, also add "filesNeeded": ["relative path"] with your question: the person can then allow those files with the answer. An answer alone does not allow them.' : '',
     analysis ? (mission.researchAvailable ? '- SOURCES are provided in the context as sourceId entries. Only those may be cited.' : '- No research sources are available. You MUST NOT use VERIFIED_FACT or SOURCE_SUPPORTED_FINDING. Provide a researchPlan describing what must be researched and how.') : '',
     analysis && mission.taskType ? `TASK TYPE: ${mission.taskType}` : '',
     analysis && mission.refused?.length ? `YOUR PREVIOUS ANSWER WAS REFUSED BY KELVYRON: ${mission.refused.join('; ')}\nDo the work again and correct this: the result block must follow the format below exactly.` : '',

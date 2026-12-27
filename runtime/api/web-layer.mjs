@@ -619,6 +619,9 @@ export function createWebLayer({ root, served = root, env = process.env, overrid
     let task; try { task = rt.tasks.get(id); } catch (e) { if (e?.code === 'NOT_FOUND') throw http(404, 'NOT_FOUND', 'Task not found.'); throw e; }
     const q = task.question;
     if (task.status !== 'BLOCKED' || task.intervention?.kind !== 'question' || !q || q.answeredAt) throw http(409, 'NOT_WAITING', 'This task is not waiting for an answer.');
+    if (body.allowFiles !== undefined && typeof body.allowFiles !== 'boolean') throw http(422, 'VALIDATION', 'allowFiles must be true or false.');
+    const allowFiles = body.allowFiles === true;
+    if (allowFiles && !q.filesNeeded?.length) throw http(422, 'VALIDATION', 'The question names no file to allow.');
     if (runs.size >= WEB.maxRuns) throw http(429, 'TOO_MANY_RUNS', `At most ${WEB.maxRuns} tasks or missions can be started from the web UI at once.`, { 'Retry-After': '30' });
     const actor = `web:${principal}`;
     const target = `task:${id}`;
@@ -629,8 +632,8 @@ export function createWebLayer({ root, served = root, env = process.env, overrid
     }
     const since = new Date(clock() - 1000).toISOString();
     const ac = new AbortController();
-    audit('web.task.answer', { taskId: id, missionId: q.missionId, chars: text.length, outcome: 'started' });
-    const p = rt.orchestrator.answerQuestion(id, text, { actor, signal: ac.signal });
+    audit('web.task.answer', { taskId: id, missionId: q.missionId, chars: text.length, allowFiles, outcome: 'started' });
+    const p = rt.orchestrator.answerQuestion(id, text, { actor, signal: ac.signal, allowFiles });
     track(rt, 'answer', id, p, ac);
     const r = await settle(rt, p, (m) => m.parentMissionId === q.missionId && m.createdAt >= since);
     if (r.error) throw r.error;

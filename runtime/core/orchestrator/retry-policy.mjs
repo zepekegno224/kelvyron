@@ -146,7 +146,7 @@ export function attentionItems(rt, { clock = () => Date.now(), tasks = rt.tasks.
           command: t.attempts > t.retryPolicy.maxRetries ? `kelvyron task show ${t.id}` : `kelvyron task retry ${t.id}` });
       }
     } else if (t.status === 'BLOCKED' && t.intervention?.kind === 'question' && t.question && !t.question.answeredAt) {
-      items.push({ ...base, kind: 'question', needsYou: true, reason: `An agent asks: ${cut(t.question.text, 500)}`, since: t.question.askedAt ?? null, until: null, command: `kelvyron task answer ${t.id} --text ANSWER` });
+      items.push({ ...base, kind: 'question', needsYou: true, reason: `An agent asks: ${cut(t.question.text, 500)}`, since: t.question.askedAt ?? null, until: null, command: `kelvyron task answer ${t.id} --text ANSWER${t.question.filesNeeded?.length ? ' [--allow-files]' : ''}` });
     } else if (t.status === 'REVIEW') {
       items.push({ ...base, kind: 'review', needsYou: true, reason: 'Waiting for a human review of its result.', since: t.updatedAt ?? null, until: null, command: `kelvyron task review ${t.id} --accept|--reject` });
     } else if (t.status === 'RUNNING' && t.lease?.at) {

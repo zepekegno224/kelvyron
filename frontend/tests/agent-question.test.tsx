@@ -62,6 +62,24 @@ describe('agent question', () => {
     expect(await within(box).findByRole('link', { name: 'Open mission msn-next-2' })).toBeInTheDocument();
   });
 
+  it('files the agent names are allowed only with the box checked', async () => {
+    const user = userEvent.setup();
+    const question = { ...QUESTION, filesNeeded: ['tests/feature.test.js'], filesAllowed: [] };
+    const { adapter, posts } = harness({ '/tasks/task-1/answer': { status: 'APPROVAL_REQUIRED', taskId: 'task-1', approvalId: 'apr-9', missionId: 'msn-ask-1', reason: 'The agent goes on in a new mission.' } });
+    wrap(adapter, <TaskRunControl detail={waiting(question)} />);
+    const box = await screen.findByTestId('agent-question');
+    expect(box).toHaveTextContent(/It asks to change files outside the task: tests\/feature\.test\.js/);
+    await user.type(within(box).getByLabelText(/Your answer/), 'bonjour');
+    const send = await within(box).findByRole('button', { name: 'Answer and resume' });
+    await user.click(send);
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(posts()[0].body).toEqual({ text: 'bonjour' });
+    await user.click(within(box).getByRole('checkbox', { name: /Allow these files too/ }));
+    await user.click(send);
+    await waitFor(() => expect(posts()).toHaveLength(2));
+    expect(posts()[1].body).toEqual({ text: 'bonjour', allowFiles: true });
+  });
+
   it('an answer that needs the approval first links it and keeps the text', async () => {
     const user = userEvent.setup();
     const { adapter } = harness({ '/tasks/task-1/answer': { status: 'APPROVAL_REQUIRED', taskId: 'task-1', approvalId: 'apr-9', missionId: 'msn-ask-1', reason: 'The agent goes on in a new mission.' } });
