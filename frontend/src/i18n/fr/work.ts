@@ -43,6 +43,7 @@ const fr: Record<string, string> = {
   'Run (in progress)': 'Exécution (en cours)',
   'Run': 'Exécution',
   'Latest result': 'Dernier résultat',
+  'Report': 'Compte rendu',
   'Why this task is blocked': 'Pourquoi cette tâche est bloquée',
   'Needs a person': 'Nécessite l\'intervention d\'une personne',
   'Why this task is not progressing': 'Pourquoi cette tâche n\'avance pas',

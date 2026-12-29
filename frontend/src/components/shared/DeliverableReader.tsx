@@ -50,6 +50,26 @@ export function DeliverableReader({ id, version, name, testId = 'deliverable-rea
   );
 }
 
+/** What a task was asked to write down: command outputs keep their lines, with the raw text at hand. */
+export function ReportReader({ text, truncated }: { text: string; truncated: boolean }) {
+  const [raw, setRaw] = useState(false);
+  const [full, setFull] = useState(false);
+  return (
+    <div data-testid="task-report">
+      <div className="mb-1.5 flex text-xs">
+        <button type="button" onClick={() => setRaw((v) => !v)} aria-pressed={raw}
+          className="ml-auto rounded px-1.5 py-0.5 font-medium text-muted hover:bg-surface-3 hover:text-text">
+          {raw ? tr('Formatted') : tr('Raw text')}
+        </button>
+      </div>
+      <Clipped maxHeight="max-h-[420px]" full={full} setFull={setFull}>
+        {raw ? <pre className="whitespace-pre-wrap break-words font-mono text-[12.5px] leading-relaxed text-text">{text}</pre> : <RichText text={text} keepLines />}
+      </Clipped>
+      {truncated && <p className="mt-1 text-xs text-warning">{tr('Only the beginning is shown: the runtime truncated this text.')}</p>}
+    </div>
+  );
+}
+
 /** The text box: capped at `maxHeight`, with "Show all" / "Show less" when the text is taller. */
 function Clipped({ maxHeight, full, setFull, children }: { maxHeight: string; full: boolean; setFull: (v: boolean) => void; children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null);

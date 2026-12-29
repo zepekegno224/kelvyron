@@ -4,7 +4,7 @@ The version numbering restarts at 0.1.0 for the first public release. Earlier in
 
 ## Unreleased
 
-- Fixed: what a task was asked to write down (command outputs, checksums, a table) was lost, because the result of an implementation task or a review had no field for it: the criterion passed on "copied", and the task that depended on it got nothing. The agent now writes it in a `report`, which the dependent tasks, the critic and `kelvyron task show` read.
+- Fixed: what a task was asked to write down (command outputs, checksums, a table) was lost, because the result of an implementation task or a review had no field for it: the criterion passed on "copied", and the task that depended on it got nothing. The agent now writes it in a `report`, which the dependent tasks, the critic and `kelvyron task show` read; the page of the task shows it too.
 - Fixed: a task whose result was still being checked was listed as a review for the person to do. It now stays `RUNNING` until the outcome is known; interrupted during the checks, it waits in `REVIEW` with its result.
 - Fixed: a cancelled run was shown as `COMPLETED`, and what it had asked stayed waiting for the person. It stays `CANCELLED` and its pending requests are withdrawn.
 - Fixed: the page of a task with an open question proposed `kelvyron task unblock` instead of answering.

@@ -8,11 +8,11 @@ import { locale, tr } from '../../i18n';
  * quotes, code) or JSON (as labelled fields and lists). Everything becomes React text nodes: markup
  * in the content is never interpreted, and only http(s) links are clickable.
  */
-export function RichText({ text, className = '' }: { text: string; className?: string }) {
+export function RichText({ text, className = '', keepLines = false }: { text: string; className?: string; /** Keep the line breaks inside a paragraph (command outputs). */ keepLines?: boolean }) {
   const json = parseJson(text);
   return (
-    <div data-testid="rich-text" className={`min-w-0 space-y-2.5 break-words text-[13.5px] leading-relaxed text-text ${className}`}>
-      {json !== undefined ? <JsonValue value={json} depth={0} /> : renderBlocks(parseBlocks(text.length > MAX_CHARS ? text.slice(0, MAX_CHARS) : text))}
+    <div data-testid="rich-text" className={`min-w-0 space-y-2.5 break-words text-[13.5px] leading-relaxed text-text ${keepLines ? '[&_p]:whitespace-pre-wrap' : ''} ${className}`}>
+      {json !== undefined ? <JsonValue value={json} depth={0} /> : renderBlocks(parseBlocks(text.length > MAX_CHARS ? text.slice(0, MAX_CHARS) : text, keepLines))}
       {text.length > MAX_CHARS && <p className="text-xs text-warning">{tr('Only the first {n} characters are shown.', { n: MAX_CHARS.toLocaleString(locale()) })}</p>}
     </div>
   );
@@ -41,7 +41,7 @@ const LIST_RE = /^(\s*)([-*+]|\d{1,3}[.)])\s+(.*)$/;
 const cells = (line: string) => line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
 
 /** Splits Markdown into blocks. Lenient: anything not recognised is a paragraph. */
-export function parseBlocks(text: string): Block[] {
+export function parseBlocks(text: string, keepLines = false): Block[] {
   const lines = text.replace(/\r\n?/g, '\n').split('\n');
   const out: Block[] = [];
   let i = 0;
@@ -90,7 +90,7 @@ export function parseBlocks(text: string): Block[] {
     const para: string[] = [];
     while (i < lines.length && lines[i].trim() && !/^(#{1,6})\s|^\s*```|^\s*>|^\s*\|.*\|\s*$/.test(lines[i]) && !LIST_RE.test(lines[i])) para.push(lines[i++].trim());
     // A line that only looks like the start of another block (a lone "| a |") stays as text.
-    if (para.length) out.push({ kind: 'paragraph', text: para.join(' ') });
+    if (para.length) out.push({ kind: 'paragraph', text: para.join(keepLines ? '\n' : ' ') });
     else { out.push({ kind: 'paragraph', text: line.trim() }); i++; }
   }
   return out;

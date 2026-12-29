@@ -22,6 +22,7 @@ import { CLASSES, OPERATIONS, REQUIRES_APPROVAL } from '../security/classificati
 import { atomicWrite, confinedPath } from '../core/util/fs.mjs';
 import { terminalText } from '../core/util/terminal.mjs';
 import { redact, redactString } from '../security/secret-redaction.mjs';
+import { reportOf } from '../core/orchestrator/autonomy.mjs';
 import { isApproverConfigured } from '../security/approver-secret.mjs';
 import { readSelfTestRecord } from '../security/isolation-self-test.mjs';
 import { sandboxMode } from '../security/agent-sandbox.mjs';
@@ -183,6 +184,13 @@ const annotationSummary = (t) => {
 };
 
 const fileList = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string').slice(0, 20).map((x) => x.slice(0, 300)) : []);
+
+// What the agent was asked to write down (untrusted text): redacted before it is cut.
+const REPORT_VIEW_LIMIT = 20_000;
+const reportView = (t) => {
+  const text = homeless(redactString(reportOf(t.result?.output)));
+  return text ? { text: text.slice(0, REPORT_VIEW_LIMIT), truncated: text.length > REPORT_VIEW_LIMIT } : null;
+};
 
 const taskView = (t, projectId) => ({
   id: t.id, title: t.title, objective: t.objective ?? '', projectId, type: t.type, mode: t.mode, status: t.status,
@@ -898,6 +906,7 @@ function taskDetail(rt, id) {
     // oldest first, at most GRAPH.maxComments (the newest ones).
     comments: comments.slice(-GRAPH.maxComments).map((c) => ({ id: String(c.id ?? ''), kind: c.kind, text: c.text.slice(0, 2000), by: String(c.by ?? 'unknown').slice(0, 120), at: iso(c.at) })),
     commentsTotal: comments.length,
+    report: reportView(t),
     // The question an agent asked the person (untrusted agent text, cleaned and redacted when stored).
     question: t.question && typeof t.question.text === 'string' ? {
       text: t.question.text.slice(0, 2000), filesNeeded: fileList(t.question.filesNeeded), filesAllowed: fileList(t.question.filesAllowed), missionId: typeof t.question.missionId === 'string' ? t.question.missionId : null, askedAt: iso(t.question.askedAt),

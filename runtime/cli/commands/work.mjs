@@ -6,6 +6,7 @@ import { runtime, requireArg, table, humanApprover, agentContext, sessionLabel }
 import { criteriaStatus, storedComments, interventionApprovalId } from '../../core/task-engine/task-annotations.mjs';
 import { KelvyronError } from '../../core/util/errors.mjs';
 import { terminalText } from '../../core/util/terminal.mjs';
+import { reportOf } from '../../core/orchestrator/autonomy.mjs';
 
 // Who is writing an annotation: an agent session (by its environment markers) or the human at the CLI.
 const annotationActor = (ctx) => sessionLabel(ctx.env) ?? 'human';
@@ -28,7 +29,7 @@ const deliverableLine = (rt, d) => {
 };
 
 // What the agent was asked to write down (see missionPrompt): the person reads it here.
-const reportLines = (o) => (typeof o?.report === 'string' && o.report.trim() ? `Report:\n${terminalText(o.report.trim()).replace(/^/gm, '  ')}` : '');
+const reportLines = (o) => (reportOf(o) ? `Report:\n${terminalText(reportOf(o)).replace(/^/gm, '  ')}` : '');
 
 export const workCommands = {
   'task list': {

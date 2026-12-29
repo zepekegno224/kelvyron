@@ -14,7 +14,7 @@ import { StatusIcon } from './TicketList';
 import { ticketKey } from './ticket';
 import { visibleText } from '../../utils/visible';
 import { TaskRunControl } from './TaskRun';
-import { DeliverableReader, latestDeliverable } from '../shared/DeliverableReader';
+import { DeliverableReader, latestDeliverable, ReportReader } from '../shared/DeliverableReader';
 import { N_, tr, trn } from '../../i18n';
 import { runtimeText } from '../../i18n/runtime';
 
@@ -168,6 +168,12 @@ export function TaskInsight({ taskId, onSelect, hideRun = false, showDescription
       {result && (
         <Block title={tr('Latest result')} id="result-h">
           <DeliverableReader key={`${result.id}@${result.version}`} id={result.id} version={result.version} name={result.name} testId="task-result" maxHeight="max-h-[min(60vh,640px)]" />
+        </Block>
+      )}
+
+      {detail.report && (
+        <Block title={tr('Report')} id="report-h">
+          <ReportReader key={taskId} text={detail.report.text} truncated={detail.report.truncated} />
         </Block>
       )}
 

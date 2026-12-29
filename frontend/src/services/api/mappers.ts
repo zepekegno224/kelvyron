@@ -615,6 +615,7 @@ export function mapTaskDetail(raw: unknown): TaskDetail {
     commentsTotal: whole(r.commentsTotal),
     acceptanceCriteriaStatus: list(r.acceptanceCriteriaStatus).slice(0, 500).map(mapCriterionStatus),
     intervention: mapIntervention(r.intervention),
+    report: obj(r.report).text ? { text: shown(obj(r.report).text), truncated: obj(r.report).truncated === true } : null,
     question: mapQuestion(r.question),
     startability: mapStartability(r.startability),
     executionPlan: mapExecutionPlan(r.executionPlan),

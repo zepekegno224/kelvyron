@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 import { describe, expect, it } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { DemoRuntimeAdapter } from '../src/services/demo/demo-adapter';
 import { mapTaskDetail, mapTaskGraph } from '../src/services/api/mappers';
@@ -9,6 +9,7 @@ import { buildTaskDetail, buildTaskGraph, dependentCounts, detectCycles, explain
 import type { Task, TaskDetail } from '../src/types/domain';
 import { demoTasks } from '../src/services/demo/demo-data';
 import { fakeHttp, renderApp } from './helpers';
+import { ReportReader } from '../src/components/shared/DeliverableReader';
 
 const mk = (id: string, status: Task['status'], dependencies: string[] = [], extra: Partial<Task> = {}): Task => ({
   id, title: id, objective: '', projectId: 'p', type: 'generic', mode: 'GENERIC_MODE', status, priority: 50, assignedAgent: null, provider: null,
@@ -65,6 +66,22 @@ describe('why a task is blocked (pure)', () => {
     expect(isBlocked(mk('task-n', 'READY', ['task-a']), byId)).toBe(true);
     expect(isBlocked(mk('task-n', 'READY', ['task-not-loaded']), byId)).toBe(false);
     expect(isBlocked(mk('task-n', 'COMPLETED', ['task-a']), byId)).toBe(false);
+  });
+});
+
+describe('the report of a task', () => {
+  const raw = (report: unknown) => ({ task: { id: 'task-r', title: 'r', status: 'COMPLETED' }, report });
+  it('is mapped with its invisible characters shown, and is null when nothing was written', () => {
+    expect(mapTaskDetail(raw({ text: 'a\u202eb', truncated: true })).report).toEqual({ text: 'a\\u{202E}b', truncated: true });
+    for (const none of [undefined, null, { text: '' }]) expect(mapTaskDetail(raw(none)).report).toBeNull();
+  });
+  it('keeps the lines of command outputs, and offers the raw text', async () => {
+    render(<ReportReader text={'sha256sum x\n4f2a91  x'} truncated />);
+    const box = screen.getByTestId('task-report');
+    expect(within(box).getByTestId('rich-text').querySelector('p')!.textContent).toBe('sha256sum x\n4f2a91  x');
+    expect(box.textContent).toMatch(/Only the beginning is shown/);
+    await userEvent.click(within(box).getByRole('button', { name: 'Raw text' }));
+    expect(box.querySelector('pre')!.textContent).toBe('sha256sum x\n4f2a91  x');
   });
 });
 
