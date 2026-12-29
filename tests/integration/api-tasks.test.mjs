@@ -35,6 +35,7 @@ before(async () => {
   ids.d = rt.tasks.create({ title: 'D leaf', objective: 'leaf', dependencies: [ids.b] }).id;
   rt.tasks.block(ids.a, 'awaiting approval apr-test-1 (deploy.prod on prod)', 'orchestrator');
   rt.approvals.request({ action: 'deploy.prod', target: 'prod', reason: `needs ${FAKE_KEY}`, context: { taskId: ids.a } });
+  rt.tasks.setResult(ids.d, { output: { summary: 'checked', report: `sha256sum x\n4f2a91  x\n${FAKE_KEY}` } });
   rt.deliverables.save({ name: 'Root report', taskId: ids.a, content: `report ${FAKE_KEY}`, producedBy: 'tech-lead' });
   srv = createApiServer({ root: ws.dir, env, token: TOKEN });
   await new Promise((r) => srv.listen(0, '127.0.0.1', r));
@@ -63,6 +64,14 @@ test('GET /tasks/{id}: detail with dependencies both ways, approvals, deliverabl
   assert.equal(root.deliverables.length, 1); assert.equal(root.deliverables[0].name, 'Root report');
   assert.ok(!('content' in root.deliverables[0]));
   assert.equal(root.downstream.length, 3);
+});
+
+test('GET /tasks/{id}: the report of a task, redacted; null when none was written', async () => {
+  const d = (await call(`/api/v1/tasks/${ids.d}`)).json;
+  assert.equal(d.report.truncated, false);
+  assert.match(d.report.text, /^sha256sum x\n4f2a91  x\n\[REDACTED:/);
+  assert.ok(!d.report.text.includes(FAKE_KEY) && !('result' in d.task));
+  assert.equal((await call(`/api/v1/tasks/${ids.c}`)).json.report, null);
 });
 
 test('GET /tasks/{id}/history: paged transitions and audit entries, newest first', async () => {

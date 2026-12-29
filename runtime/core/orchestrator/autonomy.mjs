@@ -95,9 +95,12 @@ export const reviewText = (o) => {
 // What a task was asked to write down (outputs, values): for the tasks that depend on it and for
 // whoever judges the work, in addition to its summary or evidence.
 export const REPORT_LIMIT = 8000;
-export const reportText = (o) => {
+export const reportOf = (o) => {
   const r = o?.report;
-  const text = typeof r === 'string' ? r.trim() : r && typeof r === 'object' ? JSON.stringify(r, null, 1) : '';
+  return typeof r === 'string' ? r.trim() : r && typeof r === 'object' ? JSON.stringify(r, null, 1) : '';
+};
+export const reportText = (o) => {
+  const text = reportOf(o);
   return text ? `\nREPORT OF THE TASK:\n${clip(text, REPORT_LIMIT)}` : '';
 };
 

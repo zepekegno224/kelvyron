@@ -738,6 +738,8 @@ export interface TaskDetail {
   commentsTotal: number;
   acceptanceCriteriaStatus: CriterionStatus[];
   intervention: TaskIntervention | null;
+  /** What the task was asked to write down (outputs, values). null or absent: nothing was written. */
+  report?: { text: string; truncated: boolean } | null;
   /** The last question an agent asked about this task, with the answer once given. */
   question?: TaskQuestion | null;
   /** Whether the task can be started now and why not. null: an older runtime (or demo). */
