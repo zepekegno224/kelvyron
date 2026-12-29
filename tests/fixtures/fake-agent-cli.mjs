@@ -6,7 +6,7 @@
 // codex 0.153.x exec --json JSONL events), and performs real file changes so verification can be
 // tested. It is NOT the real provider. First argument: "claude" or "codex".
 // Behavior: FAKE_MODE = ok | review-approve | review-reject | review-writes | slow | auth-error |
-// rate-limit | no-result | no-result-once | crash | broken-install | analysis-invalid | analysis-invalid-once | analysis-unmet | analysis-unmet-once | analysis-writes | scratch | review-tests | review-translated | review-translated-not | review-unchecked | review-translated-unchecked | review-numbered | review-rephrased-once | review-rephrased | network-once | network-outside | busy (writes a line every 100 ms for FAKE_BUSY_MS). FAKE_AUTH = in | out.
+// rate-limit | no-result | no-result-once | crash | broken-install | analysis-invalid | analysis-invalid-once | analysis-unmet | analysis-unmet-once | analysis-writes | scratch | review-tests | review-translated | review-translated-not | review-unchecked | review-unmet | review-translated-unchecked | review-numbered | review-rephrased-once | review-rephrased | network-once | network-outside | busy (writes a line every 100 ms for FAKE_BUSY_MS). FAKE_AUTH = in | out.
 // FAKE_ARGS_LOG = file receiving argv lines. A read-only ANALYSIS mission answers with
 // the work output of the AI path (summary, content, findings, criteria) and changes nothing.
 // FAKE_PROMPT_LOG = file receiving the mission prompt. A read-only JUDGEMENT mission answers with
@@ -80,6 +80,8 @@ async function work() {
       testsRun: /^### task:.*:review-tests$/m.test(prompt) ? [...prompt.matchAll(/^- `([^`]+)`: (PASSED|FAILED|NOT RUN)/gm)].map((m) => `${m[1]} => ${m[2]}`) : [], limitations: [] };
     // review-unchecked: the last criterion could not be checked (seen live: no temporary directory).
     if (mode === 'review-unchecked') return { summary: 'Reviewed by reading', verdict: 'APPROVE', criteria: criteria.map((c, i) => (i === criteria.length - 1 ? { criterion: c, met: null, evidence: 'cannot create a temporary directory' } : { criterion: c, met: true, evidence: 'inspected src/feature.txt' })), findings: [], filesChanged: [], testsRun: [], limitations: ['read-only'] };
+    // review-unmet: the last criterion was checked and does not hold.
+    if (mode === 'review-unmet') return { summary: 'Reviewed the change', verdict: 'REQUEST_CHANGES', criteria: criteria.map((c, i) => ({ criterion: c, met: i !== criteria.length - 1, evidence: i === criteria.length - 1 ? 'no test is reported' : 'inspected src/feature.txt' })), findings: [], filesChanged: [], testsRun: [], limitations: [] };
     // review-translated: the criteria come back translated (seen live with Codex in a French project).
     // review-translated-NOT: the same, the first one assessed as not met.
     // review-numbered: rephrased criteria plus entries of its own, the right ones carrying their number.

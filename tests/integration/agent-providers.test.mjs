@@ -453,6 +453,19 @@ test('a review that could not check a criterion is not a success: it waits for a
   } finally { c.cleanup(); }
 });
 
+// Seen live: a criterion the reviewer found unmet was recorded "met": true, with the evidence
+// "assessed by the reviewer as NOT met".
+test('a review that finds a criterion unmet records it as unmet and is still a success', { skip: !existsSync('/usr/bin/bwrap') && 'bwrap not installed' }, async () => {
+  const { c, done, missions } = await reviewWith('review-unmet');
+  try {
+    assert.equal(done.status, 'COMPLETED', JSON.stringify(done.result));
+    assert.equal(done.validation.status, 'PASS');
+    assert.equal(missions.length, 1);
+    assert.deepEqual(done.result.output.criteria.map((x) => [x.met, x.evidence]), [[true, 'assessed by the reviewer as met: inspected src/feature.txt'], [false, 'assessed by the reviewer as NOT met: no test is reported']]);
+    assert.deepEqual(done.validation.results.find((r) => r.method === 'acceptance').evidence.foundNotMet, [TWO[1]]);
+  } finally { c.cleanup(); }
+});
+
 // A review runs read-only and could not run tests that write files (seen live with Codex: EROFS on
 // /tmp). KELVYRON runs them before the review, in its validation sandbox on a disposable copy, and
 // gives the results to the reviewer.
