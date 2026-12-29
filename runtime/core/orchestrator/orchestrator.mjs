@@ -487,7 +487,9 @@ export class Orchestrator {
     // Cancelled while it was checked: the result is kept, the status is not touched.
     const gone = () => { const { status } = rt.tasks.get(task.id); return status === 'RUNNING' ? null : { taskId: task.id, status }; };
     const workdir = out.verification?.worktree ?? rt.root;
-    const checks = [...gatesForTask(fresh, rt.config, this.profile()).map((c) => (c.method === 'command' ? { ...c, cwd: c.cwd ?? workdir } : (c.method === 'files' || c.method === 'contains') && String(c.gateId).startsWith('criteria:') ? { ...c, root: workdir } : c)), ...(out.checks ?? [])];
+    // Set by agentOutcome alone, never read from what an agent reports.
+    const gates = gatesForTask(fresh, rt.config, this.profile()).map((c) => (out.reviewed && c.method === 'acceptance' ? { ...c, review: true } : c));
+    const checks = [...gates.map((c) => (c.method === 'command' ? { ...c, cwd: c.cwd ?? workdir } : (c.method === 'files' || c.method === 'contains') && String(c.gateId).startsWith('criteria:') ? { ...c, root: workdir } : c)), ...(out.checks ?? [])];
     const result = await rt.validation.run(`task:${task.id}`, checks, out.output);
     if (gone()) return gone();
     rt.tasks.setValidation(task.id, { status: result.status, results: result.results, validatedAt: now() });
@@ -1276,15 +1278,19 @@ export class Orchestrator {
     const v = res.verification;
     const checks = [{ method: 'scope', mandatory: true, observedChanges: v.observedChanges, outOfScope: v.outOfScope }];
     if (review) {
-      // A review succeeds when it was carried out and reported, whatever it found. Its judgement of
-      // the implementation is kept as assessedCriteria for consolidation, not used to fail the review.
+      // A review succeeds when it was carried out and reported, whatever it found: "met" is what the
+      // reviewer found, and the acceptance check of a review does not fail on a criterion found unmet
+      // (seen live: recorded "met": true with the evidence "assessed by the reviewer as NOT met").
+      // A criterion nobody assessed still fails it ("assessed": false).
       // A criterion it could not check ("met": null) is not a success: the validation is left undecided,
       // for the agents or a person (seen live: a review that could check 2 criteria of 8 passed).
       const assessed = res.result.criteria ?? [];
       const output = { ...res.result, assessedCriteria: assessed, ...(tests ? { testsRunByKelvyron: tests } : {}),
-        criteria: task.acceptanceCriteria.map((c, i) => { const a = reviewedCriterion(assessed, task.acceptanceCriteria, i); const unchecked = a && a.met === null;
-          return { criterion: c, met: unchecked ? null : Boolean(a), evidence: !a ? 'not assessed by the reviewer' : `${unchecked ? 'NOT CHECKED by the reviewer' : `assessed by the reviewer as ${a.met ? 'met' : 'NOT met'}`}: ${a.evidence ?? ''}` }; }) };
-      return { output, verification: { ...v, missionId: mission.id }, provider: { provider: res.mission.provider, selection: res.mission.selection, sessionId: res.mission.sessionId ?? null, usage: res.mission.usage ?? null }, checks };
+        criteria: task.acceptanceCriteria.map((c, i) => { const a = reviewedCriterion(assessed, task.acceptanceCriteria, i);
+          if (!a) return { criterion: c, met: false, assessed: false, evidence: 'not assessed by the reviewer' };
+          const met = a.met === null ? null : a.met === true;
+          return { criterion: c, met, evidence: `${met === null ? 'NOT CHECKED by the reviewer' : `assessed by the reviewer as ${met ? 'met' : 'NOT met'}`}: ${a.evidence ?? ''}` }; }) };
+      return { output, verification: { ...v, missionId: mission.id }, provider: { provider: res.mission.provider, selection: res.mission.selection, sessionId: res.mission.sessionId ?? null, usage: res.mission.usage ?? null }, checks, reviewed: true };
     }
     const out = { output: { ...res.result, unclaimedChanges: v.unclaimedChanges }, verification: { ...v, missionId: mission.id, worktree: isolation === 'worktree' ? cwd : null }, provider: { provider: res.mission.provider, selection: res.mission.selection, sessionId: res.mission.sessionId ?? null, usage: res.mission.usage ?? null }, checks };
     // The agent stopped to ask the person something it cannot decide alone (see missionPrompt).

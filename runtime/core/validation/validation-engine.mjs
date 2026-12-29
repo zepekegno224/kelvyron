@@ -31,21 +31,25 @@ const METHODS = {
   // command PASSED is not a hard FAIL: the agent may simply have been unable to run it. The result
   // is UNKNOWN (human review), never PASS. A FAILED test command fails the task on its own.
   // met: null is a criterion that could not be checked: UNKNOWN, neither PASS nor FAIL.
-  acceptance(target, { criteria = [], independentGate = null }, output, _engine, prior = []) {
+  // With review set (a code review made by KELVYRON's mission), "met" is what the reviewer found:
+  // finding a criterion unmet is its work and is listed as foundNotMet, not failed. A criterion the
+  // reviewer did not assess (assessed: false) is unmet like any other.
+  acceptance(target, { criteria = [], independentGate = null, review = false }, output, _engine, prior = []) {
     if (!criteria.length) return record(target, 'acceptance', true, 'SKIP', 'no acceptance criteria defined', ['nothing to evaluate']);
     const reported = Array.isArray(output?.criteria) ? output.criteria : [];
-    const missing = []; const unmet = []; const noEvidence = []; const notChecked = [];
+    const missing = []; const unmet = []; const noEvidence = []; const notChecked = []; const foundNotMet = [];
     for (const [i, c] of criteria.entries()) {
       const r = reportedFor(reported, criteria, i);
       if (!r) missing.push(c);
       else if (r.met === null) notChecked.push(c);
+      else if (review && r.met === false && r.assessed !== false) foundNotMet.push(c);
       else if (r.met !== true) unmet.push(c);
       else if (!r.evidence || String(r.evidence).trim().length < 3) noEvidence.push(c);
     }
     const gate = independentGate ? prior.find((r) => r.gateId === independentGate) : null;
     const independent = gate ? { gateId: independentGate, result: gate.result } : null;
     const result = unmet.length ? (gate?.result === 'PASS' ? 'UNKNOWN' : 'FAIL') : missing.length || noEvidence.length || notChecked.length ? 'UNKNOWN' : 'PASS';
-    return record(target, 'acceptance', true, result, { missing, unmet, noEvidence, ...(notChecked.length ? { notChecked } : {}), evaluated: criteria.length, verification: 'AGENT_REPORTED', ...(independent ? { independentTest: independent } : {}) },
+    return record(target, 'acceptance', true, result, { missing, unmet, noEvidence, ...(notChecked.length ? { notChecked } : {}), ...(foundNotMet.length ? { foundNotMet } : {}), evaluated: criteria.length, verification: 'AGENT_REPORTED', ...(independent ? { independentTest: independent } : {}) },
       ['criteria evaluation is reported by the executor (AGENT_REPORTED) and checked for completeness and evidence; criteria KELVYRON can check itself are verified by separate checks (method files)']);
   },
 

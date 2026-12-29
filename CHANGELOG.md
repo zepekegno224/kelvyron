@@ -4,6 +4,7 @@ The version numbering restarts at 0.1.0 for the first public release. Earlier in
 
 ## Unreleased
 
+- Fixed: a criterion a code review found unmet was recorded as met, with the evidence "assessed by the reviewer as NOT met": "met" meant that the reviewer had looked at it. It now says what the reviewer found. The review still succeeds, and its validation lists what it found unmet. Reviews recorded before keep their former values.
 - Fixed: what a task was asked to write down (command outputs, checksums, a table) was lost, because the result of an implementation task or a review had no field for it: the criterion passed on "copied", and the task that depended on it got nothing. The agent now writes it in a `report`, which the dependent tasks, the critic and `kelvyron task show` read; the page of the task shows it too.
 - Fixed: a task whose result was still being checked was listed as a review for the person to do. It now stays `RUNNING` until the outcome is known; interrupted during the checks, it waits in `REVIEW` with its result.
 - Fixed: a cancelled run was shown as `COMPLETED`, and what it had asked stayed waiting for the person. It stays `CANCELLED` and its pending requests are withdrawn.
