@@ -16,6 +16,7 @@ import { StatusBadge } from '../components/shared/StatusBadge';
 import { ApprovalDecision } from '../components/approvals/ApprovalDecision';
 import { DeliverableReader, latestDeliverable } from '../components/shared/DeliverableReader';
 import { TicketDetail } from '../components/tasks/TicketDetail';
+import { ReviewFindings } from '../components/tasks/ReviewOutcome';
 import { useSelection } from '../hooks/useSelection';
 import { RunChain } from '../components/workflows/RunChain';
 import { NewObjective } from '../components/workflows/NewObjective';
@@ -256,6 +257,10 @@ function NowCard({ run, next, phases }: { run: WorkflowRun; next: NextStep; phas
     : gate === 'plan-approval' ? ofType('planning')
       : gate === 'breakdown-approval' ? ofType('breakdown')
         : gate === 'delivery-acceptance' ? [...(phases.find((p) => p.key === 'work')?.tasks ?? [])].reverse().filter((t) => t.status === 'COMPLETED').slice(0, 1) : [];
+  // A review that asked for changes does not stop the delivery: say it where the work is accepted.
+  const work = phases.find((p) => p.key === 'work')?.tasks ?? [];
+  const reviews = next.kind === 'done' || gate === 'delivery-acceptance'
+    ? work.filter((t) => (t.type === 'code-review' || t.type === 'review') && t.status === 'COMPLETED') : [];
   return (
     <section aria-labelledby="now-h" data-testid="objective-now" data-kind={next.kind} className={`rounded-[var(--radius-card)] border p-4 ${s.box}`}>
       <div className="flex items-start gap-3">
@@ -275,6 +280,7 @@ function NowCard({ run, next, phases }: { run: WorkflowRun; next: NextStep; phas
               ))}
             </ul>
           )}
+          {reviews.map((t) => <ReviewNotice key={t.id} task={t} work={work} />)}
           {readTasks.map((rt, i) => (
             <details key={rt.id} open={i === 0} className="rounded-md border border-border bg-surface p-3">
               <summary className="cursor-pointer text-[13px] font-medium">{tr('Read before deciding: {title}', { title: rt.title })}</summary>
@@ -367,6 +373,23 @@ function WorkList({ phase }: { phase: Phase }) {
         );
       })}
     </ol>
+  );
+}
+
+/** A review that asked for changes, with what it found and what ran after it. Nothing otherwise. */
+function ReviewNotice({ task, work }: { task: Task; work: Task[] }) {
+  const q = useAdapterQuery(`objective-task:${task.id}`, (a) => a.getTask(task.id));
+  if (q.status === 'error') return <p role="note" className="text-[13px] text-muted">{tr('The verdict of this review could not be read: {title}', { title: task.title })} <TaskLink id={task.id}>{tr('Open the task')}</TaskLink></p>;
+  const review = q.data?.review;
+  if (review?.verdict !== 'REQUEST_CHANGES') return null;
+  const after = work.filter((t) => t.dependencies.includes(task.id)).map((t) => t.title);
+  return (
+    <div className="space-y-2 rounded-md border border-warning/50 bg-warning/[0.07] p-3" data-testid="review-notice">
+      <p className="flex items-start gap-2 text-[13px] font-semibold"><AlertTriangle aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" />{tr('A review asked for changes: {title}', { title: task.title })}</p>
+      <p className="text-xs text-muted">{after.length ? tr('Tasks that ran after this review: {tasks}', { tasks: after.join(', ') }) : tr('No task ran after this review to act on it.')}</p>
+      <ReviewFindings review={review} limit={3} />
+      <p className="text-[13px]"><TaskLink id={task.id}>{tr('Open the review')}</TaskLink></p>
+    </div>
   );
 }
 

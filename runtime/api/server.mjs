@@ -22,7 +22,7 @@ import { CLASSES, OPERATIONS, REQUIRES_APPROVAL } from '../security/classificati
 import { atomicWrite, confinedPath } from '../core/util/fs.mjs';
 import { terminalText } from '../core/util/terminal.mjs';
 import { redact, redactString } from '../security/secret-redaction.mjs';
-import { reportOf } from '../core/orchestrator/autonomy.mjs';
+import { reportOf, reviewOf } from '../core/orchestrator/autonomy.mjs';
 import { isApproverConfigured } from '../security/approver-secret.mjs';
 import { readSelfTestRecord } from '../security/isolation-self-test.mjs';
 import { sandboxMode } from '../security/agent-sandbox.mjs';
@@ -190,6 +190,16 @@ const REPORT_VIEW_LIMIT = 20_000;
 const reportView = (t) => {
   const text = homeless(redactString(reportOf(t.result?.output)));
   return text ? { text: text.slice(0, REPORT_VIEW_LIMIT), truncated: text.length > REPORT_VIEW_LIMIT } : null;
+};
+
+// The verdict and findings of a review (untrusted agent text): redacted before it is cut.
+const REVIEW_VIEW_FINDINGS = 30;
+const reviewView = (t) => {
+  const r = reviewOf(t.result?.output);
+  if (!r) return null;
+  const said = (v, n) => (typeof v === 'string' && v ? homeless(redactString(v)).slice(0, n) : null);
+  return { verdict: r.verdict, total: r.findings.length,
+    findings: r.findings.slice(0, REVIEW_VIEW_FINDINGS).map((f) => ({ severity: said(f.severity, 10), file: said(f.file, 300), issue: said(f.issue, 2000) ?? '', recommendation: said(f.recommendation, 1000) })) };
 };
 
 const taskView = (t, projectId) => ({
@@ -907,6 +917,7 @@ function taskDetail(rt, id) {
     comments: comments.slice(-GRAPH.maxComments).map((c) => ({ id: String(c.id ?? ''), kind: c.kind, text: c.text.slice(0, 2000), by: String(c.by ?? 'unknown').slice(0, 120), at: iso(c.at) })),
     commentsTotal: comments.length,
     report: reportView(t),
+    review: reviewView(t),
     // The question an agent asked the person (untrusted agent text, cleaned and redacted when stored).
     question: t.question && typeof t.question.text === 'string' ? {
       text: t.question.text.slice(0, 2000), filesNeeded: fileList(t.question.filesNeeded), filesAllowed: fileList(t.question.filesAllowed), missionId: typeof t.question.missionId === 'string' ? t.question.missionId : null, askedAt: iso(t.question.askedAt),

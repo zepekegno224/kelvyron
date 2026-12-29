@@ -722,6 +722,14 @@ export interface TaskQuestion {
   answeredBy: string | null;
 }
 
+export interface ReviewFinding { severity: string | null; file: string | null; issue: string; recommendation: string | null }
+export interface ReviewOutcome {
+  verdict: 'APPROVE' | 'REQUEST_CHANGES' | null;
+  findings: ReviewFinding[];
+  /** How many findings the review wrote; more than findings.length when the list was cut. */
+  total: number;
+}
+
 export interface TaskDetail {
   task: Task & {
     validation: { status: VerificationStatus; requirements: string[] };
@@ -744,6 +752,8 @@ export interface TaskDetail {
   intervention: TaskIntervention | null;
   /** What the task was asked to write down (outputs, values). null or absent: nothing was written. */
   report?: { text: string; truncated: boolean } | null;
+  /** What a review concluded. null or absent: the task is not a review, or it concluded nothing. */
+  review?: ReviewOutcome | null;
   /** The last question an agent asked about this task, with the answer once given. */
   question?: TaskQuestion | null;
   /** Whether the task can be started now and why not. null: an older runtime (or demo). */

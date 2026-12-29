@@ -92,6 +92,16 @@ export const reviewText = (o) => {
   return `${typeof o.verdict === 'string' ? `\nREVIEW VERDICT: ${o.verdict.slice(0, 40)}` : ''}${f.length ? `\nREVIEW FINDINGS:\n${f.map(line).join('\n')}` : ''}`;
 };
 
+// What a review concluded, for the person: a review can ask for changes and the work still be
+// accepted, so its verdict and findings are shown wherever its result is (seen live: a task read
+// "all criteria met, PASS" while its review asked for changes).
+export const reviewOf = (o) => {
+  const said = String(o?.verdict ?? '').toUpperCase();
+  const verdict = said === 'APPROVE' || said === 'REQUEST_CHANGES' ? said : null;
+  const findings = Array.isArray(o?.findings) ? o.findings.filter((x) => x && typeof x === 'object' && typeof x.issue === 'string') : [];
+  return verdict || findings.length ? { verdict, findings } : null;
+};
+
 // What a task was asked to write down (outputs, values): for the tasks that depend on it and for
 // whoever judges the work, in addition to its summary or evidence.
 export const REPORT_LIMIT = 8000;
