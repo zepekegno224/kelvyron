@@ -17,7 +17,7 @@ export function gatesForTask(task, config = {}, profile = null) {
   checks.push({ method: 'secrets', mandatory: true, gateId: 'no-secrets' });
   // M2: criteria of the form "<path> exists" are verified by KELVYRON itself, not taken from the
   // agent's report (INDEPENDENTLY_VERIFIED).
-  const paths = (task.acceptanceCriteria ?? []).map((c) => /^\s*([\w@./-]+\.[\w-]+|[\w@./-]+\/)\s+exists\s*$/i.exec(c)?.[1]).filter((p) => p && !p.includes('..') && !p.startsWith('/'));
+  const paths = (task.acceptanceCriteria ?? []).map(criterionPath).filter(Boolean);
   if (paths.length) checks.push({ method: 'files', paths, root: task.inputs?.workdir ?? '.', mandatory: true, gateId: 'criteria:files-exist', verification: 'INDEPENDENTLY_VERIFIED' });
   // Criteria KELVYRON can check itself, also verified independently:
   //   <path> contains "<text>"      the file holds that text (read by KELVYRON, never echoed);
@@ -34,6 +34,12 @@ export function gatesForTask(task, config = {}, profile = null) {
 }
 
 const safePath = (p) => Boolean(p) && !p.startsWith('/') && !p.split('/').includes('..');
+
+/** "<path> exists", else null. */
+export function criterionPath(criterion) {
+  const path = /^\s*([\w@./-]+\.[\w-]+|[\w@./-]+\/)\s+exists\s*$/i.exec(criterion)?.[1];
+  return path && !path.includes('..') && !path.startsWith('/') ? path : null;
+}
 
 /** "<path> contains "<text>"" (quotes, single quotes or backticks around the text), else null. */
 export function criterionContains(criterion) {

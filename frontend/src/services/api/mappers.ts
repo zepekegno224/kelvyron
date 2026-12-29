@@ -252,6 +252,7 @@ export function mapCriterionStatus(raw: Json, i: number): CriterionStatus {
   return {
     index: whole(raw.index ?? i), criterion: text(raw.criterion, 500), status: oneOf(CRITERION_STATUSES, raw.status, 'PENDING'),
     by: strOrNull(raw.by), at: strOrNull(raw.at), note: raw.note == null ? null : text(raw.note, 500) || null,
+    outcome: (['MET', 'NOT_MET', 'NOT_CHECKED'] as const).find((v) => v === raw.outcome) ?? null, checked: raw.checked === true,
   };
 }
 

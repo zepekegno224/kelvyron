@@ -70,6 +70,8 @@ const fr: Record<string, string> = {
   'Completed': 'Terminée',
   'Acceptance criteria ({met} of {total} met)': 'Critères d\'acceptation ({met} sur {total} remplis)',
   'Acceptance criteria status': 'État des critères d\'acceptation',
+  'Checked by KELVYRON': 'Vérifié par KELVYRON',
+  'A criterion nobody marked shows what the result of the task reports, unless KELVYRON checked it itself.': 'Un critère que personne n\'a coché affiche ce que déclare le résultat de la tâche, sauf si KELVYRON l\'a vérifié lui-même.',
   'by {name}': 'par {name}',
   'Informational: marking a criterion does not change validation. In a terminal:': 'Pour information : marquer un critère ne change pas la validation. Dans un terminal :',
   'Comments and decisions': 'Commentaires et décisions',

@@ -26,7 +26,7 @@ import { reportOf } from '../core/orchestrator/autonomy.mjs';
 import { isApproverConfigured } from '../security/approver-secret.mjs';
 import { readSelfTestRecord } from '../security/isolation-self-test.mjs';
 import { sandboxMode } from '../security/agent-sandbox.mjs';
-import { criteriaStatus, storedComments, interventionApprovalId } from '../core/task-engine/task-annotations.mjs';
+import { criteriaStatus, shownStatus, storedComments, interventionApprovalId } from '../core/task-engine/task-annotations.mjs';
 import { createWebLayer } from './web-layer.mjs';
 import { EXPORT_NAME } from '../../company/deliverables/deliverable-store.mjs';
 import { parseUsageQuery, usageReport, UsageQueryError } from './usage.mjs';
@@ -175,10 +175,10 @@ function projectStamp(root, env) {
 // Annotation summaries carried by every task read model (lists, detail, graph nodes).
 const dueAt = (t) => (typeof t.dueAt === 'string' && t.dueAt.length <= 40 ? t.dueAt : null);
 const annotationSummary = (t) => {
-  const crit = criteriaStatus(t); const comments = storedComments(t);
+  const crit = criteriaStatus(t).map(shownStatus); const comments = storedComments(t);
   return {
     dueAt: dueAt(t), commentCount: comments.length, decisionCount: comments.filter((c) => c.kind === 'decision').length,
-    criteriaSummary: { total: crit.length, met: crit.filter((c) => c.status === 'MET').length, notMet: crit.filter((c) => c.status === 'NOT_MET').length },
+    criteriaSummary: { total: crit.length, met: crit.filter((s) => s === 'MET').length, notMet: crit.filter((s) => s === 'NOT_MET').length },
     interventionApprovalId: interventionApprovalId(t),
   };
 };

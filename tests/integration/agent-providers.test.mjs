@@ -4,6 +4,7 @@
 // (tests/fixtures/fake-agent-cli.mjs) that reproduce the real argument conventions and event
 // formats. These tests do not prove the real CLIs work; see tests/live/*.live.mjs for that.
 import { test } from 'node:test';
+import { criteriaStatus } from '../../runtime/core/task-engine/task-annotations.mjs';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, statSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
@@ -463,6 +464,7 @@ test('a review that finds a criterion unmet records it as unmet and is still a s
     assert.equal(missions.length, 1);
     assert.deepEqual(done.result.output.criteria.map((x) => [x.met, x.evidence]), [[true, 'assessed by the reviewer as met: inspected src/feature.txt'], [false, 'assessed by the reviewer as NOT met: no test is reported']]);
     assert.deepEqual(done.validation.results.find((r) => r.method === 'acceptance').evidence.foundNotMet, [TWO[1]]);
+    assert.deepEqual(criteriaStatus(done).map((x) => x.outcome), ['MET', 'NOT_MET']);
   } finally { c.cleanup(); }
 });
 
