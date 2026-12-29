@@ -37,6 +37,53 @@ test('read helpers tolerate legacy and malformed tasks', () => {
   assert.equal(interventionApprovalId({ status: 'BLOCKED', blockedReason: 'dependencies' }), null);
 });
 
+// Seen live: a task that had passed its validation showed "0 of 8 met", since only marks were read.
+test('a criterion nobody marked shows what the result says, or what KELVYRON checked itself', () => {
+  const criteria = ['the tests are reported', 'the docs are updated', '`node --test` passes', 'README.md exists', 'CHANGES.md exists', 'a browser shows it', 'it is fast', 'it is small'];
+  const t = {
+    status: 'COMPLETED', acceptanceCriteria: criteria,
+    result: { finishedAt: '2027-01-01T10:00:00.000Z', output: { criteria: [
+      { criterion: criteria[0], met: true, evidence: 'see the report' }, { criterion: criteria[1], met: false, evidence: 'no section' },
+      { criterion: criteria[2], met: true, evidence: 'ran it' }, { criterion: criteria[3], met: true, evidence: 'written' },
+      { criterion: criteria[4], met: true, evidence: 'written' }, { criterion: criteria[5], met: null, evidence: 'no browser' },
+      { criterion: criteria[6], met: true, evidence: '' }] } },
+    validation: { validatedAt: '2027-01-01T10:00:05.000Z', results: [
+      { gateId: 'criteria:command:3', result: 'FAIL' }, { gateId: 'criteria:files-exist', result: 'FAIL', evidence: { missing: ['CHANGES.md'] } }] },
+  };
+  const seen = (task) => criteriaStatus(task).map((c) => [c.status, c.outcome, c.checked]);
+  assert.deepEqual(seen(t).map((x) => x.slice(1)), [['MET', false], ['NOT_MET', false], ['NOT_MET', true], ['MET', false], ['NOT_MET', true], ['NOT_CHECKED', false], [null, false], [null, false]]);
+  assert.ok(seen(t).every((x) => x[0] === 'PENDING'), 'the mark is left as it is');
+  // The checks of an earlier attempt say nothing of a later result.
+  assert.deepEqual(seen({ ...t, validation: { ...t.validation, validatedAt: '2027-01-01T09:00:00.000Z' } })[2], ['PENDING', 'MET', false]);
+  // A task that runs again, or an attempt that left no result, shows nothing.
+  for (const other of [{ ...t, status: 'RUNNING' }, { ...t, status: 'READY' }, { ...t, result: { error: 'mission failed' } }]) assert.ok(seen(other).every((x) => x[1] === null));
+  // A review recorded before "met" held the reviewer's answer says it in the evidence only.
+  const old = { status: 'COMPLETED', acceptanceCriteria: ['it holds'], result: { output: { assessedCriteria: [], criteria: [{ criterion: 'it holds', met: true, evidence: 'assessed by the reviewer as NOT met: it does not' }] } } };
+  assert.equal(criteriaStatus(old)[0].outcome, 'NOT_MET');
+});
+
+test('the API and "task show" give the status from the result, and a mark comes before it', async () => {
+  const ws = tempDir('bs-annot-result-'); const env = bareEnv(ws.dir); let srv;
+  try {
+    writeTree(ws.dir, { 'README.md': '# result fixture\n' });
+    assert.equal(cli(['init', '--name', 'annot'], { cwd: ws.dir, env }).code, 0);
+    const rt = makeRuntime(ws.dir, env);
+    const id = rt.tasks.create({ title: 'Done', objective: 'done', acceptanceCriteria: ['one', 'two', 'three'] }).id;
+    rt.tasks.setResult(id, { output: { criteria: ['one', 'two', 'three'].map((criterion) => ({ criterion, met: true, evidence: 'checked it' })) } });
+    rt.state.update('tasks', id, (t) => { t.status = 'COMPLETED'; return t; });
+    rt.tasks.setCriterionStatus(id, 1, 'not-met', { by: 'human' });
+    rt.tasks.setCriterionStatus(id, 2, 'pending', { by: 'human' });
+    const shown = cli(['task', 'show', id], { cwd: ws.dir, env }).out;
+    assert.match(shown, /1\. \[MET, from the result\] one\n  2\. \[NOT_MET\] two\n  3\. \[PENDING\] three/);
+    srv = createApiServer({ root: ws.dir, env, token: TOKEN });
+    await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+    const get = async (path) => (await fetch(`http://127.0.0.1:${srv.address().port}${path}`, { headers: { Authorization: `Bearer ${TOKEN}` } })).json();
+    const d = await get(`/api/v1/tasks/${id}`);
+    assert.deepEqual(d.task.criteriaSummary, { total: 3, met: 1, notMet: 1 });
+    assert.deepEqual(d.acceptanceCriteriaStatus.map((c) => [c.status, c.outcome]), [['PENDING', 'MET'], ['NOT_MET', 'MET'], ['PENDING', 'MET']]);
+  } finally { if (srv) { srv.closeAllConnections?.(); await new Promise((r) => srv.close(r)); } ws.cleanup(); }
+});
+
 for (const storage of ['file', 'sqlite']) {
   describe(`task annotations (${storage} storage)`, () => {
     let ws; let env; let srv; let port; const ids = {};

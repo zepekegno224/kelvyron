@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { runtime, requireArg, table, humanApprover, agentContext, sessionLabel } from './util.mjs';
-import { criteriaStatus, storedComments, interventionApprovalId } from '../../core/task-engine/task-annotations.mjs';
+import { criteriaStatus, isMarked, storedComments, interventionApprovalId } from '../../core/task-engine/task-annotations.mjs';
 import { KelvyronError } from '../../core/util/errors.mjs';
 import { terminalText } from '../../core/util/terminal.mjs';
 import { reportOf } from '../../core/orchestrator/autonomy.mjs';
@@ -50,7 +50,7 @@ export const workCommands = {
         interventionApprovalId(t) ? `Waiting for approval: ${interventionApprovalId(t)}` : '',
         ...(t.intervention?.kind === 'question' && t.question && !t.question.answeredAt ? [`Agent question: ${terminalText(t.question.text)}`,
           t.question.filesNeeded?.length ? `It asks to change files outside the task: ${terminalText(t.question.filesNeeded.join(', '))} (allow with: kelvyron task answer ${t.id} --text ANSWER --allow-files)` : ''] : []),
-        'Acceptance criteria:', ...criteriaStatus(t).map((c) => `  ${c.index + 1}. [${c.status}] ${c.criterion}${c.note ? ` (${c.note})` : ''}`),
+        'Acceptance criteria:', ...criteriaStatus(t).map((c) => `  ${c.index + 1}. [${isMarked(c) || !c.outcome ? c.status : `${c.outcome}, ${c.checked ? 'checked by KELVYRON' : 'from the result'}`}] ${c.criterion}${c.note ? ` (${c.note})` : ''}`),
         ...(storedComments(t).length ? ['Comments:', ...storedComments(t).slice(-10).map((c) => `  ${c.at} ${c.kind === 'decision' ? 'DECISION ' : ''}${c.by}: ${c.text.replace(/\s+/g, ' ').slice(0, 300)}`)] : []),
         `Validation: ${t.validation?.status}`, ...v.map((r) => `  ${r.result.padEnd(7)} ${r.method} (${r.executionStatus})${r.limitations?.length ? ` limitations: ${r.limitations.join('; ')}` : ''}`),
         t.result?.provider ? `Provider: ${JSON.stringify(t.result.provider)}` : '', deliverableLine(rt, t.result?.deliverable),

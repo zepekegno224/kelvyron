@@ -92,6 +92,30 @@ describe('task drawer shows annotations', () => {
     expect(comments).toHaveTextContent('Export as CSV first');
   });
 
+  it('a criterion nobody marked shows what the result says, and a mark comes before it', async () => {
+    const base = { by: null, at: null, note: null };
+    class Reported extends DemoRuntimeAdapter {
+      getTask = async (id: string) => ({
+        ...(await new DemoRuntimeAdapter().getTask(id)),
+        acceptanceCriteriaStatus: [
+          { ...base, index: 0, criterion: 'reported', status: 'PENDING' as const, outcome: 'MET' as const },
+          { ...base, index: 1, criterion: 'verified', status: 'PENDING' as const, outcome: 'MET' as const, checked: true },
+          { ...base, index: 2, criterion: 'marked otherwise', status: 'NOT_MET' as const, by: 'human', outcome: 'MET' as const },
+          { ...base, index: 3, criterion: 'set back to pending', status: 'PENDING' as const, by: 'human', outcome: 'MET' as const },
+        ],
+      });
+    }
+    renderApp(new Reported(), '/tasks?id=task-sd-plan');
+    const dialog = await screen.findByRole('dialog', { name: 'Plan invoice export implementation' });
+    const insight = await within(dialog).findByTestId('task-insight');
+    expect(insight).toHaveTextContent('Acceptance criteria (2 of 4 met)');
+    const items = within(within(insight).getByRole('list', { name: 'Acceptance criteria status' })).getAllByRole('listitem');
+    expect(items.map((li) => li.textContent?.split(':')[0])).toEqual(['Met', 'Met', 'Not met', 'Not checked']);
+    expect(items[1]).toHaveTextContent('Checked by KELVYRON');
+    expect(items[0]).not.toHaveTextContent('Checked by KELVYRON');
+    expect(insight).toHaveTextContent('A criterion nobody marked shows what the result of the task reports');
+  });
+
   it('demo: a blocked task names the approval it waits for, with its status', async () => {
     renderApp(new DemoRuntimeAdapter(), '/tasks?id=task-cr-consolidate');
     const dialog = await screen.findByRole('dialog', { name: 'Consolidate review findings' });
@@ -116,11 +140,11 @@ describe('task drawer shows annotations', () => {
 
   it('HTTP adapter: a task detail from the runtime carries the annotations', async () => {
     const { adapter } = fakeHttp({
-      '/tasks/task-1': { task: { id: 'task-1', status: 'READY', acceptanceCriteria: ['a'], dueAt: '2027-05-01' }, comments: [{ id: 'c', kind: 'comment', text: 'hello', by: 'human', at: '2027-01-01T00:00:00Z' }], commentsTotal: 1, acceptanceCriteriaStatus: [{ index: 0, criterion: 'a', status: 'NOT_MET' }], intervention: null, notTracked: [] },
+      '/tasks/task-1': { task: { id: 'task-1', status: 'READY', acceptanceCriteria: ['a'], dueAt: '2027-05-01' }, comments: [{ id: 'c', kind: 'comment', text: 'hello', by: 'human', at: '2027-01-01T00:00:00Z' }], commentsTotal: 1, acceptanceCriteriaStatus: [{ index: 0, criterion: 'a', status: 'NOT_MET', outcome: 'MET', checked: true }], intervention: null, notTracked: [] },
     });
     const d = await adapter.getTask('task-1');
     expect(d.task.dueAt).toBe('2027-05-01');
     expect(d.comments[0].text).toBe('hello');
-    expect(d.acceptanceCriteriaStatus[0].status).toBe('NOT_MET');
+    expect(d.acceptanceCriteriaStatus[0]).toMatchObject({ status: 'NOT_MET', outcome: 'MET', checked: true });
   });
 });

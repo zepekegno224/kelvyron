@@ -9,6 +9,8 @@
 import { TERMINAL_UNSAFE } from '../util/terminal.mjs';
 import { KelvyronError } from '../util/errors.mjs';
 import { redactString } from '../../security/secret-redaction.mjs';
+import { reportedFor } from '../validation/criteria-text.mjs';
+import { criterionPath } from '../validation/quality-gates.mjs';
 
 export const ANNOTATION_LIMITS = Object.freeze({
   commentChars: 2000, maxComments: 200, criterionNoteChars: 500, authorChars: 120,
@@ -67,12 +69,45 @@ export function storedComments(t) {
   return (Array.isArray(t?.comments) ? t.comments : []).filter((c) => c && isStr(c.text) && COMMENT_KINDS.includes(c.kind));
 }
 
-/** One entry per acceptance criterion, PENDING unless a status was recorded for the same text. */
+// What the last attempt says of criterion i: KELVYRON's own check of it when there is one, else what
+// the result of the task reports (with evidence, as the acceptance check requires). Nothing while the
+// task is not finished, or when the attempt left no result.
+function fromResult(t, criteria, i) {
+  const none = { outcome: null, checked: false };
+  const out = ['COMPLETED', 'REVIEW', 'FAILED'].includes(t.status) ? t.result?.output : null;
+  if (!Array.isArray(out?.criteria)) return none;
+  // Checks of an earlier attempt say nothing of this result.
+  const current = !t.result.finishedAt || String(t.validation?.validatedAt ?? '') >= t.result.finishedAt;
+  const checks = current && Array.isArray(t.validation?.results) ? t.validation.results : [];
+  const path = criterionPath(criteria[i]);
+  const own = checks.find((r) => r.gateId === `criteria:command:${i + 1}` || r.gateId === `criteria:contains:${i + 1}` || (path && r.gateId === 'criteria:files-exist'));
+  if (own?.result === 'PASS') return { outcome: 'MET', checked: true };
+  if (own?.result === 'FAIL' && (own.gateId !== 'criteria:files-exist' || own.evidence?.missing?.includes(path))) return { outcome: 'NOT_MET', checked: true };
+  const said = reportedFor(out.criteria, criteria, i, { sameCount: true, numbered: true });
+  if (!said) return none;
+  const evidence = String(said.evidence ?? '').trim();
+  // Reviews recorded before "met" held the reviewer's answer only say it in the evidence.
+  if (said.met === false || (out.assessedCriteria && evidence.startsWith('assessed by the reviewer as NOT met'))) return { outcome: 'NOT_MET', checked: false };
+  if (said.met === null) return { outcome: 'NOT_CHECKED', checked: false };
+  return said.met === true && evidence.length >= 3 ? { outcome: 'MET', checked: false } : none;
+}
+
+/** Whether a person or an agent marked the criterion, "pending" included. */
+export const isMarked = (c) => c.status !== 'PENDING' || Boolean(c.by);
+
+/** The status shown for a criterion: the mark when there is one, else what the result says. */
+export const shownStatus = (c) => (isMarked(c) ? c.status : c.outcome ?? 'PENDING');
+
+/**
+ * One entry per acceptance criterion: "status" is what was marked for the same text (PENDING when
+ * nothing was), "outcome" what the last attempt says of it (MET, NOT_MET, NOT_CHECKED or null), with
+ * "checked" when KELVYRON verified that itself.
+ */
 export function criteriaStatus(t) {
   const criteria = Array.isArray(t?.acceptanceCriteria) ? t.acceptanceCriteria.filter((x) => typeof x === 'string') : [];
   const stored = Array.isArray(t?.criteriaStatus) ? t.criteriaStatus : [];
   return criteria.map((criterion, index) => {
     const s = stored.find((x) => x && x.index === index && x.criterion === criterion && CRITERION_STATUSES.includes(x.status));
-    return { index, criterion, status: s?.status ?? 'PENDING', by: isStr(s?.by) ? s.by : null, at: isStr(s?.at) ? s.at : null, note: isStr(s?.note) ? s.note : null };
+    return { index, criterion, status: s?.status ?? 'PENDING', by: isStr(s?.by) ? s.by : null, at: isStr(s?.at) ? s.at : null, note: isStr(s?.note) ? s.note : null, ...fromResult(t, criteria, index) };
   });
 }

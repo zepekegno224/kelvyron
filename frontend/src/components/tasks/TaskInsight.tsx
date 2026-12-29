@@ -32,6 +32,10 @@ const CRITERION: Record<CriterionStatus['status'], { label: string; icon: ReactN
   PENDING: { label: N_('Not checked'), icon: <Circle aria-hidden className="size-3.5 shrink-0 text-faint" /> },
 };
 
+// A mark set by a person or an agent ("pending" included), else what the result of the task says.
+const isMarked = (c: CriterionStatus) => c.status !== 'PENDING' || Boolean(c.by);
+const shownStatus = (c: CriterionStatus): CriterionStatus['status'] => (isMarked(c) ? c.status : c.outcome === 'MET' || c.outcome === 'NOT_MET' ? c.outcome : 'PENDING');
+
 function Block({ title, children, id }: { title: string; children: ReactNode; id?: string }) {
   return (
     <section aria-labelledby={id}>
@@ -227,17 +231,19 @@ export function TaskInsight({ taskId, onSelect, hideRun = false, showDescription
       </Block>
 
       {detail.acceptanceCriteriaStatus.length > 0 && (
-        <Block title={tr('Acceptance criteria ({met} of {total} met)', { met: detail.acceptanceCriteriaStatus.filter((c) => c.status === 'MET').length, total: detail.acceptanceCriteriaStatus.length })} id="crit-h">
+        <Block title={tr('Acceptance criteria ({met} of {total} met)', { met: detail.acceptanceCriteriaStatus.filter((c) => shownStatus(c) === 'MET').length, total: detail.acceptanceCriteriaStatus.length })} id="crit-h">
           <ul aria-label={tr('Acceptance criteria status')} className="space-y-1.5">
             {detail.acceptanceCriteriaStatus.map((c) => (
               <li key={c.index} className="flex gap-2 text-[13px]">
-                <span className="mt-0.5">{CRITERION[c.status].icon}</span>
-                <span className="min-w-0 break-words"><span className="sr-only">{tr(CRITERION[c.status].label)}: </span>{c.criterion}
+                <span className="mt-0.5">{CRITERION[shownStatus(c)].icon}</span>
+                <span className="min-w-0 break-words"><span className="sr-only">{tr(CRITERION[shownStatus(c)].label)}: </span>{c.criterion}
+                  {!isMarked(c) && c.checked && <span className="block text-xs text-muted">{tr('Checked by KELVYRON')}</span>}
                   {(c.by || c.note) && <span className="block text-xs text-muted">{tr(CRITERION[c.status].label)}{c.by ? ` ${tr('by {name}', { name: c.by })}` : ''}{c.at ? `, ${relativeTime(c.at)}` : ''}{c.note ? `: ${c.note}` : ''}</span>}
                 </span>
               </li>
             ))}
           </ul>
+          {detail.acceptanceCriteriaStatus.some((c) => !isMarked(c) && c.outcome) && <p className="mt-1.5 text-xs text-faint">{tr('A criterion nobody marked shows what the result of the task reports, unless KELVYRON checked it itself.')}</p>}
           <p className="mt-1.5 text-xs text-faint">{tr('Informational: marking a criterion does not change validation. In a terminal:')} <Mono>{`kelvyron task criterion ${visibleText(t.id)} N --status met`}</Mono></p>
         </Block>
       )}

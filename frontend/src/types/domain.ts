@@ -350,6 +350,10 @@ export type CriterionStatusValue = (typeof CRITERION_STATUSES)[number];
 /** One acceptance criterion with its recorded status (index is 0-based). */
 export interface CriterionStatus {
   index: number; criterion: string; status: CriterionStatusValue; by: string | null; at: string | null; note: string | null;
+  /** What the last attempt says of it, shown when nothing is marked. Absent from older runtimes. */
+  outcome?: 'MET' | 'NOT_MET' | 'NOT_CHECKED' | null;
+  /** KELVYRON verified the outcome itself (a command, a file), rather than the executor reporting it. */
+  checked?: boolean;
 }
 
 /** A comment or decision on a task. The text is untrusted: always render it as plain text. */

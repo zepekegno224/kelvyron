@@ -4,6 +4,7 @@ The version numbering restarts at 0.1.0 for the first public release. Earlier in
 
 ## Unreleased
 
+- Fixed: the page of a finished task showed "0 of 8 criteria met" although its validation had passed: only the criteria marked with `kelvyron task criterion` were read. A criterion nobody marked now shows what the result of the task says of it, or what KELVYRON checked itself, in the web UI, the task list and `kelvyron task show`. A mark still comes first.
 - Fixed: a criterion a code review found unmet was recorded as met, with the evidence "assessed by the reviewer as NOT met": "met" meant that the reviewer had looked at it. It now says what the reviewer found. The review still succeeds, and its validation lists what it found unmet. Reviews recorded before keep their former values.
 - Fixed: what a task was asked to write down (command outputs, checksums, a table) was lost, because the result of an implementation task or a review had no field for it: the criterion passed on "copied", and the task that depended on it got nothing. The agent now writes it in a `report`, which the dependent tasks, the critic and `kelvyron task show` read; the page of the task shows it too.
 - Fixed: a task whose result was still being checked was listed as a review for the person to do. It now stays `RUNNING` until the outcome is known; interrupted during the checks, it waits in `REVIEW` with its result.
