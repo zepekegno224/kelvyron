@@ -46,6 +46,10 @@ export const REVIEW_RULES = `- Do not stop at checking that the code follows the
 // Seen live: a reviewer of 8 criteria answered with 12 rephrased entries (those of earlier tasks
 // among them), none of which could be matched, and a good run stopped on "not assessed".
 export const REVIEW_CRITERIA_RULE = '- In the result block, "criteria" holds exactly one entry for each of the ACCEPTANCE CRITERIA listed below, in the same order: its number in "n" and its text copied word for word, neither reworded, translated, merged nor split. Never add another entry: anything else you assessed goes in the evidence of the criterion it belongs to, or in "findings". "met" is true when you checked the criterion and it holds, false when you checked it and it does not hold, and null when you could not check it (say in "evidence" what prevented it): never true or false for what you did not check.';
+// Seen live: a task was asked to copy the outputs and checksums of its checks into its report. The
+// result block had no field for that text: it was lost, the criterion passed on "copied", and the
+// review that depended on it got nothing.
+export const REPORT_RULE = '- Nothing you write outside the result block is kept. When the objective or a criterion asks you to write something down (the output of a command, a list, a table, values), add "report": "<that text, in Markdown>" to the result block: the person and the tasks that depend on this one read it there. Never say that something is written down when it is not in the block. Otherwise leave "report" out.';
 export const unsupported = (reason) => ({ supported: false, reason });
 
 export const ERROR_CLASSES = ['NOT_INSTALLED', 'AUTH', 'RATE_LIMIT', 'BUDGET', 'TIMEOUT', 'NETWORK', 'CANCELLED', 'PERMISSION_DENIED', 'INVALID_OUTPUT', 'AGENT_ERROR', 'PROVIDER_ERROR', 'UNKNOWN'];
@@ -77,6 +81,7 @@ export function missionPrompt(mission) {
     review ? '- This is an independent REVIEW. Do not modify any file. Inspect the work and report findings. When the context holds TESTS RUN BY KELVYRON BEFORE THIS REVIEW, use those results and say they were run by KELVYRON; list in testsRun only what you ran yourself.' : '',
     review ? REVIEW_RULES : '',
     review ? REVIEW_CRITERIA_RULE : '',
+    !analysis && !judgement ? REPORT_RULE : '',
     review && mission.refused?.length ? `YOUR PREVIOUS ANSWER WAS REFUSED BY KELVYRON: ${mission.refused.join('; ')}\nReview again and follow the rule on "criteria" above exactly.` : '',
     analysis ? '- This is a read-only ANALYSIS. Do not modify, create or delete any file and do not run commands that change anything. Read what you need and write the deliverable in the result block only.' : '',
     analysis && mission.evidenceRules ? mission.evidenceRules : '',
