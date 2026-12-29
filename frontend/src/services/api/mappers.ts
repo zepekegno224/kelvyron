@@ -11,6 +11,7 @@ import {
   type WorkflowRunStatus, type WorkflowStage, type WorkflowChain, type WorkflowChainResult, type RunAutopilot, type RunAutonomy, type GateDeliberation, type CreatedObjective,
   ATTEMPT_STATUSES, EXECUTION_STATUSES, STARTABILITY_CODES, type ExecutionAttempt, type ExecutionPlan, type TaskExecution, type TaskStartability,
   type UsageGroupBy, type UsageTotals, type UsageReport, type BudgetLevel, type ProviderSettings, type ProviderSettingKind, type ProviderConfigBinding, type ProjectSettings, type ProjectSettingKind, type ProjectSettingsBinding,
+  type ReviewOutcome,
 } from '../../types/domain';
 import type {
   DeliverableContent, DeliverableExport, DeliverableRecord, DeliverableVersion, ExecutionLog, WorkflowDefinition } from '../../types/control';
@@ -594,6 +595,13 @@ function mapTaskRef(raw: Json): TaskRef {
   };
 }
 
+function mapReview(raw: unknown): ReviewOutcome | null {
+  const r = obj(raw);
+  const verdict = r.verdict === 'APPROVE' || r.verdict === 'REQUEST_CHANGES' ? r.verdict : null;
+  const findings = list(r.findings).slice(0, 30).map((x) => { const f = obj(x); return { severity: shownOrNull(f.severity), file: shownOrNull(f.file), issue: shown(f.issue), recommendation: shownOrNull(f.recommendation) }; });
+  return verdict || findings.length ? { verdict, findings, total: Math.max(whole(r.total), findings.length) } : null;
+}
+
 export function mapTaskDetail(raw: unknown): TaskDetail {
   const r = obj(raw);
   const t = obj(r.task);
@@ -617,6 +625,7 @@ export function mapTaskDetail(raw: unknown): TaskDetail {
     acceptanceCriteriaStatus: list(r.acceptanceCriteriaStatus).slice(0, 500).map(mapCriterionStatus),
     intervention: mapIntervention(r.intervention),
     report: obj(r.report).text ? { text: shown(obj(r.report).text), truncated: obj(r.report).truncated === true } : null,
+    review: mapReview(r.review),
     question: mapQuestion(r.question),
     startability: mapStartability(r.startability),
     executionPlan: mapExecutionPlan(r.executionPlan),

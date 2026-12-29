@@ -6,7 +6,7 @@ import { runtime, requireArg, table, humanApprover, agentContext, sessionLabel }
 import { criteriaStatus, isMarked, storedComments, interventionApprovalId } from '../../core/task-engine/task-annotations.mjs';
 import { KelvyronError } from '../../core/util/errors.mjs';
 import { terminalText } from '../../core/util/terminal.mjs';
-import { reportOf } from '../../core/orchestrator/autonomy.mjs';
+import { reportOf, reviewOf } from '../../core/orchestrator/autonomy.mjs';
 
 // Who is writing an annotation: an agent session (by its environment markers) or the human at the CLI.
 const annotationActor = (ctx) => sessionLabel(ctx.env) ?? 'human';
@@ -31,6 +31,16 @@ const deliverableLine = (rt, d) => {
 // What the agent was asked to write down (see missionPrompt): the person reads it here.
 const reportLines = (o) => (reportOf(o) ? `Report:\n${terminalText(reportOf(o)).replace(/^/gm, '  ')}` : '');
 
+// What a review concluded. One line per field, so agent text cannot pass for another line.
+const reviewLines = (o) => {
+  const r = reviewOf(o);
+  if (!r) return '';
+  const one = (v) => terminalText(String(v ?? '').replace(/\s+/g, ' '));
+  return [r.verdict ? `Review verdict: ${r.verdict}${r.verdict === 'REQUEST_CHANGES' ? ' (the review asks for changes)' : ''}` : '',
+    r.findings.length ? 'Review findings:' : '',
+    ...r.findings.flatMap((f) => [`  [${one(f.severity) || '?'}] ${f.file ? `${one(f.file)}: ` : ''}${one(f.issue)}`, f.recommendation ? `      Recommendation: ${one(f.recommendation)}` : ''])].filter(Boolean).join('\n');
+};
+
 export const workCommands = {
   'task list': {
     group: 'Tasks', class: 'READ_ONLY', summary: 'List tasks', agentRoot: true, usage: 'kelvyron task list [--status S] [--workflow RUN_ID]',
@@ -54,7 +64,7 @@ export const workCommands = {
         ...(storedComments(t).length ? ['Comments:', ...storedComments(t).slice(-10).map((c) => `  ${c.at} ${c.kind === 'decision' ? 'DECISION ' : ''}${c.by}: ${c.text.replace(/\s+/g, ' ').slice(0, 300)}`)] : []),
         `Validation: ${t.validation?.status}`, ...v.map((r) => `  ${r.result.padEnd(7)} ${r.method} (${r.executionStatus})${r.limitations?.length ? ` limitations: ${r.limitations.join('; ')}` : ''}`),
         t.result?.provider ? `Provider: ${JSON.stringify(t.result.provider)}` : '', deliverableLine(rt, t.result?.deliverable),
-        t.result?.output?.summary ? `Summary: ${t.result.output.summary}` : '', reportLines(t.result?.output), t.result?.error ? `Error: ${t.result.error}` : '',
+        t.result?.output?.summary ? `Summary: ${t.result.output.summary}` : '', reviewLines(t.result?.output), reportLines(t.result?.output), t.result?.error ? `Error: ${t.result.error}` : '',
         'History:', ...t.history.slice(-8).map((h) => `  ${h.at} ${h.from ?? ''} -> ${h.to ?? h.event} ${h.by ?? ''} ${h.reason ?? ''}`)].filter(Boolean).join('\n') };
     },
   },
