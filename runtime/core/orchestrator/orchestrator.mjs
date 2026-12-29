@@ -28,7 +28,7 @@ import { reportedFor } from '../validation/criteria-text.mjs';
 import { validate as schemaValidate } from '../util/schema.mjs';
 import { ExecutionTracker } from '../execution/execution-tracker.mjs';
 import { RELAY_CLASSES } from '../execution/mission-service.mjs';
-import { mandateFor, deliberationOf, deliberate, applyPendingRevision, coverTask, agentReview, DELIBERATED_GATES, grantMandate, requestMandate, requestChanges, coverParent, scheduleRework, planTechnologies, reviewText, decisionText } from './autonomy.mjs';
+import { mandateFor, deliberationOf, deliberate, applyPendingRevision, coverTask, agentReview, DELIBERATED_GATES, grantMandate, requestMandate, requestChanges, coverParent, scheduleRework, planTechnologies, reviewText, reportText, decisionText } from './autonomy.mjs';
 import { LANGUAGES, detectObjectiveLanguage } from '../util/writing.mjs';
 
 const AI_TYPES = new Set(['analysis', 'planning', 'document', 'deliverable', 'research', 'review', 'breakdown']);
@@ -873,7 +873,7 @@ export class Orchestrator {
       seen.add(depId);
       const d = rt.tasks.get(depId);
       const o = d?.result?.output;
-      if (o) items.push({ ref: `task:${depId}`, kind, priority: 4, text: `${d.title}${decisionText(d)}\n${o.summary ?? ''}\n${typeof o.content === 'string' ? o.content : ''}${techText(o)}${reviewText(o)}` });
+      if (o) items.push({ ref: `task:${depId}`, kind, priority: 4, text: `${d.title}${decisionText(d)}\n${o.summary ?? ''}\n${typeof o.content === 'string' ? o.content : ''}${techText(o)}${reviewText(o)}${reportText(o)}` });
       if (d && REVIEW_TYPES.has(d.type)) for (const id of d.dependencies) if (!task.dependencies.includes(id)) addDep(id, 'reviewed');
     };
     for (const depId of task.dependencies) addDep(depId, 'dependency');

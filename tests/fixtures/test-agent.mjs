@@ -3,7 +3,8 @@
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // TEST AGENT used by the automated suite through the generic command agent provider. It reads the
 // mission prompt from stdin, performs a real file change, and reports a result block. Behavior is
-// selected with TEST_AGENT_MODE: ok | out-of-scope | no-result | fail.
+// selected with TEST_AGENT_MODE: ok | report | out-of-scope | no-result | fail. In report mode it also
+// writes a report, when the prompt says that the result block can hold one.
 import { readFileSync, writeFileSync } from 'node:fs';
 const prompt = readFileSync(0, 'utf8');
 const mode = process.env.TEST_AGENT_MODE ?? 'ok';
@@ -14,4 +15,5 @@ writeFileSync('src/feature.txt', `implemented for ${prompt.match(/TASK: (.+)/)?.
 if (mode === 'out-of-scope') writeFileSync('outside.txt', 'not allowed\n');
 if (mode === 'no-result') { process.stdout.write('done, trust me\n'); process.exit(0); }
 const result = { summary: 'Added src/feature.txt', criteria: criteria.map((c) => ({ criterion: c, met: true, evidence: 'src/feature.txt written and inspected' })), filesChanged: ['src/feature.txt'], testsRun: [], limitations: [] };
+if (mode === 'report' && prompt.includes('add "report": "<that text, in Markdown>"')) result.report = 'sha256sum src/feature.txt\n4f2a91  src/feature.txt';
 process.stdout.write(`Work complete.\nKELVYRON_RESULT_BEGIN\n${JSON.stringify(result)}\nKELVYRON_RESULT_END\n`);

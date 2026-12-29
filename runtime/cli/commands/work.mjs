@@ -27,6 +27,9 @@ const deliverableLine = (rt, d) => {
   return file ? `Deliverable: ${rt.paths.workspaceDir}/${file}` : '';
 };
 
+// What the agent was asked to write down (see missionPrompt): the person reads it here.
+const reportLines = (o) => (typeof o?.report === 'string' && o.report.trim() ? `Report:\n${terminalText(o.report.trim()).replace(/^/gm, '  ')}` : '');
+
 export const workCommands = {
   'task list': {
     group: 'Tasks', class: 'READ_ONLY', summary: 'List tasks', agentRoot: true, usage: 'kelvyron task list [--status S] [--workflow RUN_ID]',
@@ -50,7 +53,7 @@ export const workCommands = {
         ...(storedComments(t).length ? ['Comments:', ...storedComments(t).slice(-10).map((c) => `  ${c.at} ${c.kind === 'decision' ? 'DECISION ' : ''}${c.by}: ${c.text.replace(/\s+/g, ' ').slice(0, 300)}`)] : []),
         `Validation: ${t.validation?.status}`, ...v.map((r) => `  ${r.result.padEnd(7)} ${r.method} (${r.executionStatus})${r.limitations?.length ? ` limitations: ${r.limitations.join('; ')}` : ''}`),
         t.result?.provider ? `Provider: ${JSON.stringify(t.result.provider)}` : '', deliverableLine(rt, t.result?.deliverable),
-        t.result?.output?.summary ? `Summary: ${t.result.output.summary}` : '', t.result?.error ? `Error: ${t.result.error}` : '',
+        t.result?.output?.summary ? `Summary: ${t.result.output.summary}` : '', reportLines(t.result?.output), t.result?.error ? `Error: ${t.result.error}` : '',
         'History:', ...t.history.slice(-8).map((h) => `  ${h.at} ${h.from ?? ''} -> ${h.to ?? h.event} ${h.by ?? ''} ${h.reason ?? ''}`)].filter(Boolean).join('\n') };
     },
   },
