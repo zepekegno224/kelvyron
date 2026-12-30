@@ -120,6 +120,23 @@ export function applyRetries(rt, runId, { actor = 'autopilot', clock = () => Dat
   return retried;
 }
 
+/** When a retry is due: what was scheduled for this failure, else what the plan says. */
+const dueAt = (task, plan) => (task.autoRetry?.failedAt === failedAt(task) ? task.autoRetry.nextAt ?? plan.nextAt : plan.nextAt);
+
+/**
+ * The retries a run waits for: its failed tasks KELVYRON will try again by itself, as
+ * { taskId, retry, of, at, errorClass }. None without the autopilot, which applies them.
+ */
+export function pendingRetries(rt, run, tasks) {
+  const failed = tasks.filter((t) => t.status === 'FAILED');
+  if (!failed.length || !autopilotOf(run)?.enabled) return [];
+  const cfg = retryConfig(rt);
+  return failed.flatMap((t) => {
+    const plan = retryPlan(rt, t, cfg);
+    return plan.eligible ? [{ taskId: t.id, retry: plan.count + 1, of: cfg.maxAuto, at: dueAt(t, plan), errorClass: plan.failure.errorClass }] : [];
+  });
+}
+
 const cut = (s, n = 300) => (typeof s === 'string' ? s.slice(0, n) : null);
 const lastReason = (task) => cut([...(task.history ?? [])].reverse().find((h) => h.reason)?.reason ?? null);
 
@@ -139,7 +156,7 @@ export function attentionItems(rt, { clock = () => Date.now(), tasks = rt.tasks.
       const plan = retryPlan(rt, t, cfg);
       const onAutopilot = Boolean(t.workflowRunId && runOn.get(t.workflowRunId)?.enabled);
       if (plan.eligible && onAutopilot) {
-        items.push({ ...base, kind: 'retry-scheduled', needsYou: false, reason: `Failed with a passing error (${plan.failure.errorClass}); retried by itself (retry ${plan.count + 1} of ${cfg.maxAuto}).`, since: failedAt(t), until: t.autoRetry?.failedAt === failedAt(t) ? t.autoRetry.nextAt ?? plan.nextAt : plan.nextAt, command: `kelvyron task retry ${t.id}` });
+        items.push({ ...base, kind: 'retry-scheduled', needsYou: false, reason: `Failed with a passing error (${plan.failure.errorClass}); retried by itself (retry ${plan.count + 1} of ${cfg.maxAuto}).`, since: failedAt(t), until: dueAt(t, plan), command: `kelvyron task retry ${t.id}` });
       } else {
         const why = plan.eligible ? 'its run is not on autopilot' : plan.reason;
         items.push({ ...base, kind: 'failed', needsYou: true, reason: `Failed: ${lastReason(t) ?? plan.failure.errorClass}. Not retried automatically: ${why}.`.slice(0, 600), since: failedAt(t), until: null,

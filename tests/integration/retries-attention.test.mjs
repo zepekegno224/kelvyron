@@ -11,7 +11,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tempDir, scriptedEnv, makeRuntime, cli, WORK_OK } from '../helpers.mjs';
 import { Autopilot, setAutopilot } from '../../runtime/core/orchestrator/autopilot.mjs';
-import { attentionItems, failureOf, retryPlan, applyRetries } from '../../runtime/core/orchestrator/retry-policy.mjs';
+import { attentionItems, failureOf, retryPlan, applyRetries, pendingRetries } from '../../runtime/core/orchestrator/retry-policy.mjs';
 import { createApiServer } from '../../runtime/api/server.mjs';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -43,9 +43,21 @@ test('failure classes: passing provider errors only; validation, invalid output 
   assert.equal(f(null).transient, false);
 });
 
+// The run as the web UI reads it (GET /workflow-runs).
+async function webRun(t, env, runId) {
+  const token = 'test-token-retries-0123456789abcdef';
+  const srv = createApiServer({ root: t.dir, env, token });
+  await new Promise((ok) => srv.listen(0, '127.0.0.1', ok));
+  try {
+    const res = await fetch(`http://127.0.0.1:${srv.address().port}/api/v1/workflow-runs`, { headers: { authorization: `Bearer ${token}` } });
+    assert.equal(res.status, 200);
+    return (await res.json()).items.find((r) => r.id === runId);
+  } finally { await new Promise((ok) => srv.close(ok)); }
+}
+
 test('a rate-limited AI task is retried by itself after a delay and the run goes on', async () => {
   // A first delay long enough to see the scheduled retry before it runs.
-  const { t, rt, script } = await project([RATE_LIMITED], { ...FAST, autopilot: { ...FAST.autopilot, retry: { baseDelayMs: 4000, maxAuto: 2 } } });
+  const { t, env, rt, script } = await project([RATE_LIMITED], { ...FAST, autopilot: { ...FAST.autopilot, retry: { baseDelayMs: 4000, maxAuto: 2 } } });
   const pilot = new Autopilot({ runtime: rt });
   try {
     const { run } = await rt().orchestrator.plan('Launch a newsletter', { workflowId: 'generic-plan' });
@@ -60,6 +72,12 @@ test('a rate-limited AI task is retried by itself after a delay and the run goes
     const waiting = attentionItems(rt()).find((i) => i.taskId === clarify.id);
     assert.equal(waiting.kind, 'retry-scheduled'); assert.equal(waiting.needsYou, false);
     assert.match(waiting.reason, /passing error \(RATE_LIMIT\); retried by itself \(retry 1 of 2\)/);
+    // The page of the objective reads the same: which attempt comes, and when.
+    const [next] = (await webRun(t, env, run.id)).autoRetries;
+    assert.deepEqual(next, { taskId: clarify.id, retry: 1, of: 2, at: waiting.until, errorClass: 'RATE_LIMIT' });
+    // Without the autopilot nothing retries it: the person is asked.
+    const off = { ...rt().workflows.getRun(run.id), autopilot: { enabled: false } };
+    assert.deepEqual(pendingRetries(rt(), off, rt().tasks.list({ workflowRunId: run.id })), []);
     script([]); // the provider recovers
     await until(() => rt().tasks.get(clarify.id).status === 'COMPLETED');
     const [auto] = audits(rt, 'task.retry.auto', clarify.id);

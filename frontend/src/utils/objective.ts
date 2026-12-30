@@ -6,6 +6,7 @@ import type { Approval, Task, WorkflowRun, WorkflowStage } from '../types/domain
 import { gateInfo } from '../components/workflows/stageState';
 import { N_, tr } from '../i18n';
 import { runtimeText } from '../i18n/runtime';
+import { relativeTime } from './format';
 
 export type PhaseKey = 'understand' | 'plan' | 'breakdown' | 'work' | 'accept' | string;
 /** done; active: KELVYRON works on it; you: waits for a person; failed; waiting: not started yet. */
@@ -174,7 +175,11 @@ export function nextStep(run: WorkflowRun, phases: Phase[], tasks: Task[], appro
   }
   const review = own.filter((t) => t.status === 'REVIEW');
   if (review.length) return { ...base, kind: 'review', title: review.length === 1 ? tr('Review the result of "{title}"', { title: review[0].title }) : tr('Review {n} results', { n: review.length }), tasks: review, command: `kelvyron task review ${review[0].id} --accept|--reject` };
-  const failed = own.filter((t) => t.status === 'FAILED');
+  // A task KELVYRON will try again by itself asks nothing of the person (seen live: a lost
+  // connection read as a failure to retry by hand while a retry was already scheduled).
+  const retries = new Map((run.autoRetries ?? []).map((r) => [r.taskId, r]));
+  const stopped = own.filter((t) => t.status === 'FAILED');
+  const failed = stopped.filter((t) => !retries.has(t.id));
   if (failed.length) return { ...base, kind: 'failed', title: failed.length === 1 ? tr('"{title}" failed', { title: failed[0].title }) : tr('{n} tasks failed', { n: failed.length }), detail: failed[0].blockedReason ? runtimeText(failed[0].blockedReason) : null, tasks: failed, command: `kelvyron task retry ${failed[0].id}` };
   const ap = run.autopilot;
   if (ap && !ap.enabled && ap.pausedReason && run.status !== 'COMPLETED') return { ...base, kind: 'paused', title: tr('The autopilot is paused'), detail: ap.pausedReason, command: `kelvyron autopilot on ${run.id}` };
@@ -189,6 +194,14 @@ export function nextStep(run: WorkflowRun, phases: Phase[], tasks: Task[], appro
       detail: tr('A critic reviews; the author revises when needed (at most twice). You are asked only if they do not agree.') };
   }
   if (running.length) return { ...base, kind: 'working', title: running.length === 1 ? tr('KELVYRON is working on "{title}"', { title: running[0].title }) : tr('KELVYRON is working on {n} tasks', { n: running.length }), tasks: running };
+  if (stopped.length) {
+    const next = retries.get(stopped[0].id)!;
+    const due = next.at && Date.parse(next.at) > Date.now() ? relativeTime(next.at) : tr('shortly');
+    const cause = next.errorClass === 'NETWORK' ? tr('The connection was lost.') : tr('It stopped on a passing error.');
+    return { ...base, kind: 'waiting', tasks: stopped,
+      title: stopped.length === 1 ? tr('"{title}" stopped: KELVYRON will try again by itself', { title: stopped[0].title }) : tr('{n} tasks stopped: KELVYRON will try them again by itself', { n: stopped.length }),
+      detail: `${cause} ${tr('Retry {retry} of {of} {time}. You have nothing to do.', { retry: next.retry, of: next.of, time: due })}` };
+  }
   if (run.status === 'COMPLETED' || (own.length > 0 && own.every((t) => finished(t.status)))) {
     if (accepted(run, own)) return { ...base, kind: 'done', title: tr('Delivered and accepted') };
     // Only objective delivery has an acceptance step (seen live: a software delivery read
