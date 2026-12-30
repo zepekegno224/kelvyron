@@ -171,4 +171,8 @@ test('whether KELVYRON ran a test or a command on the code of a run (unit)', () 
   assert.equal(commandsRunByKelvyron([code([{ method: 'command', executionStatus: 'NOT_EXECUTED' }]), review([{ command: 'x', result: 'SKIP' }])]), false, 'asked but not run');
   assert.equal(commandsRunByKelvyron([code([{ method: 'command', executionStatus: 'EXECUTED', result: 'PASS' }])]), true);
   assert.equal(commandsRunByKelvyron([code(), review([{ command: 'node --test', result: 'FAIL' }])]), true);
+  // The quality gates of a validation task (seen live: run, then reported as not run).
+  const gates = (executionStatus) => ({ type: 'validation', status: 'COMPLETED', validation: { results: [] }, result: { verification: { results: [{ method: 'command', executionStatus }] } } });
+  assert.equal(commandsRunByKelvyron([code(), gates('EXECUTED')]), true);
+  assert.equal(commandsRunByKelvyron([code(), gates('NOT_EXECUTED')]), false);
 });

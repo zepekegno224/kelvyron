@@ -54,6 +54,9 @@ export const WEB = Object.freeze({
   webMaxExpiryMin: 24 * 60, webMaxUses: 10, maxStepUps: 32, maxRuns: 2, startWaitMs: 3000,
   maxStreams: 8, streamLifetimeMs: 30 * 60 * 1000, heartbeatMs: 15_000, tickMs: 1000,
   maxEventBytes: 8 * 1024, maxLinesPerTick: 200, maxReadPerTick: 256 * 1024, maxBufferedBytes: 256 * 1024,
+  // How long the action of a signed-in person may run before its connection is dropped; the
+  // longest the web UI waits for one (the isolation self-test).
+  actionSocketMs: 180_000,
 });
 const TASK_ID = /^task-[A-Za-z0-9-]{1,80}$/;
 const MISSION_ID = /^msn-[A-Za-z0-9-]{1,80}$/;
@@ -1420,6 +1423,9 @@ export function createWebLayer({ root, served = root, env = process.env, overrid
       if (!id || !r.idRe.test(id)) throw http(400, 'VALIDATION', 'Invalid id.');
     }
     const body = await readBody(req);
+    // The server drops a quiet connection after a few seconds; one whose signed-in request is being
+    // served is not idle (seen live: a self-test of 5.5 s was cut, "socket hang up").
+    req.socket.setTimeout(WEB.actionSocketMs);
     if (r.name === 'logout') {
       sessions.destroy(s.raw);
       windows.delete(s.rec.hash);

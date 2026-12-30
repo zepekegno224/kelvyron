@@ -20,3 +20,11 @@ test('review tests: the detected test commands only when none is declared, and a
   assert.deepEqual(reviewTestCommands(many, [], profile), ['a', 'b', 'c']);
   assert.deepEqual(reviewTestCommands({ validation: { testCommand: '   ' } }, [{ validation: { testCommand: 'x'.repeat(501) } }], null), []);
 });
+
+test('review tests: the detected type check is added to the declared or detected tests, within the limit', () => {
+  const typed = { stack: { ...profile.stack, typecheckCommands: [{ name: 'npm run typecheck' }] } };
+  assert.deepEqual(reviewTestCommands({ acceptanceCriteria: ['It works'] }, [], typed), ['npm test', 'npm run typecheck']);
+  assert.deepEqual(reviewTestCommands({ acceptanceCriteria: ['`node --test` passes'] }, [], typed), ['node --test', 'npm run typecheck']);
+  assert.deepEqual(reviewTestCommands({ acceptanceCriteria: ['`npm run typecheck` passes'] }, [], typed), ['npm run typecheck']);
+  assert.deepEqual(reviewTestCommands({ acceptanceCriteria: ['`a` passes', '`b` passes', '`c` passes'] }, [], typed), ['a', 'b', 'c']);
+});

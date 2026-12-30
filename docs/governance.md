@@ -36,6 +36,8 @@ Workflow `gate` steps (for example business idea validation, MVP scope, budget, 
 
 ## Quality gates
 
+Without configured gates, a validation task runs the test command detected in the project (`npm test`) and, with it, the `typecheck` or `type-check` script of the root `package.json` (`npm run typecheck`). Type errors that were there before the work then block it too: fix them, or configure your own gates, which replace the detected commands. A type check never stands in for tests: with no test command detected, the task is left to a person.
+
 Configure in `qualityGates.gates`, for example `[{"id":"tests","method":"command","command":"npm test","mandatory":true}]`. Mandatory gates must PASS before COMPLETED. A human can accept a documented exception with `kelvyron task review ID --exception --note "reason"`; it is recorded in the task and the audit log.
 
 ## Audit

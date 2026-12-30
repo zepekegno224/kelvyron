@@ -58,7 +58,8 @@ export function criterionCommand(criterion) {
  * The commands KELVYRON runs before a code review, so the reviewer gets test results it could not
  * produce itself (a review runs read-only: tests that write files fail there). Taken from the review
  * task and the tasks it reviews: their test command and their "`<command>` passes" criteria; when
- * none is declared, the test commands detected in the project. At most `max`, without duplicates.
+ * none is declared, the test commands detected in the project. The type check detected in the
+ * project is added to either. At most `max`, without duplicates.
  */
 export function reviewTestCommands(task, reviewed = [], profile = null, { max = 3 } = {}) {
   const out = [];
@@ -68,5 +69,6 @@ export function reviewTestCommands(task, reviewed = [], profile = null, { max = 
     for (const c of t?.acceptanceCriteria ?? []) add(criterionCommand(c));
   }
   if (!out.length) for (const c of profile?.stack?.testCommands ?? []) add(c?.name);
+  for (const c of profile?.stack?.typecheckCommands ?? []) add(c?.name);
   return out.slice(0, max);
 }

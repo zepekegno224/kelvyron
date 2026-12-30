@@ -42,6 +42,21 @@ test('Node.js project: frameworks, tests, package manager, CI, with evidence', a
   } finally { t.cleanup(); }
 });
 
+test('type check script: detected on the root package only, apart from the tests', async () => {
+  const detected = async (files) => {
+    const t = tempDir();
+    try { writeTree(t.dir, files); return await discover(t.dir, { probeTools: false }); } finally { t.cleanup(); }
+  };
+  const root = await detected({ 'package.json': { name: 'a', scripts: { test: 'node --test', typecheck: 'tsc --noEmit' } } });
+  assert.deepEqual(names(root, 'typecheckCommands'), ['npm run typecheck']);
+  assert.deepEqual(names(root, 'testCommands'), ['npm test']);
+  assert.match(root.stack.typecheckCommands[0].evidence[0], /package\.json scripts\.typecheck/);
+  const dashed = await detected({ 'package.json': { name: 'b', scripts: { 'type-check': 'vue-tsc' } } });
+  assert.deepEqual(names(dashed, 'typecheckCommands'), ['npm run type-check']);
+  const nested = await detected({ 'package.json': { name: 'c', scripts: { test: 'node --test' } }, 'packages/x/package.json': { name: 'x', scripts: { typecheck: 'tsc' } } });
+  assert.deepEqual(names(nested, 'typecheckCommands'), [], 'the script of a nested package cannot run at the root');
+});
+
 test('PHP/Symfony project', async () => {
   const t = tempDir();
   try {

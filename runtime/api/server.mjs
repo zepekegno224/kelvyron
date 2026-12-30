@@ -248,7 +248,9 @@ function spendOf(rt, taskIds) {
 const CODE_TYPES = new Set(['implementation', 'code-change', 'test-fix', 'refactor']);
 export function commandsRunByKelvyron(tasks) {
   if (!tasks.some((t) => CODE_TYPES.has(t.type) && t.status === 'COMPLETED')) return null;
-  return tasks.some((t) => (t.validation?.results ?? []).some((r) => r.method === 'command' && r.executionStatus === 'EXECUTED')
+  // The quality gates of a validation task are recorded in its result, not in its own validation.
+  const ran = (checks) => (checks ?? []).some((r) => r.method === 'command' && r.executionStatus === 'EXECUTED');
+  return tasks.some((t) => ran(t.validation?.results) || ran(t.result?.verification?.results)
     || (Array.isArray(t.result?.output?.testsRunByKelvyron) && t.result.output.testsRunByKelvyron.some((r) => r?.result === 'PASS' || r?.result === 'FAIL')));
 }
 
