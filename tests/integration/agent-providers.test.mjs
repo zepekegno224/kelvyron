@@ -467,6 +467,7 @@ test('a review that finds a criterion unmet records it as unmet and is still a s
     assert.deepEqual(done.validation.results.find((r) => r.method === 'acceptance').evidence.foundNotMet, [TWO[1]]);
     assert.deepEqual(criteriaStatus(done).map((x) => x.outcome), ['MET', 'NOT_MET']);
     assert.equal(reviewOf(done.result.output).verdict, 'REQUEST_CHANGES', 'a successful review still says it asks for changes');
+    assert.ok(!JSON.stringify(done.result.output.testsRunByKelvyron ?? []).includes('claimed-by-the-agent'), 'only KELVYRON says what it ran');
   } finally { c.cleanup(); }
 });
 

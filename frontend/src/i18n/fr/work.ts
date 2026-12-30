@@ -85,6 +85,7 @@ const fr: Record<string, string> = {
   'Tasks that ran after this review: {tasks}': 'Tâches exécutées après cette relecture : {tasks}',
   'No task ran after this review to act on it.': 'Aucune tâche n\'a été exécutée après cette relecture pour en tenir compte.',
   'Open the review': 'Ouvrir la relecture',
+  'KELVYRON ran no test and no command on this work: that it works rests only on what the agents report.': 'KELVYRON n\'a exécuté aucun test ni aucune commande sur ce travail : son bon fonctionnement ne repose que sur ce que déclarent les agents.',
   'A criterion nobody marked shows what the result of the task reports, unless KELVYRON checked it itself.': 'Un critère que personne n\'a coché affiche ce que déclare le résultat de la tâche, sauf si KELVYRON l\'a vérifié lui-même.',
   'by {name}': 'par {name}',
   'Informational: marking a criterion does not change validation. In a terminal:': 'Pour information : marquer un critère ne change pas la validation. Dans un terminal :',

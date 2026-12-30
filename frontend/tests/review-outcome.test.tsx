@@ -75,6 +75,19 @@ describe('the verdict of a review is shown to the person', () => {
     expect(within(now).queryByTestId('review-notice')).toBeNull();
   });
 
+  it('says when KELVYRON ran no test or command on the code, and nothing otherwise', async () => {
+    for (const [ran, expected] of [[false, true], [true, false], [null, false]] as const) {
+      const adapter = delivered('task-od-w-segments', { verdict: 'APPROVE', findings: [], total: 0 });
+      const base = adapter.listWorkflowRuns;
+      adapter.listWorkflowRuns = async () => (await base()).map((r) => ({ ...r, commandsRunByKelvyron: ran }));
+      const view = renderApp(adapter, '/objectives/run-od-0003');
+      const now = await screen.findByTestId('objective-now');
+      expect(within(now).queryByTestId('nothing-run-notice') !== null).toBe(expected);
+      if (expected) expect(now).toHaveTextContent('KELVYRON ran no test and no command on this work');
+      view.unmount();
+    }
+  });
+
   it('the task drawer shows the verdict and every finding', async () => {
     class Reviewed extends DemoRuntimeAdapter {
       getTask = async (id: string) => ({ ...(await new DemoRuntimeAdapter().getTask(id)), review: changes });

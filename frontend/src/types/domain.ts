@@ -416,6 +416,8 @@ export interface WorkflowRun {
   autopilot?: RunAutopilot | null;
   /** The autonomy mandate of the run ("let the agents decide"); null: the person decides. */
   autonomy?: RunAutonomy | null;
+  /** false: the run changed code and KELVYRON ran no test or command on it itself. null or absent: not applicable or not reported. */
+  commandsRunByKelvyron?: boolean | null;
   /** How the agents deliberated at each gate (critiques, revisions, escalation), by gate key. */
   deliberation?: Record<string, GateDeliberation> | null;
 }

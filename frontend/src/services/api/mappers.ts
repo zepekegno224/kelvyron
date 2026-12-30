@@ -297,6 +297,7 @@ export function mapWorkflowRun(raw: unknown): WorkflowRun {
     objective: typeof r.objective === 'string' && r.objective.trim() ? visibleText(r.objective).slice(0, 2000) : null,
     autonomy: mapAutonomy(r.autonomy),
     deliberation: mapDeliberation(r.deliberation),
+    commandsRunByKelvyron: typeof r.commandsRunByKelvyron === 'boolean' ? r.commandsRunByKelvyron : null,
   };
 }
 
