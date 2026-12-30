@@ -24,7 +24,7 @@ import { existsSync, readFileSync, chmodSync, lstatSync, mkdirSync, rmSync, writ
 import { ensureDir, atomicWriteJson } from '../util/fs.mjs';
 import { newId, now } from '../util/ids.mjs';
 import { KelvyronError } from '../util/errors.mjs';
-import { earlyStopReason, parseResultBlock, signalMission } from '../../adapters/agent-providers/base.mjs';
+import { earlyStopReason, missingResultReason, parseResultBlock, signalMission, UNREADABLE_RESULT } from '../../adapters/agent-providers/base.mjs';
 import { CLAUDE_BYPASS_MODES } from '../../adapters/agent-providers/claude-code.mjs';
 import { CODEX_BYPASS_SANDBOXES } from '../../adapters/agent-providers/codex.mjs';
 import { tryLockName } from '../../security/workspace-lock.mjs';
@@ -406,7 +406,7 @@ export class MissionService {
     const result = parseResultBlock(raw.text);
     const verification = {
       ...changes,
-      providerExitCode: raw.exitCode, providerError: raw.error ?? null, errorClass: errorInfo?.class ?? null, resultBlock: result ? 'PRESENT' : 'MISSING',
+      providerExitCode: raw.exitCode, providerError: raw.error ?? null, errorClass: errorInfo?.class ?? null, resultBlock: result ? 'PRESENT' : missingResultReason(raw.text) === UNREADABLE_RESULT ? 'UNREADABLE' : 'MISSING',
       claimedChanges: result?.filesChanged ?? null,
       unclaimedChanges: observedChanges && result?.filesChanged ? observedChanges.filter((f) => !result.filesChanged.includes(f)) : null,
       // A read-only mission (review) must not change anything.
@@ -428,7 +428,7 @@ export class MissionService {
     const lost = !ok && !result && !budget.exceeded && (errorInfo?.class === 'NETWORK' || (boundary.info?.egressStats?.unreachable > 0 && [undefined, 'AGENT_ERROR', 'PROVIDER_ERROR', 'UNKNOWN'].includes(errorInfo?.class)));
     const errorClass = ok ? null : budget.exceeded ? 'BUDGET' : lost ? 'NETWORK' : (errorInfo?.class ?? (result ? 'AGENT_ERROR' : 'INVALID_OUTPUT'));
     // Its own words first, when it lost the network: an agent blames the proxy and its credentials.
-    const reason = ok ? undefined : budget.exceeded ? budget.reason : (verification.readOnlyViolation ? `read-only mission changed files: ${verification.readOnlyViolation.join(', ')}` : lost ? `the network connection was lost before the agent finished (computer asleep or offline)${sleptText(raw.sleptMs)}. Your account and its credentials are not the cause. The agent reported: ${String(early ?? raw.error ?? 'no result').slice(0, 300)}` : early ?? raw.error ?? (result ? `exit ${raw.exitCode}` : 'no result block'));
+    const reason = ok ? undefined : budget.exceeded ? budget.reason : (verification.readOnlyViolation ? `read-only mission changed files: ${verification.readOnlyViolation.join(', ')}` : lost ? `the network connection was lost before the agent finished (computer asleep or offline)${sleptText(raw.sleptMs)}. Your account and its credentials are not the cause. The agent reported: ${String(early ?? raw.error ?? 'no result').slice(0, 300)}` : early ?? raw.error ?? (result ? `exit ${raw.exitCode}` : missingResultReason(raw.text)));
     this.setStatus(mission.id, status, { sessionId: raw.sessionId, finishedAt: now(), verification, usage: raw.usage, errorClass, retryable: ok || budget.exceeded ? false : (lost || Boolean(errorInfo?.retryable)) && !observedChanges?.length, resumable: resumable(raw.sessionId), reason });
     if (budget.exceeded) this.audit?.record('mission.budget_exceeded', { id: mission.id, taskId: mission.taskId, provider: provider.id, capUsd: budget.capUsd, reportedCostUsd: budget.reportedCostUsd, enforcement: 'provider-soft-cap' }, actor);
     this.audit?.record('mission.finished', { id: mission.id, status, exitCode: raw.exitCode, sessionId: raw.sessionId, errorClass: errorInfo?.class ?? null, provider: provider.id }, actor);

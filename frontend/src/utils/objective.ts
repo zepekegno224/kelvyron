@@ -130,6 +130,12 @@ export function redoable(phases: Phase[]): { key: string; title: string }[] {
   return out;
 }
 
+/** Why a task failed, for the person: the mission that carried it is left out of the sentence. */
+function failureDetail(task: Task, run: WorkflowRun): string | null {
+  const why = task.blockedReason ?? run.failures?.find((f) => f.taskId === task.id)?.reason;
+  return why ? runtimeText(why.replace(/^(?:read-only \S+ )?mission \S+ [A-Z_]+: /, '')) : null;
+}
+
 export type NextKind = 'decide' | 'review' | 'failed' | 'paused' | 'working' | 'start' | 'done' | 'cancelled' | 'waiting';
 export interface NextStep {
   kind: NextKind;
@@ -180,7 +186,7 @@ export function nextStep(run: WorkflowRun, phases: Phase[], tasks: Task[], appro
   const retries = new Map((run.autoRetries ?? []).map((r) => [r.taskId, r]));
   const stopped = own.filter((t) => t.status === 'FAILED');
   const failed = stopped.filter((t) => !retries.has(t.id));
-  if (failed.length) return { ...base, kind: 'failed', title: failed.length === 1 ? tr('"{title}" failed', { title: failed[0].title }) : tr('{n} tasks failed', { n: failed.length }), detail: failed[0].blockedReason ? runtimeText(failed[0].blockedReason) : null, tasks: failed, command: `kelvyron task retry ${failed[0].id}` };
+  if (failed.length) return { ...base, kind: 'failed', title: failed.length === 1 ? tr('"{title}" failed', { title: failed[0].title }) : tr('{n} tasks failed', { n: failed.length }), detail: failureDetail(failed[0], run), tasks: failed, command: `kelvyron task retry ${failed[0].id}` };
   const ap = run.autopilot;
   if (ap && !ap.enabled && ap.pausedReason && run.status !== 'COMPLETED') return { ...base, kind: 'paused', title: tr('The autopilot is paused'), detail: ap.pausedReason, command: `kelvyron autopilot on ${run.id}` };
   const running = own.filter((t) => t.status === 'RUNNING');

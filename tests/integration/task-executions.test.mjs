@@ -235,7 +235,7 @@ test('agent-backed analysis output is validated like the AI path: invalid output
 test('an agent analysis answer refused (work schema, or no result block) is asked once more with the reason, and the corrected answer completes the task', { skip: noBwrap }, async () => {
   // Seen live: a plan step failed on an invalid finding level, and a critic ended without its result
   // block; each failed at once and needed a person to retry it.
-  for (const [mode, reason] of [['analysis-invalid-once', /YOUR PREVIOUS ANSWER WAS REFUSED BY KELVYRON: .*content/], ['no-result-once', /YOUR PREVIOUS ANSWER WAS REFUSED BY KELVYRON: no result block: end the answer with exactly one result block/]]) {
+  for (const [mode, reason] of [['analysis-invalid-once', /YOUR PREVIOUS ANSWER WAS REFUSED BY KELVYRON: .*content/], ['no-result-once', /YOUR PREVIOUS ANSWER WAS REFUSED BY KELVYRON: no result block: end the answer with exactly one result block/], ['unreadable-once', /YOUR PREVIOUS ANSWER WAS REFUSED BY KELVYRON: unreadable result block \(not valid JSON\): end the answer with exactly one result block/]]) {
     const s = agentSetup({ fake: { FAKE_MODE: mode } });
     try {
       await s.rt.orchestrator.init({ mode: 'GENERIC_MODE' });

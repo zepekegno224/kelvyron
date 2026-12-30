@@ -16,7 +16,7 @@ import { autopilotConfig, setAutopilot } from './autopilot.mjs';
 import { planBatch, runPool } from '../parallelism/scheduler.mjs';
 import { WORK_SCHEMA, EVIDENCE_RULES, BREAKDOWN_RULES, TECHNOLOGY_RULES, DECISION_RULES, unmetCriteriaIssues, breakdownIssues, technologyIssues, technologyLine } from './work-schema.mjs';
 import { checkFindingSources, researchCapability } from '../../adapters/research/research.mjs';
-import { missionPrompt } from '../../adapters/agent-providers/base.mjs';
+import { missionPrompt, isResultFormatFailure } from '../../adapters/agent-providers/base.mjs';
 import { terminalText } from '../util/terminal.mjs';
 import { redactString } from '../../security/secret-redaction.mjs';
 import { approvalText } from '../../security/approval-engine.mjs';
@@ -53,7 +53,8 @@ const COMPLEXITY = { planning: 'high', breakdown: 'high', analysis: 'medium', re
 // orchestrator for the AI path, and a sandboxed agent has no network.
 // Research too: its web sources are gathered first whatever runs it (gatherWebSources), and an agent
 // mission gets them in its context like the AI path (seen live: a startup run blocked without an API key).
-// A read-only analysis mission whose answer is refused (no result block, work schema) is asked once more.
+// A read-only analysis mission whose answer is refused (no result block or an unreadable one, work
+// schema) is asked once more.
 export const ANALYSIS_ATTEMPTS = 2;
 export const AGENT_ANALYSIS_TYPES = new Set(['analysis', 'planning', 'review', 'document', 'deliverable', 'breakdown', 'research']);
 export const ANALYSIS_MODES = ['auto', 'always', 'never'];
@@ -1164,7 +1165,7 @@ export class Orchestrator {
         if (['FAILED', 'TIMED_OUT'].includes(res.status) && !res.verification?.readOnlyViolation && relay(providerInfo.provider, res.mission.errorClass, why)) continue;
         // Only a mission that ended without its result block is asked again (not a timeout, an
         // agent error or a read-only violation).
-        if (!(invalid && res.status === 'FAILED' && why === 'no result block' && !res.verification?.readOnlyViolation && again)) return { failed: `read-only ${providerInfo.provider} mission ${mission.id} ${res.status}: ${why}`, output: res.result ?? null, provider: providerInfo, errorClass: res.mission.errorClass ?? res.status, ...(res.status === 'BUDGET_EXCEEDED' ? { budgetExceeded: true } : {}) };
+        if (!(invalid && res.status === 'FAILED' && isResultFormatFailure(why) && !res.verification?.readOnlyViolation && again)) return { failed: `read-only ${providerInfo.provider} mission ${mission.id} ${res.status}: ${why}`, output: res.result ?? null, provider: providerInfo, errorClass: res.mission.errorClass ?? res.status, ...(res.status === 'BUDGET_EXCEEDED' ? { budgetExceeded: true } : {}) };
         issues = [`${why || 'no result block'}: end the answer with exactly one result block in the required format`];
       } else {
         json = res.result;
@@ -1213,7 +1214,12 @@ export class Orchestrator {
     const mission = rt.missions.create(task, { context: ctx, cwd, isolation, kind: review ? 'review' : 'implementation', readOnly: review || task.executionPolicy?.readOnly === true, complexity: this.complexityOf(task) });
     mission.scope = this.scopeOf(task);
     let res = await rt.missions.execute(mission, { actor, signal, timeoutMs: task.timeoutMs, task });
-    if (review) res = await this.askForMissingCriteria(task, res, { context: ctx, cwd, isolation, actor, signal });
+    if (review) {
+      const asked = { context: ctx, cwd, isolation, actor, signal };
+      const readable = await this.askForReadableResult(task, res, asked);
+      // One new request per review: after an unreadable answer, the criteria are not asked for again.
+      res = readable === res ? await this.askForMissingCriteria(task, res, asked) : readable;
+    }
     return this.agentOutcome(task, res, { cwd, isolation, review, tests: tests?.results ?? null });
   }
 
@@ -1238,6 +1244,21 @@ export class Orchestrator {
       throw e;
     }
     return this.agentOutcome(task, res, { cwd: prev.cwd, isolation: prev.isolation, review: false });
+  }
+
+  // A review whose answer KELVYRON cannot read (no result block, or one that is not valid JSON) is
+  // asked once more, when its agent.execute approval still allows it (seen live: it stopped a delivery
+  // and needed a person). Only a review: it changes nothing, so asking again is safe.
+  async askForReadableResult(task, first, { context, cwd, isolation, actor, signal }) {
+    const rt = this.rt;
+    const why = first.mission.history.at(-1)?.reason ?? '';
+    if (first.status !== 'FAILED' || first.mission.errorClass !== 'INVALID_OUTPUT' || !isResultFormatFailure(why) || first.verification?.readOnlyViolation) return first;
+    if (signal?.aborted || !rt.guard.check({ action: 'agent.execute', target: `task:${task.id}` }).allowed) return first;
+    const issues = [`${why}: end the answer with exactly one result block in the required format`];
+    rt.audit.record('review.answer.refused', { taskId: task.id, missionId: first.mission.id, provider: first.mission.provider, issues }, actor);
+    const mission = rt.missions.create(task, { context, cwd, isolation, kind: 'review', readOnly: true, provider: first.mission.provider, complexity: this.complexityOf(task) });
+    Object.assign(mission, { scope: this.scopeOf(task), refused: issues });
+    return rt.missions.execute(mission, { actor, signal, timeoutMs: task.timeoutMs, task, preferredProvider: first.mission.provider });
   }
 
   // A review that leaves criteria of its task unassessed is asked once more, told which ones, when
