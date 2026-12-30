@@ -281,7 +281,7 @@ const fr: Record<string, string> = {
   'What do you want?': 'Que voulez-vous ?',
   'For example: write an onboarding guide for new contributors': 'Par exemple : rédiger un guide d\'accueil pour les nouveaux contributeurs',
   'Let the agents decide between themselves': 'Laisser les agents décider entre eux',
-  'You approve the plan and the task list, then you accept the delivered work.': 'Vous approuvez le plan et la liste de tâches, puis vous acceptez le travail livré.',
+  'You approve the plan before any work starts. Outside software projects, you also approve the task list and accept the delivered work.': 'Vous approuvez le plan avant que le travail commence. Hors projet logiciel, vous approuvez aussi la liste des tâches et acceptez le travail livré.',
   'Uncheck it for a sensitive objective.': 'Décocher pour un objectif sensible.',
   'Budget': 'Budget',
   'none': 'aucun',

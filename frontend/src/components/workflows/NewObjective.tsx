@@ -90,7 +90,7 @@ export function NewObjective({ startOpen = false }: { startOpen?: boolean }) {
             <input type="checkbox" checked={agentsDecide} onChange={(e) => setAgentsDecide(e.target.checked)} data-testid="agents-decide" className="mt-0.5 size-4 accent-[var(--color-primary)]" />
             <span>
               <span className="inline-flex items-center gap-1 font-medium"><Sparkles aria-hidden className="size-3.5 text-primary" />{tr('Let the agents decide between themselves')}</span>
-              <span className="block text-xs text-muted">{agentsDecide ? tr(MANDATE_TEXT) : tr('You approve the plan and the task list, then you accept the delivered work.')} {tr('Uncheck it for a sensitive objective.')}</span>
+              <span className="block text-xs text-muted">{agentsDecide ? tr(MANDATE_TEXT) : tr('You approve the plan before any work starts. Outside software projects, you also approve the task list and accept the delivered work.')} {tr('Uncheck it for a sensitive objective.')}</span>
             </span>
           </label>
           {agentsDecide && (

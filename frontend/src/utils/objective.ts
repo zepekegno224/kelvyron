@@ -21,25 +21,29 @@ export interface Phase {
   tasks: Task[];
   /** The pending (or else latest) approval of this phase's gate, if it has one. */
   approval: Approval | null;
+  /** The keys of its gate stages that the agents decide, or decided; the others are the person's. */
+  agentStages: string[];
   done: number;
   total: number;
 }
 
 export const OBJECTIVE_WORKFLOW = 'objective-delivery';
 
-const GROUPS: { key: PhaseKey; title: string; explain: string; match: (k: string) => boolean }[] = [
+/** `agents` explains a phase whose gate (`gate`) the agents decide under a mandate. */
+interface Group { key: PhaseKey; title: string; explain: string; gate?: string; agents?: string; match: (k: string) => boolean }
+const GROUPS: Group[] = [
   { key: 'understand', title: N_('Understand'), explain: N_('The AI restates your objective and lists the scope, constraints and open questions.'), match: (k) => k === 'clarify' },
   { key: 'plan', title: N_('Plan'), explain: N_('The AI writes a plan. You read it and approve it (or reject it).'), match: (k) => k === 'plan' || k === 'plan-approval' },
   { key: 'breakdown', title: N_('Tasks'), explain: N_('The AI turns the approved plan into at most 12 tasks. You approve the list, then KELVYRON creates them.'), match: (k) => k === 'breakdown' || k === 'breakdown-approval' || k === 'create-tasks' },
   { key: 'work', title: N_('Work'), explain: N_('The created tasks run by themselves, in the order of their dependencies, independent ones in parallel.'), match: (k) => k.startsWith('work:') },
-  { key: 'accept', title: N_('Acceptance'), explain: N_('You accept the delivered work, or send it back.'), match: (k) => k === 'delivery-acceptance' || k.startsWith('delivery-acceptance~') },
+  { key: 'accept', title: N_('Acceptance'), explain: N_('You accept the delivered work, or send it back.'), gate: 'delivery-acceptance', agents: N_('The agents check the delivered work and accept it, or redo it. You are asked only when they do not agree.'), match: (k) => k === 'delivery-acceptance' || k.startsWith('delivery-acceptance~') },
 ];
 
 // Objective delivery 2.0.0: one decision covers the plan and its tasks, so the run reads
 // as four phases. Runs of 1.0.0 keep the five phases above.
-const GROUPS_V2: typeof GROUPS = [
+const GROUPS_V2: Group[] = [
   GROUPS[0],
-  { key: 'plan', title: N_('Plan and tasks'), explain: N_('The AI writes a plan and turns it into at most 12 tasks. You read both and approve them in one decision: the tasks are then created and run by themselves.'), match: (k) => k === 'plan' || k === 'breakdown' || k === 'plan-and-tasks-approval' || k === 'create-tasks' },
+  { key: 'plan', title: N_('Plan and tasks'), explain: N_('The AI writes a plan and turns it into at most 12 tasks. You read both and approve them in one decision: the tasks are then created and run by themselves.'), gate: 'plan-and-tasks-approval', agents: N_('The AI writes a plan and turns it into at most 12 tasks. The agents review both and approve them: the tasks are then created and run by themselves. You are asked only when they do not agree.'), match: (k) => k === 'plan' || k === 'breakdown' || k === 'plan-and-tasks-approval' || k === 'create-tasks' },
   GROUPS[3],
   GROUPS[4],
 ];
@@ -56,9 +60,25 @@ export const GATE_ACTION: Record<string, string> = {
 
 const finished = (s: string) => s === 'COMPLETED' || s === 'CANCELLED';
 
-function phaseOf(key: PhaseKey, title: string, explain: string, stages: WorkflowStage[], byId: Map<string, Task>, approvals: Approval[], runId: string): Phase {
+/** The gates the agents decide under a mandate (DELIBERATED_GATES of the runtime): any other stays with the person. */
+const AGENT_GATES = new Set(['plan-and-tasks-approval', 'implementation-plan-approval', 'delivery-acceptance']);
+
+/** Whether the agents decide a gate of a run, or decided it: the approval says so once there is one. */
+function byAgents(run: WorkflowRun, gate: string, approval: Approval | null): boolean {
+  // A request sent back for changes (REVOKED) decided nothing.
+  if (approval && approval.status !== 'REVOKED') return approval.decidedByAgents === true;
+  return run.autonomy?.status === 'ACTIVE' && AGENT_GATES.has(gate) && run.deliberation?.[gate]?.escalated !== true;
+}
+
+function phaseOf(run: WorkflowRun, key: PhaseKey, title: string, explain: { person: string; agents?: string; gate?: string }, stages: WorkflowStage[], byId: Map<string, Task>, approvals: Approval[]): Phase {
   const tasks = stages.flatMap((s) => s.taskIds.map((id) => byId.get(id)).filter((t): t is Task => !!t));
-  const gates = stages.filter((s) => s.gate).map((s) => gateInfo(s, approvals, runId));
+  const gateStages = stages.filter((s) => s.gate);
+  const gates = gateStages.map((s) => gateInfo(s, approvals, run.id));
+  const agentStages = gateStages.filter((s, i) => byAgents(run, s.gate!, gates[i].approval)).map((s) => s.key);
+  // The latest gate of the phase says who decides it; before the phase has one (the acceptance of a
+  // run whose tasks are not created yet), the mandate does.
+  const latest = gateStages.at(-1);
+  const agents = latest ? agentStages.includes(latest.key) : !!explain.gate && byAgents(run, explain.gate, null);
   const approval = gates.find((g) => g.state === 'pending')?.approval ?? gates.find((g) => g.approval)?.approval ?? null;
   const statuses = stages.map((s) => byId.get(s.taskIds[0] ?? '')?.status ?? s.status);
   const done = statuses.filter(finished).length;
@@ -67,7 +87,7 @@ function phaseOf(key: PhaseKey, title: string, explain: string, stages: Workflow
   else if (gates.some((g) => g.state === 'pending') || statuses.includes('REVIEW')) state = 'you';
   else if (statuses.includes('FAILED') || gates.some((g) => g.state === 'rejected')) state = 'failed';
   else if (statuses.some((s) => s === 'RUNNING' || s === 'READY')) state = 'active';
-  return { key, title, explain, state, stages, tasks, approval, done, total: stages.length };
+  return { key, title, explain: agents && explain.agents ? explain.agents : explain.person, state, stages, tasks, approval, agentStages, done, total: stages.length };
 }
 
 /**
@@ -78,10 +98,12 @@ function phaseOf(key: PhaseKey, title: string, explain: string, stages: Workflow
 export function journey(run: WorkflowRun, tasks: Task[], approvals: Approval[]): Phase[] {
   const byId = new Map(tasks.map((t) => [t.id, t]));
   if (run.workflowId !== OBJECTIVE_WORKFLOW) {
-    return run.stages.map((s) => phaseOf(s.key, s.title, s.gate ? tr('A person decides before the run goes on.') : tr('KELVYRON runs this step with its assigned agent.'), [s], byId, approvals, run.id));
+    return run.stages.map((s) => phaseOf(run, s.key, s.title, s.gate
+      ? { person: tr('A person decides before the run goes on.'), agents: tr('The agents decide before the run goes on. You are asked only when they do not agree.') }
+      : { person: tr('KELVYRON runs this step with its assigned agent.') }, [s], byId, approvals));
   }
   const groups = run.stages.some((s) => s.key === ONE_DECISION_GATE) ? GROUPS_V2 : GROUPS;
-  return groups.map((g) => phaseOf(g.key, tr(g.title), tr(g.explain), run.stages.filter((s) => g.match(s.key)), byId, approvals, run.id));
+  return groups.map((g) => phaseOf(run, g.key, tr(g.title), { person: tr(g.explain), agents: g.agents && tr(g.agents), gate: g.gate }, run.stages.filter((s) => g.match(s.key)), byId, approvals));
 }
 
 /**
