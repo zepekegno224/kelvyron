@@ -9,7 +9,7 @@
 // token never authorizes a write. docs/security.md, "Web authentication and decisions".
 import { knownProjects, resolveProject } from '../core/projects-registry.mjs';
 import { createServer } from 'node:http';
-import { attentionItems } from '../core/orchestrator/retry-policy.mjs';
+import { attentionItems, pendingRetries } from '../core/orchestrator/retry-policy.mjs';
 import { autopilotOf } from '../core/orchestrator/autopilot.mjs';
 import { MANDATE_SCOPE } from '../core/orchestrator/autonomy.mjs';
 import { randomBytes, timingSafeEqual, createHash, createHmac } from 'node:crypto';
@@ -307,6 +307,8 @@ function runView(rt, all, run, autonomy = () => []) {
     })(),
     deliberation: deliberationView(run),
     commandsRunByKelvyron: commandsRunByKelvyron(list),
+    // Failed tasks KELVYRON will try again by itself: the page says so instead of asking the person.
+    autoRetries: (() => { try { return pendingRetries(rt, run, list); } catch { return []; } })(),
   };
 }
 

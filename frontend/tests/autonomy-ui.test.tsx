@@ -104,6 +104,20 @@ describe('mapping and reading (pure)', () => {
     expect(explains({ ...run, autonomy: null }).accept).toBe('You accept the delivered work, or send it back.');
   });
 
+  it('a task KELVYRON will try again by itself asks nothing of the person', () => {
+    const rows = [task('clarify', 'analysis', 'COMPLETED'), task('plan', 'planning', 'FAILED')].map((t) => ({ ...t, comments: [], criteria: [] })) as unknown as Task[];
+    const run = (autoRetries: unknown) => mapWorkflowRun({ ...RUN, deliberation: null, autoRetries }) as WorkflowRun;
+    const read = (r: WorkflowRun) => nextStep(r, journey(r, rows, []), rows, []);
+    const at = new Date(Date.now() + 5 * 60000).toISOString();
+    expect(read(run([{ taskId: 'task-plan', retry: 2, of: 2, at, errorClass: 'NETWORK' }]))).toMatchObject({
+      kind: 'waiting', command: null, title: '"Write the plan" stopped: KELVYRON will try again by itself',
+      detail: expect.stringMatching(/^The connection was lost\. Retry 2 of 2 in \d+ (min|s)\. You have nothing to do\.$/) });
+    expect(read(run([{ taskId: 'task-plan', retry: 1, of: 2, at: '2020-01-01T00:00:00Z', errorClass: 'RATE_LIMIT' }])).detail)
+      .toBe('It stopped on a passing error. Retry 1 of 2 shortly. You have nothing to do.');
+    // Nothing scheduled: the failure is the person's, with the command to retry.
+    expect(read(run([]))).toMatchObject({ kind: 'failed', title: '"Write the plan" failed', command: 'kelvyron task retry task-plan' });
+  });
+
   it('the implementation plan of a software delivery reads as a plan, without a task list', () => {
     const run = mapWorkflowRun({ ...RUN, workflowId: 'software-delivery', deliberation: null, stages: [stage('plan', 'COMPLETED'), stage('plan-approval', 'BLOCKED', 'implementation-plan-approval')] }) as WorkflowRun;
     const rows = (status: Task['status']) => [task('plan', 'planning', 'COMPLETED'), task('plan-approval', 'gate', status)].map((t) => ({ ...t, comments: [], criteria: [] })) as unknown as Task[];

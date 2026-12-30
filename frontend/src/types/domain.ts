@@ -391,6 +391,14 @@ export interface ValidationResult {
   detail?: string;
 }
 
+export interface AutoRetry {
+  taskId: string;
+  retry: number;
+  of: number;
+  at: string | null;
+  errorClass: string;
+}
+
 export interface WorkflowRun {
   id: string;
   workflowId: string;
@@ -418,6 +426,8 @@ export interface WorkflowRun {
   autonomy?: RunAutonomy | null;
   /** false: the run changed code and KELVYRON ran no test or command on it itself. null or absent: not applicable or not reported. */
   commandsRunByKelvyron?: boolean | null;
+  /** Failed tasks KELVYRON will try again by itself (autopilot on), with when the next attempt is due. */
+  autoRetries?: AutoRetry[] | null;
   /** How the agents deliberated at each gate (critiques, revisions, escalation), by gate key. */
   deliberation?: Record<string, GateDeliberation> | null;
 }

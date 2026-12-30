@@ -392,6 +392,7 @@ See docs/autopilot.md for the behavior. In short:
 - The supervisor runs in `kelvyron serve` (pass every `autopilot.intervalMs`, 5 s): it also resumes runs after approvals granted with the CLI and after a restart. Without it (`--no-autopilot`, or a server created without the option), web actions still start the run they concern.
 - After a web approval that unblocks a task of a run: the run continues by itself if its autopilot is on, or was never set (it is then turned on). A run a person paused stays paused. The decision answer carries `workflowResumed`: the run id when a chain started, else null.
 - `GET /workflow-runs` items carry `chain` (`{ active: true, startedAt, trigger: "request"|"approval"|"tick"|"chain-end" }` while the autopilot runs a chain in this server, else null) and `autopilot` (`{ enabled, by, since, budgetUsd, pausedReason, pausedAt, spentUsd, uncostedCalls }`, null when never set). `capabilities.workflowRuns` says whether the endpoints exist. `commandsRunByKelvyron` is `false` when the run changed code and KELVYRON ran no test or command on it itself (no criterion it checks by a command, no tests before a review), `true` when it ran one, `null` when no task changed code.
+- `GET /workflow-runs` items carry `autoRetries` (`[{ taskId, retry, of, at, errorClass }]`): the failed tasks of the run KELVYRON will try again by itself, empty when the autopilot is off or nothing is retried automatically. The Objective page announces the next attempt instead of asking the person to retry.
 
 ### Steps created during a run
 
