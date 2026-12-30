@@ -88,6 +88,27 @@ describe('the verdict of a review is shown to the person', () => {
     }
   });
 
+  it('a delivery nobody accepted says so and shows its review', async () => {
+    const adapter = new DemoRuntimeAdapter();
+    const base = { runs: adapter.listWorkflowRuns, tasks: adapter.listTasks };
+    adapter.listWorkflowRuns = async () => (await base.runs()).map((r) => (r.id === 'run-sd-0142' ? { ...r, status: 'COMPLETED', stages: r.stages.map((s) => ({ ...s, status: 'COMPLETED' })) } : r));
+    adapter.listTasks = async () => (await base.tasks()).map((t) => (t.workflowRunId === 'run-sd-0142' ? { ...t, status: 'COMPLETED' } : t));
+    adapter.listApprovals = async () => [];
+    renderApp(adapter, '/objectives/run-sd-0142');
+    const now = await screen.findByTestId('objective-now');
+    expect(now).toHaveAttribute('data-kind', 'done');
+    expect(now).toHaveTextContent('Nobody has accepted this result');
+    expect(now).not.toHaveTextContent('Delivered and accepted');
+    expect(within(now).getByTestId('unaccepted-review')).toHaveTextContent('Read before using it: Review invoice export changes');
+  });
+
+  it('an accepted delivery asks for nothing more to read', async () => {
+    renderApp(delivered('task-od-w-segments', { verdict: 'APPROVE', findings: [], total: 0 }), '/objectives/run-od-0003');
+    const now = await screen.findByTestId('objective-now');
+    expect(now).toHaveTextContent('Delivered and accepted');
+    expect(within(now).queryByTestId('unaccepted-review')).toBeNull();
+  });
+
   it('the task drawer shows the verdict and every finding', async () => {
     class Reviewed extends DemoRuntimeAdapter {
       getTask = async (id: string) => ({ ...(await new DemoRuntimeAdapter().getTask(id)), review: changes });

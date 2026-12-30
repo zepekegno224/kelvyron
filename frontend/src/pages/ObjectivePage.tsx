@@ -24,7 +24,7 @@ import { AutonomyBanner, DeliberationLog, RequestChanges } from '../components/w
 import { StatusIcon } from '../components/tasks/TicketList';
 import { STATUS_META } from '../components/tasks/ticket';
 import { runHref, validTraceId } from '../components/control/trace';
-import { isFinished, journey, nextStep, objectiveOrder, redoable, type NextStep, type Phase, type PhaseState } from '../utils/objective';
+import { accepted, isFinished, journey, lastReview, nextStep, objectiveOrder, redoable, type NextStep, type Phase, type PhaseState } from '../utils/objective';
 import { dateTime, relativeTime } from '../utils/format';
 import { RetryTaskButton } from '../components/tasks/RetryTask';
 import { N_, tr } from '../i18n';
@@ -263,6 +263,9 @@ function NowCard({ run, next, phases }: { run: WorkflowRun; next: NextStep; phas
   const accepting = next.kind === 'done' || gate === 'delivery-acceptance';
   const reviews = accepting
     ? work.filter((t) => (t.type === 'code-review' || t.type === 'review') && t.status === 'COMPLETED') : [];
+  // Delivered but never accepted: the review is what there is to read before using it.
+  const runTasks = phases.flatMap((p) => p.tasks);
+  const unread = next.kind === 'done' && !accepted(run, runTasks) ? lastReview(run, runTasks) : null;
   return (
     <section aria-labelledby="now-h" data-testid="objective-now" data-kind={next.kind} className={`rounded-[var(--radius-card)] border p-4 ${s.box}`}>
       <div className="flex items-start gap-3">
@@ -288,6 +291,12 @@ function NowCard({ run, next, phases }: { run: WorkflowRun; next: NextStep; phas
             </p>
           )}
           {reviews.map((t) => <ReviewNotice key={t.id} task={t} work={work} />)}
+          {unread && (
+            <details open className="rounded-md border border-border bg-surface p-3" data-testid="unaccepted-review">
+              <summary className="cursor-pointer text-[13px] font-medium">{tr('Read before using it: {title}', { title: unread.title })}</summary>
+              <div className="mt-2"><TaskOutput taskId={unread.id} /></div>
+            </details>
+          )}
           {readTasks.map((rt, i) => (
             <details key={rt.id} open={i === 0} className="rounded-md border border-border bg-surface p-3">
               <summary className="cursor-pointer text-[13px] font-medium">{tr('Read before deciding: {title}', { title: rt.title })}</summary>

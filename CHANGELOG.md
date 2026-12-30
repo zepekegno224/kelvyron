@@ -4,6 +4,7 @@ The version numbering restarts at 0.1.0 for the first public release. Earlier in
 
 ## Unreleased
 
+- Fixed: the page of a finished run read "Delivered and accepted" although its flow has no acceptance step (software delivery), while its review asked for a decision first (seen live). Such a run now reads "Delivered", says nobody accepted the result, and shows the review to read before using it.
 - Fixed: an action of a signed-in person that took more than 5 seconds lost its connection in the web UI, which answered that the runtime did not (seen live: the isolation self-test of the Security page, 5.5 s).
 - Changed: a project whose root `package.json` has a `typecheck` (or `type-check`) script now has it run with its tests, by the validation of a task and before a code review, on a disposable copy of the project (an incremental TypeScript project writes beside its sources) (seen live: an objective that asked for the type check to pass was delivered and accepted, and nobody had run it). Type errors that were there before the work now block the validation; configured quality gates replace the detected commands.
 - Fixed: the page of a delivered objective said KELVYRON had run no test and no command although its quality gates had run the tests (seen live).
