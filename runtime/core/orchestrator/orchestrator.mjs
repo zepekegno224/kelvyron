@@ -849,7 +849,12 @@ export class Orchestrator {
   async exec_validation(task) {
     const rt = this.rt;
     const configured = rt.config.qualityGates?.gates ?? [];
-    const detected = (this.profile()?.stack?.testCommands ?? []).map((c) => ({ method: 'command', command: c.name, cwd: rt.root, gateId: `detected:${c.name}`, mandatory: true }));
+    const stack = this.profile()?.stack;
+    const gate = (c, extra) => ({ method: 'command', command: c.name, cwd: rt.root, gateId: `detected:${c.name}`, mandatory: true, ...extra });
+    // A type check goes with the tests, never instead of them. It runs on a disposable copy: an
+    // incremental TypeScript project writes its build information, even with --noEmit.
+    const tests = (stack?.testCommands ?? []).map((c) => gate(c));
+    const detected = tests.length ? [...tests, ...(stack.typecheckCommands ?? []).map((c) => gate(c, { writable: 'copy' }))] : [];
     const checks = configured.length ? [] : detected;
     rt.guard.authorize({ action: 'test.execute', target: rt.root });
     if (!configured.length && !detected.length) {

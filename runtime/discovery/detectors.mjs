@@ -57,6 +57,10 @@ export function detectStack(root, files) {
       for (const [cat, map] of Object.entries(NODE_DEPS)) for (const [d, name] of Object.entries(map)) if (deps[d]) add(cat, name, `${r} (${d})`);
       if (pkg.scripts?.test && !/no test specified/.test(pkg.scripts.test)) add('testCommands', `npm test`, `${r} scripts.test`);
       if (/node --test/.test(pkg.scripts?.test ?? '')) add('testFrameworks', 'Node.js test runner', `${r} scripts.test`);
+      // The root package only: the command runs at the root, where the script of a nested package is
+      // missing. Kept apart from the test commands: a type check is not a test.
+      const typecheck = r === 'package.json' && ['typecheck', 'type-check'].find((s) => typeof pkg.scripts?.[s] === 'string' && pkg.scripts[s].trim());
+      if (typecheck) add('typecheckCommands', `npm run ${typecheck}`, `${r} scripts.${typecheck}`);
       if (pkg.workspaces) add('architecture', 'JavaScript monorepo (workspaces)', r);
       if (!rel.some((x) => LOCKS[basename(x)] && ['npm', 'Yarn', 'pnpm', 'Bun'].includes(LOCKS[basename(x)]))) add('packageManagers', 'npm (assumed: no lock file)', r);
     }

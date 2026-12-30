@@ -22,7 +22,7 @@ Cross-cutting: runtime/security (classification, approvals, guard, audit, redact
    - `discovery`: local, read-only.
    - `ai` (analysis, planning, document, deliverable, research, review): context package, AI Service, structured output, deliverable. Such a task, research included (its sources are gathered first), can run as a read-only agent mission instead, depending on `providers.ai.useAgentsForAnalysis` (`auto`, the default, does so when no AI provider has an API key and an agent provider is available; `always`; `never`).
    - `agent` (implementation and similar): mission through an Agent Execution Provider, or the current agent session in AGENT_FIRST.
-   - `validation`: configured quality gate commands, or the detected test command.
+   - `validation`: configured quality gate commands, or else the detected test command and, with it, the detected type check.
    - `gate`: human decision through the approval engine (or the agents, under a mandate the person granted).
    - `consolidation`: compares a completed implementation with its independent review and writes the cross-provider review report.
    - `materialize`: creates the tasks a person approved (objective delivery).

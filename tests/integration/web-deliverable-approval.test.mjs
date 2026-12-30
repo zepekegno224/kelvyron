@@ -9,6 +9,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tempDir, scriptedEnv, makeRuntime } from '../helpers.mjs';
 import { createApiServer } from '../../runtime/api/server.mjs';
+import { globalAgent } from 'node:http';
 import { setApproverPassphrase } from '../../runtime/security/approver-secret.mjs';
 import { createEnrollmentCode } from '../../runtime/security/web-credentials.mjs';
 import { selfTestFile, readSelfTestRecord } from '../../runtime/security/isolation-self-test.mjs';
@@ -101,7 +102,13 @@ test('self-test from the web: a signed-in session runs it and it is recorded; th
   const bearer = new WebClient({ port, origin: ORIGIN, token: TOKEN });
   assert.equal((await bearer.post('/api/v1/security/self-test', {}, 'security-self-test', { csrf: false })).status, 401);
   assert.equal((await c.post('/api/v1/security/self-test', {}, 'mission')).status, 403);
+  // It outlasts the idle limit of a connection (seen live on a slower machine): shortened here, on a
+  // new connection, so the test does not depend on how fast this one is.
+  const hurry = (socket) => socket.setTimeout(500);
+  srv.on('connection', hurry);
+  globalAgent.destroy();
   const r = await c.post('/api/v1/security/self-test', {}, 'security-self-test');
+  srv.removeListener('connection', hurry);
   assert.equal(r.status, 200, r.text);
   assert.equal(r.json.recorded, true);
   for (const id of ['sandbox', 'egress-proxy', 'filesystem-isolation', 'env-allowlist', 'workspace-manifest', 'approval-broker']) assert.equal(r.json.results[id], 'PASS', id);

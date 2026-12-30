@@ -15,6 +15,7 @@ import { tempDir, scriptedEnv, makeRuntime, initRepo, writeTree, HUMAN, REPO, TE
 import { projectPaths } from '../../runtime/core/paths.mjs';
 import { hostAllowed, forbiddenAddress } from '../../runtime/security/egress-proxy.mjs';
 import { approvalPrompt } from '../../runtime/cli/commands/governance.mjs';
+import { commandsRunByKelvyron } from '../../runtime/api/server.mjs';
 
 const HOSTILE = join(REPO, 'tests', 'fixtures', 'hostile-agent-2.mjs');
 const bwrap = existsSync(process.env.KELVYRON_BWRAP || '/usr/bin/bwrap');
@@ -78,6 +79,34 @@ test('V-01: detected test commands (package.json "npm test", no configured gate)
     assert.ok(g, JSON.stringify(p.rt.tasks.get(task.id).result));
     assert.match(g.evidence.outputTail, /GATE_REPORT .*"key":"denied/);
     assert.equal(g.evidence.sandboxed, true);
+  } finally { p.t.cleanup(); }
+});
+
+// Seen live: an objective that asked for the type check to pass was delivered with only `npm test`
+// run, and its page said KELVYRON had run nothing at all.
+test('V-01: a detected type check runs with the detected tests, on a disposable copy, and both count as run by KELVYRON', { skip }, async () => {
+  // Writes beside the sources, as an incremental TypeScript project does even with --noEmit.
+  const check = "require('fs').writeFileSync('tsconfig.tsbuildinfo','x');process.exit(require('fs').existsSync('broken')?2:0)";
+  const p = await project({ files: { 'package.json': JSON.stringify({ name: 'x', scripts: { test: 'node -e 0', typecheck: 'node check.js' } }), 'check.js': check } });
+  try {
+    await p.rt.orchestrator.discover({ probeTools: false, checkProviders: false });
+    const validate = async (title) => {
+      const task = p.rt.tasks.create({ title, objective: 'validate', type: 'validation', acceptanceCriteria: ['gates pass'] });
+      p.rt.approvals.request({ action: 'test.execute', target: p.rt.root, reason: 't', requestedBy: 'human' }); for (const a of p.rt.approvals.list({ status: 'PENDING' })) p.rt.approvals.grant(a.id, { approver: HUMAN });
+      await p.rt.orchestrator.runTask(task.id);
+      return p.rt.tasks.get(task.id);
+    };
+    const ok = await validate('Gates on a project that type-checks');
+    const gates = ok.result?.output?.gates ?? [];
+    assert.deepEqual(gates.map((g) => [g.evidence.command, g.result]), [['npm test', 'PASS'], ['npm run typecheck', 'PASS']], JSON.stringify(ok.result));
+    assert.equal(gates[1].evidence.workspace, 'disposable copy');
+    assert.equal(existsSync(join(p.t.dir, 'tsconfig.tsbuildinfo')), false, 'the project itself is not written');
+    assert.equal(commandsRunByKelvyron([{ type: 'implementation', status: 'COMPLETED' }, ok]), true);
+
+    writeFileSync(join(p.t.dir, 'broken'), '');
+    const ko = await validate('Gates on a project with a type error');
+    assert.equal(ko.result.output.gates[1].result, 'FAIL');
+    assert.notEqual(ko.status, 'COMPLETED', 'a failing type check blocks the validation');
   } finally { p.t.cleanup(); }
 });
 
