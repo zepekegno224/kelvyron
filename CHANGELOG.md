@@ -4,6 +4,7 @@ The version numbering restarts at 0.1.0 for the first public release. Earlier in
 
 ## Unreleased
 
+- Fixed: the page of an objective said a person decides a step the agents had decided (seen live: "A person decides before the run goes on" above "the agents decide"). Each step now says who decides it, or decided it: the agents under a mandate, the person otherwise, including when the agents did not agree. The form of a new objective no longer promises a task list and an acceptance to a software project.
 - Changed: under "Let the agents decide", the agents now approve the plan themselves, its technology choices included, and also the implementation plan of a software delivery (seen live: the page said the person would be asked only on a disagreement, and every run waited at its plan). A new dependency in `package.json`, like any executable configuration change, still waits for a person's review. A mandate signed before keeps its terms: the technology choices still ask the person.
 - Fixed: the page of a finished run read "Delivered and accepted" although its flow has no acceptance step (software delivery), while its review asked for a decision first (seen live). Such a run now reads "Delivered", says nobody accepted the result, and shows the review to read before using it.
 - Fixed: an action of a signed-in person that took more than 5 seconds lost its connection in the web UI, which answered that the runtime did not (seen live: the isolation self-test of the Security page, 5.5 s).

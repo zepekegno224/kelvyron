@@ -334,7 +334,7 @@ function PhaseDetail({ phase, run }: { phase: Phase; run: WorkflowRun }) {
               <li key={st.key} className="flex flex-wrap items-center gap-2 text-[13px]">
                 <StatusIcon status={status} className="size-3.5" />
                 {t ? <TaskLink id={t.id} className="text-text hover:underline">{st.title}</TaskLink> : <span>{st.title}</span>}
-                <span className="text-xs text-muted">{tr(STATUS_META[status].label)}{st.gate ? (run.autonomy?.status === 'ACTIVE' ? `, ${tr('the agents decide')}` : `, ${tr('your decision')}`) : t?.assignedAgent ? `, ${t.assignedAgent}` : ''}</span>
+                <span className="text-xs text-muted">{tr(STATUS_META[status].label)}{st.gate ? (phase.agentStages.includes(st.key) ? `, ${tr('the agents decide')}` : `, ${tr('your decision')}`) : t?.assignedAgent ? `, ${t.assignedAgent}` : ''}</span>
               </li>
             );
           })}

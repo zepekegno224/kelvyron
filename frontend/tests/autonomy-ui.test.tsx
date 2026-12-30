@@ -79,6 +79,31 @@ describe('mapping and reading (pure)', () => {
     expect(nextStep(mine, journey(mine, running, []), running, []).title).toMatch(/KELVYRON is working on/);
   });
 
+  it('each step says who decides it: the agents under a mandate, the person when they do not agree or without one', () => {
+    const rows = (status: Task['status']) => [task('plan', 'planning', 'COMPLETED'), task('plan-approval', 'gate', status)].map((t) => ({ ...t, comments: [], criteria: [] })) as unknown as Task[];
+    const software = (extra: object, gate = 'implementation-plan-approval') => mapWorkflowRun({ ...RUN, workflowId: 'software-delivery', deliberation: null, stages: [stage('plan', 'COMPLETED'), stage('plan-approval', 'BLOCKED', gate)], ...extra }) as WorkflowRun;
+    const asked = (extra: object = {}) => [mapApproval({ ...GATE, target: 'gate:run-auto-1:implementation-plan-approval', ...extra })] as Approval[];
+    const step = (run: WorkflowRun, approvals: Approval[] = [], status: Task['status'] = 'BLOCKED') => journey(run, rows(status), approvals)[1];
+    const agents = { explain: 'The agents decide before the run goes on. You are asked only when they do not agree.', agentStages: ['plan-approval'] };
+    const person = { explain: 'A person decides before the run goes on.', agentStages: [] };
+    // Before any request: the mandate says, for the gates the agents deliberate on.
+    expect(step(software({}))).toMatchObject(agents);
+    expect(step(software({ autonomy: null }))).toMatchObject(person);
+    expect(step(software({}, 'plan-approval'))).toMatchObject(person);
+    // Once asked or decided: the approval says, whatever the mandate became.
+    expect(step(software({}), asked())).toMatchObject(person);
+    expect(step(software({ autonomy: null }), asked({ status: 'CONSUMED', decidedByAgents: true }), 'COMPLETED')).toMatchObject(agents);
+    expect(step(software({}), asked({ status: 'CONSUMED' }), 'COMPLETED')).toMatchObject(person);
+    // Objective delivery: the plan and its tasks, and the acceptance before the run even has one.
+    const run = mapWorkflowRun({ ...RUN, deliberation: null }) as WorkflowRun;
+    const tasks = TASKS.map((t) => ({ ...t, comments: [], criteria: [] })) as unknown as Task[];
+    const explains = (r: WorkflowRun) => Object.fromEntries(journey(r, tasks, []).map((p) => [p.key, p.explain]));
+    expect(explains(run).plan).toMatch(/The agents review both and approve them/);
+    expect(explains(run).accept).toMatch(/The agents check the delivered work and accept it/);
+    expect(explains({ ...run, autonomy: null }).plan).toMatch(/You read both and approve them/);
+    expect(explains({ ...run, autonomy: null }).accept).toBe('You accept the delivered work, or send it back.');
+  });
+
   it('the implementation plan of a software delivery reads as a plan, without a task list', () => {
     const run = mapWorkflowRun({ ...RUN, workflowId: 'software-delivery', deliberation: null, stages: [stage('plan', 'COMPLETED'), stage('plan-approval', 'BLOCKED', 'implementation-plan-approval')] }) as WorkflowRun;
     const rows = (status: Task['status']) => [task('plan', 'planning', 'COMPLETED'), task('plan-approval', 'gate', status)].map((t) => ({ ...t, comments: [], criteria: [] })) as unknown as Task[];
@@ -299,6 +324,9 @@ describe('Objectives pages', () => {
     expect(within(now).getByRole('heading', { name: 'The agents did not agree. Approve the plan' })).toBeInTheDocument();
     expect(now).toHaveTextContent('Write the plan');
     expect(within(now).getByTestId('deliberation')).toHaveTextContent(/tech-lead revised the plan(?! and the tasks)/);
+    const detail = screen.getByTestId('phase-detail');
+    expect(detail).toHaveTextContent('A person decides before the run goes on.');
+    expect(detail).toHaveTextContent(/your decision/);
     expect(within(now).queryByTestId('request-changes')).toBeNull();
   });
 });
