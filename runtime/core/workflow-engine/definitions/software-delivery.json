@@ -58,7 +58,7 @@
     },
     {
       "key": "plan-approval",
-      "title": "Human approval of the implementation plan",
+      "title": "Approval of the implementation plan",
       "type": "gate",
       "gate": "implementation-plan-approval",
       "dependsOn": [

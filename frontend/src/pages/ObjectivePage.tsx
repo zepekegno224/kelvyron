@@ -256,6 +256,8 @@ function NowCard({ run, next, phases }: { run: WorkflowRun; next: NextStep; phas
   const readTasks: Task[] = gate === 'plan-and-tasks-approval' ? [...ofType('planning'), ...ofType('breakdown')]
     : gate === 'plan-approval' ? ofType('planning')
       : gate === 'breakdown-approval' ? ofType('breakdown')
+        // A software delivery reads as its steps: the plan is in the step before the gate.
+        : gate === 'implementation-plan-approval' ? phases.flatMap((p) => p.tasks).filter((t) => t.type === 'planning')
         : gate === 'delivery-acceptance' ? [...(phases.find((p) => p.key === 'work')?.tasks ?? [])].reverse().filter((t) => t.status === 'COMPLETED').slice(0, 1) : [];
   // A review that asked for changes, or code nothing ran, does not stop the delivery: say it where
   // the work is accepted.

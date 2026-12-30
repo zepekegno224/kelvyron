@@ -15,16 +15,19 @@
 // grant, see Orchestrator.gatherWebSources), decide the
 // gates of the run when the author and the critic agree, and settle a result the checks left
 // undecided. Never: destructive operations, push, deploy or any other external operation, executable
-// configuration changes, the technology choices of a plan (when the critic agrees with a plan that
-// lists technologies, the person decides), or a task that asks for a human review by policy. In daemon mode (separate
+// configuration changes (a new dependency among them), or a task that asks for a human review by
+// policy. The technology choices of a plan are theirs only under a mandate that says so
+// (TECHNOLOGY_GRANT). In daemon mode (separate
 // approver identity) the person signs the mandate with the approval daemon (passphrase or passkey), and
 // the daemon itself signs every grant derived from it, after checking the same limits in its own ledger.
 //
-// Deliberation (author and critic): at the plan-and-tasks gate the critic (product-owner, on another
-// AI provider when one is configured) reviews the plan and the task list against the objective. When
-// it agrees, the gate is approved from the mandate. When it asks for changes, the author
-// (project-manager) revises the plan and the tasks with the critique, at most MAX_REVISIONS times; if
-// they still disagree, the person decides, with both positions summarized. At the acceptance gate the
+// Deliberation (author and critic): at the plan gate (the plan and its tasks, or the implementation
+// plan of a software delivery) the critic (product-owner, on another
+// AI provider when one is configured) reviews the plan, and the task list when there is one, against
+// the objective. When it agrees, the gate is approved from the mandate. When it asks for changes, the
+// author revises with the critique (project-manager: the plan and the tasks; tech-lead: the
+// implementation plan), at most MAX_REVISIONS times; if they still disagree, the person decides, with
+// both positions summarized. At the acceptance gate the
 // critic (qa-engineer when code changed, product-owner otherwise) reviews the delivered work; when it
 // does not agree it names the tasks to redo, and the agents redo them (a new version of each task,
 // with the critique and the previous result as context, then a new acceptance gate), at most
@@ -47,14 +50,17 @@ export const MAX_REVISIONS = 2;
 export const MAX_REWORKS = 2;
 export const MAX_PERSON_REWORKS = 5;
 export const MANDATE_DAYS = 7;
-export const DELIBERATED_GATES = new Set(['plan-and-tasks-approval', 'delivery-acceptance']);
+export const DELIBERATED_GATES = new Set(['plan-and-tasks-approval', 'implementation-plan-approval', 'delivery-acceptance']);
 const MAX_ENTRIES = 30;
 const AGENT_TYPES = new Set(['implementation', 'code-change', 'test-fix', 'refactor', 'operation', 'code-review']);
 
+// What a mandate must say for the agents to decide the technology choices of a plan: one signed
+// before says they ask the person, and keeps its terms.
+export const TECHNOLOGY_GRANT = 'decide its plan, task list, technology choices and acceptance';
 export const MANDATE_SCOPE = 'The agents may run the tasks of this objective in the sandbox and within its budget, call the AI providers for them, '
   + 'search the web and read the pages found for its research tasks, '
-  + 'decide its plan, task list and acceptance when the author and the critic agree, and settle results the checks left undecided. '
-  + 'They may not delete or overwrite, push, deploy or take any other external action, nor accept executable configuration changes or the technology choices of the plan: those still ask you. '
+  + `${TECHNOLOGY_GRANT} when the author and the critic agree, and settle results the checks left undecided. `
+  + 'They may not delete or overwrite, push, deploy or take any other external action, nor accept executable configuration changes (such as a new dependency): those still ask you. '
   + 'You are asked whenever they do not agree.';
 
 const CRITIC_SCHEMA = {
@@ -404,6 +410,9 @@ const techBlock = (list) => (list.length ? `\n\nTECHNOLOGIES:\n${clip(JSON.strin
 // for renumbered sources at once, and failed on one of them; a go or no-go task failed the run.
 export const PLAN_CRITIC_RULES = 'Review the plan, its technology choices and the task list proposed for the objective. Answer "agree" when they deliver the objective with checkable tasks and sensible dependencies, even if you would phrase things differently. Answer "revise" only for problems that matter: a missing part of the objective, a wrong order, an unverifiable task, an unrealistic scope, a technology that does not fit the objective or the project, a task that needs a technology the plan does not list, a task whose acceptance criteria cannot all be met together (for example an unchanged copy of a text and a change to that text), a code review asked for a check that a read-only reviewer cannot make (creating a file or a temporary directory, starting a server, using a browser), a task that waits for an answer from the person or decides whether the tasks after it run (a go or no-go step), a criterion that only a shell script or a shell line typed as it is can show (agents run tests and Node scripts), or a research task that needs a site no task names a page of. Judge the plan at the size of the objective: never ask for personas, a product framing, a market study or any other task or document the objective does not need. A criterion written `<command>` passes (for example `node --test` passes) or <path> contains "<text>" is checked by KELVYRON itself, in a sandbox on a copy of the project: it is verifiable and no agent types it, so never ask to replace, reword or drop it. List each problem in "issues" as an instruction the author can apply. Respond only with the JSON object.';
 
+// A software delivery has a plan and no task list to review.
+export const IMPLEMENTATION_PLAN_CRITIC_RULES = 'Review the implementation plan proposed for the objective in a software project, and its technology choices. Answer "agree" when following it delivers the objective and the result can be checked, even if you would phrase things differently. Answer "revise" only for problems that matter: a missing or misread part of the objective, a risky or large change the objective did not ask for, an approach that does not fit the project, a technology that does not fit or is not needed, or no test of what the objective asks. A question the plan leaves open is fine when it states the default it will apply. Judge the plan at the size of the objective: never ask for personas, a market study or any other document the objective does not need. List each problem in "issues" as an instruction the author can apply. Respond only with the JSON object.';
+
 async function critiquePlan(orc, gateTask, run, parent, actor) {
   const rt = orc.rt;
   const m = planMaterial(rt, run);
@@ -411,8 +420,8 @@ async function critiquePlan(orc, gateTask, run, parent, actor) {
   const provider = await criticProvider(rt, author);
   const res = await invoke(orc, gateTask, parent, {
     agent: 'product-owner', provider, avoid: author, schema: CRITIC_SCHEMA, actor,
-    system: PLAN_CRITIC_RULES,
-    user: `OBJECTIVE: ${run.objective}\n\nPLAN:\n${clip(m.planText, 12000)}${techBlock(m.technologies)}\n\nTASKS:\n${clip(JSON.stringify(m.tasks, null, 2), 12000)}`,
+    system: m.breakdown ? PLAN_CRITIC_RULES : IMPLEMENTATION_PLAN_CRITIC_RULES,
+    user: `OBJECTIVE: ${run.objective}\n\nPLAN:\n${clip(m.planText, 12000)}${techBlock(m.technologies)}${m.breakdown ? `\n\nTASKS:\n${clip(JSON.stringify(m.tasks, null, 2), 12000)}` : ''}`,
   });
   return { ...res.json, agent: 'product-owner', provider: res.provider, relayedFrom: res.relayedFrom ?? null, sameProviderAsAuthor: res.sameProviderAsAuthor ?? false };
 }
@@ -439,7 +448,8 @@ export const WORK_CRITIC_RULES = `Review the delivered work against the objectiv
 export async function revisePlan(orc, gateTask, run, { feedback, from }, parent, actor) {
   const rt = orc.rt;
   const m = planMaterial(rt, run);
-  if (!m.plan || !m.breakdown) throw new KelvyronError('VALIDATION', 'This run has no plan and task breakdown to revise');
+  if (!m.plan) throw new KelvyronError('VALIDATION', 'This run has no plan to revise');
+  if (!m.breakdown) return reviseImplementationPlan(orc, gateTask, run, m, { feedback, from }, parent, actor);
   const res = await invoke(orc, gateTask, parent, {
     agent: 'project-manager', provider: null, schema: REVISION_SCHEMA, template: REVISION_TEMPLATE, actor,
     system: `Revise the plan and the task list with the feedback below. Keep what is right; change what the feedback asks. "plan" is the full revised plan in Markdown; "technologies" is the full revised list of technology choices; "tasks" is the full revised task list; "summary" says what changed and, when you disagree with part of the feedback, why.\n\n${BREAKDOWN_RULES_HINT}\n\n${TECHNOLOGY_HINT}`,
@@ -458,8 +468,31 @@ export async function revisePlan(orc, gateTask, run, { feedback, from }, parent,
   rt.tasks.setResult(m.plan.id, { ...m.plan.result, output: planOut, deliverable: planDlv ?? m.plan.result?.deliverable ?? null });
   rt.tasks.setResult(m.breakdown.id, { ...m.breakdown.result, output: bdOut, deliverable: bdDlv ?? m.breakdown.result?.deliverable ?? null });
   rt.audit.record('deliberation.revised', { runId: run.id, from, tasks: tasks.length }, actor);
-  return { summary, tasks: tasks.length, provider: res.provider };
+  return { summary, tasks: tasks.length, provider: res.provider, agent: 'project-manager' };
 }
+
+/** The plan of a software delivery, revised by its author (tech-lead): there is no task list. */
+async function reviseImplementationPlan(orc, gateTask, run, m, { feedback, from }, parent, actor) {
+  const rt = orc.rt;
+  const res = await invoke(orc, gateTask, parent, {
+    agent: 'tech-lead', provider: null, schema: PLAN_REVISION_SCHEMA, template: PLAN_REVISION_TEMPLATE, actor,
+    system: `Revise the implementation plan with the feedback below. Keep what is right; change what the feedback asks. "plan" is the full revised plan in Markdown; "technologies" is the full revised list of technology choices; "summary" says what changed and, when you disagree with part of the feedback, why.\n\n${TECHNOLOGY_HINT}`,
+    user: `OBJECTIVE: ${run.objective}\n\nFEEDBACK (${from}):\n${clip(feedback, 6000)}\n\nCURRENT PLAN:\n${clip(m.planText, 12000)}\n\nCURRENT TECHNOLOGIES:\n${clip(JSON.stringify(m.technologies, null, 2), 6000)}`,
+    validateOutput: (r) => technologyIssues(r.json?.technologies),
+  });
+  const { plan: planText, summary } = res.json;
+  const technologies = Array.isArray(res.json.technologies) ? res.json.technologies : m.technologies;
+  const planOut = { ...(m.plan.result?.output ?? {}), content: planText, technologies, summary: `Revised: ${summary}` };
+  const dlv = rt.deliverables.save({ name: m.plan.deliverable ?? m.plan.title, taskId: m.plan.id, workflowRunId: run.id, content: planOut, producedBy: `tech-lead via ${res.provider}/${res.model} (revision)`, evidence: { revision: from } });
+  rt.tasks.setResult(m.plan.id, { ...m.plan.result, output: planOut, deliverable: dlv ?? m.plan.result?.deliverable ?? null });
+  rt.audit.record('deliberation.revised', { runId: run.id, from }, actor);
+  return { summary, tasks: 0, provider: res.provider, agent: 'tech-lead' };
+}
+const PLAN_REVISION_SCHEMA = {
+  type: 'object', required: ['plan', 'summary'],
+  properties: { plan: REVISION_SCHEMA.properties.plan, technologies: REVISION_SCHEMA.properties.technologies, summary: REVISION_SCHEMA.properties.summary },
+};
+const PLAN_REVISION_TEMPLATE = JSON.stringify({ plan: 'the full revised plan in Markdown', technologies: [{ name: '...', purpose: '...', reason: '...', alternatives: ['...'] }], summary: '... (at most 1500 characters)' });
 export const BREAKDOWN_RULES_HINT = 'Each task: {"key": "lowercase-hyphenated-id", "title": "at most 200 characters", "type": one of analysis, research, document, deliverable, planning, review, implementation, code-review, "objective": "at most 2000 characters", "acceptanceCriteria": ["1 to 8 checkable criteria, each at most 500 characters"], "dependsOn": ["keys"], "files": ["relative paths, implementation tasks only"], "research": {"urls": ["up to 3 https addresses to read first"], "query": "short web search query, at most 120 characters, in the language of the pages"} (research tasks only, optional)}. 1 to 12 tasks, no cycle. Under the autonomy mandate, research reads without asking only the sites of the pages the tasks name: name a page of every site the research may use. No task waits for an answer from the person: they approve the plan and its tasks once, before the work starts, and a planning, analysis, research or document task cannot ask them anything. What must be decided (the audience, a length, a file name or location, a version) is written in the plan as a decision with a proposed default, which that approval confirms, and the tasks apply it. A review reports what it found and corrects what it can in its own result; it does not decide whether the tasks after it run (no go or no-go task, no criterion that waits for a verdict): they always run, and the acceptance of the delivered work decides. A task that writes or uses a text depends on the task that produces that text, not only on its review. The acceptance criteria of a task must all be possible together (not an unchanged copy of a text and a change to it). Only "research" tasks read the web: KELVYRON fetches their pages before they run. Every other type works only from the project and the results of the tasks it depends on, so a task that must consult a web page, check a fact online or find the current version of something is a "research" task (with its "research" hints), and the tasks that use its findings depend on it. Any change to files of the project (code, tests, configuration, README.md, docs/) is an "implementation" task. A "code-review" runs read-only (no file or temporary directory created, no server, no browser): its criteria only ask for what reading the code and running commands that write nothing can show; a check that needs more is a test the implementation task writes, asked for as `<command>` passes. KELVYRON checks two criteria forms itself, written in English whatever the project language: `<command>` passes (for example `node --test` passes) and <path> contains "<text>". When you revise a plan, keep these criteria even if a critic asks to replace them, and say that KELVYRON runs them.';
 const TECHNOLOGY_HINT = `Each technology: {"name": "at most 100 characters", "purpose": "what it is used for", "reason": "why this one", "alternatives": ["options set aside"]}, at most ${TECHNOLOGY_LIMITS.maxTechnologies}: every language, runtime, framework, library, storage, test tool or external service the work uses or adds, and nothing the tasks do not need.`;
 // What the author revising a plan as a read-only mission must print (the task list in full).
@@ -487,10 +520,11 @@ export async function deliberate(orc, gateTask, run, parent, actor) {
     save(rt, run.id, gate, { critiques: st.critiques + 1, add: [entry] });
     rt.audit.record('deliberation.critique', { runId: run.id, gate, verdict: c.verdict, agent: c.agent, provider: c.provider }, actor);
     if (c.verdict === 'agree') {
-      // The technology choices of a plan are always the person's: the agents agree, the person decides.
-      const tech = gate === 'plan-and-tasks-approval' ? planTechnologies(rt, rt.workflows.getRun(run.id)) : [];
+      // Under a mandate that does not give them the technology choices, the agents agree and the person decides.
+      const theirs = String(parent?.reason ?? '').includes(TECHNOLOGY_GRANT);
+      const tech = gate !== 'delivery-acceptance' && !theirs ? planTechnologies(rt, rt.workflows.getRun(run.id)) : [];
       if (tech.length) {
-        const summary = `The agents agree on the plan and its tasks (${c.agent}: ${entry.summary}). The technology choices are yours to approve: ${tech.map(technologyLine).join('; ')}.`;
+        const summary = `The agents agree on the plan${gate === 'plan-and-tasks-approval' ? ' and its tasks' : ''} (${c.agent}: ${entry.summary}). The technology choices are yours to approve: ${tech.map(technologyLine).join('; ')}.`;
         save(rt, run.id, gate, { escalated: true, add: [{ at: now(), role: 'system', summary: 'The technology choices go to you.' }] });
         rt.audit.record('deliberation.escalated', { runId: run.id, gate, reason: 'technologies', technologies: tech.length }, actor);
         return { escalate: true, summary: clip(summary, 900) };
@@ -508,7 +542,7 @@ export async function deliberate(orc, gateTask, run, parent, actor) {
       const why = st.revisions >= MAX_REWORKS ? ` (after ${st.revisions} rework${st.revisions === 1 ? '' : 's'})` : !redo.length ? ' (it named no task to redo)' : '';
       const summary = gate === 'delivery-acceptance'
         ? `The ${c.agent} does not accept the delivered work${why}: ${entry.summary}${entry.issues.length ? ` Issues: ${entry.issues.join('; ')}` : ''}`
-        : `The agents did not agree after ${st.revisions} revision${st.revisions === 1 ? '' : 's'}. ${c.agent}: ${entry.summary}${entry.issues.length ? ` Issues: ${entry.issues.join('; ')}` : ''} Author (project-manager): ${st.entries.filter((e) => e.role === 'author').at(-1)?.summary ?? 'see the revised plan'}`;
+        : `The agents did not agree after ${st.revisions} revision${st.revisions === 1 ? '' : 's'}. ${c.agent}: ${entry.summary}${entry.issues.length ? ` Issues: ${entry.issues.join('; ')}` : ''} Author (${st.entries.filter((e) => e.role === 'author').at(-1)?.agent ?? 'project-manager'}): ${st.entries.filter((e) => e.role === 'author').at(-1)?.summary ?? 'see the revised plan'}`;
       save(rt, run.id, gate, { escalated: true, add: [{ at: now(), role: 'system', summary: 'Escalated to you.' }] });
       rt.audit.record('deliberation.escalated', { runId: run.id, gate }, actor);
       return { escalate: true, summary: clip(summary, 900) };
@@ -516,7 +550,7 @@ export async function deliberate(orc, gateTask, run, parent, actor) {
     try {
       const r = await revisePlan(orc, gateTask, rt.workflows.getRun(run.id), { feedback: [entry.summary, ...entry.issues].join('\n- '), from: `critic ${c.agent}` }, parent, actor);
       st = state(rt, run.id, gate);
-      save(rt, run.id, gate, { revisions: st.revisions + 1, revisedAt: now(), add: [{ at: now(), role: 'author', agent: 'project-manager', provider: r.provider, summary: clip(r.summary, 1500) }] });
+      save(rt, run.id, gate, { revisions: st.revisions + 1, revisedAt: now(), add: [{ at: now(), role: 'author', agent: r.agent, provider: r.provider, summary: clip(r.summary, 1500) }] });
     } catch (e) {
       const summary = `The author could not revise the plan (${String(e.message).slice(0, 200)}). Critic: ${entry.summary}`;
       save(rt, run.id, gate, { escalated: true, add: [{ at: now(), role: 'system', summary }] });
@@ -658,7 +692,7 @@ export async function applyPendingRevision(orc, gateTask, run, parent, actor) {
   const st = state(rt, run.id, gateTask.gate);
   if (!st.pendingRevision) return null;
   const r = await revisePlan(orc, gateTask, run, { feedback: st.pendingRevision.feedback, from: `person ${st.pendingRevision.by}` }, parent, actor);
-  save(rt, run.id, gateTask.gate, { pendingRevision: null, revisedAt: now(), add: [{ at: now(), role: 'author', agent: 'project-manager', provider: r.provider, summary: clip(r.summary, 1500) }] });
+  save(rt, run.id, gateTask.gate, { pendingRevision: null, revisedAt: now(), add: [{ at: now(), role: 'author', agent: r.agent, provider: r.provider, summary: clip(r.summary, 1500) }] });
   return r;
 }
 

@@ -78,6 +78,16 @@ describe('mapping and reading (pure)', () => {
     const mine = { ...run, autonomy: null };
     expect(nextStep(mine, journey(mine, running, []), running, []).title).toMatch(/KELVYRON is working on/);
   });
+
+  it('the implementation plan of a software delivery reads as a plan, without a task list', () => {
+    const run = mapWorkflowRun({ ...RUN, workflowId: 'software-delivery', deliberation: null, stages: [stage('plan', 'COMPLETED'), stage('plan-approval', 'BLOCKED', 'implementation-plan-approval')] }) as WorkflowRun;
+    const rows = (status: Task['status']) => [task('plan', 'planning', 'COMPLETED'), task('plan-approval', 'gate', status)].map((t) => ({ ...t, comments: [], criteria: [] })) as unknown as Task[];
+    const asked = [mapApproval({ ...GATE, target: 'gate:run-auto-1:implementation-plan-approval' })] as Approval[];
+    const waiting = rows('BLOCKED');
+    expect(nextStep(run, journey(run, waiting, asked), waiting, asked).title).toBe('Approve the plan');
+    const running = rows('RUNNING');
+    expect(nextStep(run, journey(run, running, []), running, []).title).toBe('The agents are reviewing the plan');
+  });
 });
 
 describe('reworks (pure)', () => {
@@ -185,7 +195,7 @@ describe('Objectives pages', () => {
     await user.click(await screen.findByTestId('new-objective-open'));
     const form = screen.getByTestId('new-objective');
     expect(within(form).getByTestId('agents-decide')).toBeChecked();
-    expect(form).toHaveTextContent(/Deleting, pushing, deploying, executable configuration changes and the technology choices of the plan still ask you/);
+    expect(form).toHaveTextContent(/decide its plan, task list, technology choices and acceptance .*Deleting, pushing, deploying and executable configuration changes \(such as a new dependency\) still ask you/);
     await waitFor(() => expect(within(form).queryByTestId('new-objective-why')).toBeNull());
     await user.type(within(form).getByTestId('objective-input'), OBJECTIVE);
     await user.click(within(form).getByTestId('objective-start'));
@@ -272,6 +282,24 @@ describe('Objectives pages', () => {
     await user.click(within(banner).getByTestId('take-back'));
     expect(within(banner).getByTestId('approval-decision')).toBeInTheDocument();
     expect(within(banner).getByRole('button', { name: 'Revoke' })).toBeInTheDocument();
+  });
+
+  it('a disagreement on the implementation plan of a software delivery: the plan to read, both positions, no task list', async () => {
+    const run = { ...RUN, workflowId: 'software-delivery', name: 'Software delivery', currentStage: 'plan-approval',
+      stages: [stage('plan', 'COMPLETED'), stage('plan-approval', 'BLOCKED', 'implementation-plan-approval')],
+      deliberation: { 'implementation-plan-approval': { revisions: 2, critiques: 3, escalated: true, revisionPending: false, entries: [
+        { at: '2026-12-14T07:06:00Z', role: 'author', agent: 'tech-lead', provider: 'anthropic', verdict: null, summary: 'Kept the file storage.', issues: [] },
+      ] } } };
+    const { adapter } = live({
+      '/runtime/status': STATUS, '/session': HUMAN, '/workflow-runs': { items: [run] }, '/tasks': { items: [task('plan', 'planning', 'COMPLETED'), task('plan-approval', 'gate', 'BLOCKED')] },
+      '/approvals': { items: [{ ...GATE, target: 'gate:run-auto-1:implementation-plan-approval' }, MANDATE] },
+    });
+    renderApp(adapter, '/objectives/run-auto-1');
+    const now = await screen.findByTestId('objective-now');
+    expect(within(now).getByRole('heading', { name: 'The agents did not agree. Approve the plan' })).toBeInTheDocument();
+    expect(now).toHaveTextContent('Write the plan');
+    expect(within(now).getByTestId('deliberation')).toHaveTextContent(/tech-lead revised the plan(?! and the tasks)/);
+    expect(within(now).queryByTestId('request-changes')).toBeNull();
   });
 });
 
