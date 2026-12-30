@@ -45,6 +45,7 @@ import { approvalText } from '../../security/approval-engine.mjs';
 import { technologyIssues, technologyLine, TECHNOLOGY_LIMITS } from './work-schema.mjs';
 import { RELAY_CLASSES } from '../execution/mission-service.mjs';
 import { reportedFor } from '../validation/criteria-text.mjs';
+import { isResultFormatFailure } from '../../adapters/agent-providers/base.mjs';
 
 export const MAX_REVISIONS = 2;
 export const MAX_REWORKS = 2;
@@ -374,10 +375,10 @@ async function invokeAgent(orc, gateTask, parent, { agent, provider, avoid = nul
     }
     // A mission that ended without its result block is asked again like a refused answer; any other
     // failure ends the deliberation step at once.
-    const noBlock = res.status === 'FAILED' && res.mission.errorClass === 'INVALID_OUTPUT' && why === 'no result block' && !res.verification?.readOnlyViolation;
+    const noBlock = res.status === 'FAILED' && res.mission.errorClass === 'INVALID_OUTPUT' && isResultFormatFailure(why) && !res.verification?.readOnlyViolation;
     if (res.status !== 'COLLECTED' && !(noBlock && attempt < JUDGEMENT_ATTEMPTS)) throw new KelvyronError('PROVIDER', `read-only ${provider} mission ${mission.id} ${res.status}: ${why}`.slice(0, 400));
     const json = res.status === 'COLLECTED' ? res.result : null;
-    const issues = res.status === 'COLLECTED' ? [...schemaValidate(schema, json), ...(validateOutput?.({ json }) ?? [])] : ['no result block: end the answer with exactly one result block holding the JSON object'];
+    const issues = res.status === 'COLLECTED' ? [...schemaValidate(schema, json), ...(validateOutput?.({ json }) ?? [])] : [`${why}: end the answer with exactly one result block holding the JSON object`];
     if (!issues.length) return { json, provider, model: 'read-only mission', missionId: mission.id, ...(relayedFrom ? { relayedFrom, sameProviderAsAuthor: Boolean(avoid && provider === avoid) } : {}) };
     rt.audit.record('deliberation.answer.refused', { taskId: gateTask.id, missionId: mission.id, provider, attempt, issues: issues.slice(0, 5).map((i) => String(i).slice(0, 200)) }, actor);
     if (attempt >= JUDGEMENT_ATTEMPTS) throw new KelvyronError('PROVIDER', `the ${provider} read-only mission ${mission.id} answered outside the expected format: ${issues.slice(0, 3).join('; ')}`.slice(0, 400));

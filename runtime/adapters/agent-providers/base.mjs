@@ -82,7 +82,7 @@ export function missionPrompt(mission) {
     review ? REVIEW_RULES : '',
     review ? REVIEW_CRITERIA_RULE : '',
     !analysis && !judgement ? REPORT_RULE : '',
-    review && mission.refused?.length ? `YOUR PREVIOUS ANSWER WAS REFUSED BY KELVYRON: ${mission.refused.join('; ')}\nReview again and follow the rule on "criteria" above exactly.` : '',
+    review && mission.refused?.length ? `YOUR PREVIOUS ANSWER WAS REFUSED BY KELVYRON: ${mission.refused.join('; ')}\nReview again, and follow the rule on "criteria" above and the result format below exactly.` : '',
     analysis ? '- This is a read-only ANALYSIS. Do not modify, create or delete any file and do not run commands that change anything. Read what you need and write the deliverable in the result block only.' : '',
     analysis && mission.evidenceRules ? mission.evidenceRules : '',
     judgement ? '- This is a read-only JUDGEMENT. Do not modify, create or delete any file and do not run commands that change anything. Read what you need and answer in the result block only.' : '',
@@ -111,6 +111,16 @@ export function missionPrompt(mission) {
     RESULT_END,
   ].filter(Boolean).join('\n');
 }
+
+// Why parseResultBlock gave nothing: no block at all, or a block that is not valid JSON (seen live: one
+// bracket left open was reported as "no result block", which the agent had written).
+export const NO_RESULT = 'no result block';
+export const UNREADABLE_RESULT = 'unreadable result block (not valid JSON)';
+export function missingResultReason(text) {
+  const i = typeof text === 'string' ? text.lastIndexOf(RESULT_BEGIN) : -1;
+  return i >= 0 && text.lastIndexOf(RESULT_END) > i ? UNREADABLE_RESULT : NO_RESULT;
+}
+export const isResultFormatFailure = (why) => why === NO_RESULT || why === UNREADABLE_RESULT;
 
 export function parseResultBlock(text) {
   if (typeof text !== 'string') return null;

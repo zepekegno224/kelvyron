@@ -254,6 +254,11 @@ export function commandsRunByKelvyron(tasks) {
     || (Array.isArray(t.result?.output?.testsRunByKelvyron) && t.result.output.testsRunByKelvyron.some((r) => r?.result === 'PASS' || r?.result === 'FAIL')));
 }
 
+const failureText = (t) => {
+  const why = t.result?.error ?? [...(t.history ?? [])].reverse().find((h) => h.to === 'FAILED')?.reason;
+  return typeof why === 'string' && why ? homeless(redactString(why)).slice(0, 400) : null;
+};
+
 function runView(rt, all, run, autonomy = () => []) {
   const list = all.filter((t) => t.workflowRunId === run.id);
   let def = null; try { def = rt.workflows.get(run.workflowId); } catch { /* definition removed */ }
@@ -309,6 +314,8 @@ function runView(rt, all, run, autonomy = () => []) {
     commandsRunByKelvyron: commandsRunByKelvyron(list),
     // Failed tasks KELVYRON will try again by itself: the page says so instead of asking the person.
     autoRetries: (() => { try { return pendingRetries(rt, run, list); } catch { return []; } })(),
+    // Why each failed task failed, so the page of the objective can say it.
+    failures: list.filter((t) => t.status === 'FAILED').map((t) => ({ taskId: t.id, reason: failureText(t) })).filter((f) => f.reason),
   };
 }
 

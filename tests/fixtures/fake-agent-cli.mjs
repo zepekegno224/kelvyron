@@ -6,7 +6,7 @@
 // codex 0.153.x exec --json JSONL events), and performs real file changes so verification can be
 // tested. It is NOT the real provider. First argument: "claude" or "codex".
 // Behavior: FAKE_MODE = ok | review-approve | review-reject | review-writes | slow | auth-error |
-// rate-limit | no-result | no-result-once | crash | broken-install | analysis-invalid | analysis-invalid-once | analysis-unmet | analysis-unmet-once | analysis-writes | scratch | review-tests | review-translated | review-translated-not | review-unchecked | review-unmet | review-translated-unchecked | review-numbered | review-rephrased-once | review-rephrased | network-once | network-outside | busy (writes a line every 100 ms for FAKE_BUSY_MS). FAKE_AUTH = in | out.
+// rate-limit | no-result | no-result-once | unreadable | unreadable-once | crash | broken-install | analysis-invalid | analysis-invalid-once | analysis-unmet | analysis-unmet-once | analysis-writes | scratch | review-tests | review-translated | review-translated-not | review-unchecked | review-unmet | review-translated-unchecked | review-numbered | review-rephrased-once | review-rephrased | network-once | network-outside | busy (writes a line every 100 ms for FAKE_BUSY_MS). FAKE_AUTH = in | out.
 // FAKE_ARGS_LOG = file receiving argv lines. A read-only ANALYSIS mission answers with
 // the work output of the AI path (summary, content, findings, criteria) and changes nothing.
 // FAKE_PROMPT_LOG = file receiving the mission prompt. A read-only JUDGEMENT mission answers with
@@ -52,6 +52,8 @@ const objective = prompt.match(/OBJECTIVE: (.+)/)?.[1] ?? '';
 // The *-once modes answer badly until KELVYRON has refused a first answer, then correctly.
 const refusedBefore = /YOUR PREVIOUS ANSWER WAS REFUSED/.test(prompt);
 const noBlock = mode === 'no-result' || (mode === 'no-result-once' && !refusedBefore);
+// unreadable: the block is there, but its JSON is broken (the last brace is left out).
+const unreadable = mode === 'unreadable' || (mode === 'unreadable-once' && !refusedBefore);
 
 async function work() {
   if (mode === 'slow') await sleep(30000);
@@ -118,6 +120,7 @@ async function work() {
   return { summary: 'Added src/feature.txt', criteria: criteria.map((c) => ({ criterion: c, met: true, evidence: 'src/feature.txt written' })), filesChanged: ['src/feature.txt'], testsRun: [], limitations: [] };
 }
 const block = (r) => `Done.\nKELVYRON_RESULT_BEGIN\n${JSON.stringify(r)}\nKELVYRON_RESULT_END`;
+const answer = (r) => (noBlock ? 'done, trust me' : unreadable ? block(r).replace('}\nKELVYRON_RESULT_END', '\nKELVYRON_RESULT_END') : block(r));
 
 if (kind === 'claude') {
   const session = flag('--resume') ?? randomUUID();
@@ -144,7 +147,7 @@ if (kind === 'claude') {
     out({ type: 'result', subtype: 'success', is_error: true, result: "API Error: Couldn't connect through your proxy (ERR_PROXY_TUNNEL) \u2014 the proxy refused the tunnel: check its credentials and that it allows this host", session_id: session, num_turns: 2, usage: { input_tokens: 1, output_tokens: 1 }, total_cost_usd: 0 });
     process.exit(1);
   }
-  const text = noBlock ? 'done, trust me' : block(r);
+  const text = answer(r);
   out({ type: 'assistant', message: { content: [{ type: 'text', text }] }, session_id: session });
   out({ type: 'result', subtype: 'success', is_error: false, result: text, session_id: session, num_turns: 2, duration_ms: 5, usage: { input_tokens: 120, output_tokens: 45, cache_read_input_tokens: 10, cache_creation_input_tokens: 5 }, total_cost_usd: 0.0123, permission_denials: [] });
   out({ type: 'system', subtype: 'session_state_changed', state: 'idle', session_id: session });
@@ -165,7 +168,7 @@ if (kind === 'codex') {
   out({ type: 'item.completed', item: { id: 'item_0', type: 'command_execution', command: 'ls', aggregated_output: 'src\n', exit_code: 0, status: 'completed' } });
   const r = await work();
   if (!review) out({ type: 'item.completed', item: { id: 'item_1', type: 'file_change', changes: [{ path: 'src/feature.txt', kind: 'add' }], status: 'completed' } });
-  const text = noBlock ? 'done, trust me' : block(r);
+  const text = answer(r);
   out({ type: 'item.completed', item: { id: 'item_2', type: 'agent_message', text } });
   out({ type: 'turn.completed', usage: { input_tokens: 200, cached_input_tokens: 50, output_tokens: 60, reasoning_output_tokens: 0 } });
   if (last) writeFileSync(last, text);

@@ -73,7 +73,9 @@ test('a rate-limited AI task is retried by itself after a delay and the run goes
     assert.equal(waiting.kind, 'retry-scheduled'); assert.equal(waiting.needsYou, false);
     assert.match(waiting.reason, /passing error \(RATE_LIMIT\); retried by itself \(retry 1 of 2\)/);
     // The page of the objective reads the same: which attempt comes, and when.
-    const [next] = (await webRun(t, env, run.id)).autoRetries;
+    const view = await webRun(t, env, run.id);
+    const [next] = view.autoRetries;
+    assert.deepEqual(view.failures, [{ taskId: clarify.id, reason: failed.result.error }]);
     assert.deepEqual(next, { taskId: clarify.id, retry: 1, of: 2, at: waiting.until, errorClass: 'RATE_LIMIT' });
     // Without the autopilot nothing retries it: the person is asked.
     const off = { ...rt().workflows.getRun(run.id), autopilot: { enabled: false } };

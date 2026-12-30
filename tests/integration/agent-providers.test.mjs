@@ -442,6 +442,33 @@ test('a review is not asked again when its approval has no use left', { skip: !e
   } finally { c.cleanup(); }
 });
 
+// Seen live (carnet trial, 2026-12-30): a reviewer left one bracket open in its result block. KELVYRON
+// said "no result block", did not ask again, and the delivery stopped until a person retried it.
+test('a review whose answer cannot be read is asked once more, told why', { skip: !existsSync('/usr/bin/bwrap') && 'bwrap not installed' }, async () => {
+  for (const [mode, why] of [['unreadable-once', 'unreadable result block (not valid JSON)'], ['no-result-once', 'no result block']]) {
+    const { c, done, missions } = await reviewWith(mode);
+    try {
+      assert.equal(done.status, 'COMPLETED', `${mode}: ${JSON.stringify(done.result)}`);
+      assert.equal(missions.length, 2, mode);
+      assert.equal(missions[0].reason ?? missions[0].history.at(-1).reason, why, mode);
+      const refused = c.rt.audit.read({ type: 'review.answer.refused' });
+      assert.equal(refused.length, 1, mode);
+      assert.deepEqual(refused[0].data.issues, [`${why}: end the answer with exactly one result block in the required format`]);
+    } finally { c.cleanup(); }
+  }
+});
+
+test('a review still unreadable after the second ask fails and says so; without a use left it is not asked again', { skip: !existsSync('/usr/bin/bwrap') && 'bwrap not installed' }, async () => {
+  for (const [mode, uses, asked] of [['unreadable', 5, 2], ['unreadable-once', 1, 1]]) {
+    const { c, done, missions } = await reviewWith(mode, uses);
+    try {
+      assert.equal(done.status, 'FAILED', mode);
+      assert.equal(missions.length, asked, mode);
+      assert.match(done.result.error, /FAILED: unreadable result block \(not valid JSON\)$/, mode);
+    } finally { c.cleanup(); }
+  }
+});
+
 // Seen live: a review that could check 2 criteria of 8 (read-only: no temporary directory, no server)
 // was marked successful.
 test('a review that could not check a criterion is not a success: it waits for a decision', { skip: !existsSync('/usr/bin/bwrap') && 'bwrap not installed' }, async () => {

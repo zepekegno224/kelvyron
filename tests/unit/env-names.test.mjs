@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { envValue, envFlag, envAny, envPairs, setEnv, envName } from '../../runtime/core/util/env.mjs';
 import { globalHome } from '../../runtime/core/paths.mjs';
-import { agentEnv, parseResultBlock, RESULT_BEGIN, RESULT_END } from '../../runtime/adapters/agent-providers/base.mjs';
+import { agentEnv, missingResultReason, parseResultBlock, RESULT_BEGIN, RESULT_END } from '../../runtime/adapters/agent-providers/base.mjs';
 import { NEVER_PASS, passthroughEnv, buildIsolatedEnv } from '../../runtime/security/provider-home.mjs';
 import { agentContext } from '../../runtime/cli/commands/util.mjs';
 import { main } from '../../runtime/cli/index.mjs';
@@ -89,4 +89,9 @@ test('a result block with raw control characters inside its strings is read; oth
   assert.deepEqual(parseResultBlock(`${B}{\n  "a": [1, 2]\n}${E}`), { a: [1, 2] }, 'line breaks between tokens were always fine');
   assert.equal(parseResultBlock(`${B}{"a": 1,}${E}`), null, 'nothing else is repaired');
   assert.equal(parseResultBlock(`${B}{"a": "unterminated}${E}`), null);
+});
+
+test('missingResultReason: a block that is not valid JSON is not the same as no block', () => {
+  assert.equal(missingResultReason(`done\n${RESULT_BEGIN}\n{"a": [1}\n${RESULT_END}`), 'unreadable result block (not valid JSON)');
+  for (const text of ['done', `${RESULT_BEGIN}\n{"a": 1}`, `${RESULT_END}\n${RESULT_BEGIN}`, undefined]) assert.equal(missingResultReason(text), 'no result block', String(text));
 });

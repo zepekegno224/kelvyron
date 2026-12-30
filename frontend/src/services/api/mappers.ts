@@ -299,6 +299,7 @@ export function mapWorkflowRun(raw: unknown): WorkflowRun {
     deliberation: mapDeliberation(r.deliberation),
     commandsRunByKelvyron: typeof r.commandsRunByKelvyron === 'boolean' ? r.commandsRunByKelvyron : null,
     autoRetries: list(r.autoRetries).slice(0, 50).map((x) => ({ taskId: str(x.taskId), retry: num(x.retry), of: num(x.of), at: isoOrNull(x.at), errorClass: str(x.errorClass) })).filter((x) => x.taskId),
+    failures: list(r.failures).slice(0, 50).map((x) => ({ taskId: str(x.taskId), reason: shown(x.reason) })).filter((x) => x.taskId && x.reason),
   };
 }
 

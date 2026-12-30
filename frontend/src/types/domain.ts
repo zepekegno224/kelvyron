@@ -399,6 +399,12 @@ export interface AutoRetry {
   errorClass: string;
 }
 
+/** Why a failed task of a run failed, as the runtime recorded it. */
+export interface TaskFailure {
+  taskId: string;
+  reason: string;
+}
+
 export interface WorkflowRun {
   id: string;
   workflowId: string;
@@ -428,6 +434,7 @@ export interface WorkflowRun {
   commandsRunByKelvyron?: boolean | null;
   /** Failed tasks KELVYRON will try again by itself (autopilot on), with when the next attempt is due. */
   autoRetries?: AutoRetry[] | null;
+  failures?: TaskFailure[] | null;
   /** How the agents deliberated at each gate (critiques, revisions, escalation), by gate key. */
   deliberation?: Record<string, GateDeliberation> | null;
 }

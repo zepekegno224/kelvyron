@@ -118,6 +118,18 @@ describe('mapping and reading (pure)', () => {
     expect(read(run([]))).toMatchObject({ kind: 'failed', title: '"Write the plan" failed', command: 'kelvyron task retry task-plan' });
   });
 
+  it('a failed task says why, without the mission that carried it', () => {
+    const rows = [task('plan', 'planning', 'FAILED')].map((t) => ({ ...t, comments: [], criteria: [] })) as unknown as Task[];
+    const read = (failures: unknown) => { const r = mapWorkflowRun({ ...RUN, deliberation: null, failures }) as WorkflowRun; return nextStep(r, journey(r, rows, []), rows, []); };
+    const why = 'unreadable result block (not valid JSON)';
+    for (const reason of [`mission msn-ab-12 FAILED: ${why}`, `read-only codex mission msn-ab-12 FAILED: ${why}`, why]) {
+      expect(read([{ taskId: 'task-plan', reason }])).toMatchObject({ kind: 'failed', detail: why });
+    }
+    // Nothing recorded, or about another task: no reason is made up.
+    expect(read(undefined).detail).toBeNull();
+    expect(read([{ taskId: 'task-other', reason: why }]).detail).toBeNull();
+  });
+
   it('the implementation plan of a software delivery reads as a plan, without a task list', () => {
     const run = mapWorkflowRun({ ...RUN, workflowId: 'software-delivery', deliberation: null, stages: [stage('plan', 'COMPLETED'), stage('plan-approval', 'BLOCKED', 'implementation-plan-approval')] }) as WorkflowRun;
     const rows = (status: Task['status']) => [task('plan', 'planning', 'COMPLETED'), task('plan-approval', 'gate', status)].map((t) => ({ ...t, comments: [], criteria: [] })) as unknown as Task[];

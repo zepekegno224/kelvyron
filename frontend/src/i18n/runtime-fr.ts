@@ -136,6 +136,8 @@ export const RUNTIME_FR: Readonly<Record<string, string>> = Object.freeze({
   'automatic retries are off (autopilot.retry.enabled)': 'les relances automatiques sont désactivées (autopilot.retry.enabled)',
   'its validation failed': 'sa validation a échoué',
   'the model did not produce a valid output': 'le modèle n\'a pas produit de résultat valide',
+  'no result block': 'l\'agent a terminé sans rendre de compte rendu',
+  'unreadable result block (not valid JSON)': 'le compte rendu de l\'agent est illisible (sa mise en forme est incorrecte)',
   'it may have changed files': 'elle a pu modifier des fichiers',
   'it changed files that need your review': 'elle a modifié des fichiers que vous devez relire',
   'it changed files and its agent session cannot be continued': 'elle a modifié des fichiers et la session de son agent ne peut pas être reprise',
