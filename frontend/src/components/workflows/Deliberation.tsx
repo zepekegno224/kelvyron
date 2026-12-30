@@ -32,7 +32,7 @@ export function AutonomyBanner({ run, approvals }: { run: WorkflowRun; approvals
           <Sparkles aria-hidden className="mt-0.5 size-4 shrink-0 text-primary" />
           <p className="min-w-0 flex-1 text-[13px]">
             <span className="font-semibold">{tr('Let the agents decide for this objective?')}</span>{' '}
-            <span className="text-muted">{tr('Approve the mandate with your passkey: the agents then decide between themselves and ask you only when they do not agree, and for deleting, pushing or deploying. Reject it to decide each step yourself. The objective starts once you choose.')}</span>
+            <span className="text-muted">{tr('Approve the mandate with your passkey: the agents then decide between themselves and ask you only when they do not agree, and for deleting, pushing, deploying or changing configuration (such as adding a library). Reject it to decide each step yourself. The objective starts once you choose.')}</span>
           </p>
         </div>
         {mandate ? <ApprovalDecision approval={mandate} onDecided={refresh} /> : <p className="text-xs text-muted">{tr('The request {id} is waiting in Approvals.', { id: a.approvalId })}</p>}
@@ -53,7 +53,7 @@ export function AutonomyBanner({ run, approvals }: { run: WorkflowRun; approvals
         <Sparkles aria-hidden className="size-4 text-primary" />
         <p className="min-w-0 flex-1 text-[13px]">
           <span className="font-semibold">{tr('The agents decide between themselves.')}</span>{' '}
-          <span className="text-muted">{tr('You are asked only when they do not agree, and for deleting, pushing or deploying. Until')} <time dateTime={a.until ?? undefined} title={dateTime(a.until)}>{relativeTime(a.until)}</time>{a.by ? `, ${tr("on {name}'s mandate", { name: a.by })}` : ''}.</span>
+          <span className="text-muted">{tr('You are asked only when they do not agree, and for deleting, pushing, deploying or changing configuration (such as adding a library). Until')} <time dateTime={a.until ?? undefined} title={dateTime(a.until)}>{relativeTime(a.until)}</time>{a.by ? `, ${tr("on {name}'s mandate", { name: a.by })}` : ''}.</span>
         </p>
         {mandate && !taking && <button type="button" onClick={() => setTaking(true)} data-testid="take-back" className={`${BUTTON} border border-border-strong`}>{tr('Take back the decisions')}</button>}
       </div>
@@ -129,7 +129,7 @@ export function RequestChanges({ runId, work }: { runId: string; work?: { key: s
 
 const ROLE: Record<DeliberationEntry['role'], { icon: ReactNode; label: (e: DeliberationEntry) => string }> = {
   critic: { icon: <ShieldCheck aria-hidden className="size-3.5 text-primary" />, label: (e) => (e.verdict === 'agree' ? tr('{name} agrees', { name: e.agent ?? tr('Critic') }) : tr('{name} asks for changes', { name: e.agent ?? tr('Critic') })) },
-  author: { icon: <PenLine aria-hidden className="size-3.5 text-success" />, label: (e) => tr('{name} revised the plan and the tasks', { name: e.agent ?? tr('Author') }) },
+  author: { icon: <PenLine aria-hidden className="size-3.5 text-success" />, label: (e) => (e.agent === 'tech-lead' ? tr('{name} revised the plan', { name: e.agent }) : tr('{name} revised the plan and the tasks', { name: e.agent ?? tr('Author') })) },
   person: { icon: <UserRound aria-hidden className="size-3.5 text-warning" />, label: (e) => (e.agent ? tr('{name} asked for changes', { name: e.agent }) : tr('You asked for changes')) },
   system: { icon: <MessageSquareText aria-hidden className="size-3.5 text-muted" />, label: () => 'KELVYRON' },
 };

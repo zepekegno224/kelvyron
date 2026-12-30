@@ -365,6 +365,7 @@ const fr: Record<string, string> = {
   'The autopilot is paused': 'Le pilote automatique est en pause',
   'The agents are checking the delivered work against the objective': 'Les agents vérifient le travail livré par rapport à l\'objectif',
   'The agents are reviewing the plan and the task list': 'Les agents revoient le plan et la liste des tâches',
+  'The agents are reviewing the plan': 'Les agents revoient le plan',
   'A critic reviews; the author revises when needed (at most twice). You are asked only if they do not agree.': 'Un critique relit ; l\'auteur révise si besoin (deux fois au plus). Vous n\'êtes sollicité que s\'ils ne sont pas d\'accord.',
   'KELVYRON is working on "{title}"': 'KELVYRON travaille sur "{title}"',
   'KELVYRON is working on {n} tasks': 'KELVYRON travaille sur {n} tâches',

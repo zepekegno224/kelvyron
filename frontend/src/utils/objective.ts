@@ -49,6 +49,7 @@ export const ONE_DECISION_GATE = 'plan-and-tasks-approval';
 export const GATE_ACTION: Record<string, string> = {
   'plan-and-tasks-approval': N_('Approve the plan and its tasks'),
   'plan-approval': N_('Approve the plan'),
+  'implementation-plan-approval': N_('Approve the plan'),
   'breakdown-approval': N_('Approve the task list'),
   'delivery-acceptance': N_('Accept the delivered work'),
 };
@@ -162,7 +163,7 @@ export function nextStep(run: WorkflowRun, phases: Phase[], tasks: Task[], appro
     const g = run.stages.find((s) => s.taskIds.includes(deliberating.id))?.gate ?? '';
     const phase = phases.find((p) => p.tasks.some((t) => t.id === deliberating.id)) ?? null;
     return { ...base, kind: 'working', phase, tasks: [deliberating],
-      title: g === 'delivery-acceptance' ? tr('The agents are checking the delivered work against the objective') : tr('The agents are reviewing the plan and the task list'),
+      title: g === 'delivery-acceptance' ? tr('The agents are checking the delivered work against the objective') : g === 'implementation-plan-approval' ? tr('The agents are reviewing the plan') : tr('The agents are reviewing the plan and the task list'),
       detail: tr('A critic reviews; the author revises when needed (at most twice). You are asked only if they do not agree.') };
   }
   if (running.length) return { ...base, kind: 'working', title: running.length === 1 ? tr('KELVYRON is working on "{title}"', { title: running[0].title }) : tr('KELVYRON is working on {n} tasks', { n: running.length }), tasks: running };

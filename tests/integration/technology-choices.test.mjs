@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 // Technology choices: a plan lists the technologies the work uses or adds (name, purpose, reason,
-// alternatives set aside). A person approves them with the plan: under a mandate the agents never
-// approve them alone (when the critic agrees with a plan that lists technologies, the person decides).
+// alternatives set aside). They are approved with the plan, by the person or, under a mandate, by the
+// agents; a mandate signed before it said so leaves them to the person.
 // The list is in the plan deliverable, its PDF, the approval request and the context of the tasks.
 // AI calls use the scripted TEST DOUBLE. No live provider.
 import { test } from 'node:test';
@@ -15,6 +15,7 @@ import { technologyIssues, TECHNOLOGY_LIMITS, TECHNOLOGY_RULES, DECISION_RULES }
 import { missionPrompt } from '../../runtime/adapters/agent-providers/base.mjs';
 import { renderMarkdown } from '../../company/deliverables/deliverable-store.mjs';
 import { renderExportHtml } from '../../company/deliverables/export.mjs';
+import { MANDATE_SCOPE, TECHNOLOGY_GRANT, MAX_REVISIONS } from '../../runtime/core/orchestrator/autonomy.mjs';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(fn, ms = 20000) { const end = Date.now() + ms; for (;;) { const v = await fn(); if (v) return v; if (Date.now() > end) throw new Error('condition not reached'); await sleep(50); } }
@@ -31,11 +32,11 @@ const REVISE = { verdict: 'revise', summary: 'Use SQLite for the storage.', issu
 const planCritic = (json, after = '') => ({ match: `^OBJECTIVE: [^\\n]*\\n\\nPLAN:\\n${after}`, json });
 const acceptance = { match: 'DELIVERED WORK:', json: AGREE };
 
-async function project(rules) {
+async function project(rules, mode = 'GENERIC_MODE') {
   const t = tempDir('bs-tech-');
   const env = scriptedEnv(t.dir, rules);
   const rt = () => makeRuntime(t.dir, env, { autopilot: { intervalMs: 300, idleBackoffMs: 100 } });
-  await rt().orchestrator.init({ mode: 'GENERIC_MODE' });
+  await rt().orchestrator.init({ mode });
   return { t, env, rt };
 }
 const byKey = (rt, runId) => Object.fromEntries(rt().tasks.list({ workflowRunId: runId }).map((x) => [x.workflowKey, x]));
@@ -135,12 +136,34 @@ test('a planning mission is told to write the decisions in the plan, since no ta
   } finally { t.cleanup(); }
 });
 
-test('with a mandate, the agents agree on a plan that lists technologies: the person decides the technology choices', async () => {
+test('with a mandate, the agents approve a plan and its technology choices: nothing is asked', async () => {
   const { rt } = await project([planRule([NODE, NODE_TEST]), breakdownRule, planCritic(AGREE), acceptance]);
   const pilot = new Autopilot({ runtime: rt });
   try {
     const { run } = await rt().orchestrator.plan('Write a todo command-line tool');
     rt().orchestrator.grantMandate(run.id, { approver: HUMAN });
+    pilot.start();
+    await until(() => rt().workflows.refresh(run.id).status === 'COMPLETED');
+    assert.equal(gateApproval(rt, run.id).approver.decidedBy, 'agents');
+    assert.equal(rt().approvals.list({ status: 'PENDING' }).length, 0);
+    assert.equal(rt().workflows.getRun(run.id).deliberation['plan-and-tasks-approval'].escalated, false);
+  } finally { pilot.close(); }
+});
+
+// A mandate as signed before: its text leaves the technology choices to the person.
+function grantEarlierMandate(rt, runId) {
+  const earlier = MANDATE_SCOPE.replace(TECHNOLOGY_GRANT, 'decide its plan, task list and acceptance');
+  assert.notEqual(earlier, MANDATE_SCOPE);
+  const req = rt.approvals.request({ action: 'run.autonomy', target: `run:${runId}`, environment: 'local', scope: `Agents decide for ${runId}`, reason: earlier, requestedBy: HUMAN.name });
+  return rt.approvals.grant(req.id, { approver: HUMAN, expiresInMinutes: 60, maxUses: 1 });
+}
+
+test('under a mandate signed before the agents could choose technologies, the person still decides them', async () => {
+  const { rt } = await project([planRule([NODE, NODE_TEST]), breakdownRule, planCritic(AGREE), acceptance]);
+  const pilot = new Autopilot({ runtime: rt });
+  try {
+    const { run } = await rt().orchestrator.plan('Write a todo command-line tool');
+    grantEarlierMandate(rt(), run.id);
     pilot.start();
     await until(() => gateApproval(rt, run.id)?.status === 'PENDING');
     const req = gateApproval(rt, run.id);
@@ -173,7 +196,7 @@ test('with a mandate and no technology, the agents still decide the plan alone',
   } finally { pilot.close(); }
 });
 
-test('the critic asks for another technology: the author revises the list, then the person decides the revised choices', async () => {
+test('the critic asks for another technology: the author revises the list, then the agents approve it', async () => {
   const revision = { match: 'FEEDBACK \\(', json: { plan: 'Revised plan: SQLite storage.', technologies: [NODE, SQLITE], tasks: BREAKDOWN, summary: 'Store the tasks in SQLite.' } };
   const { rt } = await project([planRule([NODE]), breakdownRule, planCritic(AGREE, 'Revised plan'), planCritic(REVISE), revision, acceptance]);
   const pilot = new Autopilot({ runtime: rt });
@@ -181,9 +204,57 @@ test('the critic asks for another technology: the author revises the list, then 
     const { run } = await rt().orchestrator.plan('Write a todo command-line tool');
     rt().orchestrator.grantMandate(run.id, { approver: HUMAN });
     pilot.start();
-    await until(() => gateApproval(rt, run.id)?.status === 'PENDING');
+    await until(() => rt().workflows.refresh(run.id).status === 'COMPLETED');
     assert.deepEqual(byKey(rt, run.id).plan.result.output.technologies.map((x) => x.name), ['Node.js 24', 'SQLite']);
-    assert.match(gateApproval(rt, run.id).reason, /yours to approve: Node\.js 24 \(runtime of the command-line tool\); SQLite \(storage of the tasks\)/);
+    assert.equal(gateApproval(rt, run.id).approver.decidedBy, 'agents');
     assert.equal(rt().workflows.getRun(run.id).deliberation['plan-and-tasks-approval'].revisions, 1);
   } finally { pilot.close(); }
+});
+
+// A software delivery: a plan, its gate, then the implementation. It has no task list.
+const softwarePlan = { match: 'TASK: Prepare implementation plan', json: { ...WORK_OK, content: '## Plan\nChange total.ts, add a test.', technologies: [NODE_TEST] } };
+const softwareGate = (rt, runId) => rt().approvals.list().filter((a) => a.target === `gate:${runId}:implementation-plan-approval`).at(-1);
+async function softwareRun(rt) {
+  const { run } = await rt().orchestrator.plan('Add a total command', { workflowId: 'software-delivery', autopilot: false });
+  rt().orchestrator.grantMandate(run.id, { approver: HUMAN });
+  // The discovery, the plan and its gate: what follows is an agent mission.
+  await rt().orchestrator.runWorkflow(run.id, { actor: 'test', maxTasks: 3 });
+  return run;
+}
+
+test('with a mandate, the agents approve the implementation plan of a software delivery', async () => {
+  const { t, rt } = await project([softwarePlan, planCritic(AGREE)], 'PROJECT_MODE');
+  try {
+    const run = await softwareRun(rt);
+    const g = softwareGate(rt, run.id);
+    assert.equal(g.status, 'CONSUMED', g.reason);
+    assert.equal(g.approver.decidedBy, 'agents');
+    assert.equal(byKey(rt, run.id)['plan-approval'].status, 'COMPLETED');
+  } finally { t.cleanup(); }
+});
+
+test('the implementation plan is revised by its author until the critic agrees', async () => {
+  const revision = { match: 'FEEDBACK \\(', json: { plan: 'Revised plan: storage in SQLite.', technologies: [NODE_TEST, SQLITE], summary: 'Store in SQLite.' } };
+  const { t, rt } = await project([softwarePlan, planCritic(AGREE, 'Revised plan'), planCritic(REVISE), revision], 'PROJECT_MODE');
+  try {
+    const run = await softwareRun(rt);
+    assert.equal(softwareGate(rt, run.id).approver.decidedBy, 'agents');
+    const plan = byKey(rt, run.id).plan.result.output;
+    assert.equal(plan.content, 'Revised plan: storage in SQLite.');
+    assert.deepEqual(plan.technologies.map((x) => x.name), ['node:test', 'SQLite']);
+    const d = rt().workflows.getRun(run.id).deliberation['implementation-plan-approval'];
+    assert.equal(d.revisions, 1);
+    assert.equal(d.entries.find((e) => e.role === 'author').agent, 'tech-lead');
+  } finally { t.cleanup(); }
+});
+
+test('the agents do not agree on an implementation plan: the person decides, with both positions', async () => {
+  const revision = { match: 'FEEDBACK \\(', json: { plan: 'Revised plan.', summary: 'Kept the file storage.' } };
+  const { t, rt } = await project([softwarePlan, planCritic(REVISE), revision], 'PROJECT_MODE');
+  try {
+    const run = await softwareRun(rt);
+    const g = softwareGate(rt, run.id);
+    assert.equal(g.status, 'PENDING');
+    assert.match(g.reason, new RegExp(`did not agree after ${MAX_REVISIONS} revisions\\. product-owner: .*Author \\(tech-lead\\): Kept the file storage\\.`));
+  } finally { t.cleanup(); }
 });
