@@ -84,6 +84,20 @@ describe('journey and next step (pure)', () => {
     const phases = journey(sd, demoTasks, demoApprovals);
     expect(phases.map((p) => p.key)).toEqual(sd.stages.map((s) => s.key));
   });
+
+  // Seen live: a software delivery read "Delivered and accepted" although nobody was asked to
+  // accept it, while its review asked for a decision first.
+  it('says accepted only when an acceptance step completed', () => {
+    const od = demoWorkflowRuns.find((r) => r.id === 'run-od-0003')!;
+    const all = (id: string) => demoTasks.filter((t) => t.workflowRunId === id).map((t) => ({ ...t, status: 'COMPLETED' as const }));
+    const end = (run: WorkflowRun) => {
+      const tasks = all(run.id);
+      return nextStep({ ...run, status: 'COMPLETED', stages: run.stages.map((s) => ({ ...s, status: 'COMPLETED' })) }, [], tasks, []);
+    };
+    expect(end(od)).toMatchObject({ kind: 'done', title: 'Delivered and accepted', detail: null });
+    const sd = demoWorkflowRuns.find((r) => r.id === 'run-sd-0142')!;
+    expect(end(sd)).toMatchObject({ kind: 'done', title: 'Delivered', detail: 'Nobody has accepted this result: this run has no acceptance step. Check it before using it.' });
+  });
 });
 
 describe('Objective pages (demo data)', () => {

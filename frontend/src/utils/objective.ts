@@ -120,6 +120,17 @@ export interface NextStep {
   command: string | null;
 }
 
+/** Whether the delivered work of a run was accepted, by the person or by the agents under a mandate. */
+export function accepted(run: WorkflowRun, tasks: Task[]): boolean {
+  return run.stages.some((s) => s.gate === 'delivery-acceptance' && (tasks.find((t) => t.id === s.taskIds[0])?.status ?? s.status) === 'COMPLETED');
+}
+
+/** The latest completed review of a run, in any workflow, or null. */
+export function lastReview(run: WorkflowRun, tasks: Task[]): Task | null {
+  const reviewing = new Set(run.stages.filter((s) => /(^|:)review([-~]|$)/.test(s.key)).flatMap((s) => s.taskIds));
+  return [...tasks].reverse().find((t) => t.workflowRunId === run.id && t.status === 'COMPLETED' && (t.type === 'review' || t.type === 'code-review' || reviewing.has(t.id))) ?? null;
+}
+
 /** The one thing that matters now for this run, most urgent first. */
 export function nextStep(run: WorkflowRun, phases: Phase[], tasks: Task[], approvals: Approval[]): NextStep {
   const own = tasks.filter((t) => t.workflowRunId === run.id);
@@ -155,7 +166,12 @@ export function nextStep(run: WorkflowRun, phases: Phase[], tasks: Task[], appro
       detail: tr('A critic reviews; the author revises when needed (at most twice). You are asked only if they do not agree.') };
   }
   if (running.length) return { ...base, kind: 'working', title: running.length === 1 ? tr('KELVYRON is working on "{title}"', { title: running[0].title }) : tr('KELVYRON is working on {n} tasks', { n: running.length }), tasks: running };
-  if (run.status === 'COMPLETED' || (own.length > 0 && own.every((t) => finished(t.status)))) return { ...base, kind: 'done', title: tr('Delivered and accepted') };
+  if (run.status === 'COMPLETED' || (own.length > 0 && own.every((t) => finished(t.status)))) {
+    if (accepted(run, own)) return { ...base, kind: 'done', title: tr('Delivered and accepted') };
+    // Only objective delivery has an acceptance step (seen live: a software delivery read
+    // "accepted" while its review asked for a decision first).
+    return { ...base, kind: 'done', title: tr('Delivered'), detail: tr('Nobody has accepted this result: this run has no acceptance step. Check it before using it.') };
+  }
   const ready = own.filter((t) => t.status === 'READY');
   if (ready.length && !ap?.enabled) return { ...base, kind: 'start', title: tr('Ready to go on: turn the autopilot on, or run the next step'), tasks: ready, command: `kelvyron autopilot on ${run.id}` };
   if (ready.length) return { ...base, kind: 'working', title: tr('Starting "{title}"', { title: ready[0].title }), tasks: ready };
