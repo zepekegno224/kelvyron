@@ -1277,6 +1277,8 @@ export class Orchestrator {
     if (res.status !== 'COLLECTED') return { failed: `mission ${mission.id} ${res.status}: ${res.mission.history.at(-1)?.reason ?? ''}`, output: res.result ?? null, errorClass: res.mission.errorClass ?? res.status, provider: { provider: res.mission.provider ?? null }, missionId: mission.id };
     const v = res.verification;
     const checks = [{ method: 'scope', mandatory: true, observedChanges: v.observedChanges, outOfScope: v.outOfScope }];
+    // Only KELVYRON says what KELVYRON ran: an agent that writes this field is not believed.
+    const { testsRunByKelvyron: _claimed, ...reported } = res.result ?? {};
     if (review) {
       // A review succeeds when it was carried out and reported, whatever it found: "met" is what the
       // reviewer found, and the acceptance check of a review does not fail on a criterion found unmet
@@ -1284,15 +1286,15 @@ export class Orchestrator {
       // A criterion nobody assessed still fails it ("assessed": false).
       // A criterion it could not check ("met": null) is not a success: the validation is left undecided,
       // for the agents or a person (seen live: a review that could check 2 criteria of 8 passed).
-      const assessed = res.result.criteria ?? [];
-      const output = { ...res.result, assessedCriteria: assessed, ...(tests ? { testsRunByKelvyron: tests } : {}),
+      const assessed = reported.criteria ?? [];
+      const output = { ...reported, assessedCriteria: assessed, ...(tests ? { testsRunByKelvyron: tests } : {}),
         criteria: task.acceptanceCriteria.map((c, i) => { const a = reviewedCriterion(assessed, task.acceptanceCriteria, i);
           if (!a) return { criterion: c, met: false, assessed: false, evidence: 'not assessed by the reviewer' };
           const met = a.met === null ? null : a.met === true;
           return { criterion: c, met, evidence: `${met === null ? 'NOT CHECKED by the reviewer' : `assessed by the reviewer as ${met ? 'met' : 'NOT met'}`}: ${a.evidence ?? ''}` }; }) };
       return { output, verification: { ...v, missionId: mission.id }, provider: { provider: res.mission.provider, selection: res.mission.selection, sessionId: res.mission.sessionId ?? null, usage: res.mission.usage ?? null }, checks, reviewed: true };
     }
-    const out = { output: { ...res.result, unclaimedChanges: v.unclaimedChanges }, verification: { ...v, missionId: mission.id, worktree: isolation === 'worktree' ? cwd : null }, provider: { provider: res.mission.provider, selection: res.mission.selection, sessionId: res.mission.sessionId ?? null, usage: res.mission.usage ?? null }, checks };
+    const out = { output: { ...reported, unclaimedChanges: v.unclaimedChanges }, verification: { ...v, missionId: mission.id, worktree: isolation === 'worktree' ? cwd : null }, provider: { provider: res.mission.provider, selection: res.mission.selection, sessionId: res.mission.sessionId ?? null, usage: res.mission.usage ?? null }, checks };
     // The agent stopped to ask the person something it cannot decide alone (see missionPrompt).
     const asked = typeof res.result?.question === 'string' ? terminalText(res.result.question).trim().slice(0, 2000) : '';
     if (asked && res.mission.sessionId) out.question = { missionId: mission.id, text: redactString(asked), filesNeeded: filesToAllow(res.result.filesNeeded, mission.files) };

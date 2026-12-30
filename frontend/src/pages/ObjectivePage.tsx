@@ -257,9 +257,11 @@ function NowCard({ run, next, phases }: { run: WorkflowRun; next: NextStep; phas
     : gate === 'plan-approval' ? ofType('planning')
       : gate === 'breakdown-approval' ? ofType('breakdown')
         : gate === 'delivery-acceptance' ? [...(phases.find((p) => p.key === 'work')?.tasks ?? [])].reverse().filter((t) => t.status === 'COMPLETED').slice(0, 1) : [];
-  // A review that asked for changes does not stop the delivery: say it where the work is accepted.
+  // A review that asked for changes, or code nothing ran, does not stop the delivery: say it where
+  // the work is accepted.
   const work = phases.find((p) => p.key === 'work')?.tasks ?? [];
-  const reviews = next.kind === 'done' || gate === 'delivery-acceptance'
+  const accepting = next.kind === 'done' || gate === 'delivery-acceptance';
+  const reviews = accepting
     ? work.filter((t) => (t.type === 'code-review' || t.type === 'review') && t.status === 'COMPLETED') : [];
   return (
     <section aria-labelledby="now-h" data-testid="objective-now" data-kind={next.kind} className={`rounded-[var(--radius-card)] border p-4 ${s.box}`}>
@@ -279,6 +281,11 @@ function NowCard({ run, next, phases }: { run: WorkflowRun; next: NextStep; phas
                 </li>
               ))}
             </ul>
+          )}
+          {accepting && run.commandsRunByKelvyron === false && (
+            <p className="flex items-start gap-2 rounded-md border border-warning/50 bg-warning/[0.07] p-3 text-[13px]" data-testid="nothing-run-notice">
+              <AlertTriangle aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" />{tr('KELVYRON ran no test and no command on this work: that it works rests only on what the agents report.')}
+            </p>
           )}
           {reviews.map((t) => <ReviewNotice key={t.id} task={t} work={work} />)}
           {readTasks.map((rt, i) => (

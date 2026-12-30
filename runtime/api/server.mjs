@@ -242,6 +242,16 @@ function spendOf(rt, taskIds) {
   return { usd: Math.round(usd * 1e6) / 1e6, uncosted };
 }
 
+// Whether KELVYRON itself ran a test or a command on the code of a run (a criterion it checks, or
+// the tests before a review); else that it works is only what the agents report (seen live: a run
+// delivered with PASS and nothing run). null: the run changed no code.
+const CODE_TYPES = new Set(['implementation', 'code-change', 'test-fix', 'refactor']);
+export function commandsRunByKelvyron(tasks) {
+  if (!tasks.some((t) => CODE_TYPES.has(t.type) && t.status === 'COMPLETED')) return null;
+  return tasks.some((t) => (t.validation?.results ?? []).some((r) => r.method === 'command' && r.executionStatus === 'EXECUTED')
+    || (Array.isArray(t.result?.output?.testsRunByKelvyron) && t.result.output.testsRunByKelvyron.some((r) => r?.result === 'PASS' || r?.result === 'FAIL')));
+}
+
 function runView(rt, all, run, autonomy = () => []) {
   const list = all.filter((t) => t.workflowRunId === run.id);
   let def = null; try { def = rt.workflows.get(run.workflowId); } catch { /* definition removed */ }
@@ -294,6 +304,7 @@ function runView(rt, all, run, autonomy = () => []) {
       return { approvalId: m.id, status: active ? 'ACTIVE' : m.status === 'APPROVED' ? 'EXPIRED' : m.status, until: m.expiresAt ?? null, by: m.approver?.name ? homeless(String(m.approver.name).slice(0, 80)) : null, grantedAt: m.decidedAt ?? null };
     })(),
     deliberation: deliberationView(run),
+    commandsRunByKelvyron: commandsRunByKelvyron(list),
   };
 }
 

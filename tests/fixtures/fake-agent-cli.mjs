@@ -81,7 +81,7 @@ async function work() {
     // review-unchecked: the last criterion could not be checked (seen live: no temporary directory).
     if (mode === 'review-unchecked') return { summary: 'Reviewed by reading', verdict: 'APPROVE', criteria: criteria.map((c, i) => (i === criteria.length - 1 ? { criterion: c, met: null, evidence: 'cannot create a temporary directory' } : { criterion: c, met: true, evidence: 'inspected src/feature.txt' })), findings: [], filesChanged: [], testsRun: [], limitations: ['read-only'] };
     // review-unmet: the last criterion was checked and does not hold.
-    if (mode === 'review-unmet') return { summary: 'Reviewed the change', verdict: 'REQUEST_CHANGES', criteria: criteria.map((c, i) => ({ criterion: c, met: i !== criteria.length - 1, evidence: i === criteria.length - 1 ? 'no test is reported' : 'inspected src/feature.txt' })), findings: [], filesChanged: [], testsRun: [], limitations: [] };
+    if (mode === 'review-unmet') return { summary: 'Reviewed the change', verdict: 'REQUEST_CHANGES', criteria: criteria.map((c, i) => ({ criterion: c, met: i !== criteria.length - 1, evidence: i === criteria.length - 1 ? 'no test is reported' : 'inspected src/feature.txt' })), findings: [], filesChanged: [], testsRun: [], limitations: [], testsRunByKelvyron: [{ command: 'claimed-by-the-agent', result: 'PASS' }] };
     // review-translated: the criteria come back translated (seen live with Codex in a French project).
     // review-translated-NOT: the same, the first one assessed as not met.
     // review-numbered: rephrased criteria plus entries of its own, the right ones carrying their number.

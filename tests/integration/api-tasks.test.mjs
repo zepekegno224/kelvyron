@@ -6,7 +6,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { request } from 'node:http';
 import { tempDir, bareEnv, cli, makeRuntime, writeTree } from '../helpers.mjs';
-import { createApiServer, taskGraph, GRAPH } from '../../runtime/api/server.mjs';
+import { createApiServer, taskGraph, GRAPH, commandsRunByKelvyron } from '../../runtime/api/server.mjs';
 
 const FAKE_KEY = 'sk-ant-api03-FAKEFAKEFAKEFAKEFAKEFAKE1234567890';
 const TOKEN = 'tasks-token-0123456789abcdefghijklmnop';
@@ -160,4 +160,15 @@ test('auth, GET only and no secrets on the task endpoints', async () => {
   assert.ok(!bodies.includes(FAKE_KEY));
   assert.ok(bodies.includes('[REDACTED:'));
   assert.ok(!/"inputs"|"result"|"signature"|"content"/.test(bodies));
+});
+
+// Seen live: a run was delivered with PASS while KELVYRON had run no test at all.
+test('whether KELVYRON ran a test or a command on the code of a run (unit)', () => {
+  const code = (results = []) => ({ type: 'implementation', status: 'COMPLETED', validation: { results } });
+  const review = (testsRunByKelvyron) => ({ type: 'code-review', status: 'COMPLETED', result: { output: { testsRunByKelvyron } } });
+  assert.equal(commandsRunByKelvyron([{ type: 'research', status: 'COMPLETED' }]), null, 'no code');
+  assert.equal(commandsRunByKelvyron([code([{ method: 'scope', executionStatus: 'EXECUTED' }, { method: 'contains', executionStatus: 'EXECUTED' }]), review([])]), false);
+  assert.equal(commandsRunByKelvyron([code([{ method: 'command', executionStatus: 'NOT_EXECUTED' }]), review([{ command: 'x', result: 'SKIP' }])]), false, 'asked but not run');
+  assert.equal(commandsRunByKelvyron([code([{ method: 'command', executionStatus: 'EXECUTED', result: 'PASS' }])]), true);
+  assert.equal(commandsRunByKelvyron([code(), review([{ command: 'node --test', result: 'FAIL' }])]), true);
 });

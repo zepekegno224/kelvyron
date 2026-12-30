@@ -94,6 +94,9 @@ test('validation of a proposed breakdown: structure, dependencies, paths and age
   assert.match(PLAN_CRITIC_RULES, /a check that a read-only reviewer cannot make/);
   assert.match(WORK_CRITIC_RULES, /Do not redo a code review to obtain such a check/);
   assert.match(PLAN_CRITIC_RULES, /a research task that needs a site no task names a page of/);
+  // Seen live: the critic had "`node --test` passes" replaced by counts the agent reports, so KELVYRON never ran the tests.
+  assert.match(PLAN_CRITIC_RULES, /`<command>` passes .*is checked by KELVYRON itself.*never ask to replace, reword or drop it/);
+  assert.match(BREAKDOWN_RULES_HINT, /keep these criteria even if a critic asks to replace them/);
   for (const rules of [BREAKDOWN_RULES, BREAKDOWN_RULES_HINT]) assert.match(rules, /A review reports what it found .*does not decide whether the tasks after it run \(no go or no-go task.*depends on the task that produces that text/);
 });
 
