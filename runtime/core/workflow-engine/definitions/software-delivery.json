@@ -71,7 +71,8 @@
       "type": "implementation",
       "agent": "senior-engineer",
       "dependsOn": [
-        "plan-approval"
+        "plan-approval",
+        "plan"
       ],
       "acceptanceCriteria": [
         "Planned change implemented",
@@ -97,14 +98,15 @@
       "agent": "tech-lead",
       "inputs": {"mustFix": true, "fixStep": "implement", "checkStep": "verify"},
       "dependsOn": [
-        "verify"
+        "verify",
+        "plan"
       ],
       "acceptanceCriteria": [
         "Review findings recorded"
       ]
     }
   ],
-  "version": "1.1.0",
+  "version": "1.2.0",
   "trigger": "manual",
   "failurePolicy": "STOP"
 }

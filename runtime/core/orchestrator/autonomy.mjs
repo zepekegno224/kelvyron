@@ -599,7 +599,9 @@ export function correctAfterReview(orc, reviewId, actor) {
     const fix = again(fix0, { objective: clip(`${fix0.objective}\n\nThe final review of the delivered work says what must be fixed:\n${fixes.map((f) => `- ${f}`).join('\n')}\nKeep what is right, fix what is listed.`, 4000),
       dependencies: [...new Set([...fix0.dependencies, at(fixStep, round - 1).id, review.id])] });
     const check = again(check0, { objective: check0.objective, dependencies: [fix.id] });
-    const next = again(review0, { objective: review0.objective, dependencies: [fix.id, check.id, review.id], deliverable: review0.deliverable ?? review0.title });
+    // The next review reads the approved plan again, like the first one.
+    const plans = review0.dependencies.filter((id) => rt.tasks.get(id).type === 'planning');
+    const next = again(review0, { objective: review0.objective, dependencies: [...plans, fix.id, check.id, review.id], deliverable: review0.deliverable ?? review0.title });
     const steps = [fix, check, next];
     const keyOf = new Map([...Object.entries(run.taskMap).map(([k, id]) => [id, k]), ...steps.map((t) => [t.id, t.workflowKey])]);
     rt.workflows.addSteps(run.id, steps.map((t) => ({ key: t.workflowKey, taskId: t.id, title: t.title, type: t.type, agent: t.assignedAgent, dependsOn: t.dependencies.map((id) => keyOf.get(id)).filter(Boolean) })), actor);
