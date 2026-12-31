@@ -50,6 +50,7 @@ const RULES: readonly Rule[] = [
   [/^awaiting approval (apr-[\w-]+)$/, (m) => `en attente de l'approbation ${m[1]}`],
   [/^(task-[\w-]+): ([\s\S]+)$/, (m, t) => `${m[1]} : ${t(m[2])}`],
   [/^cancelled by (.+)$/, (m) => `annulée par ${m[1]}`],
+  [/^Requester reason \(unverified\): Decision gate: ([\s\S]*?) (The agents did not agree after [\s\S]*)$/, (m, t) => `Raison du demandeur (non vérifiée) : Point de décision : ${t(m[1])}. ${t(m[2])}`],
   [/^Requester reason \(unverified\): ([\s\S]*)$/, (m) => `Raison du demandeur (non vérifiée) : ${m[1]}`],
   // Security report details with counts.
   [/^(\d+) entries, chain intact, signed$/, (m) => `${m[1]} entrées, chaîne intacte, signée`],
@@ -150,6 +151,8 @@ const RULES: readonly Rule[] = [
     (m) => `Les agents sont d'accord sur le plan${m[1] ? ' et ses tâches' : ''} (${m[2]} : ${m[3]}). Les choix technologiques sont à vous d'approuver : ${m[4]}.`],
   [/^The ([\w-]+) does not accept the delivered work(?: \(after (\d+) reworks?\)| (\(it named no task to redo\)))?: ([\s\S]*)$/,
     (m) => `L'agent ${m[1]} n'accepte pas le travail livré${m[2] ? ` (après ${m[2]} reprise${m[2] === '1' ? '' : 's'})` : m[3] ? ' (il n\'a nommé aucune tâche à refaire)' : ''} : ${m[4]}`],
+  [/^The agents did not agree after (\d+) revisions?, and the last objection has no answer \(the plan has not changed since it\)\. ([\w-]+): ([\s\S]*)$/,
+    (m) => `Les agents ne sont pas d'accord après ${m[1]} révision${m[1] === '1' ? '' : 's'}, et la dernière objection est restée sans réponse (le plan n'a pas changé depuis). ${m[2]} : ${m[3].replace(' Issues: ', ' Points soulevés : ')}`],
   [/^The agents did not agree after (\d+) revisions?\. ([\w-]+): ([\s\S]*) Author \((project-manager|tech-lead)\): ([\s\S]*)$/,
     (m, t) => `Les agents ne sont pas d'accord après ${m[1]} révision${m[1] === '1' ? '' : 's'}. ${m[2]} : ${m[3]} Auteur (${m[4]}) : ${t(m[5])}`],
   [/^The author could not revise the plan \(([\s\S]*?)\)\. Critic: ([\s\S]*)$/, (m) => `L'auteur n'a pas pu réviser le plan (${m[1]}). Critique : ${m[2]}`],
