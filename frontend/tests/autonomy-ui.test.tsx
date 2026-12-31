@@ -316,6 +316,16 @@ describe('Objectives pages', () => {
     expect(detail(entry('author'), entry('system'))).toMatch(/the request text/);
   });
 
+  it('the plan of a generic plan reads as decided by the agents under a mandate, never that of another workflow', () => {
+    const explain = (workflowId: string) => {
+      const run = mapWorkflowRun({ ...RUN, workflowId, stages: [{ key: 'plan-approval', title: 'Human approval of the plan', type: 'gate', gate: 'plan-approval', status: 'PENDING', taskIds: [], dependsOn: [] }], deliberation: {} }) as WorkflowRun;
+      return journey(run, [], []).find((p) => p.key === 'plan-approval' || p.key === 'plan')!.explain;
+    };
+    expect(explain('generic-plan')).toContain('The agents decide');
+    expect(explain('objective-delivery')).toContain('You read it and approve it');
+    expect(explain('custom-flow')).toContain('A person decides');
+  });
+
   it('an objective the agents could not agree on: the banner, both positions, the decision and "request changes"', async () => {
     const user = userEvent.setup();
     const { adapter, posts } = live({

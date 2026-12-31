@@ -59,6 +59,7 @@ const RETRYABLE = new Set(['RATE_LIMIT', 'PROVIDER_ERROR', 'NETWORK']);
 // Result block of a read-only analysis mission: the same structured output the AI
 // provider path requires (core/orchestrator/work-schema.mjs WORK_SCHEMA), validated the same way.
 export const ANALYSIS_RESULT_TEMPLATE = '{"summary": "one paragraph", "content": "the deliverable in Markdown", "findings": [{"statement": "...", "level": "ASSUMPTION", "sourceId": "only when a SOURCES entry supports it", "confidence": "low|medium|high", "limitations": "..."}], "assumptions": ["..."], "recommendations": ["..."], "openQuestions": ["..."], "researchPlan": ["..."], "criteria": [{"criterion": "<criterion text>", "met": true, "evidence": "which section of content shows it"}]}';
+const MUST_FIX_RESULT_TEMPLATE = ANALYSIS_RESULT_TEMPLATE.replace('"criteria":', '"mustFix": ["what has to change before the work is used; empty when nothing"], "criteria":');
 
 // A breakdown answers with the same fields plus the task list (seen live: without it in the template,
 // an agent wrote the tasks only as Markdown in content and the breakdown failed).
@@ -105,7 +106,7 @@ export function missionPrompt(mission) {
     '',
     `When finished, print exactly one block with this format as the last thing in your answer:`,
     RESULT_BEGIN,
-    judgement ? (mission.resultTemplate ?? '{}') : analysis ? (mission.taskType === 'breakdown' ? BREAKDOWN_RESULT_TEMPLATE : mission.taskType === 'planning' ? PLANNING_RESULT_TEMPLATE : ANALYSIS_RESULT_TEMPLATE) : review
+    judgement ? (mission.resultTemplate ?? '{}') : analysis ? (mission.taskType === 'breakdown' ? BREAKDOWN_RESULT_TEMPLATE : mission.taskType === 'planning' ? PLANNING_RESULT_TEMPLATE : mission.asksMustFix ? MUST_FIX_RESULT_TEMPLATE : ANALYSIS_RESULT_TEMPLATE) : review
       ? '{"summary": "what you reviewed", "verdict": "APPROVE or REQUEST_CHANGES", "criteria": [{"n": 1, "criterion": "<criterion text>", "met": true, "evidence": "what you checked"}], "findings": [{"severity": "high|medium|low", "file": "path", "issue": "...", "recommendation": "..."}], "filesChanged": [], "testsRun": [{"command": "...", "exitCode": 0}], "limitations": ["..."]}'
       : '{"summary": "what you did", "criteria": [{"criterion": "<criterion text>", "met": true, "evidence": "how you verified it"}], "filesChanged": ["path"], "testsRun": [{"command": "...", "exitCode": 0}], "limitations": ["..."]}',
     RESULT_END,

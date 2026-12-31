@@ -14,7 +14,7 @@ import { discover } from '../../discovery/discovery-engine.mjs';
 import { gatesForTask, reviewTestCommands } from '../validation/quality-gates.mjs';
 import { autopilotConfig, setAutopilot } from './autopilot.mjs';
 import { planBatch, runPool } from '../parallelism/scheduler.mjs';
-import { WORK_SCHEMA, EVIDENCE_RULES, BREAKDOWN_RULES, TECHNOLOGY_RULES, DECISION_RULES, unmetCriteriaIssues, breakdownIssues, technologyIssues, technologyLine } from './work-schema.mjs';
+import { WORK_SCHEMA, EVIDENCE_RULES, BREAKDOWN_RULES, TECHNOLOGY_RULES, DECISION_RULES, MUST_FIX_RULES, unmetCriteriaIssues, breakdownIssues, technologyIssues, technologyLine } from './work-schema.mjs';
 import { checkFindingSources, researchCapability } from '../../adapters/research/research.mjs';
 import { missionPrompt, isResultFormatFailure } from '../../adapters/agent-providers/base.mjs';
 import { terminalText } from '../util/terminal.mjs';
@@ -28,7 +28,7 @@ import { reportedFor } from '../validation/criteria-text.mjs';
 import { validate as schemaValidate } from '../util/schema.mjs';
 import { ExecutionTracker } from '../execution/execution-tracker.mjs';
 import { RELAY_CLASSES } from '../execution/mission-service.mjs';
-import { mandateFor, deliberationOf, deliberate, applyPendingRevision, coverTask, agentReview, DELIBERATED_GATES, grantMandate, requestMandate, requestChanges, coverParent, scheduleRework, planTechnologies, reviewText, reportText, decisionText } from './autonomy.mjs';
+import { mandateFor, deliberationOf, deliberate, applyPendingRevision, coverTask, agentReview, isDeliberated, correctAfterReview, grantMandate, requestMandate, requestChanges, coverParent, scheduleRework, planTechnologies, reviewText, reportText, decisionText } from './autonomy.mjs';
 import { LANGUAGES, detectObjectiveLanguage } from '../util/writing.mjs';
 
 const AI_TYPES = new Set(['analysis', 'planning', 'document', 'deliverable', 'research', 'review', 'breakdown']);
@@ -40,7 +40,7 @@ const techText = (o) => (Array.isArray(o.technologies) && o.technologies.length
 // The reviewer's entry for criterion i of its own task: it was given these criteria, numbered.
 const reviewedCriterion = (reported, criteria, i) => reportedFor(reported, criteria, i, { sameCount: true, numbered: true });
 // The rules added to the prompt of a task, by type.
-const rulesFor = (type) => (type === 'breakdown' ? [BREAKDOWN_RULES] : type === 'planning' ? [TECHNOLOGY_RULES, DECISION_RULES] : []);
+const rulesFor = (task) => [...(task.type === 'breakdown' ? [BREAKDOWN_RULES] : task.type === 'planning' ? [TECHNOLOGY_RULES, DECISION_RULES] : []), ...(task.inputs?.mustFix ? [MUST_FIX_RULES] : [])];
 // The one human decision of objective delivery 2.0.0: the plan and its tasks (and their agent runs).
 const ONE_DECISION_GATE = 'plan-and-tasks-approval';
 // Complexity of a task by type: it chooses the model tier of AI calls, and the model and effort of
@@ -506,6 +506,7 @@ export class Orchestrator {
     if (result.status === 'PASS' && !fresh.executionPolicy?.humanReview) {
       review();
       rt.tasks.transition(task.id, 'COMPLETED', { by: actor, reason: 'validation PASS' });
+      correctAfterReview(this, task.id, actor);
       return { taskId: task.id, status: 'COMPLETED', validation: 'PASS', deliverable: out.deliverable?.id };
     }
     if (result.status === 'FAIL') {
@@ -521,6 +522,7 @@ export class Orchestrator {
       const results = [...(result.results ?? []), { target: `task:${task.id}`, method: 'agents', executionStatus: 'EXECUTED', result: verdict.accept ? 'PASS' : 'FAIL', evidence: verdict.evidence, timestamp: now(), validator: verdict.evidence.reviewer, limitations: ['decided by agents under the person\'s mandate'] }];
       rt.tasks.setValidation(task.id, { status: verdict.accept ? 'PASS' : 'FAIL', results, reviewedBy: verdict.evidence.reviewer, validatedAt: now() });
       rt.tasks.transition(task.id, verdict.accept ? 'COMPLETED' : 'FAILED', { by: actor, reason: `agents review ${verdict.accept ? 'accepted' : 'rejected'}: ${verdict.note}` });
+      if (verdict.accept) correctAfterReview(this, task.id, actor);
       return { taskId: task.id, status: verdict.accept ? 'COMPLETED' : 'FAILED', validation: verdict.accept ? 'PASS' : 'FAIL', reviewedBy: 'agents' };
     }
     return { taskId: task.id, status: 'REVIEW', validation: result.status, note: 'requires human review: kelvyron task review <id> --accept|--reject' };
@@ -621,7 +623,7 @@ export class Orchestrator {
     // when they do not agree (or when the critic cannot run).
     let escalation = '';
     const pendingHuman = all.some((a) => a.status === 'PENDING');
-    if (mandate && DELIBERATED_GATES.has(task.gate) && !pendingHuman && !deliberationOf(rt.workflows.getRun(run.id), task.gate)?.escalated) {
+    if (mandate && isDeliberated(run, task.gate) && !pendingHuman && !deliberationOf(rt.workflows.getRun(run.id), task.gate)?.escalated) {
       const d = await deliberate(this, task, rt.workflows.getRun(run.id), mandate, actor);
       if (d.agreed) {
         const g = rt.approvals.request({ action: 'decision.approve', target, environment: 'local', scope: task.title, reason: approvalText(`Decided by the agents: ${d.record.summary}`), requestedBy: actor });
@@ -1058,7 +1060,7 @@ export class Orchestrator {
     const system = [
       contract ? `You act as the ${contract.name}. Mission: ${contract.mission}\nResponsibilities: ${contract.responsibilities.join('; ')}\nRestrictions: ${contract.restrictions.join('; ')}\nQuality criteria: ${contract.qualityCriteria.join('; ')}` : 'You are a careful analyst working inside KELVYRON.',
       EVIDENCE_RULES,
-      ...rulesFor(task.type),
+      ...rulesFor(task),
       research.available ? `SOURCES are provided in the context as sourceId entries. Only those may be cited.` : 'No research sources are available. You MUST NOT use VERIFIED_FACT or SOURCE_SUPPORTED_FINDING. Provide a researchPlan describing what must be researched and how.',
       'Respond only with the JSON object requested. Write the main deliverable in Markdown in "content".',
     ].join('\n\n');
@@ -1138,7 +1140,7 @@ export class Orchestrator {
     };
     for (let n = 1; ; n++) {
       mission = rt.missions.create(task, { context: ctx, cwd: rt.root, isolation: 'none', kind: 'analysis', readOnly: true, provider, complexity: this.complexityOf(task) });
-      Object.assign(mission, { scope: this.scopeOf(task), evidenceRules: [EVIDENCE_RULES, ...rulesFor(task.type)].join('\n\n'), researchAvailable: research.available, taskType: task.type, ...(refused ? { refused } : {}) });
+      Object.assign(mission, { scope: this.scopeOf(task), evidenceRules: [EVIDENCE_RULES, ...rulesFor(task)].join('\n\n'), asksMustFix: Boolean(task.inputs?.mustFix), researchAvailable: research.available, taskType: task.type, ...(refused ? { refused } : {}) });
       if (executionId) this.executions.linkMission(executionId, mission.id, actor);
       const attempt = (ev) => { if (executionId) this.executions.attempt(executionId, { attempt: n, provider, model: 'read-only mission', role, ...ev }, actor); };
       // The attempt is shown only once the mission can run: without its agent.execute approval the
@@ -1180,7 +1182,7 @@ export class Orchestrator {
       refused = issues.slice(0, 10).map((i) => String(i).slice(0, 300));
       rt.audit.record('analysis.answer.refused', { taskId: task.id, missionId: mission.id, provider: providerInfo.provider, attempt: n, issues: refused.slice(0, 5) }, actor);
     }
-    const keep = ['summary', 'content', 'findings', 'assumptions', 'recommendations', 'openQuestions', 'researchPlan', 'criteria', ...(task.type === 'breakdown' ? ['tasks'] : []), ...(task.type === 'planning' ? ['technologies'] : [])];
+    const keep = ['summary', 'content', 'findings', 'assumptions', 'recommendations', 'openQuestions', 'researchPlan', 'criteria', ...(task.type === 'breakdown' ? ['tasks'] : []), ...(task.type === 'planning' ? ['technologies'] : []), ...(task.inputs?.mustFix ? ['mustFix'] : [])];
     const output = Object.fromEntries(keep.filter((k) => json[k] !== undefined).map((k) => [k, json[k]]));
     output.findings = (output.findings ?? []).map((f) => {
       const src = f.sourceId ? rt.sources.get(f.sourceId) : null;

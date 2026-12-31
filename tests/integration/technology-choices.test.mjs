@@ -259,3 +259,24 @@ test('the agents do not agree on an implementation plan: the person decides, wit
     assert.doesNotMatch(g.reason, /Author \(|Kept the file storage/);
   } finally { t.cleanup(); }
 });
+
+// A generic plan stops at its plan. Seen live: the page said the agents decide, the person was asked.
+test('with a mandate, the agents decide the plan of a generic plan, revised by its author', async () => {
+  const revision = { match: 'FEEDBACK \\(', json: { plan: 'Revised plan: one more step.', summary: 'Added a step.' } };
+  const made = await project([planRule([]), planCritic(AGREE, 'Revised plan'), planCritic(REVISE), revision]);
+  const pilot = new Autopilot({ runtime: made.rt });
+  const { rt } = made;
+  try {
+    const { run } = await rt().orchestrator.plan('Write an onboarding guide', { workflowId: 'generic-plan' });
+    rt().orchestrator.grantMandate(run.id, { approver: HUMAN });
+    pilot.start();
+    await until(() => rt().workflows.refresh(run.id).status === 'COMPLETED');
+    const g = rt().approvals.list().filter((a) => a.target === `gate:${run.id}:plan-approval`).at(-1);
+    assert.equal(g.approver.decidedBy, 'agents', g.reason);
+    assert.equal(rt().approvals.list({ status: 'PENDING' }).length, 0);
+    const d = rt().workflows.getRun(run.id).deliberation['plan-approval'];
+    assert.equal(d.revisions, 1);
+    assert.equal(d.entries.find((e) => e.role === 'author').agent, 'project-manager');
+    assert.equal(byKey(rt, run.id).plan.result.output.content, 'Revised plan: one more step.');
+  } finally { pilot.close(); }
+});

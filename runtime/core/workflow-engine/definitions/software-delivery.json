@@ -95,6 +95,7 @@
       "title": "Technical review of the change",
       "type": "analysis",
       "agent": "tech-lead",
+      "inputs": {"mustFix": true, "fixStep": "implement", "checkStep": "verify"},
       "dependsOn": [
         "verify"
       ],
@@ -103,7 +104,7 @@
       ]
     }
   ],
-  "version": "1.0.0",
+  "version": "1.1.0",
   "trigger": "manual",
   "failurePolicy": "STOP"
 }

@@ -2,7 +2,7 @@
   "id": "generic-plan",
   "name": "Generic objective planning",
   "mode": "ANY",
-  "description": "Clarify an objective, decompose it into tasks and get human sign-off.",
+  "description": "Clarify an objective, decompose it into tasks and get the plan approved, by a person or by the agents under a mandate.",
   "inputs": [
     "objective"
   ],
@@ -21,7 +21,7 @@
     }
   ],
   "completionCriteria": [
-    "Plan approved by a human"
+    "Plan approved"
   ],
   "tasks": [
     {

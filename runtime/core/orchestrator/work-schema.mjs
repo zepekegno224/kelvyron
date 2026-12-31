@@ -14,6 +14,7 @@ export const WORK_SCHEMA = {
     recommendations: { type: 'array', items: { type: 'string' } },
     openQuestions: { type: 'array', items: { type: 'string' } },
     researchPlan: { type: 'array', items: { type: 'string' } },
+    mustFix: { type: 'array', items: { type: 'string' } },
     technologies: { type: 'array', items: { type: 'object', required: ['name', 'purpose', 'reason'], properties: {
       name: { type: 'string' }, purpose: { type: 'string' }, reason: { type: 'string' }, alternatives: { type: 'array', items: { type: 'string' } } } } },
     criteria: { type: 'array', items: { type: 'object', required: ['criterion', 'met', 'evidence'], properties: { criterion: { type: 'string' }, met: { type: 'boolean' }, evidence: { type: 'string' } } } },
@@ -29,6 +30,11 @@ export const EVIDENCE_RULES = `Evidence rules (mandatory):
 - A criterion that applies only under a condition ("when", "if", "where") is met when the condition does not arise: report met=true and say in evidence that it did not arise (for example, no source mentions a difference). A detail a source does not give (a version, a date) is written "not stated" for that source and does not make the criterion unmet: the criterion is unmet only when your output leaves out something it could have given.
 - Put findings, assumptions, recommendations, open questions and the research plan only in their own fields: KELVYRON adds them to the document, so do not repeat them as sections of content.
 - Write content and summary for the readers of the deliverable: do not describe how it was produced (no mention of agents, tasks, runs, missions, prompts or yourself). A missing source is stated as a limit of the evidence.`;
+
+// The final review of a delivery with no acceptance step: what it lists here is fixed by the agents.
+export const MUST_FIX_RULES = `What must be fixed (mandatory for this review):
+- List in a "mustFix" array each thing that has to change before the work is used: a part of the objective missing or wrong, a behaviour that is broken, a test the objective asked for that is missing, a statement of the documentation that is false. One entry per thing, written as an instruction the author can apply.
+- Optional improvements, style remarks and unlikely edge cases are not listed there: they belong in "recommendations". An empty list means the work can be used as it is.`;
 
 // Decisions of a plan: what the person confirms by approving it (no task can ask them later).
 export const DECISION_RULES = `Decisions (mandatory for a plan):
@@ -79,7 +85,8 @@ export const BREAKDOWN_TYPES = Object.freeze(['analysis', 'research', 'document'
 export const BREAKDOWN_LIMITS = Object.freeze({ maxTasks: 12, maxCriteria: 8, maxFiles: 20, maxResearchUrls: 3, maxResearchQuery: 120 });
 export const BREAKDOWN_RULES = `Task breakdown rules (mandatory for this task):
 - Put the tasks in a "tasks" array in the JSON object, in addition to the usual fields. In "content", present the same tasks as a readable Markdown list for the person who approves them.
-- 1 to ${BREAKDOWN_LIMITS.maxTasks} tasks that together deliver the plan, small enough to verify one by one.
+- 1 to ${BREAKDOWN_LIMITS.maxTasks} tasks that together deliver the plan, each with criteria that can be checked.
+- As few tasks as the work needs: each one is a separate agent session that reads the project again and whose result is tested again, which costs the person minutes and money (seen live: a small command took three writing tasks and 40 minutes). A change to one project that one agent can make in one session is ONE implementation task, with its code, its tests and its documentation (command line and web pages alike), followed by one code-review. Split only when parts are large and independent, or of another nature (research, a written document).
 - Each task: {"key": "lowercase-hyphenated-id", "title": "at most 200 characters", "type": one of ${BREAKDOWN_TYPES.join(', ')}, "objective": "what must be produced, at most 2000 characters: refer to the decisions of the plan by their number instead of copying them", "acceptanceCriteria": ["1 to ${BREAKDOWN_LIMITS.maxCriteria} checkable criteria, each at most 500 characters"], "dependsOn": ["keys of tasks that must finish first"], "files": ["relative paths it may change, for implementation tasks"], "agent": "optional preferred agent id"}.
 - A "research" task may add "research": {"urls": ["up to ${BREAKDOWN_LIMITS.maxResearchUrls} https addresses of the pages to read first"], "query": "a short web search query, at most ${BREAKDOWN_LIMITS.maxResearchQuery} characters, in the language of the pages to find (for example English for English documentation)"}. KELVYRON reads those pages and runs that search before the task, within its page budget; give each research task the pages and the query of its own topic. When the agents decide under the autonomy mandate, research reads without asking only the sites of the pages the tasks name: name a page of every site the research may use (another site waits for the person).
 - No task waits for an answer from the person: they approve the plan and its tasks once, before the work starts, and a planning, analysis, research or document task cannot ask them anything. What must be decided (the audience, a length, a file name or location, a version) is written in the plan as a decision with a proposed default, which that approval confirms, and the tasks apply it.
