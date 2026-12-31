@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
-// Objective delivery (workflow version 2.0.0): the default GENERIC workflow plans the objective,
+// Objective delivery (workflow version 2.0.1): the default GENERIC workflow plans the objective,
 // breaks the plan into tasks, shows the plan and the task list to a person in one decision
 // (plan-and-tasks-approval gate), creates the approved tasks in the run with their agents and
-// dependencies, runs them by itself (autopilot) and ends with a human acceptance gate. That one
+// dependencies, runs them by itself (autopilot) and ends with an acceptance gate. That one
 // decision also covers the agent runs of the created tasks (derived agent.execute grants). A proposal that is invalid (cycle, unknown dependency, unknown type, too
 // many tasks, path outside the project, type nobody executes) is refused before approval, and checked
 // again before creation. AI calls use the scripted TEST DOUBLE. No live provider.
@@ -258,6 +258,40 @@ test('the approved list is checked again before creation; implementation tasks g
     assert.equal(rt().tasks.list({ workflowRunId: run.id }).filter((x) => x.workflowKey === 'work:change').length, 1);
     assert.equal(rt().orchestrator.startability(rt().tasks.get(k['create-tasks'].id), { via: 'web' }).code === 'CLI_ONLY', false);
   } finally { t.cleanup(); }
+});
+
+// Seen live: the agents had approved the plan, and the document said that each agent run would ask
+// for its own approval although the mandate covered them all.
+test('when the agents approved the plan, the created tasks say that the mandate covers their runs, and nothing is asked', async () => {
+  const proposal = [task('change', 'implementation', [], { files: ['src/app.mjs'] }), task('review-change', 'code-review', ['change'])];
+  const agree = { match: '^OBJECTIVE: [^\\n]*\\n\\nPLAN:\\n', json: { verdict: 'agree', summary: 'Fine.', issues: [] } };
+  for (const revoked of [false, true]) {
+    const { t, rt } = await project([breakdownRule(proposal), agree]);
+    try {
+      const { run } = await rt().orchestrator.plan('Add a health endpoint', { autopilot: false });
+      const mandate = rt().orchestrator.grantMandate(run.id, { approver: HUMAN });
+      for (let i = 0; i < 12 && byKey(rt, run.id)['create-tasks'].status !== 'READY'; i++) await rt().orchestrator.runWorkflow(run.id, { actor: 'test', maxTasks: 1 });
+      assert.equal(gateApproval(rt, run.id, 'plan-and-tasks-approval').approver.decidedBy, 'agents');
+      if (revoked) rt().approvals.revoke(mandate.id, { approver: HUMAN, reason: 'test' });
+      const ok = await rt().orchestrator.runTask(byKey(rt, run.id)['create-tasks'].id, { actor: 'test' });
+      assert.equal(ok.status, 'COMPLETED', ok.reason);
+      const k = byKey(rt, run.id);
+      const { content } = k['create-tasks'].result.output;
+      if (revoked) assert.match(content, /Agent runs not covered by the decision: each asks for its own approval \(the autonomy mandate is no longer valid\)\./);
+      else {
+        assert.ok(content.includes(`Agent runs covered by the autonomy mandate ${mandate.id}: 2 tasks may run in the sandbox without asking, as long as it is valid.`), content);
+        assert.doesNotMatch(content, /asks for its own approval/);
+      }
+      assert.equal(rt().audit.read({ type: 'approval.derived.refused' }).length, 0);
+      assert.equal(k['delivery-acceptance'].title, 'Acceptance of the delivered work');
+      assert.equal(k['plan-and-tasks-approval'].title, 'Approval of the plan and its tasks');
+      // What the document says is what happens when the task starts.
+      const { coverTask } = await import('../../runtime/core/orchestrator/autonomy.mjs');
+      const r = rt();
+      await coverTask(r.orchestrator, r.tasks.get(k['work:change'].id), 'agent', 'test');
+      assert.equal(r.guard.check({ action: 'agent.execute', target: `task:${k['work:change'].id}` }).allowed, !revoked);
+    } finally { t.cleanup(); }
+  }
 });
 
 // A code review of the created tasks is made by an agent provider other than the one that wrote the

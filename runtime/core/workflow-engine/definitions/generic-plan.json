@@ -47,7 +47,7 @@
     },
     {
       "key": "plan-approval",
-      "title": "Human approval of the plan",
+      "title": "Approval of the plan",
       "type": "gate",
       "gate": "plan-approval",
       "dependsOn": [
@@ -55,7 +55,7 @@
       ]
     }
   ],
-  "version": "1.0.0",
+  "version": "1.0.1",
   "trigger": "manual",
   "failurePolicy": "STOP"
 }
