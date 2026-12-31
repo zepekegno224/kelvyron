@@ -172,7 +172,11 @@ export function nextStep(run: WorkflowRun, phases: Phase[], tasks: Task[], appro
     const gate = gatePhase.stages.find((s) => s.gate)?.gate ?? '';
     const disagreed = run.deliberation?.[gate]?.escalated === true;
     const action = Object.hasOwn(GATE_ACTION, gate) ? tr(GATE_ACTION[gate]) : tr('Decide: {phase}', { phase: gatePhase.title });
-    return { ...base, kind: 'decide', title: disagreed ? tr('The agents did not agree. {action}', { action }) : action, detail: gatePhase.approval.context || null, approval: gatePhase.approval, phase: gatePhase, command: `kelvyron approval grant ${gatePhase.approval.id}` };
+    // A plan whose last critique nothing followed: said in one sentence, the exchange is read below.
+    // (Escalated also covers agents who agree and leave the technology choices to the person.)
+    const last = run.deliberation?.[gate]?.entries.filter((e) => e.role !== 'system').at(-1);
+    const unanswered = disagreed && gate !== 'delivery-acceptance' && last?.role === 'critic' && last.verdict !== 'agree';
+    return { ...base, kind: 'decide', title: disagreed ? tr('The agents did not agree. {action}', { action }) : action, detail: unanswered ? tr('The last objection of {name} has no answer: the plan has not changed since. Read it below before you decide.', { name: last.agent ?? tr('Critic') }) : gatePhase.approval.context || null, approval: gatePhase.approval, phase: gatePhase, command: `kelvyron approval grant ${gatePhase.approval.id}` };
   }
   const other = approvals.find((a) => a.status === 'PENDING' && a.taskId && ids.has(a.taskId));
   if (other) {

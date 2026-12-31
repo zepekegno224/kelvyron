@@ -302,6 +302,20 @@ describe('Objectives pages', () => {
     expect(posts().find((p) => p.path === '/approvals/apr-mandate/decision/options')!.body).toMatchObject({ decision: 'APPROVE', expiresInMinutes: 10080, maxUses: 1 });
   });
 
+  it('an objection nothing followed is said as unanswered, not under what the author wrote before it', () => {
+    const tasks = TASKS.map((t) => ({ ...t, comments: [], criteria: [] })) as unknown as Task[];
+    const approvals = [mapApproval({ ...GATE, context: 'the request text' })] as Approval[];
+    const entry = (role: string, verdict: string | null = null) => ({ at: '2026-12-14T07:06:00Z', role, agent: role === 'author' ? 'project-manager' : 'product-owner', verdict, summary: 's', issues: [] });
+    const detail = (...entries: unknown[]) => {
+      const run = mapWorkflowRun({ ...RUN, deliberation: { 'plan-and-tasks-approval': { revisions: 2, critiques: 3, escalated: true, entries } } }) as WorkflowRun;
+      return nextStep(run, journey(run, tasks, approvals), tasks, approvals).detail;
+    };
+    expect(detail(entry('author'), entry('critic', 'revise'), entry('system'))).toBe('The last objection of product-owner has no answer: the plan has not changed since. Read it below before you decide.');
+    // The agents agree (the technology choices are the person's): the request says it.
+    expect(detail(entry('critic', 'agree'), entry('system'))).toMatch(/the request text/);
+    expect(detail(entry('author'), entry('system'))).toMatch(/the request text/);
+  });
+
   it('an objective the agents could not agree on: the banner, both positions, the decision and "request changes"', async () => {
     const user = userEvent.setup();
     const { adapter, posts } = live({

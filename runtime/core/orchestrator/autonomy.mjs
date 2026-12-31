@@ -541,9 +541,11 @@ export async function deliberate(orc, gateTask, run, parent, actor) {
     }
     if (gate === 'delivery-acceptance' || st.revisions >= MAX_REVISIONS) {
       const why = st.revisions >= MAX_REWORKS ? ` (after ${st.revisions} rework${st.revisions === 1 ? '' : 's'})` : !redo.length ? ' (it named no task to redo)' : '';
+      // No revision follows this last critique: what the author wrote before it would read as its answer
+      // (seen live: "the feedback is applied in full" under an objection nobody had answered).
       const summary = gate === 'delivery-acceptance'
         ? `The ${c.agent} does not accept the delivered work${why}: ${entry.summary}${entry.issues.length ? ` Issues: ${entry.issues.join('; ')}` : ''}`
-        : `The agents did not agree after ${st.revisions} revision${st.revisions === 1 ? '' : 's'}. ${c.agent}: ${entry.summary}${entry.issues.length ? ` Issues: ${entry.issues.join('; ')}` : ''} Author (${st.entries.filter((e) => e.role === 'author').at(-1)?.agent ?? 'project-manager'}): ${st.entries.filter((e) => e.role === 'author').at(-1)?.summary ?? 'see the revised plan'}`;
+        : `The agents did not agree after ${st.revisions} revision${st.revisions === 1 ? '' : 's'}, and the last objection has no answer (the plan has not changed since it). ${c.agent}: ${entry.summary}${entry.issues.length ? ` Issues: ${entry.issues.join('; ')}` : ''}`;
       save(rt, run.id, gate, { escalated: true, add: [{ at: now(), role: 'system', summary: 'Escalated to you.' }] });
       rt.audit.record('deliberation.escalated', { runId: run.id, gate }, actor);
       return { escalate: true, summary: clip(summary, 900) };

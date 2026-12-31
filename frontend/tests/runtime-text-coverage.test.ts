@@ -160,6 +160,8 @@ describe('runtime text coverage', () => {
       'The qa-reviewer does not accept the delivered work: criteria unmet',
       'The agents did not agree after 1 revision. qa-reviewer: too vague Author (project-manager): see the revised plan',
       'The author could not revise the plan (bad JSON). Critic: too vague',
+      'The agents did not agree after 2 revisions, and the last objection has no answer (the plan has not changed since it). qa-reviewer: too vague',
+      'Requester reason (unverified): Decision gate: Human approval of the plan and its tasks The agents did not agree after 2 revisions, and the last objection has no answer (the plan has not changed since it). qa-reviewer: too vague',
       'Covered by the autonomy mandate (apr-1): Write the export',
       'Covered by the approval of the plan and its tasks (apr-1): Write the export',
       'Agents decide for run-1',

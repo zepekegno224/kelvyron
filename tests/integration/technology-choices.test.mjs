@@ -255,6 +255,7 @@ test('the agents do not agree on an implementation plan: the person decides, wit
     const run = await softwareRun(rt);
     const g = softwareGate(rt, run.id);
     assert.equal(g.status, 'PENDING');
-    assert.match(g.reason, new RegExp(`did not agree after ${MAX_REVISIONS} revisions\\. product-owner: .*Author \\(tech-lead\\): Kept the file storage\\.`));
+    assert.match(g.reason, new RegExp(`did not agree after ${MAX_REVISIONS} revisions, and the last objection has no answer .*product-owner: `));
+    assert.doesNotMatch(g.reason, /Author \(|Kept the file storage/);
   } finally { t.cleanup(); }
 });

@@ -360,6 +360,7 @@ const fr: Record<string, string> = {
   'This run was stopped; nothing more will run in it. Give the objective again to start over.': 'Cette exécution a été arrêtée ; plus rien ne s\'y exécutera. Redonner l\'objectif pour recommencer.',
   'Decide: {phase}': 'Décider : {phase}',
   'The agents did not agree. {action}': 'Les agents ne sont pas d\'accord. {action}',
+  'The last objection of {name} has no answer: the plan has not changed since. Read it below before you decide.': 'La dernière objection de {name} est restée sans réponse : le plan n\'a pas changé depuis. Lisez-la ci-dessous avant de décider.',
   'Approve {action} for "{title}"': 'Approuver {action} pour "{title}"',
   'Review the result of "{title}"': 'Revoir le résultat de "{title}"',
   'Review {n} results': 'Revoir {n} résultats',

@@ -116,7 +116,9 @@ test(`no agreement after ${MAX_REVISIONS} revisions: the person decides, with bo
     pilot.start();
     await until(() => gateApproval(rt, run.id, 'plan-and-tasks-approval')?.status === 'PENDING');
     const req = gateApproval(rt, run.id, 'plan-and-tasks-approval');
-    assert.match(req.reason, /The agents did not agree after 2 revisions\. product-owner: An FAQ is missing\. Issues: Add an FAQ task before the draft Author \(project-manager\): Added an FAQ task/);
+    assert.match(req.reason, /The agents did not agree after 2 revisions, and the last objection has no answer \(the plan has not changed since it\)\. product-owner: An FAQ is missing\. Issues: Add an FAQ task before the draft/);
+    // Seen live: the author's answer to the objection before followed the last one, which read as answered.
+    assert.doesNotMatch(req.reason, /Author \(|Added an FAQ task/);
     const d = rt().workflows.getRun(run.id).deliberation['plan-and-tasks-approval'];
     assert.equal(d.revisions, MAX_REVISIONS);
     assert.equal(d.critiques, MAX_REVISIONS + 1);
