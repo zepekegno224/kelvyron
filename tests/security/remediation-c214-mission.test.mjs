@@ -109,6 +109,9 @@ test('R-1: verification tools are pre-approved only inside the sandbox, never re
   assert.equal(at(p.args(m, { cwd: '/w', sandboxed: false })), null, 'no sandbox: nothing pre-approved');
   assert.equal(at(p.args(m, { cwd: '/w', sandboxed: true, readOnly: true })), null, 'read-only: nothing pre-approved');
   assert.equal(at(p.args(m, { cwd: '/w', sandboxed: true })), DEFAULT_VERIFICATION_TOOLS.join(','));
+  // The type check KELVYRON runs on the work is one the agent can run too.
+  for (const c of ['Bash(npm run typecheck:*)', 'Bash(npm run type-check:*)']) assert.ok(DEFAULT_VERIFICATION_TOOLS.includes(c), c);
+  assert.deepEqual(verificationTools().rejected, []);
   const args = p.args(m, { cwd: '/w', sandboxed: true });
   assert.equal(args[args.indexOf('--permission-mode') + 1], 'acceptEdits', 'permission mode unchanged');
   assert.ok(args.includes('--settings'), 'guard hook still injected');

@@ -68,7 +68,8 @@ const AGENT_GATES = new Set(['plan-and-tasks-approval', 'implementation-plan-app
 function byAgents(run: WorkflowRun, gate: string, approval: Approval | null): boolean {
   // A request sent back for changes (REVOKED) decided nothing.
   if (approval && approval.status !== 'REVOKED') return approval.decidedByAgents === true;
-  return run.autonomy?.status === 'ACTIVE' && AGENT_GATES.has(gate) && run.deliberation?.[gate]?.escalated !== true;
+  const theirs = AGENT_GATES.has(gate) || (gate === 'plan-approval' && run.workflowId === 'generic-plan');
+  return run.autonomy?.status === 'ACTIVE' && theirs && run.deliberation?.[gate]?.escalated !== true;
 }
 
 function phaseOf(run: WorkflowRun, key: PhaseKey, title: string, explain: { person: string; agents?: string; gate?: string }, stages: WorkflowStage[], byId: Map<string, Task>, approvals: Approval[]): Phase {

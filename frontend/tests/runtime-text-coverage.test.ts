@@ -194,6 +194,23 @@ describe('runtime text coverage', () => {
     expect(runtimeText('set up the CI')).toBe('set up the CI');
   });
 
+  it('the reason of an approval is in French, down to what approving starts', () => {
+    setLanguageForTests('fr');
+    const prefix = 'Requester reason (unverified): ';
+    const list = 'cli (implementation); relecture (code-review) after cli';
+    const covers = ' Approving also lets the agents run the 2 tasks that run as agent missions inside the sandbox and the run budget, without asking again; destructive operations, pushes and deploys still ask';
+    const gate = runtimeText(`${prefix}Decision gate: Human approval of the plan and its tasks. Technology choices: Node.js 24, SQLite. Approving creates 2 tasks that then run by themselves: ${list}.${covers}`);
+    expect(gate).toBe('Raison du demandeur (non vérifiée) : Point de décision : Approbation du plan et de ses tâches par une personne. Choix techniques : Node.js 24, SQLite. Approuver crée 2 tâches qui s\'exécutent ensuite d\'elles-mêmes : cli (implementation); relecture (code-review) après cli. Approuver laisse aussi les agents exécuter les 2 tâches qui s\'exécutent comme missions d\'agent dans la sandbox et le budget de l\'exécution, sans redemander ; les opérations destructrices, les envois et les déploiements demandent toujours');
+    // Cut at the length limit, in the middle of the last sentence.
+    expect(runtimeText(`${prefix}Decision gate: Human approval of the plan and its tasks. Approving creates 2 tasks that then run by themselves: ${list}. Approving also lets the agents run the 2 tasks that ru...`)).not.toContain('Approving');
+    const escalated = runtimeText(`${prefix}Decision gate: Approval of the implementation plan The agents did not agree after 2 revisions, and the last objection has no answer (the plan has not changed since it). product-owner: too vague`);
+    expect(escalated).toContain('Les agents ne sont pas d\'accord après 2 révisions');
+    expect(escalated).not.toContain('Decision gate');
+    for (const s of ['Decided by the agents: fine', 'Required to run task task-a1: Write the export', 'Agent run of "Write the export", covered by the approval of the plan and its tasks (apr-1)', 'Web research for "Write the export", covered by the autonomy mandate (apr-1)', 'Decision gate: Human acceptance of the delivered work', 'Decision gate: Human approval of the plan The agents did not agree: see the deliberation.']) {
+      expect(runtimeText(prefix + s), s).not.toContain(s.slice(0, 14));
+    }
+  });
+
   it('every exemption still matches a runtime text', () => {
     const texts = new Set(found.map((f) => f.text));
     expect(Object.keys(EXEMPT).filter((t) => !texts.has(t))).toEqual([]);

@@ -23,7 +23,8 @@ export const CLAUDE_BYPASS_MODES = new Set(['bypassPermissions']);
 // Verification commands (campaign finding R-1). In the default acceptEdits mode Claude
 // Code asks before any Bash command, and a non-interactive mission cannot answer, so an agent could
 // not run the tests that prove its own work. Inside the KELVYRON sandbox only, a small explicit set
-// of test runners is pre-approved through --allowedTools. Trade-off: "Bash(node:*)" lets the agent
+// of test runners and the project type check is pre-approved through --allowedTools (seen live: an
+// agent could run `npm test` but not `npm run typecheck`, which KELVYRON ran on its work anyway). Trade-off: "Bash(node:*)" lets the agent
 // run arbitrary JavaScript with node. That code runs with the agent's own rights inside the sandbox
 // (private home and /tmp, read-only .git and .kelvyron, no network except the egress proxy), and
 // the KELVYRON PreToolUse guard hook still classifies every Bash command before Claude Code's
@@ -31,8 +32,8 @@ export const CLAUDE_BYPASS_MODES = new Set(['bypassPermissions']);
 // for these commands. Without the sandbox (or for read-only missions) nothing is pre-approved.
 // Configurable with providers.agents["claude-code"].verificationTools ([] disables it). Entries
 // outside VERIFICATION_TOOL_PATTERN are ignored and reported, never passed.
-export const DEFAULT_VERIFICATION_TOOLS = Object.freeze(['Bash(node --test:*)', 'Bash(node:*)', 'Bash(npm test:*)', 'Bash(npm run test:*)', 'Bash(npx vitest:*)', 'Bash(npx jest:*)', 'Bash(pnpm test:*)', 'Bash(yarn test:*)']);
-export const VERIFICATION_TOOL_PATTERN = /^Bash\((node|node --test|npm test|npm run test(:[\w-]+)?|npx (vitest|jest|mocha|tsc)|pnpm test|yarn test|pytest|python3? -m pytest|go test|cargo test)(:\*)?\)$/;
+export const DEFAULT_VERIFICATION_TOOLS = Object.freeze(['Bash(node --test:*)', 'Bash(node:*)', 'Bash(npm test:*)', 'Bash(npm run test:*)', 'Bash(npx vitest:*)', 'Bash(npx jest:*)', 'Bash(pnpm test:*)', 'Bash(yarn test:*)', 'Bash(npm run typecheck:*)', 'Bash(npm run type-check:*)']);
+export const VERIFICATION_TOOL_PATTERN = /^Bash\((node|node --test|npm test|npm run test(:[\w-]+)?|npm run (typecheck|type-check)|npx (vitest|jest|mocha|tsc)|pnpm test|yarn test|pytest|python3? -m pytest|go test|cargo test)(:\*)?\)$/;
 export function verificationTools(config = {}) {
   const list = Array.isArray(config.verificationTools) ? config.verificationTools : DEFAULT_VERIFICATION_TOOLS;
   const allowed = []; const rejected = [];

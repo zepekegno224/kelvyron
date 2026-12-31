@@ -27,6 +27,26 @@ const BWRAP_FR: Readonly<Record<string, string>> = {
   'is not executable by this user (group membership?)': 'n\'est pas exécutable par cet utilisateur (appartenance au groupe ?)',
 };
 
+// What a decision gate asks: its title, what the agents could not settle, and what approving starts
+// (gateSummary of the runtime). The text is limited to 1000 characters, so any part may be cut.
+function gateReason(text: string, t: (s: string) => string): string {
+  const m = /^([\s\S]*?)(?:\. Technology choices: ([\s\S]*?))?(?:\. Approving creates (\d+) tasks? that then run by themselves: ([\s\S]*))?$/.exec(text)!;
+  const [, head, technologies, count, rest] = m;
+  const [, title, escalation] = /^([\s\S]*?)(?: (The (?:agents|critic|author|work|[\w-]+ does not accept)\b[\s\S]*))?$/.exec(head!)!;
+  const parts = [t(title!), ...(escalation ? [t(escalation)] : []), ...(technologies ? [`Choix techniques : ${technologies}`] : [])];
+  if (rest !== undefined) {
+    const [list, covers] = rest.split(' Approving also lets ');
+    const tasks = list!.endsWith('...') ? list! : list!.replace(/\.$/, '');
+    parts.push(`Approuver crée ${count} tâche${count === '1' ? '' : 's'} qui s'exécutent ensuite d'elles-mêmes : ${tasks.replace(/\) after /g, ') après ')}`);
+    if (covers !== undefined) {
+      const n = /^the agents run the (\d+) task/.exec(covers)?.[1];
+      const which = !n ? 'ces tâches' : n === '1' ? 'la tâche qui s\'exécute comme mission d\'agent' : `les ${n} tâches qui s'exécutent comme missions d'agent`;
+      parts.push(`Approuver laisse aussi les agents exécuter ${which} dans la sandbox et le budget de l'exécution, sans redemander ; les opérations destructrices, les envois et les déploiements demandent toujours`);
+    }
+  }
+  return parts.map((p) => p.replace(/\.$/, '')).join('. ');
+}
+
 // Sentence shapes, most specific first. `t` translates a part when it is a runtime text itself.
 const RULES: readonly Rule[] = [
   [/^(.+) \(for: ([\s\S]+)\)$/, (m, t) => `${t(m[1])} (pour : ${m[2]})`],
@@ -50,8 +70,13 @@ const RULES: readonly Rule[] = [
   [/^awaiting approval (apr-[\w-]+)$/, (m) => `en attente de l'approbation ${m[1]}`],
   [/^(task-[\w-]+): ([\s\S]+)$/, (m, t) => `${m[1]} : ${t(m[2])}`],
   [/^cancelled by (.+)$/, (m) => `annulée par ${m[1]}`],
-  [/^Requester reason \(unverified\): Decision gate: ([\s\S]*?) (The agents did not agree after [\s\S]*)$/, (m, t) => `Raison du demandeur (non vérifiée) : Point de décision : ${t(m[1])}. ${t(m[2])}`],
-  [/^Requester reason \(unverified\): ([\s\S]*)$/, (m) => `Raison du demandeur (non vérifiée) : ${m[1]}`],
+  // Why an approval is asked: the runtime's own sentences are translated, what a person or an agent wrote is kept.
+  [/^Requester reason \(unverified\): ([\s\S]*)$/, (m, t) => `Raison du demandeur (non vérifiée) : ${t(m[1])}`],
+  [/^Decision gate: ([\s\S]*)$/, (m, t) => `Point de décision : ${gateReason(m[1], t)}`],
+  [/^Decided by the agents: ([\s\S]*)$/, (m) => `Décidé par les agents : ${m[1]}`],
+  [/^Required to run task (task-[\w-]+): ([\s\S]*)$/, (m, t) => `Nécessaire pour exécuter la tâche ${m[1]} : ${t(m[2])}`],
+  [/^Agent run of "([\s\S]*)", covered by the approval of the plan and its tasks \((\S+)\)$/, (m, t) => `Exécution par un agent de « ${t(m[1])} », couverte par l'approbation du plan et de ses tâches (${m[2]})`],
+  [/^Web research for "([\s\S]*)", covered by the autonomy mandate \((\S+)\)$/, (m, t) => `Recherche sur le web pour « ${t(m[1])} », couverte par le mandat d'autonomie (${m[2]})`],
   // Security report details with counts.
   [/^(\d+) entries, chain intact, signed$/, (m) => `${m[1]} entrées, chaîne intacte, signée`],
   [/^(\d+) entries, chain intact, no signing key loaded$/, (m) => `${m[1]} entrées, chaîne intacte, aucune clé de signature chargée`],
