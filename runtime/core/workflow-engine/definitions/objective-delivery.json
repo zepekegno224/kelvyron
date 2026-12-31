@@ -68,7 +68,7 @@
     },
     {
       "key": "plan-and-tasks-approval",
-      "title": "Human approval of the plan and its tasks",
+      "title": "Approval of the plan and its tasks",
       "type": "gate",
       "gate": "plan-and-tasks-approval",
       "dependsOn": [
@@ -88,7 +88,7 @@
       ]
     }
   ],
-  "version": "2.0.0",
+  "version": "2.0.1",
   "trigger": "manual",
   "failurePolicy": "STOP"
 }

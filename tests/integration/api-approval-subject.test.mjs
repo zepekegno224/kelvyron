@@ -82,7 +82,7 @@ test('a decision gate shows the work it validates, with its deliverables, and wh
   const { json } = await call('/api/v1/approvals?limit=50');
   const g = json.items.find((x) => x.id === ids.gate).subject;
   assert.equal(g.kind, 'gate'); assert.equal(g.id, ids.gateTask); assert.equal(g.gate, 'plan-approval');
-  assert.equal(g.title, 'Human approval of the plan'); assert.equal(g.runId, ids.run); assert.equal(g.workflowId, 'generic-plan');
+  assert.equal(g.title, 'Approval of the plan'); assert.equal(g.runId, ids.run); assert.equal(g.workflowId, 'generic-plan');
   assert.equal(g.runObjective, 'Plan the export');
   assert.deepEqual(g.reviewed.map((t) => t.id).sort(), [ids.clarify, ids.plan].sort());
   const plan = g.reviewed.find((t) => t.id === ids.plan);

@@ -695,7 +695,7 @@ export class Orchestrator {
 
   // Objective delivery: creates the tasks of the approved breakdown in the run, each with
   // the agent scoped for its type, its dependencies and the approved plan as context, then a final
-  // human acceptance gate after the last ones. It runs only once the breakdown-approval gate it
+  // acceptance gate after the last ones. It runs only once the breakdown-approval gate it
   // depends on was granted, and checks the proposal again (types, agents, dependencies, paths).
   async exec_materialize(task, { actor }) {
     const rt = this.rt;
@@ -713,9 +713,9 @@ export class Orchestrator {
       rootDependencies: [planId, proposal.task.id].filter(Boolean), keyPrefix: 'work:' });
     const used = new Set(proposal.tasks.flatMap((t) => t.dependsOn ?? []));
     const leaves = record.children.filter((c) => !used.has(c.key)).map((c) => c.taskId);
-    const acceptance = rt.tasks.create({ title: 'Human acceptance of the delivered work', objective: `Accept the delivered work${run.objective ? ` (for: ${run.objective})` : ''}`,
+    const acceptance = rt.tasks.create({ title: 'Acceptance of the delivered work', objective: `Accept the delivered work${run.objective ? ` (for: ${run.objective})` : ''}`,
       type: 'gate', gate: 'delivery-acceptance', mode: task.mode, workflowRunId: run.id, workflowKey: 'delivery-acceptance', dependencies: leaves,
-      acceptanceCriteria: ['A person reviewed the results of the created tasks and accepted them'], idempotencyKey: `materialize:${task.id}:delivery-acceptance`, createdBy: actor });
+      acceptanceCriteria: ['The results of the created tasks were reviewed and accepted'], idempotencyKey: `materialize:${task.id}:delivery-acceptance`, createdBy: actor });
     const created = record.children.map((c) => ({ key: c.key, taskId: c.taskId, title: rt.tasks.get(c.taskId).title, type: c.scope.type, agent: c.owner, dependsOn: proposal.tasks.find((t) => t.key === c.key).dependsOn ?? [] }));
     rt.workflows.addSteps(run.id, [...created.map((c) => ({ key: `work:${c.key}`, taskId: c.taskId, title: c.title, type: c.type, agent: c.agent, dependsOn: c.dependsOn.map((d) => `work:${d}`) })),
       { key: 'delivery-acceptance', taskId: acceptance.id, title: acceptance.title, type: 'gate', gate: 'delivery-acceptance', agent: null, dependsOn: leaves.map((id) => `work:${record.children.find((c) => c.taskId === id).key}`) }], actor);
@@ -724,8 +724,8 @@ export class Orchestrator {
     const reviewers = this.pinIndependentReviews(created, actor);
     const content = ['## Tasks created from the approved breakdown', '', ...created.map((c) => `- **${c.title}** (${c.type}, ${c.agent})${c.dependsOn.length ? `, after ${c.dependsOn.join(', ')}` : ''}: ${c.taskId}`), '',
       ...(reviewers.length ? [...reviewers.map((r) => r.line), ''] : []),
-      ...(agentRuns.note ? [agentRuns.note, ''] : []), `Final human acceptance: ${acceptance.id}`].join('\n');
-    return { output: { summary: `Created ${created.length} task${created.length === 1 ? '' : 's'} from the approved breakdown (${record.id}), then a final human acceptance gate (${acceptance.id}).`, content,
+      ...(agentRuns.note ? [agentRuns.note, ''] : []), `Final acceptance: ${acceptance.id}`].join('\n');
+    return { output: { summary: `Created ${created.length} task${created.length === 1 ? '' : 's'} from the approved breakdown (${record.id}), then a final acceptance gate (${acceptance.id}).`, content,
       tasks: created, delegationId: record.id, acceptanceTaskId: acceptance.id, agentRuns: agentRuns.granted, findings: [],
       criteria: task.acceptanceCriteria.map((c) => ({ criterion: c, met: true, evidence: `${created.length} tasks created (${record.id}) with acceptance gate ${acceptance.id}` })) },
     checks: [{ method: 'nonEmpty' }] };
@@ -768,13 +768,21 @@ export class Orchestrator {
   // runs of the created tasks. Each agent task gets its own agent.execute approval on task:<id>,
   // granted from that decision (ApprovalEngine.grantDerived: same approver, at most a few uses for
   // retries; in daemon mode signed by the approval daemon). Without that gate (1.0.0 runs) or when a grant cannot be derived,
-  // nothing is granted and each agent run asks as before.
+  // nothing is granted and each agent run asks as before. When the agents decided the gate, the
+  // autonomy mandate covers the runs instead: each grant is derived from it as its task starts
+  // (coverTask), so none is made here (seen live: the document said that each run would ask).
   coverAgentRuns(task, run, created, actor) {
     const rt = this.rt;
     const gateTask = (task.dependencies ?? []).map((id) => rt.tasks.get(id)).find((t) => t.type === 'gate' && t.gate === ONE_DECISION_GATE);
     const parentId = gateTask?.result?.output?.approvalId;
     const agentTasks = created.filter((c) => this.executorFor(rt.tasks.get(c.taskId)) === 'agent');
     if (!gateTask || !parentId || !agentTasks.length) return { granted: [], note: null };
+    if (gateTask.result.output.decidedBy === 'agents') {
+      const mandate = mandateFor(rt, run.id);
+      return { granted: [], note: mandate
+        ? `Agent runs covered by the autonomy mandate ${mandate.id}: ${agentTasks.length} task${agentTasks.length === 1 ? '' : 's'} may run in the sandbox without asking, as long as it is valid.`
+        : 'Agent runs not covered by the decision: each asks for its own approval (the autonomy mandate is no longer valid).' };
+    }
     const granted = [];
     try {
       for (const c of agentTasks) {

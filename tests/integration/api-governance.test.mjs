@@ -89,7 +89,7 @@ test('GET /knowledge lists decisions and memory with provenance, run and status;
   const all = await get('/knowledge');
   assert.equal(all.status, 200);
   const decision = all.json.items.find((x) => x.kind === 'strategic-decision');
-  assert.match(decision.statement, /Human approval of the plan: approved/);
+  assert.match(decision.statement, /Approval of the plan: approved/);
   assert.equal(decision.status, 'VERIFIED'); assert.equal(decision.source, 'human');
   assert.match(decision.approvalId, /^apr-/); assert.equal(decision.runId, run.id);
   assert.ok(decision.taskId.startsWith('task-'));

@@ -70,7 +70,12 @@ describe('runtime texts in French', () => {
   it('the API answers are read in the interface language', () => {
     setLanguageForTests('fr');
     const task = mapTask({ id: 'task-a', title: 'Human approval of the plan', objective: 'Clarify objective, scope and constraints (for: open a gym)', status: 'BLOCKED', acceptanceCriteria: ['Scope, constraints and open questions listed'], blockedReason: 'dependencies' });
-    expect(task.title).toBe('Approbation du plan par une personne');
+    // The former name of a step: the agents may have decided it, so it no longer says who decides.
+    expect(task.title).toBe('Approbation du plan');
+    expect(runtimeText('Human acceptance of the delivered work')).toBe('Acceptation du travail livré');
+    expect(runtimeText('Acceptance of the delivered work')).toBe('Acceptation du travail livré');
+    expect(runtimeText('Agent runs covered by the autonomy mandate apr-1: 2 tasks may run in the sandbox without asking, as long as it is valid.'))
+      .toBe('Exécutions d\'agents couvertes par le mandat d\'autonomie apr-1 : 2 tâches peuvent s\'exécuter dans la sandbox sans demander, tant qu\'il est valable.');
     expect(task.objective).toBe("Clarifier l'objectif, le périmètre et les contraintes (pour : open a gym)");
     expect(task.acceptanceCriteria).toEqual(['Périmètre, contraintes et questions ouvertes listés']);
     // Parsed by the interface (taskGraph), so kept as written and translated where it is shown.

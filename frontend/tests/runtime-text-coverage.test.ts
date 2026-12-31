@@ -25,7 +25,8 @@ const SAMPLES: Record<string, string> = {
   'Accept the delivered work${}': 'Accept the delivered work (for: ship the export)',
   '${} by ${}${}': 'task.created by cli (taskId=task-a)',
   'set ${}': 'set ANTHROPIC_API_KEY',
-  'Created ${} task${} from the approved breakdown (${}), then a final human acceptance gate (${}).': 'Created 3 tasks from the approved breakdown (apr-3a1f90), then a final human acceptance gate (task-accept).',
+  'Created ${} task${} from the approved breakdown (${}), then a final acceptance gate (${}).': 'Created 3 tasks from the approved breakdown (apr-3a1f90), then a final acceptance gate (task-accept).',
+  'Agent runs covered by the autonomy mandate ${}: ${} task${} may run in the sandbox without asking, as long as it is valid.': 'Agent runs covered by the autonomy mandate apr-3a1f90: 2 tasks may run in the sandbox without asking, as long as it is valid.',
   'Agent runs covered by the decision ${}: ${} task${} may run in the sandbox without asking again.': 'Agent runs covered by the decision apr-3a1f90: 3 tasks may run in the sandbox without asking again.',
   'executable configuration changed (${}${}): requires human review: kelvyron task review <id> --accept|--reject': 'executable configuration changed (package.json, Makefile): requires human review: kelvyron task review <id> --accept|--reject',
   'agents review ${}: ${}': 'agents review accepted: every criterion is met',
@@ -161,7 +162,7 @@ describe('runtime text coverage', () => {
       'The agents did not agree after 1 revision. qa-reviewer: too vague Author (project-manager): see the revised plan',
       'The author could not revise the plan (bad JSON). Critic: too vague',
       'The agents did not agree after 2 revisions, and the last objection has no answer (the plan has not changed since it). qa-reviewer: too vague',
-      'Requester reason (unverified): Decision gate: Human approval of the plan and its tasks The agents did not agree after 2 revisions, and the last objection has no answer (the plan has not changed since it). qa-reviewer: too vague',
+      'Requester reason (unverified): Decision gate: Approval of the plan and its tasks The agents did not agree after 2 revisions, and the last objection has no answer (the plan has not changed since it). qa-reviewer: too vague',
       'Covered by the autonomy mandate (apr-1): Write the export',
       'Covered by the approval of the plan and its tasks (apr-1): Write the export',
       'Agents decide for run-1',
@@ -199,10 +200,10 @@ describe('runtime text coverage', () => {
     const prefix = 'Requester reason (unverified): ';
     const list = 'cli (implementation); relecture (code-review) after cli';
     const covers = ' Approving also lets the agents run the 2 tasks that run as agent missions inside the sandbox and the run budget, without asking again; destructive operations, pushes and deploys still ask';
-    const gate = runtimeText(`${prefix}Decision gate: Human approval of the plan and its tasks. Technology choices: Node.js 24, SQLite. Approving creates 2 tasks that then run by themselves: ${list}.${covers}`);
-    expect(gate).toBe('Raison du demandeur (non vérifiée) : Point de décision : Approbation du plan et de ses tâches par une personne. Choix techniques : Node.js 24, SQLite. Approuver crée 2 tâches qui s\'exécutent ensuite d\'elles-mêmes : cli (implementation); relecture (code-review) après cli. Approuver laisse aussi les agents exécuter les 2 tâches qui s\'exécutent comme missions d\'agent dans la sandbox et le budget de l\'exécution, sans redemander ; les opérations destructrices, les envois et les déploiements demandent toujours');
+    const gate = runtimeText(`${prefix}Decision gate: Approval of the plan and its tasks. Technology choices: Node.js 24, SQLite. Approving creates 2 tasks that then run by themselves: ${list}.${covers}`);
+    expect(gate).toBe('Raison du demandeur (non vérifiée) : Point de décision : Approbation du plan et de ses tâches. Choix techniques : Node.js 24, SQLite. Approuver crée 2 tâches qui s\'exécutent ensuite d\'elles-mêmes : cli (implementation); relecture (code-review) après cli. Approuver laisse aussi les agents exécuter les 2 tâches qui s\'exécutent comme missions d\'agent dans la sandbox et le budget de l\'exécution, sans redemander ; les opérations destructrices, les envois et les déploiements demandent toujours');
     // Cut at the length limit, in the middle of the last sentence.
-    expect(runtimeText(`${prefix}Decision gate: Human approval of the plan and its tasks. Approving creates 2 tasks that then run by themselves: ${list}. Approving also lets the agents run the 2 tasks that ru...`)).not.toContain('Approving');
+    expect(runtimeText(`${prefix}Decision gate: Approval of the plan and its tasks. Approving creates 2 tasks that then run by themselves: ${list}. Approving also lets the agents run the 2 tasks that ru...`)).not.toContain('Approving');
     const escalated = runtimeText(`${prefix}Decision gate: Approval of the implementation plan The agents did not agree after 2 revisions, and the last objection has no answer (the plan has not changed since it). product-owner: too vague`);
     expect(escalated).toContain('Les agents ne sont pas d\'accord après 2 révisions');
     expect(escalated).not.toContain('Decision gate');
