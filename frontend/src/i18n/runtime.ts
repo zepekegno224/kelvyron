@@ -251,6 +251,10 @@ const RULES: readonly Rule[] = [
   [/^This execution is (\S+); only a running execution can be cancelled\.$/, (m) => `Cette exécution est ${m[1]} ; seule une exécution en cours peut être annulée.`],
   [/^The (\S+) approval for this task is needed first\. Decide it on the Approvals page, then start again\.$/,
     (m) => `L'approbation ${m[1]} de cette tâche est d'abord nécessaire. Décidez-la sur la page Approbations, puis relancez.`],
+  // The record of a decision, and the criterion of a task that has none of its own: only around a
+  // title of the runtime (a text written by a person or an agent stays as written).
+  [/^(.+): approved( by the agents)?$/, (m, t) => (t(m[1]) === m[1] ? m[0] : `${t(m[1])} : approuvé${m[2] ? ' par les agents' : ''}`)],
+  [/^Objective satisfied: ([\s\S]+)$/, (m, t) => `Objectif atteint : ${t(m[1])}`],
   // Activity: "<type> by <actor> (facts)", from GET /activity.
   [/^([a-z][\w-]*(?:\.[\w-]+)+) by ([^()]+?)( \([\s\S]*\))?$/, (m) => `${EVENT_FR[m[1]] ?? m[1]} par ${m[2]}${m[3] ?? ''}`],
 ];

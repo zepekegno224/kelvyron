@@ -411,13 +411,20 @@ function ReviewNotice({ task, work }: { task: Task; work: Task[] }) {
   );
 }
 
-/** The latest deliverable a task wrote, laid out for reading. */
+/** The latest deliverable a task wrote, laid out for reading; without one, what its result says it did. */
 function TaskOutput({ taskId }: { taskId: string }) {
   const q = useAdapterQuery(`objective-task:${taskId}`, (a) => a.getTask(taskId));
   return (
     <QueryView q={q} label={tr('Reading what was written')}>
       {(d) => {
         const dl = latestDeliverable(d.deliverables);
+        // A code task or a review writes no document: what it says it did is its result.
+        if (!dl && d.resultSummary) return (
+          <div className="space-y-1.5" data-testid="objective-result-summary">
+            <p className="whitespace-pre-wrap break-words text-[13px] text-text/85">{d.resultSummary}</p>
+            <p className="text-[13px]"><TaskLink id={taskId}>{tr('Open the task')}</TaskLink></p>
+          </div>
+        );
         if (!dl) return <p className="text-[13px] text-muted">{tr('Nothing was written down for this step.')} <TaskLink id={taskId}>{tr('Open the task')}</TaskLink></p>;
         return <DeliverableReader id={dl.id} version={dl.version} name={dl.name} testId="objective-deliverable" />;
       }}

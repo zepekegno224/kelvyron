@@ -60,8 +60,8 @@ export function RunEventsPanel({ run, pageSize = 25 }: { run: WorkflowRun; pageS
       {any && (
         <Toolbar>
           <SearchInput value={query} onChange={setQuery} label={tr('Search the events of {name}', { name: run.name })} placeholder={tr('Search events')} />
-          <SelectFilter label={tr('Category')} value={category} onChange={setCategory} options={EVENT_CATEGORIES.map((c) => ({ value: c, label: humanize(c) }))} />
-          <SelectFilter label={tr('Severity')} value={severity} onChange={setSeverity} options={SEVERITIES.map((s) => ({ value: s, label: humanize(s) }))} />
+          <SelectFilter label={tr('Category')} value={category} onChange={setCategory} options={EVENT_CATEGORIES.map((c) => ({ value: c, label: tr(humanize(c)) }))} />
+          <SelectFilter label={tr('Severity')} value={severity} onChange={setSeverity} options={SEVERITIES.map((s) => ({ value: s, label: tr(humanize(s)) }))} />
         </Toolbar>
       )}
       <SearchScope paged={events} noun={tr('events')} active={filtering} />
@@ -128,13 +128,14 @@ function AgentInitials({ name }: { name: string }) {
 /**
  * Who works on which stage of a run. One row per agent (with how many of its tasks are done), one
  * column per stage (the current stage is highlighted). A cell shows the status of the agent's work
- * in that stage; a stage that only waits for a person (human gate, no agent) is one merged cell.
+ * in that stage; a decision step without an assigned agent is one merged cell that says who decides:
+ * the agents under a mandate (`agentGates`), the person otherwise.
  */
-export function AgentMatrix({ run, tasks, selectedAgent, onSelectAgent }: { run: WorkflowRun; tasks: Task[]; selectedAgent: string | null; onSelectAgent: (id: string) => void }) {
+export function AgentMatrix({ run, tasks, agentGates, selectedAgent, onSelectAgent }: { run: WorkflowRun; tasks: Task[]; agentGates?: ReadonlySet<string>; selectedAgent: string | null; onSelectAgent: (id: string) => void }) {
   const agents = [...new Set([...run.stages.flatMap((s) => s.agents), ...tasks.map((t) => t.assignedAgent).filter((a): a is string => !!a)])];
   if (!agents.length) return <p className="text-[13px] text-muted">{tr('No agent assigned in this run.')}</p>;
   const ownTasks = (s: WorkflowRun['stages'][number], a: string) => tasks.filter((t) => s.taskIds.includes(t.id) && t.assignedAgent === a);
-  const humanOnly = (s: WorkflowRun['stages'][number]) => !!s.gate && agents.every((a) => !s.agents.includes(a) && !ownTasks(s, a).length);
+  const decisionOnly = (s: WorkflowRun['stages'][number]) => !!s.gate && agents.every((a) => !s.agents.includes(a) && !ownTasks(s, a).length);
   const currentCol = (s: WorkflowRun['stages'][number]) => (s.key === run.currentStage ? 'bg-primary/[0.045]' : '');
   // relative: the screen-reader labels (sr-only, absolutely positioned) stay inside the scroll area
   // instead of widening the whole page when the table is wider than its card.
@@ -155,7 +156,7 @@ export function AgentMatrix({ run, tasks, selectedAgent, onSelectAgent }: { run:
                     <span className="min-w-0">
                       <span className="line-clamp-2 leading-snug" title={s.title}>{s.title}</span>
                       {current && <span className="block text-[10.5px] font-normal text-primary">{tr('current stage')}</span>}
-                      {s.gate && !current && <span className="flex items-center gap-1 text-[10.5px] font-normal text-warning"><Lock aria-hidden className="size-3" />{tr('human decision')}</span>}
+                      {s.gate && !current && <span className="flex items-center gap-1 text-[10.5px] font-normal text-warning"><Lock aria-hidden className="size-3" />{agentGates?.has(s.key) ? tr('decision of the agents') : tr('human decision')}</span>}
                     </span>
                   </span>
                 </th>
@@ -185,14 +186,16 @@ export function AgentMatrix({ run, tasks, selectedAgent, onSelectAgent }: { run:
                   </span>
                 </th>
                 {run.stages.map((s) => {
-                  if (humanOnly(s)) {
+                  if (decisionOnly(s)) {
                     if (row) return null;
                     return (
                       <td key={s.key} rowSpan={agents.length} className="p-1.5 align-middle">
                         <span className="flex flex-col items-center justify-center gap-1 rounded-md border border-dashed border-warning/40 bg-[repeating-linear-gradient(135deg,transparent_0_6px,color-mix(in_oklab,var(--color-warning)_7%,transparent)_6px_12px)] px-2 text-center text-[11px] text-warning"
                           style={{ minHeight: `${agents.length * 52}px` }}>
                           <Lock aria-hidden className="size-3.5" />
-                          {tr('Decided by a person')}
+                          {agentGates?.has(s.key)
+                            ? (s.status === 'COMPLETED' ? tr('Decided by the agents') : tr('The agents decide'))
+                            : (s.status === 'COMPLETED' ? tr('Decided by a person') : tr('A person decides'))}
                         </span>
                       </td>
                     );
@@ -240,7 +243,7 @@ export function DefinitionPanel({ run }: { run: WorkflowRun }) {
                 <li key={s.key} className="grid grid-cols-[22px_1fr] gap-x-2">
                   <span aria-hidden className="font-mono text-[11px] text-faint">{i + 1}</span>
                   <div>
-                    <p className="font-medium">{s.title}{s.gate && <span className="ml-1.5 text-xs font-normal text-warning">{tr('human gate')}</span>}</p>
+                    <p className="font-medium">{s.title}{s.gate && <span className="ml-1.5 text-xs font-normal text-warning">{tr('decision step')}</span>}</p>
                     {s.purpose && <p className="text-xs text-muted">{s.purpose}</p>}
                     {s.expectedOutputs.length > 0 && <p className="text-xs text-faint">{tr('Produces: {outputs}', { outputs: s.expectedOutputs.join(', ') })}</p>}
                   </div>

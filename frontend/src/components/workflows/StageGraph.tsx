@@ -103,7 +103,7 @@ function GateRow({ stage, approvals, runId }: { stage: WorkflowStage; approvals:
   return (
     <div data-gate={stage.gate} className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 rounded-md border border-border bg-surface-2 px-2.5 py-2 text-xs">
       <g.icon aria-hidden className={`size-3.5 shrink-0 ${g.tone}`} />
-      <span className="text-muted">{tr('Human approval gate')}</span>
+      <span className="text-muted">{tr('Decision step')}</span>
       <span className="font-mono text-[11.5px] text-text">{stage.gate}</span>
       <StatusBadge status={g.badge} label={tr(g.label)} />
       {state === 'pending' && (approval
@@ -126,8 +126,10 @@ function timingText(state: StageDisplay, t: { start: string | null; end: string 
  * current stage and the next one start expanded. `expandAll` (the workflow run page, where
  * everything is shown) starts with every stage expanded.
  */
-export function StageGraph({ stages, tasks, current, approvals = [], blockers = [], expandAll = false, runId = null }: {
+export function StageGraph({ stages, tasks, current, approvals = [], blockers = [], expandAll = false, runId = null, agentGates }: {
   stages: WorkflowStage[]; tasks: Task[]; current: string | null; approvals?: Approval[]; blockers?: string[]; expandAll?: boolean; runId?: string | null;
+  /** The keys of the gate stages the agents decide, or decided; the others are the person's. */
+  agentGates?: ReadonlySet<string>;
 }) {
   const states = deriveStageStates(stages, blockers);
   const currentKey = (current && stages.some((s) => s.key === current) ? current : null)
@@ -193,7 +195,7 @@ export function StageGraph({ stages, tasks, current, approvals = [], blockers = 
           const stageTasks = s.taskIds.map((id) => ({ id, task: tasks.find((t) => t.id === id) ?? null }));
           const timing = timingText(st, stageTiming(s, tasks));
           const bodyId = `stage-body-${s.key}`;
-          const agents = s.agents.length ? s.agents.join(', ') : s.gate ? tr('human decision') : null;
+          const agents = s.agents.length ? s.agents.join(', ') : s.gate ? (agentGates?.has(s.key) ? tr('decision of the agents') : tr('human decision')) : null;
           const rail = isCurrent && st !== 'failed' ? 'bg-primary' : st === 'done' ? 'bg-success/50' : 'bg-border-strong';
           return (
             <li key={s.key} data-row={s.key} data-state={st} className="grid grid-cols-[1.25rem_minmax(0,1fr)] gap-x-3">

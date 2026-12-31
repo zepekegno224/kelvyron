@@ -43,7 +43,7 @@ describe('Workflow run page (restored)', () => {
     expect(page.querySelector('script, img')).toBeNull();
   });
 
-  it('agents per stage: status per cell, the current stage marked, a human gate shown as one merged cell', async () => {
+  it('agents per stage: status per cell, the current stage marked, a decision step shown as one merged cell', async () => {
     renderApp(new DemoRuntimeAdapter(), '/workflows/run-sd-0142');
     const table = await screen.findByRole('table', { name: /Agent assignments per stage/ });
     const headers = within(table).getAllByRole('columnheader');

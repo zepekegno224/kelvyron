@@ -16,7 +16,7 @@ import { isBackendGap } from '../../../services/api/errors';
 import { useAdapterQuery } from '../useQuery';
 import { GapNotice, useShowMore } from '../ui';
 import { useControlNav, useTrace, type Trace } from '../trace';
-import { dateTime, relativeTime } from '../../../utils/format';
+import { dateTime, relativeTime, statusWord } from '../../../utils/format';
 import type { Task, WorkflowRun } from '../../../types/domain';
 import { tr } from '../../../i18n';
 import { runtimeText } from '../../../i18n/runtime';
@@ -229,7 +229,7 @@ function RunChooser({ all = false }: { all?: boolean }) {
                   <button type="button" onClick={() => go({ run: r.id, task: null, mission: null, deliverable: null, agent: null }, 'process')}
                     className="flex w-full items-baseline justify-between gap-4 rounded-md px-2.5 py-2 text-left hover:bg-[var(--cr-ink)]/5">
                     <span className="text-[13.5px]">{r.name}</span>
-                    <span className="shrink-0 text-xs text-[var(--cr-muted)]">{tr('{pct}% done, {status}', { pct: pct(r.progress), status: r.status.toLowerCase() })}</span>
+                    <span className="shrink-0 text-xs text-[var(--cr-muted)]">{tr('{pct}% done, {status}', { pct: pct(r.progress), status: statusWord(r.status) })}</span>
                   </button>
                 </li>
               ))}

@@ -769,6 +769,8 @@ export interface TaskDetail {
   commentsTotal: number;
   acceptanceCriteriaStatus: CriterionStatus[];
   intervention: TaskIntervention | null;
+  /** What the task says it did, in its result. null or absent: not reported. */
+  resultSummary?: string | null;
   /** What the task was asked to write down (outputs, values). null or absent: nothing was written. */
   report?: { text: string; truncated: boolean } | null;
   /** What a review concluded. null or absent: the task is not a review, or it concluded nothing. */

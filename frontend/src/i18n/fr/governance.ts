@@ -275,6 +275,8 @@ const fr: Record<string, string> = {
   'an AI': 'une IA',
   'research': 'la recherche',
   'an unknown source': 'une source inconnue',
+  'Decision of the agents': 'Décision des agents',
+  'Strategic decision': 'Décision stratégique',
   'Stated by {source}': 'Énoncé par {source}',
   'verified by': 'vérifié par',
   'version {n}': 'version {n}',

@@ -65,18 +65,28 @@ const finished = (s: string) => s === 'COMPLETED' || s === 'CANCELLED';
 const AGENT_GATES = new Set(['plan-and-tasks-approval', 'implementation-plan-approval', 'delivery-acceptance']);
 
 /** Whether the agents decide a gate of a run, or decided it: the approval says so once there is one. */
-function byAgents(run: WorkflowRun, gate: string, approval: Approval | null): boolean {
+export function byAgents(run: WorkflowRun, gate: string, approval: Approval | null, done = false): boolean {
   // A request sent back for changes (REVOKED) decided nothing.
   if (approval && approval.status !== 'REVOKED') return approval.decidedByAgents === true;
+  // Decided, but its approval is older than the ones listed: the critic agreed, and nobody took over.
+  if (done) {
+    const d = run.deliberation?.[gate];
+    return !!d && !d.escalated && d.entries.filter((e) => e.role !== 'system').at(-1)?.verdict === 'agree';
+  }
   const theirs = AGENT_GATES.has(gate) || (gate === 'plan-approval' && run.workflowId === 'generic-plan');
   return run.autonomy?.status === 'ACTIVE' && theirs && run.deliberation?.[gate]?.escalated !== true;
+}
+
+/** The keys of the gate stages of a run that the agents decide, or decided. */
+export function agentGateKeys(run: WorkflowRun, approvals: Approval[]): Set<string> {
+  return new Set(run.stages.filter((s) => s.gate && byAgents(run, s.gate, gateInfo(s, approvals, run.id).approval, s.status === 'COMPLETED')).map((s) => s.key));
 }
 
 function phaseOf(run: WorkflowRun, key: PhaseKey, title: string, explain: { person: string; agents?: string; gate?: string }, stages: WorkflowStage[], byId: Map<string, Task>, approvals: Approval[]): Phase {
   const tasks = stages.flatMap((s) => s.taskIds.map((id) => byId.get(id)).filter((t): t is Task => !!t));
   const gateStages = stages.filter((s) => s.gate);
   const gates = gateStages.map((s) => gateInfo(s, approvals, run.id));
-  const agentStages = gateStages.filter((s, i) => byAgents(run, s.gate!, gates[i].approval)).map((s) => s.key);
+  const agentStages = gateStages.filter((s, i) => byAgents(run, s.gate!, gates[i].approval, s.status === 'COMPLETED')).map((s) => s.key);
   // The latest gate of the phase says who decides it; before the phase has one (the acceptance of a
   // run whose tasks are not created yet), the mandate does.
   const latest = gateStages.at(-1);

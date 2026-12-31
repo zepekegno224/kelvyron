@@ -12,6 +12,7 @@ import { AgentMatrix, DefinitionPanel, RunEventsPanel, RunTasks, ValidationList 
 import { runHref, validTraceId } from '../components/control/trace';
 import { RunChain } from '../components/workflows/RunChain';
 import { dateTime, relativeTime } from '../utils/format';
+import { agentGateKeys } from '../utils/objective';
 import { tr } from '../i18n';
 import { runtimeText } from '../i18n/runtime';
 import { ProjectRef } from '../components/shared/ProjectRef';
@@ -40,6 +41,7 @@ function RunPage({ runId }: { runId: string }) {
         if (!run) return <Card><EmptyState title={tr('Workflow run not found')}>{tr('No run with id')} <code className="font-mono">{runId}</code> {tr('was returned by the runtime.')} <Link to="/workflows" className="text-primary hover:underline">{tr('Back to workflows')}</Link></EmptyState></Card>;
         const runTasks = (tasks.data ?? []).filter((t) => t.workflowRunId === run.id);
         const stage = run.stages.find((s) => s.key === run.currentStage);
+        const agentGates = agentGateKeys(run, approvals.data ?? []);
         return (
           <div className="space-y-5" data-testid="workflow-detail">
             <Link to="/workflows" className="inline-flex items-center gap-1 text-xs text-muted transition-colors hover:text-text"><ArrowLeft aria-hidden className="size-3" />{tr('All workflow runs')}</Link>
@@ -80,11 +82,11 @@ function RunPage({ runId }: { runId: string }) {
             </Card>
 
             <Card title={tr('Stages and dependencies')} bodyClassName="">
-              {run.stages.length ? <StageGraph stages={run.stages} tasks={runTasks} current={run.currentStage} approvals={approvals.data ?? []} blockers={run.blockers} runId={run.id} expandAll /> : <EmptyState title={tr('No stages reported')} />}
+              {run.stages.length ? <StageGraph stages={run.stages} tasks={runTasks} current={run.currentStage} approvals={approvals.data ?? []} blockers={run.blockers} runId={run.id} agentGates={agentGates} expandAll /> : <EmptyState title={tr('No stages reported')} />}
             </Card>
 
             <Card title={tr('Agents per stage')}>
-              <AgentMatrix run={run} tasks={runTasks} selectedAgent={null} onSelectAgent={(a) => navigate(`/agents?id=${encodeURIComponent(a)}`)} />
+              <AgentMatrix run={run} tasks={runTasks} agentGates={agentGates} selectedAgent={null} onSelectAgent={(a) => navigate(`/agents?id=${encodeURIComponent(a)}`)} />
             </Card>
 
             <div className="grid items-start gap-5 xl:grid-cols-2">

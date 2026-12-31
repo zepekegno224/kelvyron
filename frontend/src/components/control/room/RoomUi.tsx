@@ -77,7 +77,7 @@ export function ProcessText({ run, tasks, selected, onSelect, deliverables }: { 
     <ol aria-label={tr('Stages of {name}, in order', { name: run.name })} className="space-y-4">
       {run.stages.map((s, i) => (
         <li key={s.key} data-stage={s.key}>
-          <h3 className="text-[13.5px] font-semibold">{tr('Stage {n}: {title}', { n: i + 1, title: s.title })} <span className="font-normal text-[var(--cr-muted)]">({tr(DISPLAY_LABEL[states.get(s.key) ?? 'unknown'])}{run.currentStage === s.key ? tr(', current') : ''}{s.gate ? tr(', human gate') : ''})</span></h3>
+          <h3 className="text-[13.5px] font-semibold">{tr('Stage {n}: {title}', { n: i + 1, title: s.title })} <span className="font-normal text-[var(--cr-muted)]">({tr(DISPLAY_LABEL[states.get(s.key) ?? 'unknown'])}{run.currentStage === s.key ? tr(', current') : ''}{s.gate ? tr(', decision step') : ''})</span></h3>
           <p className="text-xs text-[var(--cr-muted)]">{tr('Agents: {agents}.', { agents: s.agents.join(', ') || tr('none') })} {s.dependsOn.length ? tr('After {stages}.', { stages: s.dependsOn.join(', ') }) : tr('Starts the run.')}</p>
           <ul aria-label={tr('Tasks in {title}', { title: s.title })} className="mt-1">
             {s.taskIds.length === 0 && <li className="px-2 py-1 text-xs text-[var(--cr-muted)]">{tr('No task reported')}</li>}
