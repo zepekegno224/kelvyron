@@ -16,6 +16,8 @@ import { N_, tr } from '../i18n';
 
 /** A decision is a knowledge entry whose kind ends in "-decision" (strategic-decision, product-decision...). */
 export const isDecision = (k: KnowledgeEntry) => /(^|-)decision$/.test(k.kind);
+/** The kind the runtime gives the decisions of its gates, in words: marked for translation, shown with tr(humanize(kind)). */
+export const DECISION_KIND = N_('Strategic decision');
 type View = 'all' | 'decisions' | 'memory';
 const VIEWS: { value: View; label: string }[] = [{ value: 'all', label: N_('All') }, { value: 'decisions', label: N_('Decisions') }, { value: 'memory', label: N_('Operational memory') }];
 const STATUS_TEXT: Record<KnowledgeStatus, string> = {
@@ -33,8 +35,9 @@ function Entry({ k }: { k: KnowledgeEntry }) {
         <span title={tr(STATUS_TEXT[k.status])}><StatusBadge status={k.status} /></span>
       </div>
       <p className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-faint">
-        <span className={`rounded px-1.5 py-px font-medium ${isDecision(k) ? 'bg-primary/12 text-primary' : 'bg-surface-3 text-muted'}`}>{humanize(k.kind.replace(/-/g, ' '))}</span>
-        <span>{tr('Stated by {source}', { source: tr(SOURCE[k.source] ?? N_('an unknown source')) })}{k.by ? <> (<span className="font-mono">{k.by}</span>)</> : null}</span>
+        <span className={`rounded px-1.5 py-px font-medium ${isDecision(k) ? 'bg-primary/12 text-primary' : 'bg-surface-3 text-muted'}`}>{tr(humanize(k.kind.replace(/-/g, ' ')))}</span>
+        {k.source === 'agents' ? <span>{tr('Decision of the agents')}{k.by ? `, ${tr("on {name}'s mandate", { name: k.by })}` : ''}</span>
+          : <span>{tr('Stated by {source}', { source: tr(SOURCE[k.source] ?? N_('an unknown source')) })}{k.by ? <> (<span className="font-mono">{k.by}</span>)</> : null}</span>}
         {k.verifiedBy && <span>{tr('verified by')} <span className="font-mono">{k.verifiedBy}</span></span>}
         {k.approvalId && <Link to="/approvals" className="font-mono hover:text-text">{k.approvalId}</Link>}
         {k.runId && <Link to={`/workflows/${encodeURIComponent(k.runId)}`} className="font-mono hover:text-text">{k.runId}</Link>}

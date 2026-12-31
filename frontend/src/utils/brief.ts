@@ -4,6 +4,7 @@ import type { ActivityEvent, Agent, Approval, ApprovalClass, Project, Provider, 
 import { deriveStageStates } from '../components/workflows/stageState';
 import { N_, tr, trn } from '../i18n';
 import { runtimeText } from '../i18n/runtime';
+import { byAgents } from './objective';
 
 const RISK_ORDER: Record<ApprovalClass, number> = { DESTRUCTIVE: 0, EXTERNAL: 1, SENSITIVE: 2, LOCAL_WRITE: 3, READ_ONLY: 4 };
 
@@ -53,6 +54,7 @@ export function nextSteps(run: WorkflowRun, max = 2): string[] {
   const states = deriveStageStates(run.stages, run.blockers);
   const idx = run.stages.findIndex((s) => s.key === run.currentStage);
   return run.stages.slice(idx + 1).filter((s) => states.get(s.key) !== 'done').slice(0, max).map((s) => {
+    if (s.gate && byAgents(run, s.gate, null)) return tr('"{title}" will be decided by the agents; you are asked only when they do not agree.', { title: s.title });
     if (s.gate) return tr('"{title}" will need a human decision before work continues.', { title: s.title });
     if (s.agents.length) return tr('"{title}" will be handled by {agents}; no human step is planned.', { title: s.title, agents: s.agents.join(tr(' and ')) });
     return tr('"{title}" has no assigned agent yet.', { title: s.title });

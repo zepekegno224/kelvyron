@@ -36,7 +36,7 @@ function Rules({ p }: { p: PolicySet }) {
       </Card>
       <Card title={tr('Operations')} bodyClassName="">
         <Toolbar>
-          <SelectFilter label={tr('Class')} value={cls} onChange={setCls} options={APPROVAL_CLASSES.map((c) => ({ value: c, label: humanize(c) }))} />
+          <SelectFilter label={tr('Class')} value={cls} onChange={setCls} options={APPROVAL_CLASSES.map((c) => ({ value: c, label: tr(humanize(c)) }))} />
           <SearchInput value={query} onChange={setQuery} label={tr('Search operations')} />
         </Toolbar>
         {ops.length === 0 ? <EmptyState title={tr('No operation matches these filters')} /> : (

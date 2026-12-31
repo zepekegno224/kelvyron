@@ -421,11 +421,15 @@ export function approvalSubjects(rt) {
   const deliverablesOf = (taskId) => {
     if (!dlvByTask) {
       dlvByTask = new Map();
+      // A document keeps its slug from one objective to the next: each version belongs to the task
+      // that wrote it, and the newest version of a task is the one to read.
       for (const group of deliverableGroups(rt)) {
-        const first = group[0]; const last = group[group.length - 1];
-        if (typeof first.taskId !== 'string' || !Number.isInteger(Number(last.version))) continue;
-        if (!dlvByTask.has(first.taskId)) dlvByTask.set(first.taskId, []);
-        dlvByTask.get(first.taskId).push({ id: first.id, name: clipText(last.name ?? first.name, 200) ?? first.slug, version: Number(last.version), status: typeof last.status === 'string' ? last.status : null });
+        const newest = new Map();
+        for (const d of group) if (typeof d.taskId === 'string' && Number.isInteger(Number(d.version))) newest.set(d.taskId, d);
+        for (const [tid, d] of newest) {
+          if (!dlvByTask.has(tid)) dlvByTask.set(tid, []);
+          dlvByTask.get(tid).push({ id: group[0].id, name: clipText(d.name, 200) ?? d.slug, version: Number(d.version), status: typeof d.status === 'string' ? d.status : null });
+        }
       }
     }
     return (dlvByTask.get(taskId) ?? []).slice(0, GATE_SUBJECT.maxDeliverables);
@@ -938,6 +942,8 @@ function taskDetail(rt, id) {
     // oldest first, at most GRAPH.maxComments (the newest ones).
     comments: comments.slice(-GRAPH.maxComments).map((c) => ({ id: String(c.id ?? ''), kind: c.kind, text: c.text.slice(0, 2000), by: String(c.by ?? 'unknown').slice(0, 120), at: iso(c.at) })),
     commentsTotal: comments.length,
+    // What the task says it did, in its result (a code task or a review writes no document).
+    resultSummary: clipText(t.result?.output?.summary, 4000),
     report: reportView(t),
     review: reviewView(t),
     // The question an agent asked the person (untrusted agent text, cleaned and redacted when stored).

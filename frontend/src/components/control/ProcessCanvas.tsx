@@ -226,7 +226,7 @@ export const ProcessScene = memo(function ProcessScene({ run, layout, tasks, app
         const gate = s.gate ? gateInfo(s, approvals, run.id) : null;
         const current = run.currentStage === s.key;
         const dim = mode === 'execution' && !hot(d) && d !== 'blocked' && d !== 'failed';
-        const stageLabel = `${tr('Stage {n} of {total}: {title}, {state}', { n: i + 1, total: run.stages.length, title: s.title, state: tr(DISPLAY_LABEL[d]) })}${current ? tr(', current stage') : ''}${s.kind === 'PARALLEL' ? tr(', tasks run in parallel') : ''}${gate ? tr(', human gate {state}', { state: gateWord(gate.state) }) : ''}`;
+        const stageLabel = `${tr('Stage {n} of {total}: {title}, {state}', { n: i + 1, total: run.stages.length, title: s.title, state: tr(DISPLAY_LABEL[d]) })}${current ? tr(', current stage') : ''}${s.kind === 'PARALLEL' ? tr(', tasks run in parallel') : ''}${gate ? tr(', decision step {state}', { state: gateWord(gate.state) }) : ''}`;
         if (b.gate) {
           const GateIcon = gate?.state === 'approved' ? ShieldCheck : gate?.state === 'rejected' ? ShieldX : ShieldQuestion;
           const gtone = gate?.state === 'approved' ? 'var(--cr-done)' : gate?.state === 'rejected' ? 'var(--cr-fail)' : gate?.state === 'pending' ? 'var(--cr-hold)' : tone;
@@ -238,7 +238,7 @@ export const ProcessScene = memo(function ProcessScene({ run, layout, tasks, app
                 <GateIcon x={-10} y={-10} width={20} height={20} color={gtone} />
               </g>
               <text aria-hidden x={STAGE_W / 2} y={GATE + 22} fontSize={13} fontWeight={600} textAnchor="middle" fill="var(--cr-text)">{clip(s.title, 30)}<title>{s.title}</title></text>
-              <text aria-hidden x={STAGE_W / 2} y={GATE + 40} fontSize={11.5} textAnchor="middle" fill="var(--cr-muted)">{tr('Human gate, {state}', { state: gate?.state === 'pending' ? tr('waiting for a person') : gateWord(gate?.state) })}</text>
+              <text aria-hidden x={STAGE_W / 2} y={GATE + 40} fontSize={11.5} textAnchor="middle" fill="var(--cr-muted)">{tr('Decision step, {state}', { state: gate?.state === 'pending' ? tr('waiting for a person') : gateWord(gate?.state) })}</text>
             </g>
           );
         }

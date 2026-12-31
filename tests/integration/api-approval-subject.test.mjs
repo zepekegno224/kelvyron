@@ -44,8 +44,15 @@ before(async () => {
   done(tm.clarify, 'Scope: CSV only.'); done(tm.plan, 'Three tasks, one owner each.');
   const dlv = rt.deliverables.save({ name: 'Task plan', taskId: tm.plan, workflowRunId: run.id, content: { summary: 'plan', content: '1. export' }, producedBy: 'project-manager' });
   const gate = rt.approvals.request({ action: 'decision.approve', target: `gate:${run.id}:plan-approval`, reason: 'Decision gate: Human approval of the plan' });
+  // A second objective of the same project: its plan is the next version of the same document.
+  const next = rt.workflows.start('generic-plan', { objective: 'Plan the import', mode: 'GENERIC_MODE' });
+  const tm2 = rt.workflows.getRun(next.id).taskMap;
+  done(tm2.clarify, 'Scope: CSV too.'); done(tm2.plan, 'Two tasks.');
+  rt.deliverables.save({ name: 'Task plan', taskId: tm2.plan, workflowRunId: next.id, content: { summary: 'plan', content: '1. import' }, producedBy: 'project-manager' });
+  rt.deliverables.save({ name: 'Task plan', taskId: tm2.plan, workflowRunId: next.id, content: { summary: 'plan', content: '1. import, revised' }, producedBy: 'project-manager' });
+  const nextGate = rt.approvals.request({ action: 'decision.approve', target: `gate:${next.id}:plan-approval`, reason: 'Decision gate: Approval of the plan' });
   const lost = rt.approvals.request({ action: 'decision.approve', target: 'gate:run-gone-1:plan-approval' });
-  ids = { write: write.id, read: read.id, exec: exec.id, review: review.id, run: run.id, mandate: mandate.id, gate: gate.id, lost: lost.id, clarify: tm.clarify, plan: tm.plan, gateTask: tm['plan-approval'], dlv: dlv.id };
+  ids = { write: write.id, read: read.id, exec: exec.id, review: review.id, run: run.id, mandate: mandate.id, gate: gate.id, lost: lost.id, clarify: tm.clarify, plan: tm.plan, gateTask: tm['plan-approval'], dlv: dlv.id, nextGate: nextGate.id, nextPlan: tm2.plan };
   srv = createApiServer({ root: ws.dir, env, token: TOKEN, overrides });
   await new Promise((r) => srv.listen(0, '127.0.0.1', r));
   port = srv.address().port;
@@ -92,4 +99,20 @@ test('a decision gate shows the work it validates, with its deliverables, and wh
   assert.deepEqual(g.unlocks, [], 'nothing follows plan-approval in generic-plan');
   const lost = json.items.find((x) => x.id === ids.lost).subject;
   assert.equal(lost.kind, 'gate'); assert.equal(lost.missing, true);
+});
+
+test('from the second objective on, a decision gate gives the version its own task wrote (seen live: "no deliverable")', async () => {
+  const { json } = await call('/api/v1/approvals?limit=50');
+  const of = (gate, task) => json.items.find((x) => x.id === gate).subject.reviewed.find((t) => t.id === task).deliverables;
+  assert.deepEqual(of(ids.nextGate, ids.nextPlan), [{ id: ids.dlv, name: 'Task plan', version: 3, status: 'DRAFT' }], 'the newest version of this task');
+  assert.deepEqual(of(ids.gate, ids.plan).map((d) => d.version), [1], 'the first objective keeps its own version');
+  const { json: content } = await call(`/api/v1/deliverables/${ids.dlv}/versions/3/content`);
+  assert.match(content.text, /import, revised/);
+});
+
+test('the task detail says what a task without a document did', async () => {
+  const { json } = await call(`/api/v1/tasks/${ids.clarify}`);
+  assert.deepEqual(json.deliverables, []);
+  assert.equal(json.resultSummary, 'Scope: CSV only.');
+  assert.equal((await call(`/api/v1/tasks/${ids.write}`)).json.resultSummary, null, 'no result yet');
 });

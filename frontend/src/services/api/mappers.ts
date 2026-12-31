@@ -403,13 +403,13 @@ function mapApprovalSubject(raw: unknown): ApprovalSubject | null {
   if (r.kind !== 'task' && r.kind !== 'run' && r.kind !== 'gate') return null;
   const id = str(r.id);
   if (!/^(task|run)-[\w-]{1,80}$/.test(id)) return null;
-  const taskRef = (x: unknown) => { const t = obj(x); const tid = str(t.id); return /^task-[\w-]{1,80}$/.test(tid) ? { id: tid, title: shownOrNull(t.title), type: shownOrNull(t.type) } : null; };
+  const taskRef = (x: unknown) => { const t = obj(x); const tid = str(t.id); return /^task-[\w-]{1,80}$/.test(tid) ? { id: tid, title: saidOrNull(t.title), type: shownOrNull(t.type) } : null; };
   const runId = str(r.runId);
   return {
     kind: r.kind, id, missing: r.missing === true,
-    title: shownOrNull(r.title), objective: shownOrNull(r.objective), type: shownOrNull(r.type), status: shownOrNull(r.status),
+    title: saidOrNull(r.title), objective: saidOrNull(r.objective), type: shownOrNull(r.type), status: shownOrNull(r.status),
     agent: shownOrNull(r.agent), plannedProvider: shownOrNull(r.plannedProvider), readOnly: typeof r.readOnly === 'boolean' ? r.readOnly : null,
-    deliverable: shownOrNull(r.deliverable), files: strList(r.files).map((x) => visibleText(x)), acceptanceCriteria: strList(r.acceptanceCriteria).map((x) => visibleText(x)),
+    deliverable: shownOrNull(r.deliverable), files: strList(r.files).map((x) => visibleText(x)), acceptanceCriteria: strList(r.acceptanceCriteria).map((x) => runtimeText(visibleText(x))),
     runId: /^run-[\w-]{1,80}$/.test(runId) ? runId : null, workflowId: shownOrNull(r.workflowId), budgetUsd: numOrNull(r.budgetUsd), tasks: numOrNull(r.tasks),
     mandateScope: shownOrNull(r.mandateScope),
     ...(r.kind === 'gate' ? {
@@ -422,9 +422,9 @@ function mapApprovalSubject(raw: unknown): ApprovalSubject | null {
           const d = obj(y);
           const did = str(d.id);
           return /^dlv-[A-Za-z0-9-]{1,80}$/.test(did) && Number.isInteger(d.version) && (d.version as number) >= 1
-            ? [{ id: did, name: shown(d.name, did), version: d.version as number, status: shownOrNull(d.status) }] : [];
+            ? [{ id: did, name: said(d.name, did), version: d.version as number, status: shownOrNull(d.status) }] : [];
         });
-        return [{ ...ref, status: shownOrNull(t.status), summary: shownOrNull(t.summary), deliverables }];
+        return [{ ...ref, status: shownOrNull(t.status), summary: saidOrNull(t.summary), deliverables }];
       }),
       unlocks: list(r.unlocks).slice(0, 20).flatMap((x) => { const ref = taskRef(x); return ref ? [ref] : []; }),
     } : {}),
@@ -435,7 +435,7 @@ export function mapApproval(raw: unknown): Approval {
   const r = obj(raw);
   return {
     id: str(r.id), status: oneOf(APPROVAL_STATUSES, r.status, 'PENDING'), action: shown(r.action),
-    class: toApprovalClass(r.class), target: shown(r.target), environment: shown(r.environment), scope: shown(r.scope),
+    class: toApprovalClass(r.class), target: shown(r.target), environment: shown(r.environment), scope: said(r.scope),
     requestedBy: shown(r.requestedBy, 'unknown'), requestedAt: str(r.requestedAt), expiresAt: strOrNull(r.expiresAt),
     taskId: strOrNull(r.taskId), context: saidOrNull(r.context), auditRef: strOrNull(r.auditRef), decidedBy: strOrNull(r.decidedBy),
     integrity: oneOf(['VALID', 'TAMPERED', 'UNKNOWN'] as const, r.integrity, 'UNKNOWN'),
@@ -490,7 +490,7 @@ export function mapKnowledge(raw: unknown): KnowledgeEntry {
   const ref = (v: unknown, re: RegExp) => (typeof v === 'string' && re.test(v) ? v : null);
   return {
     id: str(r.id), kind: typeof r.kind === 'string' && /^[a-z][a-z-]{0,40}$/.test(r.kind) ? r.kind : 'unknown',
-    statement: shown(r.statement).slice(0, 4000), status: oneOf(KNOWLEDGE_STATUSES, r.status, 'UNVERIFIED'),
+    statement: said(r.statement).slice(0, 4000), status: oneOf(KNOWLEDGE_STATUSES, r.status, 'UNVERIFIED'),
     source: typeof r.source === 'string' && /^[a-z]{1,20}$/.test(r.source) ? r.source : 'unknown', by: shownOrNull(r.by),
     approvalId: ref(r.approvalId, APPROVAL_REF_RE), taskId: ref(r.taskId, TASK_ID_RE), runId: ref(r.runId, /^run-[A-Za-z0-9-]{1,80}$/),
     verifiedBy: shownOrNull(r.verifiedBy), version: Math.max(1, count(r.version)), createdAt: isoOrNull(r.createdAt), updatedAt: isoOrNull(r.updatedAt),
@@ -627,6 +627,7 @@ export function mapTaskDetail(raw: unknown): TaskDetail {
     commentsTotal: whole(r.commentsTotal),
     acceptanceCriteriaStatus: list(r.acceptanceCriteriaStatus).slice(0, 500).map(mapCriterionStatus),
     intervention: mapIntervention(r.intervention),
+    resultSummary: saidOrNull(r.resultSummary),
     report: obj(r.report).text ? { text: shown(obj(r.report).text), truncated: obj(r.report).truncated === true } : null,
     review: mapReview(r.review),
     question: mapQuestion(r.question),

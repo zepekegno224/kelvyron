@@ -2,7 +2,7 @@
   "id": "objective-delivery",
   "name": "Objective delivery",
   "mode": "ANY",
-  "description": "Clarify an objective, plan it and break the plan into tasks, then one human decision approves the plan and its tasks together: the tasks are created and run by themselves, and a person accepts the result.",
+  "description": "Clarify an objective, plan it and break the plan into tasks, then one decision approves the plan and its tasks together: the tasks are created and run by themselves, and the result is accepted at the end. You take these two decisions, or the agents do when you let them decide.",
   "inputs": [
     "objective"
   ],
@@ -29,7 +29,7 @@
   "completionCriteria": [
     "Plan and task list approved by a human in one decision",
     "Every created task completed and validated",
-    "Delivered work accepted by a human"
+    "Delivered work accepted"
   ],
   "tasks": [
     {
@@ -88,7 +88,7 @@
       ]
     }
   ],
-  "version": "2.0.1",
+  "version": "2.0.2",
   "trigger": "manual",
   "failurePolicy": "STOP"
 }

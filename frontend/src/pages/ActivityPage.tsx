@@ -37,8 +37,8 @@ export function ActivityPage() {
       <Card bodyClassName="">
         <Toolbar>
           <SearchInput value={query} onChange={setQuery} label={tr('Search events')} />
-          <SelectFilter label={tr('Category')} value={category} onChange={setCategory} options={CATEGORIES.map((c) => ({ value: c, label: humanize(c) }))} />
-          <SelectFilter label={tr('Severity')} value={severity} onChange={setSeverity} options={SEVERITIES.map((s) => ({ value: s, label: humanize(s) }))} />
+          <SelectFilter label={tr('Category')} value={category} onChange={setCategory} options={CATEGORIES.map((c) => ({ value: c, label: tr(humanize(c)) }))} />
+          <SelectFilter label={tr('Severity')} value={severity} onChange={setSeverity} options={SEVERITIES.map((s) => ({ value: s, label: tr(humanize(s)) }))} />
           <label className="flex items-center gap-1.5 text-xs text-muted">
             <input type="checkbox" checked={securityOnly} onChange={(e) => setSecurityOnly(e.target.checked)} className="accent-[var(--color-primary)]" />
             {tr('Security critical only')}

@@ -76,8 +76,8 @@ export function ApprovalsPage() {
       <Card title={tr('History')} bodyClassName="">
         <Toolbar>
           <SearchInput value={query} onChange={setQuery} label={tr('Search approval history')} />
-          <SelectFilter label={tr('Class')} value={cls} onChange={setCls} options={APPROVAL_CLASSES.map((c) => ({ value: c, label: humanize(c) }))} />
-          <SelectFilter label={tr('Status')} value={status} onChange={setStatus} options={APPROVAL_STATUSES.filter((s) => s !== 'PENDING').map((s) => ({ value: s, label: humanize(s) }))} />
+          <SelectFilter label={tr('Class')} value={cls} onChange={setCls} options={APPROVAL_CLASSES.map((c) => ({ value: c, label: tr(humanize(c)) }))} />
+          <SelectFilter label={tr('Status')} value={status} onChange={setStatus} options={APPROVAL_STATUSES.filter((s) => s !== 'PENDING').map((s) => ({ value: s, label: tr(humanize(s)) }))} />
         </Toolbar>
         <SearchScope paged={paged} noun={tr('decided approvals')} active={filtering} />
         <Resource state={paged} label={tr('Loading history')}>
@@ -119,7 +119,7 @@ export function ApprovalsPage() {
               <Field label={tr('Expires')}><span className="tabular-nums">{current.expiresAt ? `${dateTime(current.expiresAt)} (${relativeTime(current.expiresAt)})` : tr('no expiry')}</span></Field>
               <Field label={tr('Task')}>{current.taskId ? <Link to={`/tasks?id=${encodeURIComponent(current.taskId)}`} className="font-mono text-[12.5px] text-primary hover:underline">{current.taskId}</Link> : tr('none')}</Field>
               <Field label={tr('Audit reference')}>{current.auditRef ? <Mono>{current.auditRef}</Mono> : tr('none')}</Field>
-              <Field label={tr('Decided by')}>{current.decidedBy ?? (current.status === 'PENDING' ? tr('pending') : tr('unknown'))}</Field>
+              <Field label={tr('Decided by')}>{current.decidedByAgents ? `${tr('The agents')}${current.decidedBy ? `, ${tr("on {name}'s mandate", { name: current.decidedBy })}` : ''}` : current.decidedBy ?? (current.status === 'PENDING' ? tr('pending') : tr('unknown'))}</Field>
               <Field label={tr('Record integrity')}><span data-integrity={current.integrity} className={current.integrity === 'TAMPERED' ? 'font-semibold text-danger' : undefined}>{current.integrity === 'VALID' ? tr('Signature verified') : current.integrity === 'TAMPERED' ? tr('Tampered: do not grant') : tr('Not verified')}</span></Field>
             </dl>
           </div>

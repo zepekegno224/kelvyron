@@ -126,7 +126,7 @@ function RunList() {
       <Card bodyClassName="">
         <Toolbar>
           <SearchInput value={query} onChange={setQuery} label={tr('Search workflow runs')} />
-          <SelectFilter label={tr('Status')} value={status} onChange={setStatus} options={STATUSES.map((s) => ({ value: s, label: humanize(s) }))} />
+          <SelectFilter label={tr('Status')} value={status} onChange={setStatus} options={STATUSES.map((s) => ({ value: s, label: tr(humanize(s)) }))} />
         </Toolbar>
         {runs.status === 'success' && runs.items.length > 0 && (
           <p data-testid="runs-summary" className="border-b border-border px-4 py-2 text-xs text-muted">

@@ -11,7 +11,7 @@ clarify -> plan -> breakdown -> [plan and tasks approval] -> create tasks -> the
 3. **Plan and tasks approval** (`plan-and-tasks-approval`): the one decision gate before the work. The person reads the plan and the proposed tasks (both are saved as deliverables, and the Objectives page shows them before the decision). The approval request lists the tasks ("Approving creates 4 tasks that then run by themselves: outline (document); draft (deliverable) after outline; ..."). Nothing is created before the approval; rejecting it stops the run.
 4. **Create tasks**: the approved tasks are created in the run, each with the agent scoped for its type, its dependencies and its acceptance criteria. Tasks without a dependency get the plan and the breakdown as context. A final gate, **Acceptance of the delivered work**, is added after the last tasks. The document of this step says what covers the agent runs of these tasks: the decision of the person, or the autonomy mandate when the agents approved the plan.
 5. The autopilot runs the created tasks: each one starts as soon as its dependencies are done, independent ones run in parallel, and every task still goes through the Execution Guard.
-6. **Acceptance**: a person accepts the result, and the run is COMPLETED.
+6. **Acceptance**: the result is accepted, and the run is COMPLETED. You accept it, or the agents do under a mandate (see below); every page says which.
 
 ### What the one decision covers
 
