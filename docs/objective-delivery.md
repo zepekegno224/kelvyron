@@ -79,6 +79,18 @@ They are approved with the plan:
 
 The created tasks get the approved list in their context ("use these; adding another technology needs the person's approval"). An executable configuration change, such as a new dependency in `package.json`, still needs a person's review whatever the mandate (docs/security.md).
 
+### Is the folder up to date?
+
+Agents that start from an old version give work that has to be done again. When the form of a new objective opens, and when `kelvyron plan` runs, KELVYRON asks the git remote of the project folder whether it has a newer version (`runtime/adapters/git/remote-state.mjs`).
+
+- It compares the folder with the default branch of the remote, and with the branch the current one follows. A branch of your own that is up to date with itself but older than the shared version is therefore told so.
+- When something is missing, the form shows it with the command that gets it (`git pull --no-rebase origin main`), and the button reads "Start anyway". `kelvyron plan` prints a warning before it asks or creates anything, then goes on. KELVYRON never runs that command: merging can conflict with your own work.
+- The number of commits is shown only when git already knows it: nothing is downloaded to count them.
+- When the remote does not answer within 8 seconds, refuses access or cannot be reached, the page says that the check could not be made. It never prevents a start. A folder without git or without a remote says nothing.
+- It uses the access git already has for that remote, and never asks for a password. From `kelvyron serve`, a remote that needs an SSH key with a passphrase is checked only if an SSH agent is available to the service.
+- The check is made at the start only: a version pushed while the agents work is not noticed.
+- `kelvyron config set git.checkRemote false` turns it off for a project; the remote is then never contacted.
+
 ### Plan only
 
 `kelvyron plan "objective" --workflow generic-plan` stops at the plan: clarify, plan and plan approval, nothing is created or executed. Under a mandate the agents decide that approval too, as the other plan gates.

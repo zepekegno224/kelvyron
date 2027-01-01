@@ -10,7 +10,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { tempDir, bareEnv, cli, makeRuntime, writeTree } from '../helpers.mjs';
+import { tempDir, bareEnv, cli, git, initRepo, makeRuntime, writeTree } from '../helpers.mjs';
 import { createApiServer } from '../../runtime/api/server.mjs';
 import { setApproverPassphrase } from '../../runtime/security/approver-secret.mjs';
 import { createEnrollmentCode } from '../../runtime/security/web-credentials.mjs';
@@ -174,4 +174,24 @@ test('request changes from the web: only while the plan and its tasks wait for a
   assert.equal(d.entries[0].role, 'person');
   assert.equal(d.entries[0].summary, 'Add an FAQ before the draft');
   assert.ok(rt().audit.read({ type: 'web.objective.changes_requested' }).some((e) => e.data.runId === runId));
+});
+
+test('the folder of the project: a signed-in person learns that it misses a newer version; the read-only token asks nothing', async () => {
+  now += 60 * MIN;
+  const path = '/api/v1/objectives/folder';
+  const c = await login(client());
+  const none = await c.post(path, {}, 'mission');
+  assert.equal(none.status, 200, none.text);
+  assert.equal(none.json.state, 'NONE');
+  const hub = tempDir('bs-web-hub-');
+  try {
+    initRepo(hub.dir);
+    git(ws.dir, 'init', '-q', '-b', 'main'); git(ws.dir, 'remote', 'add', 'origin', hub.dir);
+    const [a, b] = await Promise.all([c.post(path, {}, 'mission'), c.post(path, {}, 'mission')]);
+    assert.deepEqual(a.json, { state: 'BEHIND', remote: 'origin', host: null, branches: [{ name: 'main', commits: null }], command: 'git pull --no-rebase origin main', cause: null });
+    assert.deepEqual(b.json, a.json);
+    assert.ok(rt().audit.read({ type: 'git.remote.checked' }).some((e) => e.data.state === 'BEHIND'));
+    const bearer = await fetch(`http://127.0.0.1:${port}${path}`, { method: 'POST', headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json', 'x-kelvyron-intent': 'mission', origin: ORIGIN }, body: '{}' });
+    assert.equal(bearer.status, 401);
+  } finally { hub.cleanup(); }
 });

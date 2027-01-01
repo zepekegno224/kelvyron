@@ -100,6 +100,7 @@ export class DemoRuntimeAdapter implements RuntimeAdapter {
   answerTaskQuestion = async (_taskId?: string, _text?: string, _allowFiles?: boolean): Promise<never> => this.refuse('answer agent questions');
   runWorkflow = async (_runId?: string): Promise<never> => this.refuse('run workflows');
   stopWorkflow = async (_runId?: string): Promise<never> => this.refuse('stop workflows');
+  checkObjectiveFolder = async (): Promise<never> => this.refuse('check the folder');
   createObjective = async (_r?: unknown): Promise<never> => this.refuse('start objectives');
   prepareObjective = async (_r?: unknown): Promise<never> => this.refuse('start objectives');
   confirmObjective = async (_p?: unknown): Promise<never> => this.refuse('start objectives');

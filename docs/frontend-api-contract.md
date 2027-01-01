@@ -361,6 +361,11 @@ POST /workflow-runs/{id}/stop       X-Kelvyron-Intent: mission   Body: {}
 ### Objectives from the web UI
 
 ```
+POST /objectives/folder             X-Kelvyron-Intent: mission   Body: {}
+200: { state, remote, host, branches: [{ name, commits: number | null }], command: string | null, cause }
+     state: "OFF" (git.checkRemote is false) | "NONE" (no git remote) | "CURRENT" | "BEHIND" | "UNKNOWN"
+     cause (UNKNOWN only): "TIMEOUT" | "ACCESS" | "NETWORK" | "OTHER"; host is null for a local address (show remote)
+     Contacts the git remote of the project (at most 8 s) and changes nothing in the folder. Informs, never prevents POST /objectives.
 POST /objectives/options            X-Kelvyron-Intent: mission   (only when agentsDecide is true)
 Body: { "objective": string (3..2000), "agentsDecide": true, "budgetUsd": number (0 < x <= 10000) | null, "language"?: "en" | "fr" | null }
 200: { stepUpId, binding: ObjectiveBinding, windowed, windowExpiresAt?, publicKey? }   (in-process approver mode)

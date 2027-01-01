@@ -9,10 +9,10 @@ import userEvent from '@testing-library/user-event';
 import { HttpRuntimeAdapter } from '../src/services/api/http-adapter';
 import { DemoRuntimeAdapter } from '../src/services/demo/demo-adapter';
 import { bindingDigest, sha256Hex } from '../src/services/auth/webauthn';
-import { mapWorkflowRun, mapApproval } from '../src/services/api/mappers';
+import { mapFolderState, mapWorkflowRun, mapApproval } from '../src/services/api/mappers';
 import { journey, nextStep, redoable } from '../src/utils/objective';
 import { OperationUnavailableError } from '../src/services/api/errors';
-import { setLanguageForTests } from '../src/i18n';
+import { LANGUAGE_STORAGE_KEY, setLanguageForTests } from '../src/i18n';
 import type { Approval, Task, WorkflowRun } from '../src/types/domain';
 import { jsonResponse, renderApp } from './helpers';
 
@@ -270,8 +270,8 @@ describe('Objectives pages', () => {
     expect(within(form).queryByTestId('objective-budget')).toBeNull();
     await user.type(within(form).getByTestId('objective-input'), 'Plan an offsite');
     await user.click(within(form).getByTestId('objective-start'));
-    await waitFor(() => expect(posts().map((p) => p.path)).toEqual(['/objectives']));
-    expect(posts()[0].body).toEqual({ objective: 'Plan an offsite', agentsDecide: false, budgetUsd: null, language: 'en' });
+    await waitFor(() => expect(posts().map((p) => p.path)).toEqual(['/objectives/folder', '/objectives']));
+    expect(posts()[1].body).toEqual({ objective: 'Plan an offsite', agentsDecide: false, budgetUsd: null, language: 'en' });
   });
 
   it('the demo explains why nothing can start', async () => {
@@ -426,5 +426,89 @@ describe('request changes at the acceptance', () => {
     await user.click(send);
     expect(await within(now).findByTestId('changes-sent')).toHaveTextContent(/back to the agents/);
     expect(posts().find((p) => p.path === '/workflow-runs/run-auto-1/revise')!.body).toEqual({ feedback: 'The guide skips the setup step', tasks: ['draft'] });
+  });
+});
+
+describe('New objective: is the folder up to date?', () => {
+  const BEHIND = { state: 'BEHIND', remote: 'origin', host: 'github.com', branches: [{ name: 'main', commits: 18 }], command: 'git pull --no-rebase origin main', cause: null };
+  const base = { '/runtime/status': STATUS, '/session': HUMAN, '/workflow-runs': { items: [] }, '/tasks': { items: [] }, '/approvals': { items: [] } };
+  const created = () => jsonResponse({ runId: 'run-auto-1', workflowId: 'objective-delivery', autonomy: null, started: null }, 201);
+  const open = async (routes: Record<string, Route>) => {
+    const user = userEvent.setup();
+    const l = live({ ...base, ...routes });
+    renderApp(l.adapter, '/objectives');
+    await user.click(await screen.findByTestId('new-objective-open'));
+    return { user, sent: () => l.posts().map((p) => p.path) };
+  };
+
+  it('a newer version is said before the start, in plain words, with how to get it; starting anyway stays possible', async () => {
+    let answer: unknown = BEHIND;
+    const { user, sent } = await open({ '/objectives/folder': () => jsonResponse(answer), '/objectives': created });
+    const notice = await screen.findByTestId('folder-behind');
+    expect(notice).toHaveTextContent('There is a newer version on github.com: main (18 commits).');
+    expect(notice).toHaveTextContent('git pull --no-rebase origin main');
+    expect(screen.getByTestId('objective-start')).toHaveTextContent('Start anyway');
+    // The person gets it, and asks again.
+    answer = { ...BEHIND, state: 'CURRENT', branches: [], command: null };
+    await user.click(screen.getByTestId('folder-check-again'));
+    await waitFor(() => expect(screen.queryByTestId('folder-behind')).toBeNull());
+    expect(screen.getByTestId('objective-start')).toHaveTextContent(/^Start$/);
+    expect(sent()).toEqual(['/objectives/folder', '/objectives/folder']);
+  });
+
+  it('sent before the answer: a newer version is shown first, and the second click starts', async () => {
+    let release = () => {};
+    const gate = new Promise<void>((ok) => { release = ok; });
+    const { user, sent } = await open({ '/objectives/folder': async () => { await gate; return jsonResponse(BEHIND); }, '/objectives': created });
+    await user.type(screen.getByTestId('objective-input'), OBJECTIVE);
+    await user.click(screen.getByTestId('agents-decide'));
+    await waitFor(() => expect(screen.getByTestId('objective-start')).toBeEnabled());
+    await user.click(screen.getByTestId('objective-start'));
+    release();
+    await screen.findByTestId('folder-behind');
+    expect(sent()).toEqual(['/objectives/folder']);
+    await waitFor(() => expect(screen.getByTestId('objective-start')).toBeEnabled());
+    await user.click(screen.getByTestId('objective-start'));
+    await waitFor(() => expect(sent()).toContain('/objectives'));
+  });
+
+  it('a check that failed is said when a remote was asked, and never prevents the start', async () => {
+    const { user, sent } = await open({ '/objectives/folder': { ...BEHIND, state: 'UNKNOWN', branches: [], command: null, cause: 'NETWORK' }, '/objectives': created });
+    expect(await screen.findByTestId('folder-unknown')).toHaveTextContent('could not check whether this folder has the latest version on github.com: the network is not available.');
+    await user.type(screen.getByTestId('objective-input'), OBJECTIVE);
+    await user.click(screen.getByTestId('agents-decide'));
+    await waitFor(() => expect(screen.getByTestId('objective-start')).toBeEnabled());
+    await user.click(screen.getByTestId('objective-start'));
+    await waitFor(() => expect(sent()).toContain('/objectives'));
+  });
+
+  it('nothing to say: up to date, no remote, turned off, or an older runtime without the check', async () => {
+    for (const route of [{ state: 'CURRENT', host: 'github.com' }, { state: 'NONE' }, { state: 'OFF' }, () => new Response('not found', { status: 404 })]) {
+      const { adapter } = live({ ...base, '/objectives/folder': route as Route });
+      const view = renderApp(adapter, '/objectives');
+      await userEvent.setup().click(await screen.findByTestId('new-objective-open'));
+      await waitFor(() => expect(screen.queryByTestId('new-objective-why')).toBeNull());
+      expect(screen.queryByTestId('folder-behind')).toBeNull();
+      expect(screen.queryByTestId('folder-unknown')).toBeNull();
+      expect(screen.getByTestId('objective-start')).toHaveTextContent(/^Start$/);
+      view.unmount();
+    }
+  });
+
+  it('unknown values from the runtime are dropped: no command that is not a git pull, no odd state', () => {
+    expect(mapFolderState({ ...BEHIND, command: 'rm -rf ~', branches: [{ name: 'main', commits: -1 }, {}] })).toMatchObject({ command: null, branches: [{ name: 'main', commits: null }] });
+    expect(mapFolderState({ ...BEHIND, command: 'git pull --no-rebase origin main && git pull --no-rebase origin feat/x' }).command).toMatch(/feat\/x$/);
+    expect(mapFolderState({ state: 'HACKED' })).toMatchObject({ state: 'UNKNOWN', where: null });
+  });
+
+  it('in French, without git words in the sentence', async () => {
+    window.localStorage.setItem(LANGUAGE_STORAGE_KEY, 'fr');
+    try {
+      await open({ '/objectives/folder': BEHIND });
+      const notice = await screen.findByTestId('folder-behind');
+      expect(notice).toHaveTextContent("Ce dossier n'a pas la dernière version du projet");
+      expect(notice).toHaveTextContent('main (18 modifications enregistrées)');
+      expect(screen.getByTestId('objective-start')).toHaveTextContent('Démarrer quand même');
+    } finally { window.localStorage.clear(); setLanguageForTests('en'); }
   });
 });

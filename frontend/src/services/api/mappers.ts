@@ -15,6 +15,7 @@ import {
 } from '../../types/domain';
 import type {
   DeliverableContent, DeliverableExport, DeliverableRecord, DeliverableVersion, ExecutionLog, WorkflowDefinition } from '../../types/control';
+import type { FolderState } from './adapter';
 import { visibleText } from '../../utils/visible';
 import { runtimeText } from '../../i18n/runtime';
 
@@ -334,6 +335,20 @@ function mapDeliberation(raw: unknown): Record<string, GateDeliberation> | null 
     };
   }
   return Object.keys(out).length ? out : null;
+}
+
+export function mapFolderState(raw: unknown): FolderState {
+  const r = obj(raw);
+  const one = <T extends string>(v: unknown, known: readonly T[]): T | null => known.find((k) => k === v) ?? null;
+  const name = (v: unknown, max: number) => visibleText(str(v)).slice(0, max);
+  const branches = (Array.isArray(r.branches) ? r.branches : []).slice(0, 5).map(obj).filter((b) => str(b.name))
+    .map((b) => ({ name: name(b.name, 120), commits: typeof b.commits === 'number' && Number.isInteger(b.commits) && b.commits > 0 ? b.commits : null }));
+  const state = one(r.state, ['OFF', 'NONE', 'CURRENT', 'BEHIND', 'UNKNOWN'] as const) ?? 'UNKNOWN';
+  return {
+    state, where: name(r.host, 253) || name(r.remote, 120) || null, branches,
+    command: typeof r.command === 'string' && /^git pull [A-Za-z0-9_./& -]{1,400}$/.test(r.command) ? r.command : null,
+    cause: one(r.cause, ['TIMEOUT', 'ACCESS', 'NETWORK', 'OTHER'] as const),
+  };
 }
 
 export function mapCreatedObjective(raw: unknown): CreatedObjective {

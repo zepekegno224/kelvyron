@@ -59,6 +59,9 @@ export const DEFAULTS = Object.freeze({
   // untrusted project file).
   deliverables: { export: { organization: null, logo: null, accentColor: '#1F3A8A', language: null, evidence: 'annex', requireApproval: true } },
   qualityGates: { requireAcceptanceCriteria: true },
+  // checkRemote: before an objective starts, ask the git remote of the folder whether it has a
+  // newer version (runtime/adapters/git/remote-state.mjs). false: the remote is never contacted.
+  git: { checkRemote: true },
   // Autopilot (docs/autopilot.md): new workflow runs advance by themselves while "kelvyron serve"
   // (or "kelvyron autopilot watch") runs; each run stops at gates, reviews and failures, and is
   // paused when its spend reaches budgetUsd (reported or estimated cost of its calls).

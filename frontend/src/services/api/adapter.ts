@@ -67,6 +67,19 @@ export interface NewObjectiveRequest {
   budgetUsd?: number | null;
 }
 
+/** Whether the project folder holds the latest version of its git remote (POST /objectives/folder). */
+export interface FolderState {
+  /** OFF: turned off in the settings. NONE: no git remote. UNKNOWN: the remote could not be asked. */
+  state: 'OFF' | 'NONE' | 'CURRENT' | 'BEHIND' | 'UNKNOWN';
+  /** The remote as a person knows it: its host, or its git name for a local address. */
+  where: string | null;
+  /** What the folder misses; commits is null when their number is not known. */
+  branches: { name: string; commits: number | null }[];
+  /** The git command that gets the latest version, or null. */
+  command: string | null;
+  cause: 'TIMEOUT' | 'ACCESS' | 'NETWORK' | 'OTHER' | null;
+}
+
 export interface PreparedDeliverableApproval {
   id: string;
   version: number;
@@ -199,6 +212,8 @@ export interface RuntimeAdapter {
   runWorkflow(runId: string): Promise<WorkflowChainResult>;
   /** Stops a chain started from the web: the running step is cancelled and no further one starts. */
   stopWorkflow(runId: string): Promise<WorkflowChainResult>;
+  /** Asks the git remote of the folder whether it has a newer version. Changes nothing in the folder. */
+  checkObjectiveFolder(): Promise<FolderState>;
   /** Starts an objective the person decides (no confirmation needed). */
   createObjective(request: NewObjectiveRequest): Promise<CreatedObjective>;
   /** "Let the agents decide": prepare the mandate confirmation, then confirm it (passkey, or none inside the window). */
