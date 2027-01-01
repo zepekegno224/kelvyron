@@ -15,6 +15,7 @@ import { ticketKey } from './ticket';
 import { visibleText } from '../../utils/visible';
 import { TaskRunControl } from './TaskRun';
 import { DeliverableReader, latestDeliverable, ReportReader } from '../shared/DeliverableReader';
+import { TaskReviewPanel, useTaskReview } from './TaskReviewPanel';
 import { ReviewFindings, ReviewVerdict } from './ReviewOutcome';
 import { N_, tr, trn } from '../../i18n';
 import { runtimeText } from '../../i18n/runtime';
@@ -153,6 +154,7 @@ function History({ id }: { id: string }) {
 export function TaskInsight({ taskId, onSelect, hideRun = false, showDescription = false }: { taskId: string; onSelect: (id: string) => void; hideRun?: boolean; /** Show the description first (where nothing else shows it). */ showDescription?: boolean }) {
   const { detail, error } = useTaskDetail(taskId);
   const { adapter } = useRuntime();
+  const reviewer = useTaskReview();
   if (error) return <p role="note" className="text-[13px] text-muted">{tr('The runtime detail of this task could not be read: {error}', { error: describeError(error).message })}</p>;
   if (!detail) return <p role="status" className="text-[13px] text-muted">{tr('Reading the task from the runtime...')}</p>;
   const ex = explainTask(detail);
@@ -164,6 +166,7 @@ export function TaskInsight({ taskId, onSelect, hideRun = false, showDescription
   return (
     <div className="space-y-6" data-testid="task-insight">
       {showDescription && <TaskDescription objective={t.objective} expectedOutputs={t.expectedOutputs} files={t.files} />}
+      <TaskReviewPanel key={`review:${taskId}`} detail={detail} />
       {!hideRun && (detail.startability || (adapter.mode === 'live' && (t.status === 'READY' || t.status === 'BLOCKED'))) && (
         <Block title={t.status === 'RUNNING' ? tr('Run (in progress)') : tr('Run')} id="run-h">
           <TaskRunControl detail={detail} onSelect={onSelect} />
@@ -201,7 +204,7 @@ export function TaskInsight({ taskId, onSelect, hideRun = false, showDescription
                 {r.tasks && <ul className="mt-1 pl-1">{r.tasks.map((x) => <RefRow key={x.id} r={x} onSelect={onSelect} />)}</ul>}
                 {r.approvalId && <p className="mt-0.5"><Link to={`/approvals?id=${encodeURIComponent(r.approvalId)}`} className={`text-xs ${LINK}`}>{tr('Open approval {id}', { id: r.approvalId })}</Link>
                   {iv && iv.approvalId === r.approvalId && <span data-testid="intervention" className="ml-2 text-xs text-muted">{iv.found ? `${tr('Request {status}', { status: statusWord(iv.status ?? 'unknown') })}${iv.action ? `: ${iv.action}` : ''}${iv.target ? ` ${tr('on {target}', { target: iv.target })}` : ''}` : tr('The linked approval request was not found in the runtime.')}</span>}</p>}
-                {r.command && <p className="mt-1 text-xs text-muted">{tr('In a terminal:')} <Mono>{visibleText(r.command)}</Mono></p>}
+                {r.command && !(r.kind === 'human-review' && reviewer.accept && detail.personReview) && <p className="mt-1 text-xs text-muted">{tr('In a terminal:')} <Mono>{visibleText(r.command)}</Mono></p>}
               </li>
             ))}
           </ul>

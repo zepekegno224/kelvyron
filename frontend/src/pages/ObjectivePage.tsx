@@ -17,6 +17,7 @@ import { ApprovalDecision } from '../components/approvals/ApprovalDecision';
 import { DeliverableReader, latestDeliverable } from '../components/shared/DeliverableReader';
 import { TicketDetail } from '../components/tasks/TicketDetail';
 import { ReviewFindings } from '../components/tasks/ReviewOutcome';
+import { TaskReviewById, useTaskReview } from '../components/tasks/TaskReviewPanel';
 import { useSelection } from '../hooks/useSelection';
 import { RunChain } from '../components/workflows/RunChain';
 import { NewObjective } from '../components/workflows/NewObjective';
@@ -248,6 +249,7 @@ const NOW_STYLE: Record<NextStep['kind'], { icon: ReactNode; box: string }> = {
 /** What happens now, or what is expected from the person, with what to read and the action itself. */
 function NowCard({ run, next, phases }: { run: WorkflowRun; next: NextStep; phases: Phase[] }) {
   const { refresh } = useRuntime();
+  const reviewer = useTaskReview();
   const s = NOW_STYLE[next.kind];
   const gate = next.phase?.stages.find((x) => x.gate)?.gate ?? null;
   // What to read before deciding: the plan, the proposed task list (both, for the one decision of
@@ -309,10 +311,11 @@ function NowCard({ run, next, phases }: { run: WorkflowRun; next: NextStep; phas
           {next.kind === 'decide' && next.approval && <ApprovalDecision key={next.approval.id} approval={next.approval} onDecided={refresh} />}
           {next.kind === 'decide' && next.approval && gate === 'plan-and-tasks-approval' && <RequestChanges key={`rc-${next.approval.id}`} runId={run.id} />}
           {next.kind === 'decide' && next.approval && gate === 'delivery-acceptance' && <RequestChanges key={`rc-${next.approval.id}`} runId={run.id} work={redoable(phases)} />}
+          {next.kind === 'review' && next.tasks.slice(0, 5).map((t) => <TaskReviewById key={t.id} taskId={t.id} title={next.tasks.length > 1 ? t.title : null} />)}
           {next.kind === 'failed' && next.tasks.length > 0 && (
             <div className="space-y-2">{next.tasks.slice(0, 5).map((t) => <RetryTaskButton key={t.id} taskId={t.id} title={next.tasks.length > 1 ? t.title : null} />)}</div>
           )}
-          {next.command && <p className="text-xs text-muted">{tr('In a terminal:')} <code className="rounded bg-surface-2 px-1.5 py-0.5 font-mono text-[11.5px] text-text">{next.command}</code></p>}
+          {next.command && !(next.kind === 'review' && reviewer.accept) && <p className="text-xs text-muted">{tr('In a terminal:')} <code className="rounded bg-surface-2 px-1.5 py-0.5 font-mono text-[11.5px] text-text">{next.command}</code></p>}
           {next.kind === 'done' && <p className="text-[13px]"><Link to={runHref(run.id)} className={LINK}>{tr('See every deliverable in the Control center')}</Link></p>}
         </div>
       </div>

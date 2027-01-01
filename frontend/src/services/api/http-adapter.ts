@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
-import type { PreparedDeliverableApproval, ApprovalDecisionRequest, BatchDecisionRequest, BatchDecisionResult, PreparedBatchDecision, ConnectionState, EnrollRequest, EventSubscription, FolderState, NewObjectiveRequest, PreparedObjective, PreparedDecision, PreparedProviderChange, ProviderChangeRequest, PreparedProjectSettingsChange, ProjectSettingsChange, RuntimeAdapter, TotpRequest, UsageQuery } from './adapter';
+import type { PreparedTaskAccept, PreparedDeliverableApproval, ApprovalDecisionRequest, BatchDecisionRequest, BatchDecisionResult, PreparedBatchDecision, ConnectionState, EnrollRequest, EventSubscription, FolderState, NewObjectiveRequest, PreparedObjective, PreparedDecision, PreparedProviderChange, ProviderChangeRequest, PreparedProjectSettingsChange, ProjectSettingsChange, RuntimeAdapter, TotpRequest, UsageQuery } from './adapter';
 import { ApiAuthError, ApiResponseError, ApiUnavailableError, BackendGapError, OperationUnavailableError } from './errors';
 import {
   DELIVERABLE_ID_RE, EXPORT_NAME_RE, MAX_PAGE_LIMIT, MISSION_ID_RE, TASK_ID_RE, WORKFLOW_ID_RE, mapActivity, mapAuditEntry, mapAuditIntegrity, mapKnowledge, mapPolicies, mapDeliverableContent, mapDeliverableRecord, mapExecutionLog, mapWorkflowDefinition, mapTaskDetail, mapTaskGraph, mapTaskHistoryItem, mapAgent, mapApproval, mapAttention, mapList, mapPage, mapProject, mapProvider, mapRuntimeStatus,
@@ -14,7 +14,7 @@ const RUN_ID_RE = /^run-[A-Za-z0-9-]{1,80}$/;
 const PROJECT_ID_RE = /^[0-9a-f]{20}$/;
 // The key of a task of an objective's breakdown (runtime/core/orchestrator/work-schema.mjs).
 const TASK_KEY_RE = /^[a-z0-9][a-z0-9-]{0,40}$/;
-import type { BatchDecisionBinding, CreatedObjective, DeliverableApprovalBinding, SelfTestRun, ObjectiveBinding, DecidedApproval, WorkflowChainResult, AttentionSummary, MissionActionResult, MissionDetail, Page, PageQuery, ProviderSettings, ProjectSettings, RuntimeStatus, Session, TaskExecution, UsageReport, WebAuthState } from '../../types/domain';
+import type { BatchDecisionBinding, CreatedObjective, DeliverableApprovalBinding, TaskReviewBinding, TaskReviewResult, SelfTestRun, ObjectiveBinding, DecidedApproval, WorkflowChainResult, AttentionSummary, MissionActionResult, MissionDetail, Page, PageQuery, ProviderSettings, ProjectSettings, RuntimeStatus, Session, TaskExecution, UsageReport, WebAuthState } from '../../types/domain';
 import type { RuntimeEvent } from '../../types/events';
 import type { GeneratedExport } from '../../types/control';
 import { connectEventStream } from '../events/event-stream';
@@ -23,7 +23,7 @@ import { visibleText } from '../../utils/visible';
 import { getLanguage } from '../../i18n';
 import { runtimeText } from '../../i18n/runtime';
 
-type Intent = 'auth' | 'approval-decision' | 'mission' | 'provider-config' | 'deliverable-export' | 'deliverable-approval' | 'security-self-test' | 'settings';
+type Intent = 'auth' | 'approval-decision' | 'mission' | 'provider-config' | 'deliverable-export' | 'deliverable-approval' | 'task-review' | 'security-self-test' | 'settings';
 const APPROVAL_ID_RE = /^apr-[A-Za-z0-9-]{1,80}$/;
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const KEY_VALUE_RE = /^[A-Za-z0-9._~+/=:-]{8,512}$/;
@@ -385,6 +385,38 @@ export class HttpRuntimeAdapter implements RuntimeAdapter {
     if (t.length < 1 || t.length > 4000) throw new OperationUnavailableError('An answer of 1 to 4000 characters is required.');
     if (UNSAFE_INPUT.test(t)) throw new OperationUnavailableError('The answer contains control or invisible formatting characters.');
     return mapMissionAction(await this.write(`/tasks/${this.checkId(taskId)}/answer`, { text: t, ...(allowFiles ? { allowFiles: true } : {}) }, 'mission', { timeoutMs: 20000 }));
+  };
+
+  // A task in review: accepted with the passkey, or sent back to its agent with a comment.
+  private taskReviewed(raw: unknown): TaskReviewResult {
+    const r = obj(raw);
+    return { status: String(r.status ?? ''), workflowResumed: typeof r.workflowResumed === 'string' ? r.workflowResumed : null, started: r.started ? mapMissionAction(r.started) : null };
+  }
+
+  prepareTaskAccept = async (taskId: string, expected: { resultSha256: string }, note: string): Promise<PreparedTaskAccept> => {
+    const id = this.checkId(taskId);
+    const n = this.approvalNote(note);
+    const raw = obj(await this.write(`/tasks/${id}/accept/options`, n ? { note: n } : {}, 'task-review'));
+    const binding = obj(raw.binding) as unknown as TaskReviewBinding;
+    const t = obj(binding.task);
+    // Before any passkey prompt: what will be signed names exactly this task, the result the page read and this note.
+    const same = binding.v === 1 && binding.action === 'task.accept' && t.id === taskId && expected.resultSha256 !== '' && t.resultSha256 === expected.resultSha256 && binding.note === n;
+    const publicKey = obj(raw.publicKey);
+    const digestVerified = same && typeof publicKey.challenge === 'string' && (await bindingDigest(binding)) === publicKey.challenge;
+    return { taskId, note: n, stepUpId: String(raw.stepUpId ?? ''), binding, publicKey, digestVerified };
+  };
+
+  confirmTaskAccept = async (p: PreparedTaskAccept): Promise<TaskReviewResult> => {
+    if (!p.digestVerified) throw new OperationUnavailableError('The result changed since this page read it, or the confirmation does not match it. Nothing was signed or sent; read the result again.');
+    const assertion = await this.passkeys.get(p.publicKey);
+    return this.taskReviewed(await this.write(`/tasks/${this.checkId(p.taskId)}/accept`, { ...(p.note ? { note: p.note } : {}), stepUpId: p.stepUpId, assertion }, 'task-review', { timeoutMs: 30000 }));
+  };
+
+  sendTaskBack = async (taskId: string, resultSha256: string, text: string): Promise<TaskReviewResult> => {
+    const t = text.replace(/\r\n?/g, '\n').trim();
+    if (t.length < 3 || t.length > 4000) throw new OperationUnavailableError('A comment of 3 to 4000 characters is required.');
+    if (UNSAFE_INPUT.test(t)) throw new OperationUnavailableError('The comment contains control or invisible formatting characters.');
+    return this.taskReviewed(await this.write(`/tasks/${this.checkId(taskId)}/send-back`, { text: t, resultSha256 }, 'mission', { timeoutMs: 30000 }));
   };
 
   runWorkflow = async (runId: string): Promise<WorkflowChainResult> => this.chain(runId, 'run');

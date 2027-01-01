@@ -31,7 +31,7 @@ export function parseArgs(argv) {
 // Flags that take no value: the word after one is never read as its value (so --agents-decide
 // before the objective does not swallow it). Every flag a usage line shows without a value must be
 // here (tests/unit/cli-flags.test.mjs).
-export const BOOLEAN_FLAGS = new Set(['json', 'help', 'accept', 'reject', 'exception', 'no-probe', 'live', 'ai', 'all', 'claude-code', 'codex', 'git-hooks', 'yes', 'verify', 'local', 'no-autopilot', 'draft', 'agents-decide', 'apply', 'quick', 'consume', 'no-project', 'allow-files']);
+export const BOOLEAN_FLAGS = new Set(['json', 'help', 'accept', 'reject', 'exception', 'no-probe', 'live', 'ai', 'all', 'claude-code', 'codex', 'git-hooks', 'yes', 'verify', 'local', 'no-autopilot', 'draft', 'agents-decide', 'apply', 'quick', 'consume', 'no-project', 'allow-files', 'send-back']);
 
 function resolveCommand(positional) {
   for (const len of [2, 1]) {

@@ -11,7 +11,7 @@ import {
   type WorkflowRunStatus, type WorkflowStage, type WorkflowChain, type WorkflowChainResult, type RunAutopilot, type RunAutonomy, type GateDeliberation, type CreatedObjective,
   ATTEMPT_STATUSES, EXECUTION_STATUSES, STARTABILITY_CODES, type ExecutionAttempt, type ExecutionPlan, type TaskExecution, type TaskStartability,
   type UsageGroupBy, type UsageTotals, type UsageReport, type BudgetLevel, type ProviderSettings, type ProviderSettingKind, type ProviderConfigBinding, type ProjectSettings, type ProjectSettingKind, type ProjectSettingsBinding,
-  type ReviewOutcome,
+  type PersonReview, ReviewOutcome,
 } from '../../types/domain';
 import type {
   DeliverableContent, DeliverableExport, DeliverableRecord, DeliverableVersion, ExecutionLog, WorkflowDefinition } from '../../types/control';
@@ -65,7 +65,7 @@ export function mapRuntimeStatus(raw: unknown): RuntimeStatus {
       events: caps.events === true, approvalDecisions: caps.approvalDecisions === true,
       missions: caps.missions === true, webAuth: caps.webAuth === true, agentQuestions: caps.agentQuestions === true,
       usage: caps.usage === true, providerConfig: caps.providerConfig === true, projectSettings: caps.projectSettings === true, ...(caps.approverDaemonRequired === true ? { approverDaemonRequired: true } : {}),
-      taskRuns: caps.taskRuns === true, executionCancel: caps.executionCancel === true, workflowRuns: caps.workflowRuns === true, deliverableExport: caps.deliverableExport === true, deliverableApproval: caps.deliverableApproval === true, securitySelfTest: caps.securitySelfTest === true,
+      taskRuns: caps.taskRuns === true, executionCancel: caps.executionCancel === true, workflowRuns: caps.workflowRuns === true, deliverableExport: caps.deliverableExport === true, deliverableApproval: caps.deliverableApproval === true, taskReview: caps.taskReview === true, securitySelfTest: caps.securitySelfTest === true,
     },
     warnings: strList(r.warnings),
     checkedAt: str(r.checkedAt, new Date().toISOString()),
@@ -620,6 +620,18 @@ function mapReview(raw: unknown): ReviewOutcome | null {
   return verdict || findings.length ? { verdict, findings, total: Math.max(whole(r.total), findings.length) } : null;
 }
 
+function mapPersonReview(raw: unknown): PersonReview | null {
+  const r = obj(raw);
+  if (typeof r.resultSha256 !== 'string' || !/^[0-9a-f]{64}$/.test(r.resultSha256)) return null;
+  const files = (v: unknown) => { const f = obj(v); const names = strList(f.files).slice(0, 50).map(visibleText); return { total: Math.max(whole(f.total), names.length), files: names }; };
+  return {
+    why: oneOf(['SENSITIVE', 'SENT_BACK', 'POLICY', 'UNDECIDED'] as const, r.why, 'UNDECIDED'),
+    sensitive: files(r.sensitive), changed: files(r.changed), failedChecks: strList(r.failedChecks).slice(0, 20).map(visibleText), resultSha256: r.resultSha256,
+    sentBack: list(r.sentBack).slice(-10).map((x) => { const b = obj(x); return { round: whole(b.round), text: shown(b.text), by: shown(b.by), at: strOrNull(b.at) }; }),
+    cannotSendBack: strOrNull(r.cannotSendBack),
+  };
+}
+
 export function mapTaskDetail(raw: unknown): TaskDetail {
   const r = obj(raw);
   const t = obj(r.task);
@@ -645,6 +657,7 @@ export function mapTaskDetail(raw: unknown): TaskDetail {
     resultSummary: saidOrNull(r.resultSummary),
     report: obj(r.report).text ? { text: shown(obj(r.report).text), truncated: obj(r.report).truncated === true } : null,
     review: mapReview(r.review),
+    personReview: mapPersonReview(r.personReview),
     question: mapQuestion(r.question),
     startability: mapStartability(r.startability),
     executionPlan: mapExecutionPlan(r.executionPlan),
