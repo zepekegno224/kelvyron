@@ -21,6 +21,8 @@
 //     { kind: 'json-minimal-copy', file, to, drop: [[path]], blank: [[path]], requireField,
 //       alternativeField, set } writes a 0600 copy of a JSON credential with its long-lived
 //         fields removed (drop) or emptied (blank, when the CLI requires the field to exist).
+//         renew: the command that signs in again on the host, shown to the person before the login
+//         ends (endingLogins).
 //     { kind: 'env', names: [...] } passes explicitly named host variables (API keys).
 // - The environment is built from an allowlist. Nothing else from the host is inherited.
 import { readRegularFile } from '../core/util/fs.mjs';
@@ -96,7 +98,7 @@ export function buildIsolatedEnv({ hostEnv, profile = {}, missionHome, config, m
       if (c.requireField && (typeof token !== 'string' || !token) && !(typeof apiKey === 'string' && apiKey)) { if (c.optional) continue; throw new KelvyronError('UNAUTHORIZED', `no usable ${c.label ?? 'credential'}; mission refused`); }
       if (typeof token === 'string' && token) {
         const exp = jwtExpiry(token);
-        if (exp !== null && exp - Date.now() < minValidityMs) throw new KelvyronError('UNAUTHORIZED', `${c.label ?? 'access token'} expires in less than ${Math.round(minValidityMs / 60000)} minutes. KELVYRON never passes the refresh token to an agent: refresh the login on the host, then retry.`);
+        if (exp !== null && exp - Date.now() < minValidityMs) throw new KelvyronError('UNAUTHORIZED', `${c.label ?? 'access token'} expires in less than ${Math.round(minValidityMs / 60000)} minutes. KELVYRON never passes the refresh token to an agent: refresh the login on the host${c.renew ? ` (run "${c.renew}")` : ''}, then retry.`);
       }
       for (const [k, v] of Object.entries(c.set ?? {})) j[k] = v === '$now' ? new Date().toISOString() : v;
       const out = JSON.stringify(j);
@@ -120,6 +122,31 @@ export function buildIsolatedEnv({ hostEnv, profile = {}, missionHome, config, m
 function jwtExpiry(token) {
   try { const p = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString('utf8')); return Number.isFinite(p.exp) ? p.exp * 1000 : null; } catch { return null; }
 }
+
+// A mission cannot renew a login (the refresh token stays out of the sandbox): once the login is about
+// to end, the missions of that provider are refused and the run stops on the person. They are told
+// before they start an objective, early enough for an objective of ordinary length.
+export const LOGIN_NOTICE_MS = 2 * 60 * 60 * 1000;
+/**
+ * The logins of installed agent CLIs that end soon or have ended: [{ provider, expiresAt, expired, command }].
+ * Only the end date is read from the credential file; nothing of it is returned or kept. A file that
+ * is missing or unreadable says nothing here: the provider's own status does.
+ */
+export function endingLogins(providers, hostEnv, { now = Date.now(), withinMs = LOGIN_NOTICE_MS } = {}) {
+  const out = [];
+  for (const [id, p] of providers) {
+    for (const c of p.isolationProfile?.(hostEnv)?.credentials ?? []) {
+      if (!c.renew || !c.requireField) continue;
+      let end = null;
+      try { const token = pick(JSON.parse(readFileSync(c.file, 'utf8')), c.requireField); end = typeof token === 'string' ? jwtExpiry(token) : null; } catch { /* no login to speak of */ }
+      if (end === null || end - now >= withinMs || !p.detect().available) continue;
+      out.push({ provider: id, expiresAt: new Date(end).toISOString(), expired: end <= now, command: c.renew });
+    }
+  }
+  return out;
+}
+/** One English sentence for the terminal. */
+export const endingLoginText = (l, now = Date.now()) => `The login of ${l.provider} on this computer ${l.expired ? 'has ended' : `ends in ${Math.max(1, Math.round((Date.parse(l.expiresAt) - now) / 60000))} minutes`}. The agents cannot renew it: the objective would stop and wait for you. To renew it first: ${l.command}`;
 
 export function proxyEnv(port = RELAY_PORT) {
   const url = `http://127.0.0.1:${port}`;

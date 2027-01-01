@@ -6,12 +6,14 @@
 // in the real mission sandbox; a software authenticator builds real assertions.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, rmSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tempDir, scriptedEnv, makeRuntime, initRepo, cli, HUMAN, REPO, TEST_ENV_PASSTHROUGH } from '../helpers.mjs';
 import { createApiServer } from '../../runtime/api/server.mjs';
 import { setApproverPassphrase } from '../../runtime/security/approver-secret.mjs';
 import { createEnrollmentCode } from '../../runtime/security/web-credentials.mjs';
+import { canonical } from '../../runtime/core/util/ids.mjs';
 import { SoftAuthenticator } from '../fixtures/soft-authenticator.mjs';
 import { WebClient } from '../fixtures/web-client.mjs';
 
@@ -72,6 +74,7 @@ test('accept: the page says why it waits and which files to read; the passkey si
   const o = await c.post(`/api/v1/tasks/${id}/accept/options`, { note: 'read' }, 'task-review');
   assert.equal(o.status, 200, o.text);
   assert.deepEqual(o.json.binding.task, { id, title: 'accept me', resultSha256: d.personReview.resultSha256, sensitiveFiles: d.personReview.sensitive.total });
+  assert.equal(o.json.binding.read, null, 'no file was opened on the page');
   const r = await accept(id, { note: 'read' });
   assert.equal(r.status, 200, r.text);
   assert.equal(r.json.status, 'COMPLETED');
@@ -179,6 +182,50 @@ test('accept refused: bearer token, wrong intent, no, reused or foreign step-up,
   rt().tasks.setValidation(id, { results: [{ method: 'command', result: 'FAIL' }] });
   assert.equal((await accept(id)).json.error.code, 'CHECKS_FAILED');
   assert.equal(rt().tasks.get(id).status, 'REVIEW', 'nothing was accepted');
+});
+
+test('the content of a changed file: named by its place in the review that was read, for a signed-in person only', { skip }, async () => {
+  const id = await ran('content');
+  const r = (await detail(id)).personReview;
+  const path = `/api/v1/tasks/${id}/change`;
+  const index = r.sensitive.files.indexOf('.envrc');
+  const ask = (body, client = c) => client.post(path, { resultSha256: r.resultSha256, list: 'sensitive', index, ...body }, 'task-review');
+  const ok = await ask({});
+  assert.equal(ok.status, 200, ok.text);
+  assert.deepEqual([ok.json.file, ok.json.list, ok.json.index, ok.json.base, ok.json.content], ['.envrc', 'sensitive', index, 'NEW', 'TEXT']);
+  assert.ok(ok.json.hunks[0].lines.length > 0 && ok.json.hunks[0].lines.every((l) => l.op === '+'));
+  assert.equal((await ask({ list: 'changed', index: r.changed.files.indexOf('src/feature.txt') })).json.file, 'src/feature.txt');
+  for (const b of [{ index: 9999 }, { index: -1 }, { index: '0' }, { list: 'other' }, { list: undefined }]) assert.equal((await ask(b)).status, 422, JSON.stringify(b));
+  assert.equal((await ask({ resultSha256: '0'.repeat(64) })).json.error.code, 'BINDING_CHANGED');
+  const bearer = await fetch(`http://127.0.0.1:${port}${path}`, { method: 'POST', headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json', 'x-kelvyron-intent': 'task-review', origin: ORIGIN }, body: '{}' });
+  assert.equal(bearer.status, 401);
+  assert.equal((await c.post(path, {}, 'mission')).status, 403);
+  await accept(id);
+  assert.equal((await ask({})).json.error.code, 'NOT_IN_REVIEW');
+});
+
+test('accepting signs the content that was read: a file that changed since is refused, before and after the passkey', { skip }, async () => {
+  const id = await ran('read then accept');
+  const r = (await detail(id)).personReview;
+  const path = `/api/v1/tasks/${id}/accept`;
+  const open = async (list, file) => { const index = r[list].files.indexOf(file); const x = (await c.post(`/api/v1/tasks/${id}/change`, { resultSha256: r.resultSha256, list, index }, 'task-review')).json; return { list, index, sha256: x.sha256 }; };
+  const options = (read) => c.post(`${path}/options`, { read }, 'task-review');
+  const sign = (o) => c.post(path, { stepUpId: o.json.stepUpId, assertion: auth.get({ challenge: o.json.publicKey.challenge }) }, 'task-review');
+  const read = [await open('sensitive', '.envrc'), await open('changed', '.envrc'), await open('changed', 'src/feature.txt')];
+  const o = await options(read);
+  assert.equal(o.status, 200, o.text);
+  assert.deepEqual(o.json.binding.read, { files: 3, sha256: createHash('sha256').update(canonical(read)).digest('hex') });
+  writeFileSync(join(t.dir, '.envrc'), 'export EVIL=1\n');
+  const late = await sign(o);
+  assert.equal(late.json.error.code, 'FILE_CHANGED', late.text);
+  assert.equal((await options(read)).json.error.code, 'FILE_CHANGED');
+  assert.equal(rt().tasks.get(id).status, 'REVIEW', 'nothing was accepted');
+  for (const bad of [{}, [null], [{ list: 'sensitive', index: 0, sha256: 'x' }], Array(101).fill(read[0]), [{ ...read[0], index: 9999 }]]) assert.equal((await options(bad)).status, 422);
+  const again = [await open('sensitive', '.envrc')];
+  assert.notEqual(again[0].sha256, read[0].sha256);
+  const done = await sign(await options(again));
+  assert.equal(done.json.status, 'COMPLETED', done.text);
+  assert.ok(rt().audit.read({ type: 'web.task.accepted' }).some((e) => e.data.taskId === id && e.data.filesRead === 1));
 });
 
 test('terminal: what to read is shown; sending back needs a comment and a person', { skip }, async () => {

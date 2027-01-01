@@ -10,7 +10,7 @@ import { readFileSync, writeFileSync, mkdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { tempDir } from '../helpers.mjs';
 import { CodexProvider } from '../../runtime/adapters/agent-providers/codex.mjs';
-import { buildIsolatedEnv, createMissionHome, removeMissionHome } from '../../runtime/security/provider-home.mjs';
+import { buildIsolatedEnv, createMissionHome, removeMissionHome, endingLogins, endingLoginText, LOGIN_NOTICE_MS } from '../../runtime/security/provider-home.mjs';
 import { DEFAULT_EGRESS, egressAllowlist, hostAllowed } from '../../runtime/security/egress-proxy.mjs';
 
 const REFRESH = 'SYNTHETIC-REFRESH-TOKEN-0123456789';
@@ -72,7 +72,7 @@ test('Codex ChatGPT auth: still refused when the access token expires within 10 
   const { t, hostEnv, profile } = setup(JSON.stringify(j));
   const home = createMissionHome();
   try {
-    assert.throws(() => buildIsolatedEnv({ hostEnv, profile, missionHome: home }), (e) => /expires in less than/.test(e.message) && !e.message.includes(REFRESH));
+    assert.throws(() => buildIsolatedEnv({ hostEnv, profile, missionHome: home }), (e) => /expires in less than/.test(e.message) && /\(run "codex login"\)/.test(e.message) && !e.message.includes(REFRESH));
   } finally { removeMissionHome(home); t.cleanup(); }
 });
 
@@ -85,4 +85,31 @@ test('Codex egress allowlist stays limited to the hosts the live ChatGPT-login m
   // Claude Code: its API host, and platform.claude.com, which the interactive session checks at start.
   assert.deepEqual(egressAllowlist('claude-code', {}), ['api.anthropic.com', 'platform.claude.com']);
   for (const h of ['claude.ai', 'evil.claude.com', 'platform.claude.com.example.org']) assert.equal(hostAllowed(h, egressAllowlist('claude-code', {})), false, `${h} not allowlisted`);
+});
+
+test('Codex login about to end: said two hours before, with the command that renews it, and nothing of the file', () => {
+  const now = Date.now();
+  const look = (content, { available = true, env = {} } = {}) => {
+    const { t, hostEnv } = setup(content);
+    try {
+      const p = new CodexProvider({ config: {}, env: hostEnv });
+      p.detect = () => ({ available });
+      return endingLogins(new Map([['codex', p]]), { ...hostEnv, ...env }, { now });
+    } finally { t.cleanup(); }
+  };
+  const ends = (ms) => { const j = JSON.parse(authJson()); j.tokens.access_token = jwt(Math.floor((now + ms) / 1000)); return JSON.stringify(j); };
+  const soon = look(ends(30 * 60000));
+  assert.deepEqual(Object.keys(soon[0]).sort(), ['command', 'expired', 'expiresAt', 'provider']);
+  assert.deepEqual([soon.length, soon[0].provider, soon[0].expired, soon[0].command], [1, 'codex', false, 'codex login']);
+  assert.match(endingLoginText(soon[0], now), /^The login of codex on this computer ends in 30 minutes\. .*To renew it first: codex login$/);
+  const ended = look(ends(-60000));
+  assert.equal(ended[0].expired, true); assert.match(endingLoginText(ended[0], now), /has ended/);
+  assert.ok(!JSON.stringify([soon, ended]).includes(REFRESH));
+  assert.deepEqual(look(ends(LOGIN_NOTICE_MS + 60000)), [], 'far enough');
+  assert.equal(look(ends(LOGIN_NOTICE_MS - 60000)).length, 1);
+  assert.deepEqual(look(ends(60000), { available: false }), [], 'Codex is not installed');
+  // An API key in the same file does not help: a mission is refused on the date of the token all the same.
+  assert.equal(look(JSON.stringify({ ...JSON.parse(ends(60000)), OPENAI_API_KEY: 'x' })).length, 1);
+  for (const c of ['not json', '{}', JSON.stringify({ OPENAI_API_KEY: 'x' }), JSON.stringify({ tokens: { access_token: 'opaque' } })]) assert.deepEqual(look(c), [], c);
+  assert.deepEqual(look(ends(60000), { env: { CODEX_HOME: '/nonexistent' } }), []);
 });

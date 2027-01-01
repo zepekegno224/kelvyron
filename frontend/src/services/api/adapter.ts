@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 import type {
-  ActivityEvent, Agent, TaskReviewBinding, TaskReviewResult, Approval, ApprovalDecisionKind, DecidedApproval, WorkflowChainResult, ProviderConfigBinding, ProviderSettings, ProjectSettings, ProjectSettingsBinding, UsageGroupBy, UsageReport, AttentionSummary, AuditEntry, AuditIntegrity, KnowledgeEntry, PolicySet, DecisionBinding, BatchDecisionBinding, ObjectiveBinding, DeliverableApprovalBinding, SelfTestRun, CreatedObjective, MissionActionResult, MissionDetail, Page, PageQuery, TaskDetail, TaskExecution, TaskGraph, TaskHistoryItem, Project, Provider, RuntimeStatus, SecurityReport, Session, Task, WebAuthState, WorkflowRun,
+  ActivityEvent, Agent, FileChange, ReadFile, ReviewFileRef, TaskReviewBinding, TaskReviewResult, Approval, ApprovalDecisionKind, DecidedApproval, WorkflowChainResult, ProviderConfigBinding, ProviderSettings, ProjectSettings, ProjectSettingsBinding, UsageGroupBy, UsageReport, AttentionSummary, AuditEntry, AuditIntegrity, KnowledgeEntry, PolicySet, DecisionBinding, BatchDecisionBinding, ObjectiveBinding, DeliverableApprovalBinding, SelfTestRun, CreatedObjective, MissionActionResult, MissionDetail, Page, PageQuery, TaskDetail, TaskExecution, TaskGraph, TaskHistoryItem, Project, Provider, RuntimeStatus, SecurityReport, Session, Task, WebAuthState, WorkflowRun,
 } from '../../types/domain';
 import type { RuntimeEvent } from '../../types/events';
 import type { DeliverableContent, DeliverableRecord, ExecutionLog, GeneratedExport, WorkflowDefinition } from '../../types/control';
@@ -80,13 +80,22 @@ export interface FolderState {
   cause: 'TIMEOUT' | 'ACCESS' | 'NETWORK' | 'OTHER' | null;
 }
 
+/** The login of an agent CLI on the computer of the runtime that ends soon (POST /objectives/logins). */
+export interface EndingLogin {
+  provider: string;
+  expiresAt: string;
+  expired: boolean;
+  /** The command that signs in again. */
+  command: string | null;
+}
+
 export interface PreparedTaskAccept {
   taskId: string;
   note: string;
   stepUpId: string;
   binding: TaskReviewBinding;
   publicKey: Record<string, unknown>;
-  /** The binding names exactly this task, the result the page read and this note, and the challenge is its digest. */
+  /** The binding names exactly this task, the result and the files the page read and this note, and the challenge is its digest. */
   digestVerified: boolean;
 }
 
@@ -220,7 +229,10 @@ export interface RuntimeAdapter {
   answerTaskQuestion(taskId: string, text: string, allowFiles?: boolean): Promise<MissionActionResult>;
   // The review of a task by a person. Accepting is confirmed with the passkey over a binding that
   // names the result the page read; sending back gives the comment to the agent and approves nothing.
-  prepareTaskAccept(taskId: string, expected: { resultSha256: string }, note: string): Promise<PreparedTaskAccept>;
+  /** The content of one changed file of a task in review (POST /tasks/{id}/change). */
+  readTaskChange(taskId: string, resultSha256: string, file: ReviewFileRef): Promise<FileChange>;
+  /** expected.read: the files the page showed; what is signed covers their content. */
+  prepareTaskAccept(taskId: string, expected: { resultSha256: string; read?: ReadFile[] }, note: string): Promise<PreparedTaskAccept>;
   confirmTaskAccept(prepared: PreparedTaskAccept): Promise<TaskReviewResult>;
   sendTaskBack(taskId: string, resultSha256: string, text: string): Promise<TaskReviewResult>;
   /** Chains a workflow run: ready tasks start, and each finished task starts the next ones, until a gate, review, failure or nothing is ready. */
@@ -229,6 +241,8 @@ export interface RuntimeAdapter {
   stopWorkflow(runId: string): Promise<WorkflowChainResult>;
   /** Asks the git remote of the folder whether it has a newer version. Changes nothing in the folder. */
   checkObjectiveFolder(): Promise<FolderState>;
+  /** The logins the agents need that end soon: an objective started now would stop on them. */
+  checkObjectiveLogins(): Promise<EndingLogin[]>;
   /** Starts an objective the person decides (no confirmation needed). */
   createObjective(request: NewObjectiveRequest): Promise<CreatedObjective>;
   /** "Let the agents decide": prepare the mandate confirmation, then confirm it (passkey, or none inside the window). */

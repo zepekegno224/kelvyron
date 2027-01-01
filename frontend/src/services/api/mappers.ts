@@ -11,11 +11,11 @@ import {
   type WorkflowRunStatus, type WorkflowStage, type WorkflowChain, type WorkflowChainResult, type RunAutopilot, type RunAutonomy, type GateDeliberation, type CreatedObjective,
   ATTEMPT_STATUSES, EXECUTION_STATUSES, STARTABILITY_CODES, type ExecutionAttempt, type ExecutionPlan, type TaskExecution, type TaskStartability,
   type UsageGroupBy, type UsageTotals, type UsageReport, type BudgetLevel, type ProviderSettings, type ProviderSettingKind, type ProviderConfigBinding, type ProjectSettings, type ProjectSettingKind, type ProjectSettingsBinding,
-  type PersonReview, ReviewOutcome,
+  type PersonReview, FileChange, FileState, ReviewFileRef, ReviewOutcome,
 } from '../../types/domain';
 import type {
   DeliverableContent, DeliverableExport, DeliverableRecord, DeliverableVersion, ExecutionLog, WorkflowDefinition } from '../../types/control';
-import type { FolderState } from './adapter';
+import type { EndingLogin, FolderState } from './adapter';
 import { visibleText } from '../../utils/visible';
 import { runtimeText } from '../../i18n/runtime';
 
@@ -337,6 +337,14 @@ function mapDeliberation(raw: unknown): Record<string, GateDeliberation> | null 
   return Object.keys(out).length ? out : null;
 }
 
+export function mapEndingLogins(raw: unknown): EndingLogin[] {
+  return (Array.isArray(obj(raw).logins) ? (obj(raw).logins as unknown[]) : []).slice(0, 10).map(obj).flatMap((l) => {
+    const expiresAt = isoOrNull(l.expiresAt);
+    if (!expiresAt || !str(l.provider)) return [];
+    return [{ provider: visibleText(str(l.provider)).slice(0, 60), expiresAt, expired: l.expired === true, command: typeof l.command === 'string' && /^[a-z][a-z0-9 -]{1,60}$/.test(l.command) ? l.command : null }];
+  });
+}
+
 export function mapFolderState(raw: unknown): FolderState {
   const r = obj(raw);
   const one = <T extends string>(v: unknown, known: readonly T[]): T | null => known.find((k) => k === v) ?? null;
@@ -629,6 +637,21 @@ function mapPersonReview(raw: unknown): PersonReview | null {
     sensitive: files(r.sensitive), changed: files(r.changed), failedChecks: strList(r.failedChecks).slice(0, 20).map(visibleText), resultSha256: r.resultSha256,
     sentBack: list(r.sentBack).slice(-10).map((x) => { const b = obj(x); return { round: whole(b.round), text: shown(b.text), by: shown(b.by), at: strOrNull(b.at) }; }),
     cannotSendBack: strOrNull(r.cannotSendBack),
+  };
+}
+
+/** What changed in one file. Its lines are untrusted: what is invisible in them becomes visible. */
+export function mapFileChange(raw: unknown, { list: from, index }: ReviewFileRef): FileChange {
+  const r = obj(raw);
+  // Another file than the one asked, or an unknown answer, is never shown as its content.
+  if (r.list !== from || r.index !== index || typeof r.sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(r.sha256)) throw new TypeError('expected the change of a file');
+  const state = (v: unknown): FileState | null => { if (!v) return null; const s = obj(v); return { kind: oneOf(['FILE', 'LINK', 'FOLDER', 'SPECIAL'] as const, s.kind, 'SPECIAL'), executable: s.executable === true, target: shownOrNull(s.target) }; };
+  return {
+    list: from, index, sha256: r.sha256,
+    base: oneOf(['GIT', 'NEW', 'NO_GIT', 'UNKNOWN'] as const, r.base, 'UNKNOWN'), before: state(r.before), after: state(r.after),
+    content: oneOf(['TEXT', 'SECRET', 'TOO_LARGE', 'BINARY', 'UNREADABLE', 'NONE', 'NOTE'] as const, r.content, 'UNREADABLE'),
+    hunks: list(r.hunks).map((h) => ({ lines: list(obj(h).lines).map((x) => { const l = obj(x); return { op: oneOf([' ', '+', '-'] as const, l.op, ' '), before: numOrNull(l.before), after: numOrNull(l.after), text: visibleText(str(l.text)), cut: whole(l.cut) }; }) })),
+    added: whole(r.added), removed: whole(r.removed), notShown: whole(r.notShown), masked: whole(r.masked), lastBreak: r.lastBreak === true,
   };
 }
 

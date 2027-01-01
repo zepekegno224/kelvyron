@@ -10,6 +10,8 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { tempDir, bareEnv, cli, git, initRepo, makeRuntime, writeTree } from '../helpers.mjs';
 import { createApiServer } from '../../runtime/api/server.mjs';
 import { setApproverPassphrase } from '../../runtime/security/approver-secret.mjs';
@@ -47,7 +49,7 @@ before(async () => {
   assert.equal(cli(['init', '--name', 'objectives-fixture', '--objective', 'decide'], { cwd: ws.dir, env }).code, 0);
   setApproverPassphrase(env, PASS);
   // A 5-minute decision window. The autopilot is off by default here: the tests look at what the endpoints create, not at the run.
-  srv = createApiServer({ root: ws.dir, env, token: TOKEN, clock, web: { origins: [ORIGIN] }, overrides: { security: { web: { allowInProcessDecisions: true, decisionWindowMinutes: 5 } }, autopilot: { enabledByDefault: false } } });
+  srv = createApiServer({ root: ws.dir, env, token: TOKEN, clock, web: { origins: [ORIGIN] }, overrides: { providers: { agents: { codex: { command: process.execPath } } }, security: { web: { allowInProcessDecisions: true, decisionWindowMinutes: 5 } }, autopilot: { enabledByDefault: false } } });
   await new Promise((r) => srv.listen(0, '127.0.0.1', r));
   port = srv.address().port;
   const c = client();
@@ -194,4 +196,21 @@ test('the folder of the project: a signed-in person learns that it misses a newe
     const bearer = await fetch(`http://127.0.0.1:${port}${path}`, { method: 'POST', headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json', 'x-kelvyron-intent': 'mission', origin: ORIGIN }, body: '{}' });
     assert.equal(bearer.status, 401);
   } finally { hub.cleanup(); }
+});
+
+test('the login of an agent CLI that is about to end: a signed-in person is told, with the command; the read-only token is not', async () => {
+  now += 60 * MIN;
+  const path = '/api/v1/objectives/logins';
+  const c = await login(client());
+  assert.deepEqual((await c.post(path, {}, 'mission')).json, { logins: [] });
+  const end = Math.floor((now + 30 * MIN) / 1000);
+  mkdirSync(env.CODEX_HOME, { recursive: true });
+  try {
+    writeFileSync(join(env.CODEX_HOME, 'auth.json'), JSON.stringify({ tokens: { access_token: `h.${Buffer.from(JSON.stringify({ exp: end })).toString('base64url')}.s`, refresh_token: 'SYNTHETIC-REFRESH' } }));
+    const r = await c.post(path, {}, 'mission');
+    assert.equal(r.status, 200, r.text);
+    assert.deepEqual(r.json, { logins: [{ provider: 'codex', expiresAt: new Date(end * 1000).toISOString(), expired: false, command: 'codex login' }] });
+    const bearer = await fetch(`http://127.0.0.1:${port}${path}`, { method: 'POST', headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json', 'x-kelvyron-intent': 'mission', origin: ORIGIN }, body: '{}' });
+    assert.equal(bearer.status, 401);
+  } finally { rmSync(env.CODEX_HOME, { recursive: true, force: true }); }
 });

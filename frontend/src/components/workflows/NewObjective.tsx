@@ -2,11 +2,11 @@
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Fingerprint, GitBranch, Plus, ShieldAlert, Sparkles } from 'lucide-react';
+import { Fingerprint, GitBranch, KeyRound, Plus, ShieldAlert, Sparkles } from 'lucide-react';
 import { useRuntime } from '../../app/providers';
 import { selectors, useResource } from '../../hooks/useResource';
 import { describeError } from '../../services/api/errors';
-import type { FolderState, PreparedObjective } from '../../services/api/adapter';
+import type { EndingLogin, FolderState, PreparedObjective } from '../../services/api/adapter';
 import { dateTime } from '../../utils/format';
 import { stillChecking } from '../../utils/access';
 import { N_, tr } from '../../i18n';
@@ -89,6 +89,42 @@ function FolderNotice({ folder, checking, onCheck }: { folder: FolderState | nul
 }
 
 /**
+ * The logins the agents need that end soon (Codex), asked when the form opens and again when it is
+ * sent. Agents cannot renew a login: an objective started now would stop on it. It informs only.
+ */
+function useEndingLogins(active: boolean) {
+  const { adapter } = useRuntime();
+  const [logins, setLogins] = useState<EndingLogin[]>([]);
+  const check = useCallback(async () => { const l = await adapter.checkObjectiveLogins().catch(() => []); setLogins(l); return l; }, [adapter]);
+  useEffect(() => {
+    if (!active) return undefined;
+    let here = true;
+    adapter.checkObjectiveLogins().catch(() => []).then((l) => { if (here) setLogins(l); });
+    return () => { here = false; setLogins([]); };
+  }, [active, adapter]);
+  return { logins, check };
+}
+
+const PROVIDER_NAMES: Record<string, string> = { codex: 'Codex', 'claude-code': 'Claude Code' };
+function LoginNotice({ logins, onCheck }: { logins: EndingLogin[]; onCheck: () => void }) {
+  return (
+    <>
+      {logins.map((l) => {
+        const name = PROVIDER_NAMES[l.provider] ?? l.provider;
+        return (
+          <div key={l.provider} role="alert" data-testid="login-ending" className="space-y-1 rounded-md border border-warning/40 bg-warning/[0.06] p-3 text-[13px]">
+            <p className="flex items-center gap-1.5 font-semibold text-warning"><KeyRound aria-hidden className="size-3.5" />{l.expired ? tr('The login of {name} has ended', { name }) : tr('The login of {name} ends soon', { name })}</p>
+            <p>{l.expired ? tr('It ended on {date}.', { date: dateTime(l.expiresAt) }) : tr('It ends on {date}.', { date: dateTime(l.expiresAt) })} {tr('The agents cannot renew it: the objective would stop and wait for you.')}</p>
+            {l.command && <p>{tr('To renew it first, run this in a terminal:')} <code className="break-all font-mono text-[12.5px]">{l.command}</code></p>}
+            <p className="text-xs"><button type="button" onClick={onCheck} data-testid="login-check-again" className="font-medium underline underline-offset-2">{tr('Check again')}</button></p>
+          </div>
+        );
+      })}
+    </>
+  );
+}
+
+/**
  * Give KELVYRON a new objective from the web UI. "Let the agents decide between themselves"
  * (checked by default) grants the agents a mandate for this objective, confirmed with the passkey or
  * by the passkey used less than a few minutes ago: a critic reviews the plan and the tasks, the author
@@ -109,6 +145,7 @@ export function NewObjective({ startOpen = false }: { startOpen?: boolean }) {
   const human = adapter.mode !== 'demo' && session.status === 'success' && session.data.kind === 'human';
   const { folder, checking, check, pending } = useFolderState(open && human);
   const behind = folder?.state === 'BEHIND';
+  const { logins, check: checkLogins } = useEndingLogins(open && human);
   const text = objective.trim();
   const budgetUsd = budget.trim() ? Number(budget) : null;
   const budgetOk = budgetUsd === null || (Number.isFinite(budgetUsd) && budgetUsd > 0 && budgetUsd <= 10000);
@@ -124,6 +161,8 @@ export function NewObjective({ startOpen = false }: { startOpen?: boolean }) {
     try {
       // Sent before the answer about the folder: a newer version is shown first, and starting again goes on.
       if (!behind && pending.current && (await pending.current)?.state === 'BEHIND') return;
+      // The same for a login: one not shown yet stops this first try.
+      if (!logins.length && (await checkLogins()).length) return;
       if (!agentsDecide) { const r = await adapter.createObjective({ objective: text, agentsDecide: false }); done(r.runId); return; }
       const p = await adapter.prepareObjective({ objective: text, agentsDecide: true, budgetUsd });
       // Daemon mode (confirmAfter): created now, the mandate is confirmed on the objective page.
@@ -167,9 +206,10 @@ export function NewObjective({ startOpen = false }: { startOpen?: boolean }) {
           )}
           {why && <p className="text-xs text-warning" data-testid="new-objective-why">{why}</p>}
           <FolderNotice folder={folder} checking={checking} onCheck={check} />
+          <LoginNotice logins={logins} onCheck={() => void checkLogins()} />
           <div className="flex gap-2">
             <button type="submit" disabled={busy || !!why || text.length < 3 || !budgetOk} data-testid="objective-start" className={`${BUTTON} bg-primary-strong text-on-primary`}>
-              {busy ? tr('Starting...') : behind ? tr('Start anyway') : tr('Start')}
+              {busy ? tr('Starting...') : behind || logins.length ? tr('Start anyway') : tr('Start')}
             </button>
             <button type="button" onClick={() => { setOpen(false); setError(null); }} disabled={busy} className={`${BUTTON} border border-border-strong`}>{tr('Cancel')}</button>
           </div>

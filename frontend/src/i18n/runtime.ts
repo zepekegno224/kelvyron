@@ -81,8 +81,8 @@ const RULES: readonly Rule[] = [
   [/^awaiting approval (apr-[\w-]+)$/, (m) => `en attente de l'approbation ${m[1]}`],
   [/^provider unavailable: ([\s\S]+)$/, (m, t) => `fournisseur indisponible : ${t(m[1])}`],
   // The login of an agent CLI on this computer, about to end (runtime/security/provider-home.mjs).
-  [/^(.+) expires in less than (\d+) minutes\. KELVYRON never passes the refresh token to an agent: refresh the login on the host( \(run the provider CLI once\))?, then retry\.$/,
-    (m) => `la connexion « ${m[1]} » expire dans moins de ${m[2]} minutes. KELVYRON ne transmet jamais à un agent de quoi la renouveler : renouvelez la connexion sur cet ordinateur${m[3] ? ' (lancez une fois la commande du fournisseur)' : ''}, puis recommencez.`],
+  [/^(.+) expires in less than (\d+) minutes\. KELVYRON never passes the refresh token to an agent: refresh the login on the host(?: \((run the provider CLI once|run "([a-z0-9 -]+)")\))?, then retry\.$/,
+    (m) => `la connexion « ${m[1]} » expire dans moins de ${m[2]} minutes. KELVYRON ne transmet jamais à un agent de quoi la renouveler : renouvelez la connexion sur cet ordinateur${m[4] ? ` (lancez "${m[4]}")` : m[3] ? ' (lancez une fois la commande du fournisseur)' : ''}, puis recommencez.`],
   // Whether a task can be started now, and why not (startability of the runtime).
   [/^Waiting for a human decision on approval (apr-[\w-]+) \((\S+) on ([\s\S]+)\)\.$/, (m) => `En attente de la décision d'une personne sur l'approbation ${m[1]} (${m[2]} sur ${m[3]}).`],
   [/^Waiting for approval (apr-[\w-]+), which is not found in the runtime\.$/, (m) => `En attente de l'approbation ${m[1]}, introuvable dans KELVYRON.`],

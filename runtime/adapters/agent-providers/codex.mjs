@@ -131,7 +131,9 @@ export class CodexProvider extends AgentProvider {
       // bubblewrap path (security.sandbox.bwrapPath) when configured. See docs/security.md.
       nestedSandbox: true,
       homeEnv: { CODEX_HOME: '.codex' },
-      credentials: [{ kind: 'json-minimal-copy', label: 'Codex access token', file: join(home, 'auth.json'), to: '.codex/auth.json', optional: true, blank: [['tokens', 'refresh_token']], requireField: ['tokens', 'access_token'], alternativeField: ['OPENAI_API_KEY'], set: { last_refresh: '$now' } }],
+      credentials: [{ kind: 'json-minimal-copy', label: 'Codex access token', file: join(home, 'auth.json'), to: '.codex/auth.json', optional: true, blank: [['tokens', 'refresh_token']], requireField: ['tokens', 'access_token'], alternativeField: ['OPENAI_API_KEY'], set: { last_refresh: '$now' },
+        // Codex renews its token by itself only in its last 5 minutes (codex-cli 0.180), too late for a mission.
+        renew: 'codex login' }],
     };
   }
 

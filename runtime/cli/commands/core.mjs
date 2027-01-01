@@ -9,6 +9,7 @@ import { KelvyronError } from '../../core/util/errors.mjs';
 import { LANGUAGES } from '../../core/util/writing.mjs';
 import { remoteState, remoteStateText } from '../../adapters/git/remote-state.mjs';
 import { redactString } from '../../security/secret-redaction.mjs';
+import { endingLogins, endingLoginText } from '../../security/provider-home.mjs';
 import { terminalText, terminalVisible } from '../../core/util/terminal.mjs';
 import { atomicWrite } from '../../core/util/fs.mjs';
 import { resolve, join } from 'node:path';
@@ -92,7 +93,7 @@ export const coreCommands = {
   plan: {
     group: 'Work', class: 'LOCAL_WRITE', summary: 'Create a workflow run and task plan for an objective', agentRoot: true,
     usage: 'kelvyron plan "objective" [--workflow ID] [--language en|fr] [--no-autopilot] [--agents-decide]',
-    details: 'New runs advance by themselves (autopilot, on by default: autopilot.enabledByDefault) while "kelvyron serve" or "kelvyron autopilot watch" runs. They stop at every approval, review and failure, and pause at the run budget (autopilot.budgetUsd). --no-autopilot leaves the run to be started by hand. Warns first when the project folder does not have the latest version of its git remote (git.checkRemote, docs/objective-delivery.md). --agents-decide grants the agents an autonomy mandate for this objective (approver passphrase, interactive terminal): a critic reviews the plan and the tasks, the author revises them, and you are asked only when they do not agree. With the separate approver identity the approval daemon verifies the passphrase, signs the mandate and signs every grant derived from it. --language en|fr sets the language the agents write in for this run (the project language, when set, wins); without it an objective written in French makes the run French.',
+    details: 'New runs advance by themselves (autopilot, on by default: autopilot.enabledByDefault) while "kelvyron serve" or "kelvyron autopilot watch" runs. They stop at every approval, review and failure, and pause at the run budget (autopilot.budgetUsd). --no-autopilot leaves the run to be started by hand. Warns first when the project folder does not have the latest version of its git remote (git.checkRemote, docs/objective-delivery.md), or when the login of an agent CLI ends within two hours. --agents-decide grants the agents an autonomy mandate for this objective (approver passphrase, interactive terminal): a critic reviews the plan and the tasks, the author revises them, and you are asked only when they do not agree. With the separate approver identity the approval daemon verifies the passphrase, signs the mandate and signs every grant derived from it. --language en|fr sets the language the agents write in for this run (the project language, when set, wins); without it an objective written in French makes the run French.',
     async run(ctx) {
       const objective = requireArg(ctx.args.join(' ').trim(), 'objective', this.usage);
       const rt = runtime(ctx);
@@ -100,6 +101,8 @@ export const coreCommands = {
       const folder = rt.config.git?.checkRemote === false ? null : await remoteState(rt.root, { env: ctx.env });
       const notice = folder && remoteStateText(folder);
       if (notice) ctx.io.err(terminalText(redactString(`${folder.state === 'BEHIND' ? 'Warning: ' : ''}${notice}`)));
+      const logins = endingLogins(rt.agentProviders, ctx.env ?? process.env);
+      for (const l of logins) ctx.io.err(terminalText(`Warning: ${endingLoginText(l)}`));
       let approver = null;
       if (ctx.flags['agents-decide']) {
         approver = await humanApprover(ctx, 'mandate', `Let the agents decide for: ${objective.slice(0, 300)}\n${MANDATE_SCOPE}\nValid ${MANDATE_DAYS} days; revoke it with "kelvyron approval revoke ID".`);
@@ -111,7 +114,7 @@ export const coreCommands = {
       const next = (mandate ? `The agents decide for this objective (mandate ${mandate.id}, until ${mandate.expiresAt}); you are asked when they do not agree.\n` : '') + (autopilot?.enabled
         ? `Autopilot on (budget ${autopilot.budgetUsd === null ? 'none' : `$${autopilot.budgetUsd}`}): the run advances by itself while "kelvyron serve" or "kelvyron autopilot watch" runs, and waits for you at each approval.\nBy hand instead: kelvyron autopilot off ${run.id}, then kelvyron run --workflow ${run.id}`
         : `Next: kelvyron run --workflow ${run.id}`);
-      return { data: { run, autopilot, folder, autonomy: mandate ? { approvalId: mandate.id, until: mandate.expiresAt } : null, tasks: tasks.map((t) => ({ id: t.id, key: t.workflowKey, title: t.title, type: t.type, status: t.status, agent: t.assignedAgent, dependencies: t.dependencies })) },
+      return { data: { run, autopilot, folder, logins, autonomy: mandate ? { approvalId: mandate.id, until: mandate.expiresAt } : null, tasks: tasks.map((t) => ({ id: t.id, key: t.workflowKey, title: t.title, type: t.type, status: t.status, agent: t.assignedAgent, dependencies: t.dependencies })) },
         text: `Workflow ${run.workflowId} v${run.version} started: ${run.id}\n\n${table(tasks.map((t) => ({ ...t, agent: t.assignedAgent ?? (t.type === 'gate' ? 'HUMAN' : '-') })), [['id', 'TASK'], ['type', 'TYPE'], ['status', 'STATUS'], ['agent', 'OWNER'], ['title', 'TITLE']])}\n\n${next}` };
     },
   },

@@ -37,6 +37,8 @@ import { runIsolationSelfTest, writeSelfTestRecord, ISOLATION_CAPABILITIES } fro
 import { personReview, SEND_BACK_CHARS } from '../core/orchestrator/task-review.mjs';
 import { LANGUAGES } from '../core/util/writing.mjs';
 import { remoteState } from '../adapters/git/remote-state.mjs';
+import { endingLogins } from '../security/provider-home.mjs';
+import { fileChange, fileMark, reviewFile, reviewRoot } from '../core/orchestrator/review-changes.mjs';
 
 // Shown by the API and the web UI when web decisions need the separate approver identity
 // (security.web.allowInProcessDecisions false, the default, in in-process mode). The commands name
@@ -836,18 +838,52 @@ export function createWebLayer({ root, served = root, env = process.env, overrid
     if (r.review.failed.length) throw http(409, 'CHECKS_FAILED', `Mandatory checks failed (${r.review.failed.join(', ')}). Send the work back, or accept a documented exception in a terminal.`);
     return r;
   }
+  // The content of one changed file, to read before deciding (review-changes.mjs). The file is named by
+  // its place in the lists of the review that was read, never by a path. A signed-in session only:
+  // project files are not for the read-only token.
+  const sameReview = (review, sha) => { if (sha !== review.digest) throw http(409, 'BINDING_CHANGED', 'The result changed since you read it. Read it again.'); };
+  const placed = (review, ref) => { try { return reviewFile(review, ref); } catch (e) { throw http(422, 'VALIDATION', e.message); } };
+  async function taskChange(id, body) {
+    const rt = runtime();
+    const { t, review } = reviewedTask(rt, id);
+    sameReview(review, body.resultSha256);
+    const r = await fileChange(reviewRoot(rt, t), placed(review, { list: body.list, index: body.index }), { env });
+    return { list: body.list, index: body.index, ...r, file: r.file.slice(0, 300) };
+  }
+  // The files the person opened on the page, as the page received them. Accepting signs their content
+  // too: a file that changed since is refused, whoever changed it.
+  const MAX_READ = 100; // what the page lists: 50 names in each list
+  function readFiles(body) {
+    if (body.read === undefined) return [];
+    const ok = Array.isArray(body.read) && body.read.length <= MAX_READ && body.read.every((x) => x && typeof x === 'object' && typeof x.sha256 === 'string' && /^[a-f0-9]{64}$/.test(x.sha256));
+    if (!ok) throw http(422, 'VALIDATION', 'The list of the files that were read is not valid.');
+    return body.read.map(({ list, index, sha256 }) => ({ list, index, sha256 }));
+  }
+  function readBinding(rt, { t, review }, read) {
+    if (!read.length) return null;
+    const root_ = reviewRoot(rt, t); const now = new Map();
+    for (const x of read) {
+      const file = placed(review, x);
+      if (!now.has(file)) now.set(file, fileMark(root_, file));
+      if (now.get(file) !== x.sha256) throw http(409, 'FILE_CHANGED', 'A file changed since you read it on this page. Nothing was accepted; read it again.');
+    }
+    // Over the list as the page sent it: the browser computes the same value before it asks for the passkey.
+    return { files: read.length, sha256: createHash('sha256').update(canonical(read)).digest('hex') };
+  }
   const reviewed = ({ t, review }) => ({ id: t.id, title: terminalText(t.title), resultSha256: review.digest, sensitiveFiles: review.sensitive.length });
   function acceptTaskOptions(s, id, body) {
     const rt = runtime();
     const r = acceptable(rt, id);
     const note = noteOf(body);
+    const read = readFiles(body);
+    const what = readBinding(rt, r, read);
     const creds = credentials();
     if (!creds.length) throw http(409, 'NOT_ENROLLED', 'A passkey is required to accept a result; none is enrolled.');
     const ch = authority.challenge('task-review');
     const at = clock();
     const notAfter = Math.min(at + STEP_UP_MS, Date.parse(ch.expiresAt) || at + STEP_UP_MS);
-    const binding = taskReviewBinding({ task: reviewed(r), note, nonce: ch.nonce, rpId: authority.rpId, issuedAt: new Date(at).toISOString(), notAfter: new Date(notAfter).toISOString() });
-    keepStepUp(ch.nonce, { session: s.rec.hash, kind: 'task-review', binding, expiresAt: notAfter });
+    const binding = taskReviewBinding({ task: reviewed(r), read: what, note, nonce: ch.nonce, rpId: authority.rpId, issuedAt: new Date(at).toISOString(), notAfter: new Date(notAfter).toISOString() });
+    keepStepUp(ch.nonce, { session: s.rec.hash, kind: 'task-review', binding, read, expiresAt: notAfter });
     return { stepUpId: ch.nonce, binding, publicKey: { challenge: bindingChallenge(binding), rpId: authority.rpId, allowCredentials: creds.map((c) => ({ type: 'public-key', id: c.id })), userVerification: 'required', timeout: STEP_UP_MS } };
   }
   async function acceptTask(s, id, body) {
@@ -862,7 +898,9 @@ export function createWebLayer({ root, served = root, env = process.env, overrid
       failed('missing, expired, reused or foreign step-up');
       throw http(401, 'STEP_UP_REQUIRED', 'The passkey confirmation is missing, expired, already used, or belongs to another result or session. Nothing was accepted.');
     }
-    const binding = taskReviewBinding({ task: reviewed(r), note, nonce: p.binding.nonce, rpId: p.binding.rpId, issuedAt: p.binding.issuedAt, notAfter: p.binding.notAfter });
+    let what;
+    try { what = readBinding(rt, r, p.read); } catch (e) { failed('a file changed after it was read'); throw e; }
+    const binding = taskReviewBinding({ task: reviewed(r), read: what, note, nonce: p.binding.nonce, rpId: p.binding.rpId, issuedAt: p.binding.issuedAt, notAfter: p.binding.notAfter });
     if (canonical(binding) !== canonical(p.binding)) {
       failed('result or note differs from the confirmed one');
       throw http(409, 'BINDING_CHANGED', 'The result or the note changed after the confirmation was prepared. Nothing was accepted; read it and confirm again.');
@@ -876,7 +914,7 @@ export function createWebLayer({ root, served = root, env = process.env, overrid
     }
     credCache = null;
     const done = rt.orchestrator.review(id, { accept: true, note, approver: { name: principal, channel: WEB_CHANNEL, kind: 'human' } });
-    audit('web.task.accepted', { taskId: id, resultSha256: r.review.digest, sensitive: r.review.sensitive.length, keyRef: proof?.credentialId?.slice(0, 16) ?? null });
+    audit('web.task.accepted', { taskId: id, resultSha256: r.review.digest, sensitive: r.review.sensitive.length, filesRead: what?.files ?? 0, keyRef: proof?.credentialId?.slice(0, 16) ?? null });
     return { taskId: id, status: done.status, workflowResumed: done.workflowRunId ? await continueRun(done.workflowRunId) : null };
   }
   async function sendTaskBack(s, id, body) {
@@ -984,6 +1022,8 @@ export function createWebLayer({ root, served = root, env = process.env, overrid
     }
     return redact(await remoteChecks.get(rt.root), { env });
   }
+  // The logins of agent CLIs that end soon, asked with the folder: dates from files of this computer only.
+  const objectiveLogins = () => ({ logins: endingLogins(runtime().agentProviders, env, { now: clock() }) });
   async function createObjective(s, body) {
     const o = parseObjective(body);
     const rt = runtime();
@@ -1469,10 +1509,13 @@ export function createWebLayer({ root, served = root, env = process.env, overrid
     if (m) return { kind: 'session', name: m[2] ? 'decisionOptions' : 'decide', rawId: m[1], idRe: APPROVAL_ID, intents: ['approval-decision'] };
     m = /^\/tasks\/([^/]+)\/(run|answer)$/.exec(path);
     if (m) return { kind: 'session', name: m[2] === 'run' ? 'runTask' : 'answerTask', rawId: m[1], idRe: TASK_ID, intents: ['mission'] };
+    m = /^\/tasks\/([^/]+)\/change$/.exec(path);
+    if (m) return { kind: 'session', name: 'taskChange', rawId: m[1], idRe: TASK_ID, intents: ['task-review'] };
     m = /^\/tasks\/([^/]+)\/(accept|accept\/options|send-back)$/.exec(path);
     if (m) return { kind: 'session', name: { accept: 'acceptTask', 'accept/options': 'acceptTaskOptions', 'send-back': 'sendTaskBack' }[m[2]], rawId: m[1], idRe: TASK_ID, intents: [m[2] === 'send-back' ? 'mission' : 'task-review'] };
     if (path === '/objectives/options') return { kind: 'session', name: 'objectiveOptions', intents: ['mission'] };
     if (path === '/objectives/folder') return { kind: 'session', name: 'objectiveFolder', intents: ['mission'] };
+    if (path === '/objectives/logins') return { kind: 'session', name: 'objectiveLogins', intents: ['mission'] };
     if (path === '/objectives') return { kind: 'session', name: 'createObjective', intents: ['mission'] };
     m = /^\/workflow-runs\/([^/]+)\/revise$/.exec(path);
     if (m) return { kind: 'session', name: 'reviseRun', rawId: m[1], idRe: RUN_ID, intents: ['mission'] };
@@ -1569,9 +1612,11 @@ export function createWebLayer({ root, served = root, env = process.env, overrid
     if (r.name === 'stopWorkflow') return send(200, stopWorkflowWeb(s, id));
     if (r.name === 'objectiveOptions') return send(200, objectiveOptions(s, body));
     if (r.name === 'objectiveFolder') return send(200, await objectiveFolder());
+    if (r.name === 'objectiveLogins') return send(200, objectiveLogins());
     if (r.name === 'createObjective') return send(201, await createObjective(s, body));
     if (r.name === 'reviseRun') return send(202, await reviseRun(s, id, body));
     if (r.name === 'exportDeliverable') return send(201, await exportDeliverableWeb(s, id, r.version, body));
+    if (r.name === 'taskChange') return send(200, await taskChange(id, body));
     if (r.name === 'acceptTaskOptions') return send(200, acceptTaskOptions(s, id, body));
     if (r.name === 'acceptTask') return send(200, await acceptTask(s, id, body));
     if (r.name === 'sendTaskBack') return send(200, await sendTaskBack(s, id, body));
