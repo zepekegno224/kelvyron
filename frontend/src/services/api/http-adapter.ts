@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
-import type { PreparedDeliverableApproval, ApprovalDecisionRequest, BatchDecisionRequest, BatchDecisionResult, PreparedBatchDecision, ConnectionState, EnrollRequest, EventSubscription, NewObjectiveRequest, PreparedObjective, PreparedDecision, PreparedProviderChange, ProviderChangeRequest, PreparedProjectSettingsChange, ProjectSettingsChange, RuntimeAdapter, TotpRequest, UsageQuery } from './adapter';
+import type { PreparedDeliverableApproval, ApprovalDecisionRequest, BatchDecisionRequest, BatchDecisionResult, PreparedBatchDecision, ConnectionState, EnrollRequest, EventSubscription, FolderState, NewObjectiveRequest, PreparedObjective, PreparedDecision, PreparedProviderChange, ProviderChangeRequest, PreparedProjectSettingsChange, ProjectSettingsChange, RuntimeAdapter, TotpRequest, UsageQuery } from './adapter';
 import { ApiAuthError, ApiResponseError, ApiUnavailableError, BackendGapError, OperationUnavailableError } from './errors';
 import {
   DELIVERABLE_ID_RE, EXPORT_NAME_RE, MAX_PAGE_LIMIT, MISSION_ID_RE, TASK_ID_RE, WORKFLOW_ID_RE, mapActivity, mapAuditEntry, mapAuditIntegrity, mapKnowledge, mapPolicies, mapDeliverableContent, mapDeliverableRecord, mapExecutionLog, mapWorkflowDefinition, mapTaskDetail, mapTaskGraph, mapTaskHistoryItem, mapAgent, mapApproval, mapAttention, mapList, mapPage, mapProject, mapProvider, mapRuntimeStatus,
   mapSecurityReport, mapSession, mapTask, mapWorkflowRun, csrfFrom, mapWebAuthState, mapDecisionBinding, mapMissionAction, mapMissionDetail,
-  mapUsageReport, mapProviderSettings, mapProviderConfigBinding, mapProjectSettings, mapProjectSettingsBinding, mapExecution, mapStartability, EXECUTION_ID_RE, mapChainResult, mapCreatedObjective,
+  mapUsageReport, mapProviderSettings, mapProviderConfigBinding, mapProjectSettings, mapProjectSettingsBinding, mapExecution, mapStartability, EXECUTION_ID_RE, mapChainResult, mapCreatedObjective, mapFolderState,
 } from './mappers';
 
 const MANDATE_MINUTES = 7 * 24 * 60;
@@ -404,6 +404,8 @@ export class HttpRuntimeAdapter implements RuntimeAdapter {
   private createdObjective(raw: unknown): CreatedObjective {
     try { return mapCreatedObjective(raw); } catch { throw new ApiResponseError('The runtime returned an unexpected answer for the new objective.'); }
   }
+
+  checkObjectiveFolder = async (): Promise<FolderState> => mapFolderState(await this.write('/objectives/folder', {}, 'mission'));
 
   createObjective = async (req: NewObjectiveRequest): Promise<CreatedObjective> => {
     const body = this.objectiveBody({ ...req, agentsDecide: false });

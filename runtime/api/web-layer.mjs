@@ -35,6 +35,7 @@ import { approverInstallation } from '../security/approver-names.mjs';
 import { exportDeliverable } from '../../company/deliverables/export.mjs';
 import { runIsolationSelfTest, writeSelfTestRecord, ISOLATION_CAPABILITIES } from '../security/isolation-self-test.mjs';
 import { LANGUAGES } from '../core/util/writing.mjs';
+import { remoteState } from '../adapters/git/remote-state.mjs';
 
 // Shown by the API and the web UI when web decisions need the separate approver identity
 // (security.web.allowInProcessDecisions false, the default, in in-process mode). The commands name
@@ -884,6 +885,23 @@ export function createWebLayer({ root, served = root, env = process.env, overrid
     if (windowed) return { stepUpId: ch.nonce, binding, windowed: true, windowExpiresAt: new Date(windows.get(s.rec.hash)).toISOString() };
     return { stepUpId: ch.nonce, binding, windowed: false, publicKey: { challenge: bindingChallenge(binding), rpId: authority.rpId, allowCredentials: creds.map((c) => ({ type: 'public-key', id: c.id })), userVerification: 'required', timeout: STEP_UP_MS } };
   }
+  // Asked when the form of a new objective opens: does the folder have the latest version of its
+  // remote? It contacts that remote with the person's git credentials, so a session is required.
+  // Requests made at the same time for one project share one check.
+  const remoteChecks = new Map();
+  async function objectiveFolder() {
+    const rt = runtime();
+    if (rt.config.git?.checkRemote === false) return { state: 'OFF', remote: null, host: null, branches: [], command: null, cause: null };
+    if (!remoteChecks.has(rt.root)) {
+      const check = remoteState(rt.root, { env }).then((r) => {
+        if (r.remote) audit('git.remote.checked', { remote: r.remote, host: r.host, state: r.state });
+        return r;
+      });
+      remoteChecks.set(rt.root, check);
+      check.catch(() => {}).finally(() => remoteChecks.delete(rt.root));
+    }
+    return redact(await remoteChecks.get(rt.root), { env });
+  }
   async function createObjective(s, body) {
     const o = parseObjective(body);
     const rt = runtime();
@@ -1364,6 +1382,7 @@ export function createWebLayer({ root, served = root, env = process.env, overrid
     m = /^\/tasks\/([^/]+)\/(run|answer)$/.exec(path);
     if (m) return { kind: 'session', name: m[2] === 'run' ? 'runTask' : 'answerTask', rawId: m[1], idRe: TASK_ID, intents: ['mission'] };
     if (path === '/objectives/options') return { kind: 'session', name: 'objectiveOptions', intents: ['mission'] };
+    if (path === '/objectives/folder') return { kind: 'session', name: 'objectiveFolder', intents: ['mission'] };
     if (path === '/objectives') return { kind: 'session', name: 'createObjective', intents: ['mission'] };
     m = /^\/workflow-runs\/([^/]+)\/revise$/.exec(path);
     if (m) return { kind: 'session', name: 'reviseRun', rawId: m[1], idRe: RUN_ID, intents: ['mission'] };
@@ -1459,6 +1478,7 @@ export function createWebLayer({ root, served = root, env = process.env, overrid
     if (r.name === 'runWorkflow') { const out = await runWorkflowWeb(s, id); return send(out.status === 'RUNNING' ? 202 : 200, out); }
     if (r.name === 'stopWorkflow') return send(200, stopWorkflowWeb(s, id));
     if (r.name === 'objectiveOptions') return send(200, objectiveOptions(s, body));
+    if (r.name === 'objectiveFolder') return send(200, await objectiveFolder());
     if (r.name === 'createObjective') return send(201, await createObjective(s, body));
     if (r.name === 'reviseRun') return send(202, await reviseRun(s, id, body));
     if (r.name === 'exportDeliverable') return send(201, await exportDeliverableWeb(s, id, r.version, body));
