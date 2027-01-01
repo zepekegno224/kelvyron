@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
-import type { PreparedTaskAccept, PreparedDeliverableApproval, ApprovalDecisionRequest, BatchDecisionRequest, BatchDecisionResult, PreparedBatchDecision, ConnectionState, EnrollRequest, EventSubscription, FolderState, NewObjectiveRequest, PreparedObjective, PreparedDecision, PreparedProviderChange, ProviderChangeRequest, PreparedProjectSettingsChange, ProjectSettingsChange, RuntimeAdapter, TotpRequest, UsageQuery } from './adapter';
+import type { PreparedTaskAccept, PreparedDeliverableApproval, ApprovalDecisionRequest, BatchDecisionRequest, BatchDecisionResult, PreparedBatchDecision, ConnectionState, EndingLogin, EnrollRequest, EventSubscription, FolderState, NewObjectiveRequest, PreparedObjective, PreparedDecision, PreparedProviderChange, ProviderChangeRequest, PreparedProjectSettingsChange, ProjectSettingsChange, RuntimeAdapter, TotpRequest, UsageQuery } from './adapter';
 import { ApiAuthError, ApiResponseError, ApiUnavailableError, BackendGapError, OperationUnavailableError } from './errors';
 import {
   DELIVERABLE_ID_RE, EXPORT_NAME_RE, MAX_PAGE_LIMIT, MISSION_ID_RE, TASK_ID_RE, WORKFLOW_ID_RE, mapActivity, mapAuditEntry, mapAuditIntegrity, mapKnowledge, mapPolicies, mapDeliverableContent, mapDeliverableRecord, mapExecutionLog, mapWorkflowDefinition, mapTaskDetail, mapTaskGraph, mapTaskHistoryItem, mapAgent, mapApproval, mapAttention, mapList, mapPage, mapProject, mapProvider, mapRuntimeStatus,
   mapSecurityReport, mapSession, mapTask, mapWorkflowRun, csrfFrom, mapWebAuthState, mapDecisionBinding, mapMissionAction, mapMissionDetail,
-  mapUsageReport, mapProviderSettings, mapProviderConfigBinding, mapProjectSettings, mapProjectSettingsBinding, mapExecution, mapStartability, EXECUTION_ID_RE, mapChainResult, mapCreatedObjective, mapFolderState,
+  mapUsageReport, mapProviderSettings, mapProviderConfigBinding, mapProjectSettings, mapProjectSettingsBinding, mapExecution, mapStartability, EXECUTION_ID_RE, mapChainResult, mapCreatedObjective, mapEndingLogins, mapFileChange, mapFolderState,
 } from './mappers';
 
 const MANDATE_MINUTES = 7 * 24 * 60;
@@ -14,7 +14,7 @@ const RUN_ID_RE = /^run-[A-Za-z0-9-]{1,80}$/;
 const PROJECT_ID_RE = /^[0-9a-f]{20}$/;
 // The key of a task of an objective's breakdown (runtime/core/orchestrator/work-schema.mjs).
 const TASK_KEY_RE = /^[a-z0-9][a-z0-9-]{0,40}$/;
-import type { BatchDecisionBinding, CreatedObjective, DeliverableApprovalBinding, TaskReviewBinding, TaskReviewResult, SelfTestRun, ObjectiveBinding, DecidedApproval, WorkflowChainResult, AttentionSummary, MissionActionResult, MissionDetail, Page, PageQuery, ProviderSettings, ProjectSettings, RuntimeStatus, Session, TaskExecution, UsageReport, WebAuthState } from '../../types/domain';
+import type { BatchDecisionBinding, CreatedObjective, DeliverableApprovalBinding, FileChange, ReadFile, ReviewFileRef, TaskReviewBinding, TaskReviewResult, SelfTestRun, ObjectiveBinding, DecidedApproval, WorkflowChainResult, AttentionSummary, MissionActionResult, MissionDetail, Page, PageQuery, ProviderSettings, ProjectSettings, RuntimeStatus, Session, TaskExecution, UsageReport, WebAuthState } from '../../types/domain';
 import type { RuntimeEvent } from '../../types/events';
 import type { GeneratedExport } from '../../types/control';
 import { connectEventStream } from '../events/event-stream';
@@ -393,14 +393,19 @@ export class HttpRuntimeAdapter implements RuntimeAdapter {
     return { status: String(r.status ?? ''), workflowResumed: typeof r.workflowResumed === 'string' ? r.workflowResumed : null, started: r.started ? mapMissionAction(r.started) : null };
   }
 
-  prepareTaskAccept = async (taskId: string, expected: { resultSha256: string }, note: string): Promise<PreparedTaskAccept> => {
+  readTaskChange = async (taskId: string, resultSha256: string, { list, index }: ReviewFileRef): Promise<FileChange> =>
+    mapFileChange(await this.write(`/tasks/${this.checkId(taskId)}/change`, { resultSha256, list, index }, 'task-review', { timeoutMs: 20000 }), { list, index });
+
+  prepareTaskAccept = async (taskId: string, expected: { resultSha256: string; read?: ReadFile[] }, note: string): Promise<PreparedTaskAccept> => {
     const id = this.checkId(taskId);
     const n = this.approvalNote(note);
-    const raw = obj(await this.write(`/tasks/${id}/accept/options`, n ? { note: n } : {}, 'task-review'));
+    const read = (expected.read ?? []).map(({ list, index, sha256 }) => ({ list, index, sha256 }));
+    const raw = obj(await this.write(`/tasks/${id}/accept/options`, { ...(n ? { note: n } : {}), ...(read.length ? { read } : {}) }, 'task-review'));
     const binding = obj(raw.binding) as unknown as TaskReviewBinding;
     const t = obj(binding.task);
-    // Before any passkey prompt: what will be signed names exactly this task, the result the page read and this note.
-    const same = binding.v === 1 && binding.action === 'task.accept' && t.id === taskId && expected.resultSha256 !== '' && t.resultSha256 === expected.resultSha256 && binding.note === n;
+    // Before any passkey prompt: what will be signed names exactly this task, the result and the files the page read and this note.
+    const files = read.length ? binding.read?.files === read.length && binding.read.sha256 === (await sha256Hex(canonical(read))) : !binding.read;
+    const same = binding.v === 1 && binding.action === 'task.accept' && t.id === taskId && expected.resultSha256 !== '' && t.resultSha256 === expected.resultSha256 && binding.note === n && files;
     const publicKey = obj(raw.publicKey);
     const digestVerified = same && typeof publicKey.challenge === 'string' && (await bindingDigest(binding)) === publicKey.challenge;
     return { taskId, note: n, stepUpId: String(raw.stepUpId ?? ''), binding, publicKey, digestVerified };
@@ -438,6 +443,7 @@ export class HttpRuntimeAdapter implements RuntimeAdapter {
   }
 
   checkObjectiveFolder = async (): Promise<FolderState> => mapFolderState(await this.write('/objectives/folder', {}, 'mission'));
+  checkObjectiveLogins = async (): Promise<EndingLogin[]> => mapEndingLogins(await this.write('/objectives/logins', {}, 'mission'));
 
   createObjective = async (req: NewObjectiveRequest): Promise<CreatedObjective> => {
     const body = this.objectiveBody({ ...req, agentsDecide: false });

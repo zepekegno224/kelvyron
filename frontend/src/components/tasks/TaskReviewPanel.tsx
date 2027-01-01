@@ -1,46 +1,34 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Check, Eye, Undo2 } from 'lucide-react';
 import { useRuntime } from '../../app/providers';
 import { selectors, useResource } from '../../hooks/useResource';
-import type { PersonReview, PersonReviewWhy, TaskDetail, TaskReviewResult } from '../../types/domain';
+import type { PersonReviewWhy, ReadFile, TaskDetail, TaskReviewResult } from '../../types/domain';
 import { ApiResponseError, describeError } from '../../services/api/errors';
 import { dateTime } from '../../utils/format';
 import { visibleText } from '../../utils/visible';
 import { Mono } from '../shared/Card';
+import { FileChanges } from './FileChanges';
 import { useAdapterQuery } from '../control/useQuery';
 import { N_, tr } from '../../i18n';
 import { runtimeText } from '../../i18n/runtime';
 
 const WHY: Record<PersonReviewWhy, string> = {
-  SENSITIVE: N_('This work changed files that other tools run or obey, such as scripts or the settings of an editor or an agent. Open and read them before you accept: KELVYRON always asks a person for these, whatever the checks say.'),
+  SENSITIVE: N_('This work changed files that other tools run or obey, such as scripts or the settings of an editor or an agent. Read them before you accept: KELVYRON always asks a person for these, whatever the checks say.'),
   SENT_BACK: N_('You sent this work back and it was done again. Check that it does what you asked.'),
   POLICY: N_('This task asks for a person before it is finished.'),
   UNDECIDED: N_('The checks could not settle whether this result is right.'),
 };
 
 /** What the signed-in person may do here: accept needs a passkey session and a runtime that takes it. */
-export function useTaskReview(): { accept: boolean; sendBack: boolean } {
+export function useTaskReview(): { accept: boolean; sendBack: boolean; read: boolean } {
   const { adapter } = useRuntime();
   const status = useResource(selectors.status);
   const session = useResource(selectors.session);
   const human = adapter.mode === 'live' && session.status === 'success' && session.data.kind === 'human';
-  return { sendBack: human, accept: human && status.status === 'success' && status.data.capabilities.taskReview === true };
-}
-
-function Files({ title, list, open }: { title: string; list: PersonReview['changed']; open: boolean }) {
-  if (!list.total) return null;
-  return (
-    <details open={open}>
-      <summary className="cursor-pointer text-[13px] font-medium">{title} ({list.total})</summary>
-      <ul aria-label={title} className="mt-1 max-h-56 space-y-0.5 overflow-auto pl-4">
-        {list.files.map((f) => <li key={f} className="break-all font-mono text-[12px]">{f}</li>)}
-        {list.total > list.files.length && <li className="text-xs text-muted">{tr('and {n} more', { n: list.total - list.files.length })}</li>}
-      </ul>
-    </details>
-  );
+  return { sendBack: human, read: human, accept: human && status.status === 'success' && status.data.capabilities.taskReview === true };
 }
 
 function Outcome({ r }: { r: TaskReviewResult }) {
@@ -51,8 +39,8 @@ function Outcome({ r }: { r: TaskReviewResult }) {
 }
 
 /**
- * The review of a task that waits for a person: why, the files to read first, what was already asked,
- * then accept (confirmed with the passkey over the result shown here) or send back with a comment the
+ * The review of a task that waits for a person: why, what changed in the files to read first, what was
+ * already asked, then accept (confirmed with the passkey over the result and the files read here) or send back with a comment the
  * agent receives. What the page cannot do is said, with the command.
  */
 export function TaskReviewPanel({ detail, title = null }: { detail: TaskDetail; title?: string | null }) {
@@ -64,20 +52,30 @@ export function TaskReviewPanel({ detail, title = null }: { detail: TaskDetail; 
   const [result, setResult] = useState<TaskReviewResult | null>(null);
   const review = detail.personReview ?? null;
   const id = detail.task.id;
+  // The files opened here, for this result only: another result, or a file that changed, is read again.
+  const [round, setRound] = useState(0);
+  const from = `${review?.resultSha256 ?? ''}:${round}`;
+  const [read, setRead] = useState<{ from: string; files: ReadFile[] }>({ from, files: [] });
+  const files = read.from === from ? read.files : [];
+  const onRead = useCallback((f: ReadFile) => setRead((r) => ({ from, files: [...(r.from === from ? r.files : []).filter((x) => x.list !== f.list || x.index !== f.index), f] })), [from]);
+  const onStale = useCallback(() => { setError(tr('The result changed since this page read it. Nothing was sent; read it again.')); refresh(); }, [refresh]);
   if (!review) return result ? <p role="status" data-testid="task-review-done" className="rounded-md border border-border bg-surface-2 p-3 text-[13px]"><Outcome r={result} /></p> : null;
 
   const act = async (kind: 'accept' | 'back', run: () => Promise<TaskReviewResult>) => {
     setBusy(kind); setError(null); setResult(null);
     try { setResult(await run()); setText(''); refresh(); } catch (e) {
       const info = describeError(e);
-      setError(e instanceof ApiResponseError && (e.code === 'BINDING_CHANGED' || e.code === 'NOT_IN_REVIEW') ? tr('The result changed since this page read it. Nothing was sent; read it again.') : `${info.title}: ${info.message}`);
+      const moved = e instanceof ApiResponseError && e.code === 'FILE_CHANGED';
+      if (moved) setRound((n) => n + 1);
+      setError(moved ? tr('A file changed since you read it here. Nothing was accepted; it is shown again as it is now.') : e instanceof ApiResponseError && (e.code === 'BINDING_CHANGED' || e.code === 'NOT_IN_REVIEW') ? tr('The result changed since this page read it. Nothing was sent; read it again.') : `${info.title}: ${info.message}`);
       refresh();
     } finally { setBusy(null); }
   };
-  const accept = () => act('accept', async () => adapter.confirmTaskAccept(await adapter.prepareTaskAccept(id, { resultSha256: review.resultSha256 }, '')));
+  const accept = () => act('accept', async () => adapter.confirmTaskAccept(await adapter.prepareTaskAccept(id, { resultSha256: review.resultSha256, read: files }, '')));
   const back = () => act('back', () => adapter.sendTaskBack(id, review.resultSha256, text));
   const field = `send-back-${id}`;
   const failed = review.failedChecks.length > 0;
+  const unread = review.sensitive.total - files.filter((f) => f.list === 'sensitive').length;
   const btn = 'flex h-8 items-center gap-1.5 rounded-md px-3 text-[13px] font-medium disabled:cursor-not-allowed disabled:opacity-40';
   return (
     <section aria-label={title ?? tr('Your review')} data-testid="task-review" data-why={review.why} className="space-y-3 rounded-md border border-warning/50 bg-warning/[0.06] p-3 text-[13px]">
@@ -91,9 +89,11 @@ export function TaskReviewPanel({ detail, title = null }: { detail: TaskDetail; 
           <p className="mt-1 max-h-56 overflow-auto whitespace-pre-wrap break-words pl-4 text-text/85">{detail.resultSummary}</p>
         </div>
       )}
-      <Files title={tr('To read before accepting')} list={review.sensitive} open />
-      <Files title={tr('Everything the last run changed')} list={review.changed} open={false} />
-      {(review.sensitive.total > 0 || review.changed.total > 0) && <p className="text-xs text-muted">{tr('This page gives the names of the files, not their content: open them in the project folder.')}</p>}
+      <FileChanges key={`s:${from}`} taskId={id} review={review} list="sensitive" title={tr('To read before accepting')} startOpen mayRead={may.read} onRead={onRead} onStale={onStale} />
+      <FileChanges key={`c:${from}`} taskId={id} review={review} list="changed" title={tr('Everything the last run changed')} startOpen={false} mayRead={may.read} onRead={onRead} onStale={onStale} />
+      {(review.sensitive.total > 0 || review.changed.total > 0) && <p className="text-xs text-muted">{may.read
+        ? tr('Each file is compared with the last version saved in git: what was already changed before this task, and not saved yet, is shown too.')
+        : tr('Sign in to read what changed in these files, or open them in the project folder.')}</p>}
       {review.sentBack.length > 0 && (
         <div>
           <p className="font-medium">{tr('What you already asked')}</p>
@@ -108,6 +108,7 @@ export function TaskReviewPanel({ detail, title = null }: { detail: TaskDetail; 
           <button type="button" onClick={() => void accept()} disabled={busy !== null} className={`${btn} bg-primary-strong text-on-primary`}>
             <Check aria-hidden className="size-3.5" />{busy === 'accept' ? tr('Waiting for the passkey...') : tr('Accept this result')}
           </button>
+          {unread > 0 && <p className="mt-1 text-xs text-warning">{tr('Files to read that you have not opened: {n}.', { n: unread })}</p>}
           <p className="mt-1 text-xs text-muted">{tr('Confirmed with your passkey.')}</p>
         </div>
       )}

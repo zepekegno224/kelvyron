@@ -92,6 +92,7 @@ List endpoints (`/projects`, `/tasks`, `/workflow-runs`, `/agents`, `/approvals`
 | GET /deliverables/{id} | DeliverableRecord | deliverable store |
 | GET /deliverables/{id}/versions/{n}/content | DeliverableContent | rendered Markdown of one version in the workspace store |
 | GET /deliverables/{id}/versions/{n}/exports/{name} | file (PDF or HTML, attachment) | a publication export recorded for that version |
+| POST /tasks/{id}/change | FileChange | what changed in one file of a result in review (human session), see below |
 | POST /tasks/{id}/accept/options | TaskAcceptOptions | prepares the passkey acceptance of a result in review, see below |
 | POST /tasks/{id}/accept | TaskReviewResult | accepts that result with a passkey assertion, see below |
 | POST /tasks/{id}/send-back | TaskReviewResult | gives the task back to its agent with a comment, see below |
@@ -341,17 +342,25 @@ GET  /missions/{id}                 (read: bearer or session)
 ### Review of a task
 
 ```
-POST /tasks/{id}/accept/options     X-Kelvyron-Intent: task-review   Body: { "note"?: string (1 to 500 characters) }
+POST /tasks/{id}/change             X-Kelvyron-Intent: task-review   Body: { "resultSha256": string; "list": "sensitive" | "changed"; "index": number }
+200: FileChange { list; index; file; base: "GIT" | "NEW" | "NO_GIT" | "UNKNOWN";
+  before, after: { kind: "FILE" | "LINK" | "FOLDER" | "SPECIAL"; executable; size; target } or null;
+  content: "TEXT" | "SECRET" | "TOO_LARGE" | "BINARY" | "UNREADABLE" | "NONE" | "NOTE";
+  hunks: [{ lines: [{ op: " " | "+" | "-"; before, after: line number or null; text; cut }] }];
+  added; removed; notShown; masked; lastBreak; sha256 }
+POST /tasks/{id}/accept/options     X-Kelvyron-Intent: task-review   Body: { "note"?: string (1 to 500 characters); "read"?: [{ list; index; sha256 }] (at most 100) }
 200: { stepUpId; binding: TaskReviewBinding; publicKey (WebAuthn request options) }
 TaskReviewBinding { v: 1; kind: "kelvyron.web.task-review"; rpId; nonce; issuedAt; notAfter; action: "task.accept";
-  task { id; title; resultSha256; sensitiveFiles }; note }
+  task { id; title; resultSha256; sensitiveFiles }; read: { files; sha256 } or null; note }
 POST /tasks/{id}/accept             X-Kelvyron-Intent: task-review   Body: { "note"?: string; "stepUpId"; "assertion" }
 200: { taskId; status: "COMPLETED"; workflowResumed: run id or null }
 POST /tasks/{id}/send-back          X-Kelvyron-Intent: mission       Body: { "text": string (3..4000); "resultSha256": string }
 200: { taskId; status: "SENT_BACK"; workflowResumed: run id or null; started: the answer of POST /tasks/{id}/run or null }
 ```
 
-- Before any passkey prompt the UI checks that the binding names the task, the `personReview.resultSha256` it read and the note, and that the challenge is the digest of that binding. The step-up is single use and tied to the session.
+- A file is named by its place in the lists of `personReview`, never by a path. `sha256` of a `FileChange` is an opaque mark of the file as it was read: it is valid for the running server only and is not the SHA-256 of its content. `text` is redacted but not cleaned: the UI makes invisible characters visible. `NOTE` is an entry of the list that is a remark of the runtime, not a file.
+- `read` lists the files that were opened, with their marks. `binding.read` holds their number and the SHA-256 of the canonical JSON of that list, `null` when none was opened. Both steps of the acceptance answer 409 `FILE_CHANGED` when one of them changed since; the UI reads them again.
+- Before any passkey prompt the UI checks that the binding names the task, the `personReview.resultSha256` it read, the files it read and the note, and that the challenge is the digest of that binding. The step-up is single use and tied to the session.
 - 409 `NOT_IN_REVIEW`, 409 `BINDING_CHANGED` (the result is no longer the one that was read), 409 `CHECKS_FAILED` (a mandatory check failed: `kelvyron task review ID --exception`), 409 `REVIEW_ON_CLI` with the separate approver identity, 409 `NOT_ENROLLED`, 401 `STEP_UP_REQUIRED` or `STEP_UP_REFUSED`; for `send-back`, 409 `CONFLICT` with the reason of `cannotSendBack`.
 - `workflowResumed` is set when the run went on (never when its autopilot was paused). `started` is for a task that belongs to no run.
 - `capabilities.taskReview` says whether accepting is offered; sending back only needs a signed-in person.
@@ -387,6 +396,10 @@ POST /objectives/folder             X-Kelvyron-Intent: mission   Body: {}
      state: "OFF" (git.checkRemote is false) | "NONE" (no git remote) | "CURRENT" | "BEHIND" | "UNKNOWN"
      cause (UNKNOWN only): "TIMEOUT" | "ACCESS" | "NETWORK" | "OTHER"; host is null for a local address (show remote)
      Contacts the git remote of the project (at most 8 s) and changes nothing in the folder. Informs, never prevents POST /objectives.
+POST /objectives/logins             X-Kelvyron-Intent: mission   Body: {}
+200: { logins: [{ provider: string; expiresAt: string; expired: boolean; command: string }] }
+     The agent logins of this computer that end within two hours or have ended, and the command that signs in again.
+     Informs, never prevents POST /objectives.
 POST /objectives/options            X-Kelvyron-Intent: mission   (only when agentsDecide is true)
 Body: { "objective": string (3..2000), "agentsDecide": true, "budgetUsd": number (0 < x <= 10000) | null, "language"?: "en" | "fr" | null }
 200: { stepUpId, binding: ObjectiveBinding, windowed, windowExpiresAt?, publicKey? }   (in-process approver mode)

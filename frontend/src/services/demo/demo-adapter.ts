@@ -101,6 +101,7 @@ export class DemoRuntimeAdapter implements RuntimeAdapter {
   runWorkflow = async (_runId?: string): Promise<never> => this.refuse('run workflows');
   stopWorkflow = async (_runId?: string): Promise<never> => this.refuse('stop workflows');
   checkObjectiveFolder = async (): Promise<never> => this.refuse('check the folder');
+  checkObjectiveLogins = async (): Promise<never> => this.refuse('check the logins');
   createObjective = async (_r?: unknown): Promise<never> => this.refuse('start objectives');
   prepareObjective = async (_r?: unknown): Promise<never> => this.refuse('start objectives');
   confirmObjective = async (_p?: unknown): Promise<never> => this.refuse('start objectives');
@@ -164,6 +165,7 @@ export class DemoRuntimeAdapter implements RuntimeAdapter {
     const d = await this.getDeliverable(id);
     return clone(demoContent(d, version));
   };
+  readTaskChange = async (_t?: string, _s?: string, _f?: unknown): Promise<never> => this.refuse('read the changed files');
   prepareTaskAccept = async (_t?: string, _e?: unknown, _n?: string): Promise<never> => this.refuse('review tasks');
   confirmTaskAccept = async (_p?: unknown): Promise<never> => this.refuse('review tasks');
   sendTaskBack = async (_t?: string, _s?: string, _c?: string): Promise<never> => this.refuse('review tasks');

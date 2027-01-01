@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tempDir, bareEnv, cli, git, initRepo, makeRuntime } from '../helpers.mjs';
 import { remoteState, remoteStateText, remoteHost } from '../../runtime/adapters/git/remote-state.mjs';
@@ -138,5 +138,14 @@ test('kelvyron plan warns before it creates the run, goes on, and contacts nothi
     assert.doesNotMatch(off.err, /latest version/);
     assert.equal(JSON.parse(off.out).folder, null);
     assert.equal(checks().length, 1);
+    // The other warning of the same place: the login of Codex is about to end.
+    assert.deepEqual(JSON.parse(off.out).logins, []);
+    mkdirSync(env.CODEX_HOME, { recursive: true });
+    writeFileSync(join(env.CODEX_HOME, 'auth.json'), JSON.stringify({ tokens: { access_token: `h.${Buffer.from(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 1800 })).toString('base64url')}.s` } }));
+    const bin = join(s.dir, 'bin'); mkdirSync(bin); writeFileSync(join(bin, 'codex'), '#!/bin/sh\necho codex-cli 0.0.0\n', { mode: 0o755 });
+    const ending = cli(['plan', 'Write a third guide', '--no-autopilot', '--json'], { cwd: s.mine, env: { ...env, PATH: `${bin}:${env.PATH}` } });
+    assert.equal(ending.code, 0, ending.err);
+    assert.match(ending.err, /^Warning: The login of codex on this computer ends in (29|30) minutes\. .*codex login$/m);
+    assert.equal(JSON.parse(ending.out).logins[0].provider, 'codex');
   } finally { s.cleanup(); }
 });

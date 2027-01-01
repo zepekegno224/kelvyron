@@ -42,7 +42,16 @@ While the plan and its tasks wait for the decision, the person can send them bac
 
 The delivered work can be sent back the same way while it waits for acceptance: "Request changes" on the Objective page, where the person ticks the delivered tasks to redo (all ticked at first), `POST /workflow-runs/{id}/revise` with `tasks` (their keys), or `kelvyron objective revise RUN_ID --text "..." --tasks draft,faq` (every delivered task without `--tasks`). The pending request is withdrawn, the acceptance that waited is superseded (CANCELLED, `decision: "REWORK"`, `decidedBy: "person"`), and the agents redo each chosen task as an agents' rework does: a new version `work:<key>~r<n>` after the version it redoes and after the new version of any task it depends on, with the original objective, the comment and the previous result, then a new acceptance `delivery-acceptance~r<n>` after them. That acceptance is decided by the person, or reviewed by the agents again under a mandate (even after they escalated). A person can send the work back at most 5 times per objective; these do not count against the agents' 2 reworks. Audited `objective.rework_requested` and `deliberation.rework` (`by: "person"`).
 
-One task can also wait for a person on its own: it changed files that tools run or obey, it asks for a human review, or the checks could not settle it. Its page and the page of the objective show why, what the agent says it did, the files to read first, and two answers. "Accept this result" is confirmed with the passkey. "Send back with this comment" gives the task back to its agent with the comment; the files stay as the previous run left them, and the new result comes back to the person, never to the agents' critic. At most 5 times per task, and not for a task done in its own worktree. After either answer the run goes on by itself, unless its autopilot was paused. In a terminal: `kelvyron task review TASK_ID --accept` or `--send-back --note "what to change"`. The page names the changed files but does not show their content.
+One task can also wait for a person on its own: it changed files that tools run or obey, it asks for a human review, or the checks could not settle it. Its page and the page of the objective show why, what the agent says it did, the files to read first, and two answers. "Accept this result" is confirmed with the passkey. "Send back with this comment" gives the task back to its agent with the comment; the files stay as the previous run left them, and the new result comes back to the person, never to the agents' critic. At most 5 times per task, and not for a task done in its own worktree. After either answer the run goes on by itself, unless its autopilot was paused. In a terminal: `kelvyron task review TASK_ID --accept` or `--send-back --note "what to change"`.
+
+The page shows what changed in each file (`runtime/core/orchestrator/review-changes.mjs`). The first files to read are open; the others open on a click.
+
+- Each file is compared with the last version saved in git (`HEAD`). What was already changed before the task and not committed yet is therefore shown too, including the work of earlier tasks of the same objective. Without a saved version, the file is shown as it is.
+- Known forms of passwords and keys are masked. A change inside a masked value still shows as a changed line. Files that usually hold secrets (`.env`, `.npmrc`, keys) are never shown.
+- A file over 512 KB or 20 000 lines, or that is not text, is not shown, and the page says so. At most 1500 lines are shown per file, with the number of those left out. Characters that are invisible or reorder the text are made visible.
+- A link is named with its target and never followed.
+- Accepting covers what was read: when one of the files opened on the page changed since, nothing is accepted and the file is shown again. Files that were not opened are not checked this way; the page says how many of the files to read were not opened, and does not prevent the decision.
+- Each list names at most 50 files. The others are read in the project folder.
 
 ### The agents decide between themselves
 
@@ -92,6 +101,15 @@ Agents that start from an old version give work that has to be done again. When 
 - It uses the access git already has for that remote, and never asks for a password. From `kelvyron serve`, a remote that needs an SSH key with a passphrase is checked only if an SSH agent is available to the service.
 - The check is made at the start only: a version pushed while the agents work is not noticed.
 - `kelvyron config set git.checkRemote false` turns it off for a project; the remote is then never contacted.
+
+### Is a login about to end?
+
+An agent works with a login that it cannot renew (docs/security.md, "Codex ChatGPT login inside the sandbox"). When the login ends, the missions of that agent are refused, and the objective stops and waits. When the form of a new objective opens, when it is sent, and when `kelvyron plan` runs, KELVYRON therefore looks at the end date of the Codex login.
+
+- Within two hours of the end, or after it, the form shows the date and the command that signs in again, `codex login`, and the button reads "Start anyway". `kelvyron plan` prints a warning and goes on.
+- Only the date is read, on this computer. Nothing is contacted, and nothing else of the login file leaves the check.
+- Starting Codex once is not enough: it renews its login by itself only in the last five minutes (codex-cli 0.180).
+- Nothing is said when Codex is not installed, has no such login, or uses only an API key. The Claude Code login is not covered.
 
 ### Plan only
 

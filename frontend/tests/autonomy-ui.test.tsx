@@ -9,7 +9,7 @@ import userEvent from '@testing-library/user-event';
 import { HttpRuntimeAdapter } from '../src/services/api/http-adapter';
 import { DemoRuntimeAdapter } from '../src/services/demo/demo-adapter';
 import { bindingDigest, sha256Hex } from '../src/services/auth/webauthn';
-import { mapFolderState, mapWorkflowRun, mapApproval } from '../src/services/api/mappers';
+import { mapEndingLogins, mapFolderState, mapWorkflowRun, mapApproval } from '../src/services/api/mappers';
 import { journey, nextStep, redoable } from '../src/utils/objective';
 import { OperationUnavailableError } from '../src/services/api/errors';
 import { LANGUAGE_STORAGE_KEY, setLanguageForTests } from '../src/i18n';
@@ -270,8 +270,9 @@ describe('Objectives pages', () => {
     expect(within(form).queryByTestId('objective-budget')).toBeNull();
     await user.type(within(form).getByTestId('objective-input'), 'Plan an offsite');
     await user.click(within(form).getByTestId('objective-start'));
-    await waitFor(() => expect(posts().map((p) => p.path)).toEqual(['/objectives/folder', '/objectives']));
-    expect(posts()[1].body).toEqual({ objective: 'Plan an offsite', agentsDecide: false, budgetUsd: null, language: 'en' });
+    // The checks made when the form opens, the login once more, then the objective.
+    await waitFor(() => expect(posts().map((p) => p.path)).toEqual(['/objectives/folder', '/objectives/logins', '/objectives/logins', '/objectives']));
+    expect(posts()[3].body).toEqual({ objective: 'Plan an offsite', agentsDecide: false, budgetUsd: null, language: 'en' });
   });
 
   it('the demo explains why nothing can start', async () => {
@@ -429,18 +430,19 @@ describe('request changes at the acceptance', () => {
   });
 });
 
+// The form of a new objective, opened, and what it sent.
+const base = { '/runtime/status': STATUS, '/session': HUMAN, '/workflow-runs': { items: [] }, '/tasks': { items: [] }, '/approvals': { items: [] } };
+const created = () => jsonResponse({ runId: 'run-auto-1', workflowId: 'objective-delivery', autonomy: null, started: null }, 201);
+const open = async (routes: Record<string, Route>) => {
+  const user = userEvent.setup();
+  const l = live({ ...base, ...routes });
+  renderApp(l.adapter, '/objectives');
+  await user.click(await screen.findByTestId('new-objective-open'));
+  return { user, sent: () => l.posts().map((p) => p.path) };
+};
+
 describe('New objective: is the folder up to date?', () => {
   const BEHIND = { state: 'BEHIND', remote: 'origin', host: 'github.com', branches: [{ name: 'main', commits: 18 }], command: 'git pull --no-rebase origin main', cause: null };
-  const base = { '/runtime/status': STATUS, '/session': HUMAN, '/workflow-runs': { items: [] }, '/tasks': { items: [] }, '/approvals': { items: [] } };
-  const created = () => jsonResponse({ runId: 'run-auto-1', workflowId: 'objective-delivery', autonomy: null, started: null }, 201);
-  const open = async (routes: Record<string, Route>) => {
-    const user = userEvent.setup();
-    const l = live({ ...base, ...routes });
-    renderApp(l.adapter, '/objectives');
-    await user.click(await screen.findByTestId('new-objective-open'));
-    return { user, sent: () => l.posts().map((p) => p.path) };
-  };
-
   it('a newer version is said before the start, in plain words, with how to get it; starting anyway stays possible', async () => {
     let answer: unknown = BEHIND;
     const { user, sent } = await open({ '/objectives/folder': () => jsonResponse(answer), '/objectives': created });
@@ -453,7 +455,7 @@ describe('New objective: is the folder up to date?', () => {
     await user.click(screen.getByTestId('folder-check-again'));
     await waitFor(() => expect(screen.queryByTestId('folder-behind')).toBeNull());
     expect(screen.getByTestId('objective-start')).toHaveTextContent(/^Start$/);
-    expect(sent()).toEqual(['/objectives/folder', '/objectives/folder']);
+    expect(sent().filter((p) => p !== '/objectives/logins')).toEqual(['/objectives/folder', '/objectives/folder']);
   });
 
   it('sent before the answer: a newer version is shown first, and the second click starts', async () => {
@@ -466,7 +468,7 @@ describe('New objective: is the folder up to date?', () => {
     await user.click(screen.getByTestId('objective-start'));
     release();
     await screen.findByTestId('folder-behind');
-    expect(sent()).toEqual(['/objectives/folder']);
+    expect(sent().filter((p) => p !== '/objectives/logins')).toEqual(['/objectives/folder']);
     await waitFor(() => expect(screen.getByTestId('objective-start')).toBeEnabled());
     await user.click(screen.getByTestId('objective-start'));
     await waitFor(() => expect(sent()).toContain('/objectives'));
@@ -509,6 +511,49 @@ describe('New objective: is the folder up to date?', () => {
       expect(notice).toHaveTextContent("Ce dossier n'a pas la dernière version du projet");
       expect(notice).toHaveTextContent('main (18 modifications enregistrées)');
       expect(screen.getByTestId('objective-start')).toHaveTextContent('Démarrer quand même');
+    } finally { window.localStorage.clear(); setLanguageForTests('en'); }
+  });
+});
+
+describe('New objective: is the login of Codex about to end?', () => {
+  const ENDING = { logins: [{ provider: 'codex', expiresAt: '2027-01-11T03:07:33.000Z', expired: false, command: 'codex login' }] };
+
+  it('said when the form opens, with the command; once renewed, checking again clears it', async () => {
+    let answer: unknown = ENDING;
+    const { user } = await open({ '/objectives/folder': { state: 'NONE' }, '/objectives/logins': () => jsonResponse(answer) });
+    const notice = await screen.findByTestId('login-ending');
+    expect(notice).toHaveTextContent('The login of Codex ends soon');
+    expect(notice).toHaveTextContent('the objective would stop and wait for you');
+    expect(notice).toHaveTextContent('codex login');
+    expect(screen.getByTestId('objective-start')).toHaveTextContent('Start anyway');
+    answer = { logins: [] };
+    await user.click(screen.getByTestId('login-check-again'));
+    await waitFor(() => expect(screen.queryByTestId('login-ending')).toBeNull());
+    expect(screen.getByTestId('objective-start')).toHaveTextContent(/^Start$/);
+  });
+
+  it('a login that came near its end while the form was open stops the first try only', async () => {
+    let answer: unknown = { logins: [] };
+    const { user, sent } = await open({ '/objectives/folder': { state: 'NONE' }, '/objectives/logins': () => jsonResponse(answer), '/objectives': created });
+    await user.type(screen.getByTestId('objective-input'), OBJECTIVE);
+    await user.click(screen.getByTestId('agents-decide'));
+    await waitFor(() => expect(screen.getByTestId('objective-start')).toBeEnabled());
+    answer = { logins: [{ ...ENDING.logins[0], expired: true }] };
+    await user.click(screen.getByTestId('objective-start'));
+    expect(await screen.findByTestId('login-ending')).toHaveTextContent('The login of Codex has ended');
+    expect(sent()).not.toContain('/objectives');
+    await waitFor(() => expect(screen.getByTestId('objective-start')).toBeEnabled());
+    await user.click(screen.getByTestId('objective-start'));
+    await waitFor(() => expect(sent()).toContain('/objectives'));
+  });
+
+  it('odd answers are dropped, and it is said in French', async () => {
+    expect(mapEndingLogins({ logins: [{ ...ENDING.logins[0], command: 'x; rm -rf ~' }, { provider: 'codex' }, null] })).toEqual([{ ...ENDING.logins[0], command: null }]);
+    expect(mapEndingLogins(null)).toEqual([]);
+    window.localStorage.setItem(LANGUAGE_STORAGE_KEY, 'fr');
+    try {
+      await open({ '/objectives/folder': { state: 'NONE' }, '/objectives/logins': ENDING });
+      expect(await screen.findByTestId('login-ending')).toHaveTextContent('La connexion de Codex expire bientôt');
     } finally { window.localStorage.clear(); setLanguageForTests('en'); }
   });
 });

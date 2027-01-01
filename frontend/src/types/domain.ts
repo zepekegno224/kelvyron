@@ -169,7 +169,43 @@ export interface TaskReviewBinding {
   notAfter: string;
   action: 'task.accept';
   task: { id: string; title: string; resultSha256: string; sensitiveFiles: number };
+  /** The files opened on the page: how many, and the SHA-256 of their list (ReadFile[]). null: none. */
+  read: { files: number; sha256: string } | null;
   note: string;
+}
+
+/** A file of a review is named by its place in one of its two lists, never by a path. */
+export interface ReviewFileRef { list: 'sensitive' | 'changed'; index: number }
+/** A file as the page read it. Accepting is refused when it changed since. */
+export interface ReadFile extends ReviewFileRef { sha256: string }
+
+export interface FileState { kind: 'FILE' | 'LINK' | 'FOLDER' | 'SPECIAL'; executable: boolean; target: string | null }
+export interface ChangedLine {
+  op: ' ' | '+' | '-';
+  /** Line numbers in the saved version and now; null on the side that does not have the line. */
+  before: number | null;
+  after: number | null;
+  /** Masked values are written [REDACTED:KIND]. */
+  text: string;
+  /** Characters at the end of the line that are not in text. */
+  cut: number;
+}
+/** What changed in one file, against the last version saved in git. */
+export interface FileChange extends ReadFile {
+  /** NEW: that version does not have the file. NO_GIT: nothing was ever saved. UNKNOWN: git did not answer. */
+  base: 'GIT' | 'NEW' | 'NO_GIT' | 'UNKNOWN';
+  before: FileState | null;
+  after: FileState | null;
+  /** NONE: no text on either side. NOTE: a remark of KELVYRON in the list, not a file. */
+  content: 'TEXT' | 'SECRET' | 'TOO_LARGE' | 'BINARY' | 'UNREADABLE' | 'NONE' | 'NOTE';
+  hunks: { lines: ChangedLine[] }[];
+  added: number;
+  removed: number;
+  /** Lines left out of the hunks. */
+  notShown: number;
+  masked: number;
+  /** Only the line break at the end of the file came or went. */
+  lastBreak: boolean;
 }
 
 export type PersonReviewWhy = 'SENSITIVE' | 'SENT_BACK' | 'POLICY' | 'UNDECIDED';
