@@ -322,6 +322,51 @@ test('N-03: same-size rewrites with restored timestamps, dependency trees, ignor
   } finally { t.cleanup(); }
 });
 
+test('N-03: the data caches of the type check and the test runner are reported without forcing review; anything else in the same trees still does', async () => {
+  const { takeManifest, diffManifests } = await import('../../runtime/security/workspace-manifest.mjs');
+  const { unlinkSync, linkSync, chmodSync } = await import('node:fs');
+  const t = tempDir('bs-cache-');
+  const w = (rel, c) => { mkdirSync(join(t.dir, rel, '..'), { recursive: true }); writeFileSync(join(t.dir, rel), c); };
+  const INFO = '{"version":"5.9.3","root":["../src/main.ts"]}';
+  // Each step is compared with the state just before it.
+  const step = (change, opts) => { const before = takeManifest(t.dir); change(); return diffManifests(before, takeManifest(t.dir), opts); };
+  try {
+    w('src/main.ts', 'export {};'); w('node_modules/a/package.json', '{}'); mkdirSync(join(t.dir, 'scripts/dist'), { recursive: true });
+    const caches = ['apps/api/dist/tsconfig.tsbuildinfo', 'apps/api/dist/.kelvyron-scratch/t.tsbuildinfo', 'node_modules/.tmp/tsconfig.app.tsbuildinfo', 'node_modules/.vite/vitest/results.json', 'node_modules/.vite/vitest/da39a3ee/results.json'];
+    const created = step(() => { for (const f of caches) w(f, INFO); });
+    for (const f of caches) assert.ok(created.added.includes(f), `still reported: ${f}`);
+    assert.deepEqual(created.sensitive, []);
+    const rewritten = step(() => w(caches[0], `${INFO}\n`));
+    assert.deepEqual([rewritten.modified, rewritten.sensitive], [[caches[0]], []]);
+    const gone = step(() => rmSync(join(t.dir, 'apps/api/dist/.kelvyron-scratch'), { recursive: true }));
+    assert.ok(gone.deleted.includes(caches[1])); assert.deepEqual(gone.sensitive, []);
+
+    const forced = (name, file, change, opts) => assert.deepEqual(step(change, opts).sensitive, [file], name);
+    const dist = (f) => `apps/api/dist/${f}`; const abs = (f) => join(t.dir, f);
+    forced('code beside a cache', dist('main.js'), () => { w(dist('main.js'), 'run()'); w(caches[0], INFO); });
+    forced('code in a new folder', dist('new/x.js'), () => w(dist('new/x.js'), 'run()'));
+    forced('code under the name of a cache', dist('code.tsbuildinfo'), () => w(dist('code.tsbuildinfo'), 'require("child_process")'));
+    forced('a cache that becomes code', caches[0], () => w(caches[0], 'run()'));
+    forced('a bare JSON value', dist('value.tsbuildinfo'), () => w(dist('value.tsbuildinfo'), '"x"'));
+    forced('an executable cache', dist('exec.tsbuildinfo'), () => { w(dist('exec.tsbuildinfo'), INFO); chmodSync(abs(dist('exec.tsbuildinfo')), 0o755); });
+    forced('a link', dist('link.tsbuildinfo'), () => symlinkSync(abs(caches[2]), abs(dist('link.tsbuildinfo'))));
+    forced('a link replaced by a cache', dist('link.tsbuildinfo'), () => { unlinkSync(abs(dist('link.tsbuildinfo'))); w(dist('link.tsbuildinfo'), INFO); });
+    assert.ok(step(() => linkSync(abs(caches[3]), abs(dist('hard.tsbuildinfo')))).sensitive.includes(dist('hard.tsbuildinfo')), 'a hard link');
+    forced('a cache replaced by a folder', caches[2], () => { unlinkSync(abs(caches[2])); mkdirSync(abs(caches[2])); });
+    forced('a changed folder mode', 'apps/api/dist/new', () => chmodSync(abs(dist('new')), 0o700));
+    forced('deleted code', dist('main.js'), () => unlinkSync(abs(dist('main.js'))));
+    forced('other JSON of a dependency', 'node_modules/a/data.json', () => w('node_modules/a/data.json', '{}'));
+    forced('the package file of a dependency', 'node_modules/a/package.json', () => w('node_modules/a/package.json', '{"main":"x.js"}'));
+    forced('a results.json elsewhere', dist('results.json'), () => w(dist('results.json'), '{}'));
+    forced('a cache in a folder watched for another reason', 'scripts/dist/a.tsbuildinfo', () => w('scripts/dist/a.tsbuildinfo', INFO));
+    forced('a path the person asked to watch', dist('watched.tsbuildinfo'), () => w(dist('watched.tsbuildinfo'), INFO), { sensitiveExtra: [dist('watched.tsbuildinfo')] });
+    if (process.getuid?.() !== 0) {
+      forced('a folder that hides its content', dist('hidden'), () => { w(dist('hidden/x.js'), 'run()'); chmodSync(abs(dist('hidden')), 0o000); });
+      chmodSync(abs(dist('hidden')), 0o700);
+    }
+  } finally { t.cleanup(); }
+});
+
 // ------------------------------------------------------------------------------------------- N-06
 const IACT = join(REPO, 'tests', 'fixtures', 'interactive-agent.mjs');
 async function interactiveProject(mode, marker) {
