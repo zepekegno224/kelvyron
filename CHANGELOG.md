@@ -4,6 +4,7 @@ The version numbering restarts at 0.1.0 for the first public release. Earlier in
 
 ## Unreleased
 
+- Fixed: in a repository whose root package has no test script, KELVYRON ran `npm test` at the root, which only says "Missing script", so the verification step could not pass. It now runs the tests of each nested package that has some (`npm test --prefix apps/backend`), at most five, samples and test data left out. A test script at the root is still the only one run.
 - Fixed: the guard read the text of a file as commands when an agent wrote that file from the shell (`cat > path <<'EOF'`), so it often refused the first edit of a coding task (seen live in most trials; the agent then used its file tools). The text is now data, in one strict shape only: a quoted delimiter and a path inside the project, outside `.git` and `.kelvyron`. A shell or an interpreter that reads the text, an unquoted delimiter or another path is refused as before. `[ ... ]` is no longer taken for an unknown command, nor `git merge-base` for a merge. Claude Code has a check of its own that still refuses some of these commands (seen live), so the agent is also told to create and change files with its file tools.
 - The coding agent can read its own change (`git diff`, `git status`, with any option) inside the sandbox without a refusal.
 - Fixed: the page of a decision step said that no approval was linked to it while it waited for one, and the control center counted no approval waiting (seen live). `taskId` of an approval now names its decision step.

@@ -57,6 +57,21 @@ test('type check script: detected on the root package only, apart from the tests
   assert.deepEqual(names(nested, 'typecheckCommands'), [], 'the script of a nested package cannot run at the root');
 });
 
+test('npm tests: the root script when there is one, otherwise one command for each nested package', async () => {
+  const detected = async (files) => {
+    const t = tempDir();
+    try { writeTree(t.dir, files); return await discover(t.dir, { probeTools: false }); } finally { t.cleanup(); }
+  };
+  const pkg = (name, test) => ({ name, ...(test ? { scripts: { test } } : {}) });
+  const nested = await detected({ 'package.json': { ...pkg('root'), workspaces: ['apps/*'] }, 'apps/web/package.json': pkg('web', 'vitest run'), 'apps/backend/package.json': pkg('backend', 'jest'), 'apps/mobile/package.json': pkg('mobile') });
+  assert.deepEqual(names(nested, 'testCommands'), ['npm test --prefix apps/backend', 'npm test --prefix apps/web']);
+  assert.match(nested.stack.testCommands[0].evidence[0], /apps\/backend\/package\.json scripts\.test/);
+  const both = await detected({ 'package.json': pkg('root', 'turbo test'), 'apps/backend/package.json': pkg('backend', 'jest') });
+  assert.deepEqual(names(both, 'testCommands'), ['npm test'], 'the root script is the one the project chose');
+  const left = await detected({ 'package.json': pkg('root'), 'examples/a/package.json': pkg('a', 'jest'), 'tests/fixtures/b/package.json': pkg('b', 'jest'), 'apps/my app/package.json': pkg('c', 'jest'), 'apps/$(id)/package.json': pkg('d', 'jest'), '--x/package.json': pkg('e', 'jest') });
+  assert.deepEqual(names(left, 'testCommands'), [], 'samples, test data and folders with an unusual name are left out');
+});
+
 test('PHP/Symfony project', async () => {
   const t = tempDir();
   try {
