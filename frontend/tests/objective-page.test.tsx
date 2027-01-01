@@ -169,7 +169,7 @@ describe('Objective pages (demo data)', () => {
     expect(within(now).getByTestId('approval-decision')).toBeInTheDocument();
     expect(now.textContent).toContain('kelvyron approval grant apr-od-early');
     expect(screen.getAllByTestId('phase').map((p) => p.dataset.state)).toEqual(['done', 'you', 'waiting', 'waiting', 'waiting']);
-    expect(screen.getByText(/The tasks are created when you approve the task list/)).toBeInTheDocument();
+    expect(screen.getByText(/The tasks are created once the plan and its tasks are approved/)).toBeInTheDocument();
   });
 
   it('an invalid id goes back to the list; an unknown one says so', async () => {

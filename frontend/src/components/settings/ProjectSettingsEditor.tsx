@@ -13,6 +13,7 @@ import { Card } from '../shared/Card';
 import { ErrorState, Loading } from '../shared/states';
 import { dateTime } from '../../utils/format';
 import { visibleText } from '../../utils/visible';
+import { stillChecking } from '../../utils/access';
 import { N_, tr, trn } from '../../i18n';
 
 // Project settings and agent roles from the Settings page (GET /settings). Each change is prepared by
@@ -192,8 +193,10 @@ export function ProjectSettingsEditor() {
   const status = useResource(selectors.status);
   const session = useResource(selectors.session);
   const q = useAdapterQuery('project-settings', (a) => a.getProjectSettings());
+  const checking = stillChecking(status, session);
   let why: string | null = null; let signIn = false;
   if (adapter.mode === 'demo') why = tr('Demo mode: settings cannot be changed.');
+  else if (checking) why = checking;
   else if (status.status !== 'success') why = tr('The runtime API is unavailable, so changes cannot be sent.');
   else if (!status.data.capabilities.projectSettings) why = tr('This runtime does not accept settings changes over HTTP. Use the CLI.');
   else if (session.status !== 'success' || session.data.kind !== 'human') { why = tr('Sign in with a passkey to change settings. The read-only access used for viewing can never change them.'); signIn = true; }

@@ -54,6 +54,8 @@ test('a writing mission is told its files in scope and its scratch directory; wi
   assert.match(prompt, /\nFILES IN SCOPE: README\.md, docs\/guide\.md\nChange only these files: any other file created or left in the project fails the scope check\./);
   assert.match(prompt, /\nSCRATCH DIRECTORY: \.kelvyron-scratch\/ in the working directory\. Use it for anything temporary/);
   assert.match(prompt, /write a Node script there and run it with node \(for example node \.kelvyron-scratch\/try\.mjs, child_process\.spawnSync with its env option\): shell scripts, bash -c, env and sh may need an approval/);
+  // Seen live: Claude Code itself refuses a command that carries the text of a file, so the first edit was lost.
+  assert.match(prompt, /Create and change files with your file tools, .* never with a shell command that carries their text/);
   assert.doesNotMatch(prompt, /\/tmp/, 'not /tmp: the guard and the provider refuse paths outside the project');
   assert.ok(!missionPrompt({ id: 'msn-y', kind: 'implementation', title: 'T', objective: 'O', acceptanceCriteria: ['done'] }).includes('SCRATCH'), 'no scratch directory, no scratch line');
 });

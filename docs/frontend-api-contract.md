@@ -248,7 +248,7 @@ Approval { id; status; action; class: 'READ_ONLY'|'LOCAL_WRITE'|'SENSITIVE'|'DES
   integrity: 'VALID'|'TAMPERED'|'UNKNOWN';  (signature check of the stored record; the UI warns on TAMPERED)
   derivedFrom: approvalId|null; decidedByAgents: boolean;  (granted from a person's approval or mandate; decided by the agents under it)
   subject: ApprovalSubject|null }  (what the approval lets happen, read from the targeted task or run, never from the request)
-  taskId: the context's task, else the task of a `task:<id>` target (agent.execute names its task only there); the task detail lists these approvals too.
+  taskId: the context's task, else the task of a `task:<id>` target (agent.execute names its task only there), else the decision step of a `gate:<runId>:<gate>` target (the step that made this request, when work was sent back); the task detail lists these approvals too.
 ApprovalSubject { kind: 'task'|'run'|'gate'; id; missing: boolean;
   task: title; objective; type; status; agent; plannedProvider (the configured agent provider; a run may still fall back); readOnly; deliverable; files[]; acceptanceCriteria[]; runId;
   run: workflowId; objective; status; budgetUsd; tasks (count); mandateScope (run.autonomy only: what the agents may and may not do);

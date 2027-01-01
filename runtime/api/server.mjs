@@ -434,14 +434,23 @@ export function approvalSubjects(rt) {
     }
     return (dlvByTask.get(taskId) ?? []).slice(0, GATE_SUBJECT.maxDeliverables);
   };
+  // The decision step an approval belongs to. Work sent back is followed by a new step with the same
+  // name, so the same target: the one whose record names this approval, else the latest.
+  const gateTask = (a) => {
+    const g = /^gate:(run-[A-Za-z0-9-]{1,80}):([A-Za-z0-9._-]{1,120})$/.exec(String(a.target ?? ''));
+    if (!g) return null;
+    const [, runId, key] = g;
+    const steps = [...allTasks().values()].filter((t) => t.workflowRunId === runId && t.type === 'gate' && (t.gate === key || t.id === key));
+    const names = (t) => t.intervention?.approvalId === a.id || t.result?.output?.approvalId === a.id || [t.blockedReason, ...(t.history ?? []).map((h) => h.reason)].some((x) => typeof x === 'string' && x.startsWith(`awaiting approval ${a.id} `));
+    const gt = steps.find(names) ?? steps.sort((x, y) => str0(y.createdAt).localeCompare(str0(x.createdAt)))[0] ?? null;
+    return { runId, key, gt };
+  };
   // A decision gate of a run: what it decides, the work it validates (the tasks since the previous
   // gate, with their result summary and deliverables) and the tasks its approval starts. Without
   // this, a person was asked to approve "Business idea validation" with nothing to read.
-  const gateSubject = (runId, key) => {
+  const gateSubject = ({ runId, key, gt }) => {
     const r = run(runId);
-    const gid = r?.taskMap?.[key];
-    const gt = (gid ? task(gid) : null) ?? [...allTasks().values()].find((t) => t.workflowRunId === runId && t.type === 'gate' && (t.gate === key || t.id === key)) ?? null;
-    if (!gt) return { kind: 'gate', id: gid ?? runId, missing: true };
+    if (!gt) return { kind: 'gate', id: r?.taskMap?.[key] ?? runId, missing: true };
     const reviewed = []; const seen = new Set([gt.id]); const queue = [...(gt.dependencies ?? [])];
     while (queue.length && reviewed.length < GATE_SUBJECT.maxReviewed) {
       const id = queue.shift();
@@ -461,7 +470,7 @@ export function approvalSubjects(rt) {
       unlocks: dependents(gt.id).slice(0, GATE_SUBJECT.maxUnlocks).map((t) => ({ id: t.id, title: clipText(t.title, 200), type: t.type ?? null })) };
   };
   // What the approval lets happen, read from the task or run it targets (never from the request).
-  return (a) => {
+  const subjectOf = (a) => {
     const taskId = approvalTaskId(a);
     if (taskId) {
       const t = task(taskId);
@@ -472,8 +481,8 @@ export function approvalSubjects(rt) {
         agent: t.assignedAgent ?? null, plannedProvider: typeof provider === 'string' ? provider : null, readOnly,
         deliverable: clipText(t.deliverable, 200), files: textList(t.files, 20, 300), acceptanceCriteria: textList(t.acceptanceCriteria, 8, 400), runId: t.workflowRunId ?? null };
     }
-    const g = /^gate:(run-[A-Za-z0-9-]{1,80}):([A-Za-z0-9._-]{1,120})$/.exec(String(a.target ?? ''));
-    if (g) return gateSubject(g[1], g[2]);
+    const g = gateTask(a);
+    if (g) return gateSubject(g);
     const runId = /^run:(run-[A-Za-z0-9-]{1,80})$/.exec(String(a.target ?? ''))?.[1];
     if (runId) {
       const r = run(runId);
@@ -484,11 +493,14 @@ export function approvalSubjects(rt) {
     }
     return null;
   };
+  // The task an approval is about, the decision step included (its page said no approval was linked).
+  subjectOf.taskId = (a) => approvalTaskId(a) ?? gateTask(a)?.gt?.id ?? null;
+  return subjectOf;
 }
 function approvalView(auditRefs, a, subjectOf = null) {
   return {
     id: a.id, status: a.status, action: a.action, class: a.class, target: a.target, environment: a.environment, scope: a.scope,
-    requestedBy: a.requestedBy, requestedAt: a.requestedAt, expiresAt: a.expiresAt ?? null, taskId: approvalTaskId(a),
+    requestedBy: a.requestedBy, requestedAt: a.requestedAt, expiresAt: a.expiresAt ?? null, taskId: subjectOf ? subjectOf.taskId(a) : approvalTaskId(a),
     subject: subjectOf ? subjectOf(a) : null,
     context: a.reason ? `Requester reason (unverified): ${a.reason}` : null, auditRef: auditRefs.get(a.id) ?? null,
     decidedBy: a.approver?.name ?? null, integrity: a.integrity ?? 'UNKNOWN',
@@ -898,9 +910,10 @@ function taskDetail(rt, id) {
   const up = walk([id], ix.up, 50, GRAPH.maxRelated);
   const down = walk([id], ix.down, 50, GRAPH.maxRelated);
   const refs = approvalAuditRefs(rt);
-  const approvals = rt.approvals.list().filter((a) => approvalTaskId(a) === id)
+  const subjects = approvalSubjects(rt);
+  const approvals = rt.approvals.list().filter((a) => subjects.taskId(a) === id)
     .sort((x, y) => tupleCmp([1, -1])([x.status === 'PENDING' ? 0 : 1, str0(x.requestedAt)], [y.status === 'PENDING' ? 0 : 1, str0(y.requestedAt)]))
-    .slice(0, GRAPH.maxRelated).map((a) => approvalView(refs, a, approvalSubjects(rt)));
+    .slice(0, GRAPH.maxRelated).map((a) => approvalView(refs, a, subjects));
   let missions = [];
   try { missions = rt.missions.list().filter((m) => m.taskId === id); } catch { /* missions unreadable */ }
   let deliverables = [];

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 import type { VerificationStatus } from '../types/domain';
-import { N_ } from '../i18n';
+import { N_, tr } from '../i18n';
 
 export type Tone = 'success' | 'info' | 'warning' | 'danger' | 'neutral' | 'workflow' | 'unknown';
 
@@ -45,6 +45,15 @@ export const STATUS_WORDS: readonly string[] = [
   N_('Demo'), N_('Software project'), N_('Business project'), N_('Startup project'), N_('Documentation project'), N_('Infrastructure project'), N_('Mixed project'),
   N_('Empty workspace'), N_('Unknown project'), N_('Generic mode'), N_('Project mode'), N_('Startup mode'), N_('Custom mode'),
 ];
+
+/** The kind of a task (its `type`) in words: English, marked for translation; another kind stays as written. */
+const TASK_KINDS: Record<string, string> = {
+  planning: N_('Planning'), breakdown: N_('Task breakdown'), materialize: N_('Task creation'), gate: N_('Decision step'),
+  analysis: N_('Analysis'), research: N_('Research'), document: N_('Written document'), deliverable: N_('Written document'), review: N_('Review of a result'),
+  implementation: N_('Code change'), 'code-change': N_('Code change'), 'test-fix': N_('Test correction'), refactor: N_('Refactoring'), operation: N_('Operation'),
+  'code-review': N_('Code review'), validation: N_('Checks'), consolidation: N_('Findings put together'),
+};
+export const taskKind = (type: string): string => (Object.hasOwn(TASK_KINDS, type) ? tr(TASK_KINDS[type]) : type);
 
 export const toneFor = (status: string): Tone => (Object.hasOwn(TONES, status) ? TONES[status] : undefined) ?? 'unknown';
 

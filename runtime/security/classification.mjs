@@ -38,7 +38,7 @@ export const requiresApproval = (action) => REQUIRES_APPROVAL.has(classify(actio
 
 // Map a shell command to an operation, used by agent hooks to classify what an Agent tries to run.
 const COMMAND_RULES = [
-  [/\bgit\s+push\b/, 'git.push'], [/\bgit\s+commit\b/, 'git.commit'], [/\bgit\s+merge\b/, 'git.merge'],
+  [/\bgit\s+push\b/, 'git.push'], [/\bgit\s+commit\b/, 'git.commit'], [/\bgit\s+merge\b(?!-base\b)/, 'git.merge'],
   [/\bgit\s+rebase\b/, 'git.rebase'], [/\bgit\s+cherry-pick\b/, 'git.cherry-pick'], [/\bgit\s+reset\s+--hard\b/, 'git.reset.hard'],
   [/\bgit\s+branch\s+-[dD]\b/, 'git.branch.delete'], [/\bgit\s+worktree\s+remove\b/, 'git.worktree.remove'],
   [/\bgit\s+(clean\s+-[a-z]*f|checkout\s+--\s|restore\s)/, 'fs.delete'],
@@ -90,6 +90,7 @@ const FIND_WRITES = /^\s*find\b.*\s-(delete|exec|execdir|ok|okdir|fprint\w*|fls)
 // wrapper option that might take an argument is read both ways and the more severe reading wins.
 // A git alias stored in a config file is reached only through a non built-in
 // subcommand, which is read as a push; git configuration from the environment fails closed.
+// The text of a file written by "cat > path <<'EOF'" is data, not commands: see withoutFileText.
 // Known limit: a script file or an interpreter (node -e, python -c) can still run anything; inside a
 // managed mission the sandbox is the boundary.
 
@@ -170,6 +171,35 @@ export function shellSegments(src, depth = 0) {
   }
   endSeg();
   return { segments: [...segs, ...extra], error };
+}
+
+// The text of a file written at the start of a command line ("cat > path <<'EOF'", then the lines up to
+// EOF) is data: the shell neither runs nor expands it. Read as commands, ordinary JavaScript was refused as
+// shell.unresolved, so an agent lost its first edit (seen live in most trials). Only one strict shape is
+// recognized, so that no shell could read the line another way: a quoted delimiter; "cat", first on the line
+// (or after "cd <the project>" and one "mkdir -p path"), writing one path of plain characters inside the
+// project (relative, or under `root` when the caller knows it) that stays out of .git and .kelvyron;
+// nothing after the delimiter on that line; a closing line that is exactly the delimiter. An agent can
+// write the same file with its file tools. Any other use of << is parsed as before (fail closed): a shell
+// or an interpreter that reads the text, an unquoted delimiter (the shell expands it), a pipe, another
+// directory. The commands before and after the text are always classified.
+const FILE_TEXT = /^[ \t]*((?:cd ([\w./-]+) ?(?:&&|;|\n) ?)?(?:mkdir -p ([\w./-]+) ?(?:&&|;) ?)?cat ?>>? ?([\w./-]+)) +<<(['"])([A-Za-z_]\w*)\5[ \t]*\n/;
+const insideRoot = (p, root) => (root && p.startsWith(`${root}/`) ? p.slice(root.length + 1) : p);
+const plainPath = (p) => !/^[-/]/.test(p) && !p.split('/').some((x) => ['..', '.git', '.kelvyron'].includes(x.toLowerCase()));
+
+/** A command line without the text of the files it writes first (see FILE_TEXT); unchanged otherwise. */
+export function withoutFileText(command, { root = null } = {}) {
+  let rest = String(command ?? '').replace(/^\n+/, ''); const kept = [];
+  for (let m; (m = FILE_TEXT.exec(rest));) {
+    const [all, write, at, dir, path, , word] = m;
+    if ((at !== undefined && at !== root) || !plainPath(insideRoot(path, root)) || (dir !== undefined && !plainPath(insideRoot(dir, root)))) break;
+    const lines = rest.slice(all.length).split('\n');
+    const end = lines.indexOf(word);
+    if (end < 0) break;
+    kept.push(write);
+    rest = lines.slice(end + 1).join('\n');
+  }
+  return kept.length ? [...kept, rest].join('\n') : String(command ?? '');
 }
 
 const KEYWORDS = new Set(['if', 'then', 'else', 'elif', 'fi', 'do', 'done', 'while', 'until', '!', '{', '}', 'esac', 'coproc']);
@@ -271,7 +301,8 @@ function classifyWords(words, depth) {
   }
   if (i >= words.length) return results;
   const w = words[i];
-  if (w.dyn) return [...results, { ...UNRESOLVED, segment: words.slice(i).map((x) => x.text).join(' ') }];
+  // "[" alone is the test command, not a glob.
+  if (w.dyn && w.text !== '[') return [...results, { ...UNRESOLVED, segment: words.slice(i).map((x) => x.text).join(' ') }];
   const name = w.text.replace(/^.*\//, '');
   const rest = words.slice(i + 1);
   // A dynamic word may name any variable, so it counts as a git configuration override, except for a
@@ -395,10 +426,11 @@ function classifyWords(words, depth) {
 
 /**
  * Every protected reading of a command line, one entry per segment (most severe first). Empty when
- * nothing protected was found. Used by the agent hooks, which check each entry.
+ * nothing protected was found. Used by the agent hooks, which check each entry. `root` is the project
+ * folder, when the caller knows it (withoutFileText).
  */
-export function classifyCommandAll(command) {
-  const cmd = String(command ?? '');
+export function classifyCommandAll(command, { root = null } = {}) {
+  const cmd = withoutFileText(command, { root });
   const out = [];
   const { segments, error } = shellSegments(cmd);
   if (error) out.push({ ...UNRESOLVED, segment: cmd });
@@ -418,7 +450,7 @@ export function classifyCommand(command) {
   const cmd = String(command ?? '');
   const all = classifyCommandAll(cmd);
   if (all.length) return { action: all[0].action, class: all[0].class };
-  const other = shellSegments(cmd).error ? best(rulesFor(cmd, COMMAND_RULES)) : null;
+  const other = shellSegments(withoutFileText(cmd)).error ? best(rulesFor(cmd, COMMAND_RULES)) : null;
   if (other) return { action: other.action, class: other.class };
   if (READ_ONLY_COMMANDS.test(cmd) && !SHELL_COMPOSITION.test(cmd) && !FIND_WRITES.test(cmd) && !WRITING_OPTIONS.test(unquote(cmd)) && !cmd.includes('$')) return { action: 'shell.read', class: READ_ONLY };
   return { action: 'shell.exec', class: LOCAL_WRITE };

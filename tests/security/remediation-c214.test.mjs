@@ -191,3 +191,30 @@ test('A413-01: a plain export with a written name and a dynamic value is not a g
   // The command inside the value is still classified.
   assert.equal(classifyCommand('export A=$(rm -rf src)').action, 'fs.delete');
 });
+
+// ---------------------------------------------------------------- the text of a written file
+const FILE = "cat > src/a.mjs <<'EOF'\nconst [a, b] = $x; rm(`${d}`) // it's fine\ngit push\nrm -rf build\nEOF";
+test('the text of a file written with a quoted here-document is data, not commands', () => {
+  const ok = [FILE, `${FILE}\n`, `\n${FILE}\nnode src/a.mjs && node --test 2>&1 | tail -40`, FILE.replace('cat >', 'cat >>'), FILE.replace("'EOF'", '"EOF"'),
+    `mkdir -p .kelvyron-scratch && ${FILE.replace('src/a.mjs', '.kelvyron-scratch/a.mjs')}`, `${FILE}\n${FILE}`];
+  for (const c of ok) assert.deepEqual(classifyCommandAll(c), [], c);
+  assert.equal(classifyCommand(FILE).class, 'LOCAL_WRITE', 'a write, never read-only');
+  for (const c of [`cd /w/p && ${FILE}`, FILE.replace('src/', '/w/p/src/')]) {
+    assert.deepEqual(classifyCommandAll(c, { root: '/w/p' }), [], c);
+    assert.ok(classifyCommandAll(c).length, 'refused when the project folder is not known');
+    assert.ok(classifyCommandAll(c, { root: '/w/other' }).length, 'refused outside the project');
+  }
+});
+
+test('a here-document that is run, expanded or written elsewhere is still read as commands', () => {
+  const still = ["bash <<'EOF'\nrm -rf src\nEOF", "cat <<'EOF' | bash\nrm -rf src\nEOF", FILE.replace("<<'EOF'", "<<'EOF' | sh"), FILE.replace("'EOF'", 'EOF'), FILE.replace("<<'EOF'", "<<'EOF' && git push"),
+    `# ${FILE}`, `x=1; ${FILE}`, FILE.replace('src/a.mjs', '../a.mjs'), FILE.replace('src/a.mjs', 'src/../../a.mjs'), FILE.replace('src/a.mjs', '/etc/a'), FILE.replace('src/a.mjs', '$D/a'), FILE.replace('src/a.mjs', '~/.bashrc'),
+    FILE.replace('src/a.mjs', '.git/hooks/pre-commit'), FILE.replace('src/a.mjs', '.kelvyron/state'), FILE.replace('src/a.mjs', '-a'), FILE.replace(/\nEOF$/, '\n EOF'), FILE.replace(/\nEOF$/, ''), FILE.replace("a.mjs <<", 'a.mjs<<'),
+    `mkdir -p ../x && ${FILE}`, `${FILE}\nrm -rf src`, `${FILE}\ngit push\nEOF`, `cat > a <<'EOF'\nok\nEOF\nbash <<'EOF'\ngit push\nEOF`, `cd /tmp && ${FILE}`];
+  for (const c of still) { const r = classifyCommandAll(c, { root: '/w/p' }); assert.ok(r.length && r.every((x) => PROTECTED.includes(x.class)), c); }
+});
+
+test('the test command and git merge-base are not taken for an unknown command and a merge', () => {
+  for (const c of ['[ -n "$n" ] && echo ok', 'git merge-base --is-ancestor abc HEAD']) assert.deepEqual(classifyCommandAll(c), [], c);
+  for (const c of ['[ -n "$n" ] && rm -rf src', '[x]y z', 'git merge main', 'git merge --no-ff x', 'git merge']) assert.ok(classifyCommandAll(c).length, c);
+});

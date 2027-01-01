@@ -7,6 +7,7 @@ import type { ApprovalSubject, GateReviewedTask } from '../../types/domain';
 import { DeliverableReader } from '../shared/DeliverableReader';
 import { Mono, SectionLabel } from '../shared/Card';
 import { humanize } from '../../utils/format';
+import { taskKind } from '../../utils/status';
 import { tr } from '../../i18n';
 
 /**
@@ -23,7 +24,7 @@ export function ApprovalSubjectView({ subject }: { subject: ApprovalSubject | nu
   if (subject.kind === 'task') {
     rows.push([tr('Task'), <Link key="t" to={`/tasks?id=${encodeURIComponent(subject.id)}`} className="text-primary hover:underline">{subject.title ?? subject.id}</Link>]);
     if (subject.objective) rows.push([tr('Objective'), <span key="o" className="whitespace-pre-wrap">{subject.objective}</span>]);
-    if (subject.type) rows.push([tr('Type'), tr(humanize(subject.type))]);
+    if (subject.type) rows.push([tr('Type'), taskKind(subject.type)]);
     if (subject.agent || subject.plannedProvider) rows.push([tr('Agent'), subject.plannedProvider ? tr('{agent} on {provider} (as configured)', { agent: subject.agent ?? tr('any'), provider: subject.plannedProvider }) : subject.agent ?? tr('any')]);
     if (subject.readOnly !== null) rows.push([tr('Files'), subject.readOnly ? tr('Read-only: it cannot change any file') : tr('It can change files of the project (in its sandbox)')]);
     if (subject.files.length) rows.push([tr('In scope'), <ul key="f" className="space-y-0.5">{subject.files.map((f) => <li key={f}><Mono>{f}</Mono></li>)}</ul>]);
@@ -77,7 +78,7 @@ function GateWork({ subject }: { subject: ApprovalSubject }) {
         <div>
           <SectionLabel>{tr('Approving starts')}</SectionLabel>
           <ul className="list-disc space-y-0.5 rounded-lg border border-border bg-surface-2 p-3.5 pl-8 text-[13px]">
-            {unlocks.map((t) => <li key={t.id}><Link to={`/tasks?id=${encodeURIComponent(t.id)}`} className="text-primary hover:underline">{t.title ?? t.id}</Link>{t.type ? <span className="text-faint"> ({tr(humanize(t.type))})</span> : null}</li>)}
+            {unlocks.map((t) => <li key={t.id}><Link to={`/tasks?id=${encodeURIComponent(t.id)}`} className="text-primary hover:underline">{t.title ?? t.id}</Link>{t.type ? <span className="text-faint"> ({taskKind(t.type)})</span> : null}</li>)}
           </ul>
         </div>
       )}

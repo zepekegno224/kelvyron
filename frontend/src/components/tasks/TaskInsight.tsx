@@ -6,7 +6,7 @@ import { AlertTriangle, CheckCircle2, Circle, Gavel, Hand, MessageSquare, XCircl
 import { useRuntime } from '../../app/providers';
 import type { CriterionStatus, Page, TaskDetail, TaskHistoryItem, TaskRef } from '../../types/domain';
 import { explainTask } from '../../utils/taskGraph';
-import { dateTime, dueInfo, humanize, relativeTime } from '../../utils/format';
+import { dateTime, dueInfo, humanize, relativeTime, statusWord } from '../../utils/format';
 import { describeError } from '../../services/api/errors';
 import { StatusBadge } from '../shared/StatusBadge';
 import { Mono } from '../shared/Card';
@@ -133,7 +133,7 @@ function History({ id }: { id: string }) {
             {h.kind === 'comment'
               ? <p className="whitespace-pre-line break-words"><span className="font-medium">{h.by}</span> {h.type === 'decision' ? tr('recorded a decision') : tr('commented')}: <span className="text-muted">{h.message}</span></p>
               : h.kind === 'transition'
-              ? <p><span className="font-medium">{h.by}</span> {h.from ? <>{tr('moved it from {from} to', { from: humanize(h.from) })}</> : <>{tr('created it as')}</>} <span className="font-medium">{h.to ? humanize(h.to) : tr('unknown')}</span>{h.reason && <span className="text-muted">: {runtimeText(h.reason)}</span>}</p>
+              ? <p><span className="font-medium">{h.by}</span> {h.from ? <>{tr('moved it from {from} to', { from: tr(humanize(h.from)) })}</> : <>{tr('created it as')}</>} <span className="font-medium">{h.to ? tr(humanize(h.to)) : tr('unknown')}</span>{h.reason && <span className="text-muted">: {runtimeText(h.reason)}</span>}</p>
               : <p className="break-words">{h.message} <span className="font-mono text-[11px] text-faint">{h.type}</span></p>}
             <time dateTime={h.at} title={dateTime(h.at)} className="text-xs text-faint">{relativeTime(h.at)}</time>
           </li>
@@ -200,7 +200,7 @@ export function TaskInsight({ taskId, onSelect, hideRun = false, showDescription
                 <p>{r.needsPerson && <span className="mr-1.5 rounded bg-warning/15 px-1.5 text-[11px] font-semibold text-warning">{tr('Intervention needed')}</span>}{r.text}</p>
                 {r.tasks && <ul className="mt-1 pl-1">{r.tasks.map((x) => <RefRow key={x.id} r={x} onSelect={onSelect} />)}</ul>}
                 {r.approvalId && <p className="mt-0.5"><Link to={`/approvals?id=${encodeURIComponent(r.approvalId)}`} className={`text-xs ${LINK}`}>{tr('Open approval {id}', { id: r.approvalId })}</Link>
-                  {iv && iv.approvalId === r.approvalId && <span data-testid="intervention" className="ml-2 text-xs text-muted">{iv.found ? `${tr('Request {status}', { status: humanize(iv.status ?? 'unknown').toLowerCase() })}${iv.action ? `: ${iv.action}` : ''}${iv.target ? ` ${tr('on {target}', { target: iv.target })}` : ''}` : tr('The linked approval request was not found in the runtime.')}</span>}</p>}
+                  {iv && iv.approvalId === r.approvalId && <span data-testid="intervention" className="ml-2 text-xs text-muted">{iv.found ? `${tr('Request {status}', { status: statusWord(iv.status ?? 'unknown') })}${iv.action ? `: ${iv.action}` : ''}${iv.target ? ` ${tr('on {target}', { target: iv.target })}` : ''}` : tr('The linked approval request was not found in the runtime.')}</span>}</p>}
                 {r.command && <p className="mt-1 text-xs text-muted">{tr('In a terminal:')} <Mono>{visibleText(r.command)}</Mono></p>}
               </li>
             ))}

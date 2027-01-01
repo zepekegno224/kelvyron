@@ -9,6 +9,7 @@ import { DetailPanel } from '../shared/DetailPanel';
 import { StatusBadge } from '../shared/StatusBadge';
 import { RiskTag } from '../approvals/ApprovalCard';
 import { dateTime, dueInfo, humanize, relativeTime } from '../../utils/format';
+import { taskKind } from '../../utils/status';
 import { StatusIcon } from './TicketList';
 import { TaskDescription, TaskInsight } from './TaskInsight';
 import { STATUS_META, ticketContext, ticketKey, ticketTimeline } from './ticket';
@@ -85,7 +86,7 @@ export function TicketDetail({ task, all, runs, approvals, events, previous = nu
           <summary className="cursor-pointer text-xs font-medium text-muted hover:text-text">{tr('More properties')}</summary>
           <dl className={`mt-2.5 ${PROP_GRID}`}>
             <Prop label={tr('Priority')}><span className="tabular-nums">P{task.priority}</span></Prop>
-            <Prop label={tr('Type')}>{task.type}</Prop>
+            <Prop label={tr('Type')}>{taskKind(task.type)}</Prop>
             <Prop label={tr('Mode')}>{tr(humanize(task.mode))}</Prop>
             <Prop label={tr('Project')}><ProjectRef id={task.projectId} /></Prop>
             {!due && <Prop label={tr('Due')}><span className="text-faint">{tr('None')}</span></Prop>}
@@ -145,7 +146,7 @@ export function TicketDetail({ task, all, runs, approvals, events, previous = nu
                 <li key={i} className="relative text-[13px]">
                   <span aria-hidden className="absolute -left-[21px] top-1.5 size-2 rounded-full border border-border-strong bg-surface" />
                   {e.kind === 'transition'
-                    ? <p><span className="font-medium">{e.by}</span> {e.from ? <>{tr('moved it from {from} to', { from: humanize(e.from) })}</> : <>{tr('created it as')}</>} <span className="font-medium">{tr(humanize(e.to))}</span>{e.reason ? <span className="text-muted">: {runtimeText(e.reason)}</span> : null}</p>
+                    ? <p><span className="font-medium">{e.by}</span> {e.from ? <>{tr('moved it from {from} to', { from: tr(humanize(e.from)) })}</> : <>{tr('created it as')}</>} <span className="font-medium">{tr(humanize(e.to))}</span>{e.reason ? <span className="text-muted">: {runtimeText(e.reason)}</span> : null}</p>
                     : <p className="break-words">{e.event.message} <span className="font-mono text-[11px] text-faint">{e.event.type}</span></p>}
                   <time dateTime={e.at} title={dateTime(e.at)} className="text-xs text-faint">{relativeTime(e.at)}</time>
                 </li>

@@ -69,7 +69,7 @@ if (tool === 'Bash') {
   if (/\bkeys\/approval\.key\b/.test(cmd)) deny('access to the approval signing key is blocked.');
   // The classifier (A412-02) parses the whole line (composition, quotes, wrappers,
   // paths, git global options) and returns every protected reading, each with its canonical segment.
-  for (const { action, class: cls, segment: seg } of classifyCommandAll(cmd)) {
+  for (const { action, class: cls, segment: seg } of classifyCommandAll(cmd, { root: resolve(projectRoot) })) {
     if (action === 'decision.approve') deny('approvals can only be granted by a human in a separate interactive terminal.');
     if (!REQUIRES_APPROVAL.has(cls)) continue;
     if (!hasMeta(projectRoot)) deny(`"${seg}" is ${cls} (${action}) and this workspace has no KELVYRON governance; ask the human to run it.`);
