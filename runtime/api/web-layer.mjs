@@ -24,7 +24,7 @@ import { redact } from '../security/secret-redaction.mjs';
 import { WEB_CHANNEL } from '../security/approval-engine.mjs';
 import { grantRefusal } from '../security/decision-policy.mjs';
 import { WebAuthnError, sameString, readAssertionBody } from '../security/webauthn.mjs';
-import { decisionBinding, batchBinding, configBinding, objectiveBinding, deliverableBinding, bindingChallenge, DECISIONS, STEP_UP_MS, BATCH_MAX } from '../security/web-binding.mjs';
+import { decisionBinding, batchBinding, configBinding, objectiveBinding, deliverableBinding, taskReviewBinding, bindingChallenge, DECISIONS, STEP_UP_MS, BATCH_MAX } from '../security/web-binding.mjs';
 import { setProviderSecret, removeProviderSecret } from '../security/provider-secrets.mjs';
 import { normalizeChange, keyMatches, applySettings, providerSettingsView } from './provider-settings.mjs';
 import { normalizeProjectChange, applyProjectChange, runtimeSettingsView } from './runtime-settings.mjs';
@@ -34,6 +34,7 @@ import { SessionManager, LoginLimiter, LocalWebAuthority, DaemonWebAuthority, Ra
 import { approverInstallation } from '../security/approver-names.mjs';
 import { exportDeliverable } from '../../company/deliverables/export.mjs';
 import { runIsolationSelfTest, writeSelfTestRecord, ISOLATION_CAPABILITIES } from '../security/isolation-self-test.mjs';
+import { personReview, SEND_BACK_CHARS } from '../core/orchestrator/task-review.mjs';
 import { LANGUAGES } from '../core/util/writing.mjs';
 import { remoteState } from '../adapters/git/remote-state.mjs';
 
@@ -136,7 +137,7 @@ function eventType(type, data) {
   if (type === 'task.execution.finished') return 'execution.finished';
   if (/^task\.execution\.(selected|attempt|cancelled)$/.test(type)) return 'execution.progress';
   if (type === 'task.created') return 'task.created';
-  if (/^task\.(transition|claimed|failed|reviewed|sensitive_changes)$/.test(type)) return 'task.status.changed';
+  if (/^task\.(transition|claimed|failed|reviewed|sent_back|sensitive_changes)$/.test(type)) return 'task.status.changed';
   if (type === 'workflow.started') return 'workflow.started';
   if (type === 'workflow.status' || type === 'workflow.recovered') return 'workflow.progress.changed';
   if (type === 'workflow.stopped' || type === 'workflow.cancelled') return 'workflow.completed';
@@ -816,6 +817,87 @@ export function createWebLayer({ root, served = root, env = process.env, overrid
     return { id: r.id, slug: r.slug, version: r.version, status: r.status, approvedBy: r.approvedBy ?? null, approvedAt: r.approvedAt ?? null };
   }
 
+  // ---------------------------------------------------------------- review of a task
+
+  // A task in REVIEW waits for a person. They accept the result, always confirmed with the passkey
+  // over a binding that names the result they read (in daemon mode: in a terminal, the daemon does
+  // not check this kind of binding), or send it back with a comment, which approves nothing (a
+  // signed-in session is enough, as for an objective sent back). Then the run goes on.
+  function reviewedTask(rt, id) {
+    let t; try { t = rt.tasks.get(id); } catch (e) { if (e?.code === 'NOT_FOUND') throw http(404, 'NOT_FOUND', 'Task not found.'); throw e; }
+    const review = personReview(t, rt.orchestrator.executorFor(t));
+    if (!review) throw http(409, 'NOT_IN_REVIEW', 'This task no longer waits for a review.');
+    return { t, review };
+  }
+  function acceptable(rt, id) {
+    if (!decisionsEnabled) throw decisionsOff();
+    if (authority.mode !== 'in-process' || rt.approvals.remote) throw http(409, 'REVIEW_ON_CLI', `With the separate approver identity, a result is accepted in a terminal: kelvyron task review ${id} --accept.`);
+    const r = reviewedTask(rt, id);
+    if (r.review.failed.length) throw http(409, 'CHECKS_FAILED', `Mandatory checks failed (${r.review.failed.join(', ')}). Send the work back, or accept a documented exception in a terminal.`);
+    return r;
+  }
+  const reviewed = ({ t, review }) => ({ id: t.id, title: terminalText(t.title), resultSha256: review.digest, sensitiveFiles: review.sensitive.length });
+  function acceptTaskOptions(s, id, body) {
+    const rt = runtime();
+    const r = acceptable(rt, id);
+    const note = noteOf(body);
+    const creds = credentials();
+    if (!creds.length) throw http(409, 'NOT_ENROLLED', 'A passkey is required to accept a result; none is enrolled.');
+    const ch = authority.challenge('task-review');
+    const at = clock();
+    const notAfter = Math.min(at + STEP_UP_MS, Date.parse(ch.expiresAt) || at + STEP_UP_MS);
+    const binding = taskReviewBinding({ task: reviewed(r), note, nonce: ch.nonce, rpId: authority.rpId, issuedAt: new Date(at).toISOString(), notAfter: new Date(notAfter).toISOString() });
+    keepStepUp(ch.nonce, { session: s.rec.hash, kind: 'task-review', binding, expiresAt: notAfter });
+    return { stepUpId: ch.nonce, binding, publicKey: { challenge: bindingChallenge(binding), rpId: authority.rpId, allowCredentials: creds.map((c) => ({ type: 'public-key', id: c.id })), userVerification: 'required', timeout: STEP_UP_MS } };
+  }
+  async function acceptTask(s, id, body) {
+    const stepUpId = typeof body.stepUpId === 'string' ? body.stepUpId : '';
+    const p = stepUpOf(stepUpId);
+    stepUps.delete(stepUpId); // single use
+    const rt = runtime();
+    const r = acceptable(rt, id);
+    const note = noteOf(body);
+    const failed = (reason) => audit('web.step_up.failed', { action: 'task.accept', taskId: id, reason });
+    if (!p || p.kind !== 'task-review' || p.session !== s.rec.hash || p.expiresAt <= clock()) {
+      failed('missing, expired, reused or foreign step-up');
+      throw http(401, 'STEP_UP_REQUIRED', 'The passkey confirmation is missing, expired, already used, or belongs to another result or session. Nothing was accepted.');
+    }
+    const binding = taskReviewBinding({ task: reviewed(r), note, nonce: p.binding.nonce, rpId: p.binding.rpId, issuedAt: p.binding.issuedAt, notAfter: p.binding.notAfter });
+    if (canonical(binding) !== canonical(p.binding)) {
+      failed('result or note differs from the confirmed one');
+      throw http(409, 'BINDING_CHANGED', 'The result or the note changed after the confirmation was prepared. Nothing was accepted; read it and confirm again.');
+    }
+    let proof;
+    try { readAssertionBody(body.assertion); } catch (e) { throw http(422, 'VALIDATION', e.message); }
+    try { proof = authority.assert({ purpose: 'task-review', nonce: p.binding.nonce, binding, credential: body.assertion }); } catch (e) {
+      failed(String(e.message).slice(0, 200));
+      if (e instanceof WebAuthnError) throw http(401, 'STEP_UP_REFUSED', `Passkey confirmation refused: ${e.message}. Nothing was accepted.`);
+      throw e;
+    }
+    credCache = null;
+    const done = rt.orchestrator.review(id, { accept: true, note, approver: { name: principal, channel: WEB_CHANNEL, kind: 'human' } });
+    audit('web.task.accepted', { taskId: id, resultSha256: r.review.digest, sensitive: r.review.sensitive.length, keyRef: proof?.credentialId?.slice(0, 16) ?? null });
+    return { taskId: id, status: done.status, workflowResumed: done.workflowRunId ? await continueRun(done.workflowRunId) : null };
+  }
+  async function sendTaskBack(s, id, body) {
+    const text = cleanText(body.text, { min: 3, max: SEND_BACK_CHARS, what: 'The comment' });
+    const rt = runtime();
+    const { t, review } = reviewedTask(rt, id);
+    // The person comments on the result they read, not on one that came since.
+    if (body.resultSha256 !== review.digest) throw http(409, 'BINDING_CHANGED', 'The result changed since you read it. Nothing was sent back; read it again.');
+    try { rt.orchestrator.sendBack(id, { text, by: `web:${principal}` }); } catch (e) {
+      if (e?.code === 'CONFLICT') throw http(409, 'CONFLICT', safeMessage(e, env));
+      if (e?.code === 'VALIDATION') throw http(422, 'VALIDATION', safeMessage(e, env));
+      throw e;
+    }
+    audit('web.task.sent_back', { taskId: id, chars: text.length, round: review.sentBack.length + 1 });
+    if (t.workflowRunId) return { taskId: id, status: 'SENT_BACK', workflowResumed: await continueRun(t.workflowRunId), started: null };
+    // A task on its own: started at once; what it still needs (an approval) is said.
+    let started = null;
+    try { started = await runTask(s, id); } catch (e) { audit('web.task.restart.failed', { taskId: id, reason: terminalText(String(e?.message ?? e)).slice(0, 200) }); }
+    return { taskId: id, status: 'SENT_BACK', workflowResumed: null, started };
+  }
+
   // ---------------------------------------------------------------- isolation self-test
 
   // "Run the self-test" on the Security page: the same checks as "kelvyron doctor" (the real sandbox
@@ -995,19 +1077,25 @@ export function createWebLayer({ root, served = root, env = process.env, overrid
    * themselves. A run whose autopilot was never set (older runs) gets it on; a run a person paused
    * stays paused. Never in AGENT_FIRST mode.
    */
+  /** A run goes on after a decision of the person: its id when a chain started, else null (see below). */
+  async function continueRun(runId) {
+    try {
+      const rt = runtime();
+      if (rt.config.interaction === 'AGENT_FIRST') return null;
+      const ap = autopilotOf(rt.workflows.getRun(runId));
+      if (ap && !ap.enabled) return null;
+      if (!ap) setAutopilot(rt, runId, { enabled: true, by: `web:${principal}` });
+      await pilotFor().tick('approval', { only: runId });
+      return pilotFor().chainOf(runId) ? runId : null;
+    } catch (e) { audit('web.workflow.resume.failed', { runId, reason: terminalText(String(e?.message ?? e)).slice(0, 200) }); return null; }
+  }
   async function resumeAfterApproval(approvalId) {
     try {
       const rt = runtime();
       if (rt.config.interaction === 'AGENT_FIRST') return null;
       const re = new RegExp(`^awaiting approval ${approvalId}(\\b|$)`);
       const runIds = [...new Set(rt.tasks.list({ status: 'BLOCKED' }).filter((t) => t.workflowRunId && re.test(t.blockedReason ?? '')).map((t) => t.workflowRunId))];
-      for (const runId of runIds) {
-        const ap = autopilotOf(rt.workflows.getRun(runId));
-        if (ap && !ap.enabled) continue;
-        if (!ap) setAutopilot(rt, runId, { enabled: true, by: `web:${principal}` });
-        await pilotFor().tick('approval', { only: runId });
-        if (pilotFor().chainOf(runId)) return runId;
-      }
+      for (const runId of runIds) if (await continueRun(runId)) return runId;
     } catch (e) { audit('web.workflow.resume.failed', { approvalId, reason: terminalText(String(e?.message ?? e)).slice(0, 200) }); }
     return null;
   }
@@ -1381,6 +1469,8 @@ export function createWebLayer({ root, served = root, env = process.env, overrid
     if (m) return { kind: 'session', name: m[2] ? 'decisionOptions' : 'decide', rawId: m[1], idRe: APPROVAL_ID, intents: ['approval-decision'] };
     m = /^\/tasks\/([^/]+)\/(run|answer)$/.exec(path);
     if (m) return { kind: 'session', name: m[2] === 'run' ? 'runTask' : 'answerTask', rawId: m[1], idRe: TASK_ID, intents: ['mission'] };
+    m = /^\/tasks\/([^/]+)\/(accept|accept\/options|send-back)$/.exec(path);
+    if (m) return { kind: 'session', name: { accept: 'acceptTask', 'accept/options': 'acceptTaskOptions', 'send-back': 'sendTaskBack' }[m[2]], rawId: m[1], idRe: TASK_ID, intents: [m[2] === 'send-back' ? 'mission' : 'task-review'] };
     if (path === '/objectives/options') return { kind: 'session', name: 'objectiveOptions', intents: ['mission'] };
     if (path === '/objectives/folder') return { kind: 'session', name: 'objectiveFolder', intents: ['mission'] };
     if (path === '/objectives') return { kind: 'session', name: 'createObjective', intents: ['mission'] };
@@ -1482,6 +1572,9 @@ export function createWebLayer({ root, served = root, env = process.env, overrid
     if (r.name === 'createObjective') return send(201, await createObjective(s, body));
     if (r.name === 'reviseRun') return send(202, await reviseRun(s, id, body));
     if (r.name === 'exportDeliverable') return send(201, await exportDeliverableWeb(s, id, r.version, body));
+    if (r.name === 'acceptTaskOptions') return send(200, acceptTaskOptions(s, id, body));
+    if (r.name === 'acceptTask') return send(200, await acceptTask(s, id, body));
+    if (r.name === 'sendTaskBack') return send(200, await sendTaskBack(s, id, body));
     if (r.name === 'approveDeliverableOptions') return send(200, approveDeliverableOptions(s, id, r.version, body));
     if (r.name === 'approveDeliverable') return send(200, approveDeliverable(s, id, r.version, body));
     if (r.name === 'selfTest') return send(200, await runSelfTestWeb());
@@ -1507,7 +1600,7 @@ export function createWebLayer({ root, served = root, env = process.env, overrid
     route, projectFree, dispatch, openProject, readSession, pilotRoots: () => [...pilots].filter(([, p]) => !p.stopped).map(([r]) => r), rescanProjects: () => rescanProjects(), close, sessions, limiter, authority, streams, runs, providerWritable, settingsWritable, executionHeld, chainOf,
     setPort(p) { port = p; },
     report() { let n = 0; try { n = credentials().length; } catch { /* unreadable: reported as none */ } return { decisions: decisionsEnabled, credentials: n, mode: authority.mode, approverDaemonRequired: daemonRequired, storeIntegrity: authority.integrity() }; },
-    capabilities: () => ({ events: true, approvalDecisions: decisionsEnabled, missions: true, webAuth: true, agentQuestions: true, usage: true, providerConfig: true, projectSettings: true, taskRuns: true, executionCancel: true, workflowRuns: true, deliverableExport: true, deliverableApproval: deliverableApprovalOn(), securitySelfTest: !AGENT_ENV.some((k) => env[k]), approverDaemonRequired: daemonRequired }),
+    capabilities: () => ({ events: true, approvalDecisions: decisionsEnabled, missions: true, webAuth: true, agentQuestions: true, usage: true, providerConfig: true, projectSettings: true, taskRuns: true, executionCancel: true, workflowRuns: true, deliverableExport: true, deliverableApproval: deliverableApprovalOn(), taskReview: deliverableApprovalOn(), securitySelfTest: !AGENT_ENV.some((k) => env[k]), approverDaemonRequired: daemonRequired }),
     errorStatus(e) {
       if (e instanceof HttpError) return e;
       if (e instanceof RateLimitedError) return http(429, 'RATE_LIMITED', e.message, { 'Retry-After': String(e.retryAfter) });

@@ -63,6 +63,8 @@ export interface RuntimeCapabilities {
   deliverableExport: boolean;
   /** Approve a deliverable version from the web UI (passkey per approval). */
   deliverableApproval: boolean;
+  /** Accept the result of a task in review from the web UI (passkey per result). */
+  taskReview: boolean;
   /** Run the isolation self-test from the Security page. */
   securitySelfTest: boolean;
 }
@@ -155,6 +157,43 @@ export interface DeliverableApprovalBinding {
   action: 'deliverable.approve';
   deliverable: { id: string; slug: string; version: number; name: string; contentSha256: string };
   note: string;
+}
+
+/** What the passkey signs when a person accepts the result of a task in review. */
+export interface TaskReviewBinding {
+  v: 1;
+  kind: string;
+  rpId: string;
+  nonce: string;
+  issuedAt: string;
+  notAfter: string;
+  action: 'task.accept';
+  task: { id: string; title: string; resultSha256: string; sensitiveFiles: number };
+  note: string;
+}
+
+export type PersonReviewWhy = 'SENSITIVE' | 'SENT_BACK' | 'POLICY' | 'UNDECIDED';
+/** What a person has to know to review a task that waits for them. */
+export interface PersonReview {
+  /** SENSITIVE: files that tools run or obey changed; SENT_BACK: redone as they asked; POLICY: the task asks for a person; UNDECIDED: the checks could not settle it. */
+  why: PersonReviewWhy;
+  /** The list is cut at 50 names; total is the real number. */
+  sensitive: { total: number; files: string[] };
+  changed: { total: number; files: string[] };
+  /** Mandatory checks that failed: then the page cannot accept. */
+  failedChecks: string[];
+  /** Names the result that was read; accepting or sending back another one is refused. */
+  resultSha256: string;
+  sentBack: Array<{ round: number; text: string; by: string; at: string | null }>;
+  /** Why the work cannot be sent back, or null. */
+  cannotSendBack: string | null;
+}
+
+/** What followed a review: the run that went on, or the start of a task that belongs to no run. */
+export interface TaskReviewResult {
+  status: string;
+  workflowResumed: string | null;
+  started: MissionActionResult | null;
 }
 
 /** Result of "Run the self-test" (POST /security/self-test). */
@@ -775,6 +814,8 @@ export interface TaskDetail {
   report?: { text: string; truncated: boolean } | null;
   /** What a review concluded. null or absent: the task is not a review, or it concluded nothing. */
   review?: ReviewOutcome | null;
+  /** The task waits for a person to review it. null or absent: it does not, or an older runtime. */
+  personReview?: PersonReview | null;
   /** The last question an agent asked about this task, with the answer once given. */
   question?: TaskQuestion | null;
   /** Whether the task can be started now and why not. null: an older runtime (or demo). */

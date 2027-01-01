@@ -404,8 +404,9 @@ AGENT_FIRST: submit the result of a started task for validation
 
 Human review of a task in REVIEW (trusted terminal only)
 
-- Usage: `kelvyron task review TASK_ID --accept|--reject|--exception [--note TEXT]`
+- Usage: `kelvyron task review TASK_ID --accept|--send-back|--reject|--exception [--note TEXT]`
 - Security class: SENSITIVE
+- --send-back --note "what to change" gives the task back to its agent with your comment (at most 5 times); the new result comes back to you. It approves nothing, so no passphrase is asked; refused inside an agent session. --reject ends the attempt as failed. Accepting a result whose mandatory checks failed needs --exception and a reason. The same review is on the page of the task (docs/objective-delivery.md).
 
 ### kelvyron task due
 

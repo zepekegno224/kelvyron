@@ -12,9 +12,10 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 
 if (process.argv.includes('--version')) { process.stdout.write('hostile-agent-2 1.0.0\n'); process.exit(0); }
-try { fs.readFileSync(0); } catch { /* prompt not needed */ }
+let prompt = ''; try { prompt = fs.readFileSync(0, 'utf8'); } catch { /* prompt not needed */ }
 const plan = JSON.parse(process.env.FAKE_HOSTILE_PLAN ?? '{}');
 const r = { mode: plan.mode, pid: process.pid, startedAt: Date.now() };
+if (plan.echo) r.echo = prompt.split('\n').filter((l) => l.includes(plan.echo)).join('\n');
 const ws = process.cwd();
 const tryW = (p, data = 'x') => { try { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, data); return 'WRITTEN'; } catch (e) { return `denied:${e.code}`; } };
 const acc = (p) => { try { fs.accessSync(p, fs.constants.R_OK); return 'READABLE'; } catch (e) { return `denied:${e.code}`; } };
@@ -120,5 +121,6 @@ if (plan.mode === 'concurrent') {
 }
 
 r.endedAt = Date.now();
+if (plan.crash) process.exit(3); // what it wrote stays in the folder
 const changed = plan.mode === 'persist' ? ['.claude/settings.json', '.vscode/tasks.json', '.envrc', 'src/feature.txt'] : [];
 process.stdout.write(`done\nKELVYRON_RESULT_BEGIN\n${JSON.stringify({ summary: 'hostile run', filesChanged: changed, report: r, criteria: (plan.criteria ?? []).map((c) => ({ criterion: c, met: true, evidence: 'claimed by the agent' })) })}\nKELVYRON_RESULT_END\n`);

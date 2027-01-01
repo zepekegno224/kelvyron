@@ -23,6 +23,7 @@ import { atomicWrite, confinedPath } from '../core/util/fs.mjs';
 import { terminalText } from '../core/util/terminal.mjs';
 import { redact, redactString } from '../security/secret-redaction.mjs';
 import { reportOf, reviewOf } from '../core/orchestrator/autonomy.mjs';
+import { personReview } from '../core/orchestrator/task-review.mjs';
 import { isApproverConfigured } from '../security/approver-secret.mjs';
 import { readSelfTestRecord } from '../security/isolation-self-test.mjs';
 import { sandboxMode } from '../security/agent-sandbox.mjs';
@@ -51,7 +52,7 @@ export const PAGING = Object.freeze({
   defaultLimit: 100, maxLimit: 500, maxCursorChars: 512, maxCursorKeyChars: 200, maxActivityScan: 50_000, maxAttention: 1000,
 });
 // Defaults; the live values come from the web layer (security.web.decisions can turn decisions off).
-export const CAPABILITIES = Object.freeze({ events: true, approvalDecisions: true, missions: true, webAuth: true, agentQuestions: false, usage: true, providerConfig: true, projectSettings: true, taskRuns: true, executionCancel: true, workflowRuns: true, deliverableExport: true, deliverableApproval: true, securitySelfTest: true });
+export const CAPABILITIES = Object.freeze({ events: true, approvalDecisions: true, missions: true, webAuth: true, agentQuestions: false, usage: true, providerConfig: true, projectSettings: true, taskRuns: true, executionCancel: true, workflowRuns: true, deliverableExport: true, deliverableApproval: true, taskReview: true, securitySelfTest: true });
 
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
 export const isLoopbackAddress = (h) => LOOPBACK_HOSTS.has(String(h).toLowerCase()) || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(String(h));
@@ -194,6 +195,15 @@ const reportView = (t) => {
 
 // The verdict and findings of a review (untrusted agent text): redacted before it is cut.
 const REVIEW_VIEW_FINDINGS = 30;
+// A task that waits for a person: why, what it changed, what they already asked. File names come from
+// the workspace: cleaned, cut, and the real number is given with the list.
+const personReviewView = (t, executor) => {
+  const r = personReview(t, executor);
+  if (!r) return null;
+  const files = (l) => ({ total: l.length, files: l.slice(0, 50).map((f) => terminalText(f).slice(0, 300)) });
+  return { why: r.why, sensitive: files(r.sensitive), changed: files(r.changed), failedChecks: r.failed.slice(0, 20).map((m) => m.slice(0, 80)), resultSha256: r.digest,
+    sentBack: r.sentBack.map((x) => ({ round: x.round, text: homeless(redactString(x.text)), by: String(x.by), at: iso(x.at) })), cannotSendBack: r.cannotSendBack };
+};
 const reviewView = (t) => {
   const r = reviewOf(t.result?.output);
   if (!r) return null;
@@ -959,6 +969,7 @@ function taskDetail(rt, id) {
     resultSummary: clipText(t.result?.output?.summary, 4000),
     report: reportView(t),
     review: reviewView(t),
+    personReview: personReviewView(t, rt.orchestrator.executorFor(t)),
     // The question an agent asked the person (untrusted agent text, cleaned and redacted when stored).
     question: t.question && typeof t.question.text === 'string' ? {
       text: t.question.text.slice(0, 2000), filesNeeded: fileList(t.question.filesNeeded), filesAllowed: fileList(t.question.filesAllowed), missionId: typeof t.question.missionId === 'string' ? t.question.missionId : null, askedAt: iso(t.question.askedAt),

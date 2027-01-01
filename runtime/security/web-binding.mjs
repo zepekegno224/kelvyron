@@ -121,3 +121,22 @@ export function isDeliverableBinding(b) {
     && b.deliverable && typeof b.deliverable === 'object' && /^[a-f0-9]{64}$/.test(String(b.deliverable.contentSha256)) && Number.isInteger(b.deliverable.version)
     && typeof b.note === 'string' && canonical(b).length <= 4096);
 }
+
+// The result of a task accepted by a person from the web UI, as "kelvyron task review --accept" does in
+// a terminal. The binding names the result they read (the digest of its run, checks and changed
+// files), how many changes of executable configuration it holds, and their note.
+export const TASK_REVIEW_KIND = 'kelvyron.web.task-review';
+
+export function taskReviewBinding({ task, note, nonce, rpId, issuedAt, notAfter }) {
+  return {
+    v: 1, kind: TASK_REVIEW_KIND, rpId: String(rpId), nonce: String(nonce), issuedAt: String(issuedAt), notAfter: String(notAfter),
+    action: 'task.accept', task: { id: String(task.id), title: String(task.title).slice(0, 300), resultSha256: String(task.resultSha256), sensitiveFiles: Number(task.sensitiveFiles) }, note: String(note ?? ''),
+  };
+}
+
+export function isTaskReviewBinding(b) {
+  return Boolean(b && typeof b === 'object' && !Array.isArray(b) && b.v === 1 && b.kind === TASK_REVIEW_KIND && b.action === 'task.accept'
+    && typeof b.nonce === 'string' && typeof b.rpId === 'string' && typeof b.notAfter === 'string' && typeof b.issuedAt === 'string'
+    && b.task && typeof b.task === 'object' && /^[a-f0-9]{64}$/.test(String(b.task.resultSha256)) && Number.isInteger(b.task.sensitiveFiles)
+    && typeof b.note === 'string' && canonical(b).length <= 8192);
+}

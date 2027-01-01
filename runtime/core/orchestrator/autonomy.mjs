@@ -38,6 +38,7 @@
 // acceptance, "request changes" sends the delivered work back: the agents redo the tasks the person
 // chose with the comment, then the work is accepted again (by the agents under a mandate, or by the
 // person). A person can do so at most MAX_PERSON_REWORKS times per objective.
+import { sentBackOf } from './task-review.mjs';
 import { KelvyronError } from '../util/errors.mjs';
 import { validate as schemaValidate } from '../util/schema.mjs';
 import { now } from '../util/ids.mjs';
@@ -129,8 +130,10 @@ export const reportText = (o) => {
 export const decisionText = (task) => {
   const q = task?.question;
   const answered = [...(q?.earlier ?? []), ...(q?.answer ? [q] : [])];
-  if (!answered.length) return '';
-  return `\nDECIDED BY THE PERSON (takes precedence over the criteria where they conflict):\n${answered.map((x) => `- asked: ${clip(x.text, 600)}\n  answered: ${clip(x.answer, 1000)}${x.filesAllowed?.length ? `\n  allowed to change: ${x.filesAllowed.join(', ')}` : ''}`).join('\n')}`;
+  const back = sentBackOf(task);
+  const sent = back.length ? `\nSENT BACK BY THE PERSON after reading the result; do what the last comment asks (takes precedence over the objective and the criteria where they conflict):\n${back.map((x) => `- comment ${x.round}: ${clip(x.text, 4000)}`).join('\n')}` : '';
+  if (!answered.length) return sent;
+  return `${sent}\nDECIDED BY THE PERSON (takes precedence over the criteria where they conflict):\n${answered.map((x) => `- asked: ${clip(x.text, 600)}\n  answered: ${clip(x.answer, 1000)}${x.filesAllowed?.length ? `\n  allowed to change: ${x.filesAllowed.join(', ')}` : ''}`).join('\n')}`;
 };
 
 // What an agent reported on each criterion and the commands run, for a task with no written content of

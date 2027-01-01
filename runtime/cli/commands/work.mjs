@@ -7,6 +7,7 @@ import { criteriaStatus, isMarked, storedComments, interventionApprovalId } from
 import { KelvyronError } from '../../core/util/errors.mjs';
 import { terminalText } from '../../core/util/terminal.mjs';
 import { reportOf, reviewOf } from '../../core/orchestrator/autonomy.mjs';
+import { personReview } from '../../core/orchestrator/task-review.mjs';
 
 // Who is writing an annotation: an agent session (by its environment markers) or the human at the CLI.
 const annotationActor = (ctx) => sessionLabel(ctx.env) ?? 'human';
@@ -30,6 +31,13 @@ const deliverableLine = (rt, d) => {
 
 // What the agent was asked to write down (see missionPrompt): the person reads it here.
 const reportLines = (o) => (reportOf(o) ? `Report:\n${terminalText(reportOf(o)).replace(/^/gm, '  ')}` : '');
+
+// Why the task waits for the person, and what they already asked.
+const WHY = { SENSITIVE: 'it changed files that tools run or obey', SENT_BACK: 'you sent it back, and it was redone', POLICY: 'the task asks for a person', UNDECIDED: 'the checks could not settle it' };
+const reviewRequestLines = (r) => (r ? [`Waits for your review: ${WHY[r.why]}`,
+  ...(r.sensitive.length ? [`  To read before accepting: ${terminalText(r.sensitive.slice(0, 50).join(', '))}${r.sensitive.length > 50 ? `, and ${r.sensitive.length - 50} more` : ''}`] : []),
+  ...(r.failed.length ? [`  Failed checks: ${r.failed.join(', ')}`] : []),
+  ...r.sentBack.map((x) => `  Your comment ${x.round}: ${terminalText(x.text.replace(/\s+/g, ' ')).slice(0, 300)}`)] : []);
 
 // What a review concluded. One line per field, so agent text cannot pass for another line.
 const reviewLines = (o) => {
@@ -60,6 +68,7 @@ export const workCommands = {
         interventionApprovalId(t) ? `Waiting for approval: ${interventionApprovalId(t)}` : '',
         ...(t.intervention?.kind === 'question' && t.question && !t.question.answeredAt ? [`Agent question: ${terminalText(t.question.text)}`,
           t.question.filesNeeded?.length ? `It asks to change files outside the task: ${terminalText(t.question.filesNeeded.join(', '))} (allow with: kelvyron task answer ${t.id} --text ANSWER --allow-files)` : ''] : []),
+        ...reviewRequestLines(personReview(t, rt.orchestrator.executorFor(t))),
         'Acceptance criteria:', ...criteriaStatus(t).map((c) => `  ${c.index + 1}. [${isMarked(c) || !c.outcome ? c.status : `${c.outcome}, ${c.checked ? 'checked by KELVYRON' : 'from the result'}`}] ${c.criterion}${c.note ? ` (${c.note})` : ''}`),
         ...(storedComments(t).length ? ['Comments:', ...storedComments(t).slice(-10).map((c) => `  ${c.at} ${c.kind === 'decision' ? 'DECISION ' : ''}${c.by}: ${c.text.replace(/\s+/g, ' ').slice(0, 300)}`)] : []),
         `Validation: ${t.validation?.status}`, ...v.map((r) => `  ${r.result.padEnd(7)} ${r.method} (${r.executionStatus})${r.limitations?.length ? ` limitations: ${r.limitations.join('; ')}` : ''}`),
@@ -93,10 +102,18 @@ export const workCommands = {
     },
   },
   'task review': {
-    group: 'Tasks', class: 'SENSITIVE', summary: 'Human review of a task in REVIEW (trusted terminal only)', usage: 'kelvyron task review TASK_ID --accept|--reject|--exception [--note TEXT]',
+    group: 'Tasks', class: 'SENSITIVE', summary: 'Human review of a task in REVIEW (trusted terminal only)', usage: 'kelvyron task review TASK_ID --accept|--send-back|--reject|--exception [--note TEXT]',
+    details: '--send-back --note "what to change" gives the task back to its agent with your comment (at most 5 times); the new result comes back to you. It approves nothing, so no passphrase is asked; refused inside an agent session. --reject ends the attempt as failed. Accepting a result whose mandatory checks failed needs --exception and a reason. The same review is on the page of the task (docs/objective-delivery.md).',
     async run(ctx) {
       const id = requireArg(ctx.args[0], 'TASK_ID', this.usage);
       const accept = Boolean(ctx.flags.accept); const exception = Boolean(ctx.flags.exception);
+      if (ctx.flags['send-back']) {
+        if (accept || exception || ctx.flags.reject || typeof ctx.flags.note !== 'string') throw new KelvyronError('USAGE', 'kelvyron task review TASK_ID --send-back --note "what to change"');
+        const inAgent = agentContext(ctx.env);
+        if (inAgent) throw new KelvyronError('UNAUTHORIZED', `A result is sent back by a person, not from inside an agent session (${inAgent} is set).`);
+        const t = runtime(ctx).orchestrator.sendBack(id, { text: ctx.flags.note, by: 'human' });
+        return { data: t, text: `${id}: ${t.status}. The agent redoes it with your comment (${t.workflowRunId ? `autopilot, or kelvyron run --workflow ${t.workflowRunId}` : `kelvyron run ${id}`}), then the result comes back to you.` };
+      }
       if (!accept && !ctx.flags.reject && !exception) throw new KelvyronError('USAGE', this.usage);
       if (exception && !ctx.flags.note) throw new KelvyronError('USAGE', 'A documented exception requires --note with the reason');
       const rt = runtime(ctx);

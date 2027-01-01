@@ -16,7 +16,7 @@ const WHAT_FR: Readonly<Record<string, string>> = {
   'The answer': 'La réponse', 'The comment': 'Le commentaire', 'The message': 'Le message',
   'The note': 'La note', 'The objective': 'L\'objectif', 'The reason': 'La raison',
 };
-const NOTHING_FR: Readonly<Record<string, string>> = { decided: 'décidé', approved: 'approuvé', created: 'créé', changed: 'modifié' };
+const NOTHING_FR: Readonly<Record<string, string>> = { decided: 'décidé', approved: 'approuvé', created: 'créé', changed: 'modifié', accepted: 'accepté' };
 const BWRAP_FR: Readonly<Record<string, string>> = {
   'does not exist': 'n\'existe pas',
   'is a symbolic link; refusing': 'est un lien symbolique ; refusé',
@@ -155,6 +155,10 @@ const RULES: readonly Rule[] = [
     (m) => `l'agent ${m[1] === undefined ? `a été arrêté par ${m[2]}` : `s'est arrêté avec le code de sortie ${m[1]}`} avant de donner son résultat${m[3] === undefined ? ' (il n\'a écrit aucun message d\'erreur)' : ` : ${m[3]}`}`],
   [/^exit (-?\d+|null)$/, (m) => `code de sortie ${m[1]}`],
   // Orchestrator: results, reviews, analysis routing (runtime/core/orchestrator/orchestrator.mjs).
+  // Review of a task by a person (runtime/core/orchestrator/task-review.mjs, runtime/api/web-layer.mjs).
+  [/^sent back by a person \((\d+)\): ([\s\S]+)$/, (m) => `renvoyé par une personne (${m[1]}) : ${m[2]}`],
+  [/^With the separate approver identity, a result is accepted in a terminal: (.+?)\.?$/, (m) => `Avec l'identité d'approbation séparée, un résultat s'accepte dans un terminal : ${m[1]}.`],
+  [/^Mandatory checks failed \((.+)\)\. Send the work back, or accept a documented exception in a terminal\.$/, (m) => `Des vérifications obligatoires ont échoué (${m[1]}). Renvoyez le travail, ou acceptez une exception justifiée dans un terminal.`],
   [/^executable configuration changed \(([\s\S]+)\): requires human review: kelvyron task review <id> --accept\|--reject$/,
     (m) => `configuration exécutable modifiée (${m[1]}) : demande une revue humaine : kelvyron task review <id> --accept|--reject`],
   [/^agents review (accepted|rejected): ([\s\S]*)$/, (m) => `revue des agents ${m[1] === 'accepted' ? 'acceptée' : 'refusée'} : ${m[2]}`],
@@ -267,7 +271,7 @@ const RULES: readonly Rule[] = [
   [/^(expiresInMinutes|maxUses) must be an integer from 1 to (\d+)\.$/, (m) => `${m[1]} doit être un entier de 1 à ${m[2]}.`],
   [/^This approval is (\S+); only a pending or approved request can be revoked\.$/, (m) => `Cette approbation est ${m[1]} ; seule une demande en attente ou approuvée peut être révoquée.`],
   [/^This approval is (\S+); it was already decided\.$/, (m) => `Cette approbation est ${m[1]} ; elle a déjà été décidée.`],
-  [/^Passkey confirmation refused: ([\s\S]+)\. Nothing was (decided|approved|created|changed)\.$/,
+  [/^Passkey confirmation refused: ([\s\S]+)\. Nothing was (decided|approved|created|changed|accepted)\.$/,
     (m, t) => `Confirmation par clé d'accès refusée : ${t(m[1])}. Rien n'a été ${NOTHING_FR[m[2]]}.`],
   [/^Passkey refused: ([\s\S]+)\.$/, (m, t) => `Clé d'accès refusée : ${t(m[1])}.`],
   [/^ids must list 1 to (\d+) distinct approval ids\.$/, (m) => `ids doit lister de 1 à ${m[1]} identifiants d'approbation distincts.`],
