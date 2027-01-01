@@ -8,6 +8,7 @@ import { selectors, useResource } from '../../hooks/useResource';
 import { describeError } from '../../services/api/errors';
 import type { RunAutopilot, WorkflowRun } from '../../types/domain';
 import { relativeTime } from '../../utils/format';
+import { stillChecking } from '../../utils/access';
 import { tr, trn } from '../../i18n';
 
 const LINK = 'font-medium text-primary hover:underline';
@@ -56,7 +57,7 @@ export function RunChain({ run }: { run: WorkflowRun }) {
     } finally { setBusy(null); refresh(); }
   };
   const why = adapter.mode !== 'live' ? tr('Demo mode: nothing is started.')
-    : !offered ? tr('This runtime does not run workflows from the web UI; use kelvyron autopilot on in a terminal.') : null;
+    : stillChecking(status, session) ?? (!offered ? tr('This runtime does not run workflows from the web UI; use kelvyron autopilot on in a terminal.') : null);
   const on = Boolean(chain || ap?.enabled);
   const canAct = offered && human && busy === null;
 

@@ -47,9 +47,18 @@ function gateReason(text: string, t: (s: string) => string): string {
   return parts.map((p) => p.replace(/\.$/, '')).join('. ');
 }
 
+// A task status inside a sentence, as the runtime writes it (lower case).
+const STATUS_FR: Readonly<Record<string, string>> = {
+  draft: 'brouillon', ready: 'prête', blocked: 'bloquée', running: 'en cours', review: 'en revue', completed: 'terminée', failed: 'en échec',
+  cancelled: 'annulée', rejected: 'refusée', revoked: 'révoquée', expired: 'expirée', consumed: 'utilisée', approved: 'accordée',
+};
+const statusFr = (s: string): string => STATUS_FR[s] ?? s;
+
 // Sentence shapes, most specific first. `t` translates a part when it is a runtime text itself.
 const RULES: readonly Rule[] = [
   [/^(.+) \(for: ([\s\S]+)\)$/, (m, t) => `${t(m[1])} (pour : ${m[2]})`],
+  // The same title cut by a length limit, without its closing parenthesis: only a title of the runtime.
+  [/^([^(]+) \(for: ([\s\S]+)$/, (m, t) => (t(m[1]) === m[1] ? m[0] : `${t(m[1])} (pour : ${m[2]}`)],
   [/^(.+) \(rework (\d+)\)$/, (m, t) => `${t(m[1])} (reprise ${m[2]})`],
   [/^Failed: ([\s\S]+?)\. Not retried automatically: ([\s\S]+)\.$/, (m, t) => `Échec : ${t(m[1])}. Pas de relance automatique : ${t(m[2])}.`],
   [/^Failed with a passing error \((.+)\); retried by itself \(retry (\d+) of (\d+)\)\.$/, (m) => `Échec dû à une erreur passagère (${m[1]}) ; relancée d'elle-même (relance ${m[2]} sur ${m[3]}).`],
@@ -66,8 +75,31 @@ const RULES: readonly Rule[] = [
   [/^the error \((.+)\) is not a passing one$/, (m) => `l'erreur (${m[1]}) n'est pas passagère`],
   [/^its retry budget \((\d+)\) is used$/, (m) => `son budget de relances (${m[1]}) est épuisé`],
   [/^(\d+) automatic retr(?:y|ies) already made$/, (m) => `${m[1]} relance${m[1] === '1' ? '' : 's'} automatique${m[1] === '1' ? '' : 's'} déjà faite${m[1] === '1' ? '' : 's'}`],
+  [/^awaiting approval (apr-[\w-]+) \(decision gate ([\w.-]+)\)$/, (m) => `en attente de l'approbation ${m[1]} (étape de décision ${m[2]})`],
+  [/^awaiting approval (apr-[\w-]+) \(conflicts between providers\)$/, (m) => `en attente de l'approbation ${m[1]} (désaccord entre fournisseurs)`],
   [/^awaiting approval (apr-[\w-]+) \((\S+) on ([\s\S]+)\)$/, (m) => `en attente de l'approbation ${m[1]} (${m[2]} sur ${m[3]})`],
   [/^awaiting approval (apr-[\w-]+)$/, (m) => `en attente de l'approbation ${m[1]}`],
+  [/^provider unavailable: ([\s\S]+)$/, (m, t) => `fournisseur indisponible : ${t(m[1])}`],
+  // The login of an agent CLI on this computer, about to end (runtime/security/provider-home.mjs).
+  [/^(.+) expires in less than (\d+) minutes\. KELVYRON never passes the refresh token to an agent: refresh the login on the host( \(run the provider CLI once\))?, then retry\.$/,
+    (m) => `la connexion « ${m[1]} » expire dans moins de ${m[2]} minutes. KELVYRON ne transmet jamais à un agent de quoi la renouveler : renouvelez la connexion sur cet ordinateur${m[3] ? ' (lancez une fois la commande du fournisseur)' : ''}, puis recommencez.`],
+  // Whether a task can be started now, and why not (startability of the runtime).
+  [/^Waiting for a human decision on approval (apr-[\w-]+) \((\S+) on ([\s\S]+)\)\.$/, (m) => `En attente de la décision d'une personne sur l'approbation ${m[1]} (${m[2]} sur ${m[3]}).`],
+  [/^Waiting for approval (apr-[\w-]+), which is not found in the runtime\.$/, (m) => `En attente de l'approbation ${m[1]}, introuvable dans KELVYRON.`],
+  [/^Approval (apr-[\w-]+) was granted; starting uses it\.$/, (m) => `L'approbation ${m[1]} a été accordée ; le démarrage l'utilise.`],
+  [/^Approval (apr-[\w-]+) was (\w+); starting asks for a new approval\.$/, (m) => `L'approbation ${m[1]} est ${statusFr(m[2])} ; le démarrage en demande une nouvelle.`],
+  [/^Already running(?: since (\S+))?(?: \((mission|execution) (\S+)\))?\. Follow it below; it cannot be started twice\.$/,
+    (m) => `Déjà en cours${m[1] ? ` depuis ${m[1]}` : ''}${m[2] ? ` (${m[2] === 'mission' ? 'mission' : 'exécution'} ${m[3]})` : ''}. Suivez-la ci-dessous ; elle ne peut pas être démarrée deux fois.`],
+  [/^The task is (completed|cancelled); there is nothing to start\.$/, (m) => `La tâche est ${statusFr(m[1])} ; il n'y a rien à démarrer.`],
+  [/^Waiting for (a dependency|(\d+) dependencies) to complete first: ([\s\S]+)\.$/, (m, t) => `En attente de la fin ${m[2] ? `de ${m[2]} dépendances` : 'd\'une dépendance'} : ${
+    m[3].replace(/"([^"]*)" \((\w+)\)/g, (_, title: string, s: string) => `« ${t(title)} » (${statusFr(s)})`).replace(/ \(missing\)/g, ' (introuvable)')}.`],
+  [/^The task failed and its retry budget is used up \((\d+) attempts, (\d+) retries allowed\)\.$/, (m) => `La tâche a échoué et son budget de relances est épuisé (${m[1]} tentatives, ${m[2]} relances autorisées).`],
+  [/^The last attempt failed(?: \(([\s\S]*)\))?\. Starting again returns it to READY \(attempt (\d+) of (\d+)\)\.$/, (m, t) => `La dernière tentative a échoué${m[1] ? ` (${t(m[1])})` : ''}. La relancer la remet à l'état prête (tentative ${m[2]} sur ${m[3]}).`],
+  [/^The agent asked a question and waits for your answer: ([\s\S]*)$/, (m) => `L'agent a posé une question et attend votre réponse : ${m[1]}`],
+  [/^The last attempt found no usable provider: ([\s\S]*)\. Starting checks the providers again\.$/, (m, t) => `La dernière tentative n'a trouvé aucun fournisseur utilisable : ${t(m[1])}. Le démarrage vérifie à nouveau les fournisseurs.`],
+  [/^Blocked: ([\s\S]*)\.$/, (m, t) => `Bloquée : ${t(m[1])}.`],
+  [/^Agent (\S+) is not scoped for task type (\S+)\.$/, (m) => `Le périmètre de l'agent ${m[1]} ne couvre pas les tâches de type ${m[2]}.`],
+  [/^(\S+) tasks are started from the CLI\.$/, (m) => `Les tâches de type ${m[1]} se démarrent depuis le terminal.`],
   [/^(task-[\w-]+): ([\s\S]+)$/, (m, t) => `${m[1]} : ${t(m[2])}`],
   [/^cancelled by (.+)$/, (m) => `annulée par ${m[1]}`],
   // Why an approval is asked: the runtime's own sentences are translated, what a person or an agent wrote is kept.
@@ -173,7 +205,7 @@ const RULES: readonly Rule[] = [
     (m, t) => `Couvert par ${m[1] === 'the autonomy mandate' ? 'le mandat d\'autonomie' : 'l\'approbation du plan et de ses tâches'} (${m[2]}) : ${t(m[3])}`],
   [/^Revised: ([\s\S]*)$/, (m) => `Révisé : ${m[1]}`],
   [/^changes requested: ([\s\S]*)$/, (m) => `modifications demandées : ${m[1]}`],
-  [/^The critic could not review \(([\s\S]*)\): you decide\.$/, (m) => `Le critique n'a pas pu faire la revue (${m[1]}) : vous décidez.`],
+  [/^The critic could not review \(([\s\S]*)\): you decide\.$/, (m, t) => `Le critique n'a pas pu faire la revue (${t(m[1])}) : vous décidez.`],
   [/^The agents agree on the plan( and its tasks)? \(([\w-]+): ([\s\S]*)\)\. The technology choices are yours to approve: ([\s\S]*)\.$/,
     (m) => `Les agents sont d'accord sur le plan${m[1] ? ' et ses tâches' : ''} (${m[2]} : ${m[3]}). Les choix technologiques sont à vous d'approuver : ${m[4]}.`],
   [/^The ([\w-]+) does not accept the delivered work(?: \(after (\d+) reworks?\)| (\(it named no task to redo\)))?: ([\s\S]*)$/,

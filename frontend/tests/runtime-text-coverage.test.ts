@@ -21,6 +21,14 @@ const KEYS = ['title', 'reason', 'summary', 'note', 'purpose', 'detail', 'descri
 const SAMPLES: Record<string, string> = {
   'awaiting approval ${}': 'awaiting approval apr-3a1f90',
   'awaiting approval ${} (agent.execute on ${})': 'awaiting approval apr-3a1f90 (agent.execute on task-a)',
+  'awaiting approval ${} (decision gate ${})': 'awaiting approval apr-3a1f90 (decision gate delivery-acceptance)',
+  'awaiting approval ${} (conflicts between providers)': 'awaiting approval apr-3a1f90 (conflicts between providers)',
+  'Waiting for a human decision on approval ${} (${} on ${}).': 'Waiting for a human decision on approval apr-3a1f90 (decision.approve on gate:run-a:plan-approval).',
+  'Approval ${} was granted; starting uses it.': 'Approval apr-3a1f90 was granted; starting uses it.',
+  'Already running${}${}. Follow it below; it cannot be started twice.': 'Already running since 2026-12-31T09:00:00.000Z (mission msn-1). Follow it below; it cannot be started twice.',
+  'The task is ${}; there is nothing to start.': 'The task is completed; there is nothing to start.',
+  'Waiting for ${} to complete first: ${}${}.': 'Waiting for a dependency to complete first: "Create the approved tasks" (blocked).',
+  'The last attempt failed${}. Starting again returns it to READY (attempt ${} of ${}).': 'The last attempt failed (validation FAIL). Starting again returns it to READY (attempt 2 of 3).',
   'Approval ${} has waited ${} h for a decision.': 'Approval apr-3a1f90 has waited 30 h for a decision.',
   'Accept the delivered work${}': 'Accept the delivered work (for: ship the export)',
   '${} by ${}${}': 'task.created by cli (taskId=task-a)',
@@ -101,6 +109,9 @@ function readLit(src: string, i: number): [string, number] | null {
 
 const LITERAL_RES = [
   new RegExp(`\\b(${KEYS.join('|')})\\s*:\\s*(?=['"\`])`, 'g'),
+  // Whether a task can be started and why not, and why a task is blocked (orchestrator.mjs).
+  /\bout\((?:true|false),\s*'[A-Z_]+',\s*(?:[^'"`()]*\?\s*)?(?=['"`])/g,
+  /\bblocked:\s*(?=['"`])/g,
   /\bhttp\(\s*\d{3}\s*,\s*'[A-Z_]+'\s*,\s*(?=['"`])/g,
   /\bfail\(\s*res\s*,\s*\d{3}\s*,\s*'[A-Z_]+'\s*,\s*(?=['"`])/g,
 ];

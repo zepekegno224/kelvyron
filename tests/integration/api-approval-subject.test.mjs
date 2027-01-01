@@ -116,3 +116,30 @@ test('the task detail says what a task without a document did', async () => {
   assert.equal(json.resultSummary, 'Scope: CSV only.');
   assert.equal((await call(`/api/v1/tasks/${ids.write}`)).json.resultSummary, null, 'no result yet');
 });
+
+test('a decision request is linked to its decision step: on the page of the step and in the list', async () => {
+  const { json } = await call('/api/v1/approvals?limit=50');
+  assert.equal(json.items.find((x) => x.id === ids.gate).taskId, ids.gateTask);
+  assert.equal(json.items.find((x) => x.id === ids.lost).taskId, null, 'no step: no link');
+  const d = await call(`/api/v1/tasks/${ids.gateTask}`);
+  assert.deepEqual(d.json.approvals.map((a) => a.id), [ids.gate]);
+});
+
+test('work sent back is followed by a new decision step: a request belongs to the step that made it', async () => {
+  const rt = makeRuntime(ws.dir, bareEnv(ws.dir));
+  const run = rt.workflows.start('generic-plan', { objective: 'Plan the print', mode: 'GENERIC_MODE' });
+  const first = rt.workflows.getRun(run.id).taskMap['plan-approval'];
+  const target = `gate:${run.id}:plan-approval`;
+  const old = rt.approvals.request({ action: 'decision.approve', target, reason: 'Decision gate: first' });
+  rt.state.update('tasks', first, (t) => { t.history = [...(t.history ?? []), { at: new Date().toISOString(), from: 'RUNNING', to: 'BLOCKED', by: 'autopilot', reason: `awaiting approval ${old.id} (decision gate plan-approval)` }]; t.status = 'CANCELLED'; return t; });
+  rt.approvals.withdraw(old.id, { by: 'test', reason: 'sent back' });
+  const redo = rt.tasks.create({ title: 'The plan, redone', objective: 'redo', type: 'planning', workflowRunId: run.id, acceptanceCriteria: ['done'] });
+  const second = rt.tasks.create({ title: 'Approval of the plan', objective: 'decide', type: 'gate', gate: 'plan-approval', workflowRunId: run.id, dependencies: [redo.id], acceptanceCriteria: ['approved'] });
+  rt.state.update('tasks', second.id, (t) => { t.createdAt = new Date(Date.now() + 1000).toISOString(); return t; });
+  const fresh = rt.approvals.request({ action: 'decision.approve', target, reason: 'Decision gate: second' });
+  const { json } = await call('/api/v1/approvals?limit=50');
+  const of = (id) => json.items.find((x) => x.id === id);
+  assert.equal(of(old.id).taskId, first);
+  assert.equal(of(fresh.id).taskId, second.id);
+  assert.deepEqual(of(fresh.id).subject.reviewed.map((t) => t.id), [redo.id], 'the work to review is the redone one');
+});

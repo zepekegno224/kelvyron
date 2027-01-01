@@ -215,7 +215,7 @@ function ObjectiveView({ runId }: { runId: string }) {
                     <div className="border-b border-border px-4 py-3"><ProgressBar value={work.done / work.total} label={tr('Work done')} /></div>
                     <WorkList phase={work} />
                   </>
-                ) : <EmptyState title={tr('No task yet')}>{tr('The tasks are created when you approve the task list (phase 3). Each then runs by itself.')}</EmptyState>}
+                ) : <EmptyState title={tr('No task yet')}>{tr('The tasks are created once the plan and its tasks are approved. Each then runs by itself.')}</EmptyState>}
               </Card>
             )}
             {current && (

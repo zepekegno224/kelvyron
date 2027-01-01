@@ -4,6 +4,13 @@ The version numbering restarts at 0.1.0 for the first public release. Earlier in
 
 ## Unreleased
 
+- Fixed: the guard read the text of a file as commands when an agent wrote that file from the shell (`cat > path <<'EOF'`), so it often refused the first edit of a coding task (seen live in most trials; the agent then used its file tools). The text is now data, in one strict shape only: a quoted delimiter and a path inside the project, outside `.git` and `.kelvyron`. A shell or an interpreter that reads the text, an unquoted delimiter or another path is refused as before. `[ ... ]` is no longer taken for an unknown command, nor `git merge-base` for a merge. Claude Code has a check of its own that still refuses some of these commands (seen live), so the agent is also told to create and change files with its file tools.
+- The coding agent can read its own change (`git diff`, `git status`, with any option) inside the sandbox without a refusal.
+- Fixed: the page of a decision step said that no approval was linked to it while it waited for one, and the control center counted no approval waiting (seen live). `taskId` of an approval now names its decision step.
+- Fixed: after work was sent back, the request for the new decision showed the work of the first one. It now shows the work that was redone.
+- Fixed: a page that was still loading said that the runtime was unavailable, or did not run workflows (seen live). It now says that it is checking.
+- Fixed: the page of an objective named the wrong phase, and a person, as what creates the tasks.
+- More of the interface is in French: why a task cannot start yet, the status a task comes from, the kind of a task, the names of the documents.
 - Fixed: the pages did not always say who had taken a decision (seen live, with every decision taken by the agents under a mandate). The page of a run said "Decided by a person", the Decisions page "Stated by an unknown source", and the detail of an approval only named the person who gave the mandate. Each now names the agents and the mandate, or the person; a step not decided yet says who will decide it.
 - Fixed: from the second objective of a project on, the detail of a decision said that no deliverable was saved, so the plan could not be read there before deciding (seen live). It now gives the version that each task of this objective wrote.
 - Fixed: the page of an objective said "Nothing was written down for this step" under a finished code task or review. It now shows what the task says it did. `GET /tasks/{id}` carries it as `resultSummary`.

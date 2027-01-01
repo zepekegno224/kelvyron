@@ -142,7 +142,7 @@ export function mapExecution(raw: unknown): TaskExecution {
   const cur = r.current && typeof r.current === 'object' ? obj(r.current) : null;
   const cr = r.cancelRequested && typeof r.cancelRequested === 'object' ? obj(r.cancelRequested) : null;
   return {
-    id: r.id, taskId: typeof r.taskId === 'string' && TASK_ID_RE.test(r.taskId) ? r.taskId : null, taskTitle: shownOrNull(r.taskTitle), taskType: strOrNull(r.taskType),
+    id: r.id, taskId: typeof r.taskId === 'string' && TASK_ID_RE.test(r.taskId) ? r.taskId : null, taskTitle: saidOrNull(r.taskTitle), taskType: strOrNull(r.taskType),
     executor: r.executor === 'agent' ? 'agent' : 'ai', status: oneOf(EXECUTION_STATUSES, r.status, 'FAILED'),
     startedAt: strOrNull(r.startedAt), updatedAt: strOrNull(r.updatedAt), finishedAt: strOrNull(r.finishedAt), actor: shownOrNull(r.actor),
     selection: sel ? { executor: sel.executor === 'agent' ? 'agent' : sel.executor === 'none' ? 'none' : 'ai', provider: shownOrNull(sel.provider), mode: strOrNull(sel.mode), reason: saidOrNull(sel.reason),
@@ -163,7 +163,7 @@ export function mapStartability(raw: unknown): TaskStartability | null {
   return {
     canStart: r.canStart === true, code: oneOf(STARTABILITY_CODES, r.code, 'UNKNOWN'), reason: saidOrNull(r.reason), action: r.action === 'retry' ? 'retry' : 'start',
     executor: str(r.executor, 'unknown'),
-    blockingTasks: list(r.blockingTasks).slice(0, 200).filter((b) => typeof b.id === 'string' && TASK_ID_RE.test(b.id)).map((b) => ({ id: str(b.id), title: shownOrNull(b.title), status: b.status == null ? null : toTaskStatus(b.status), missing: b.missing === true })),
+    blockingTasks: list(r.blockingTasks).slice(0, 200).filter((b) => typeof b.id === 'string' && TASK_ID_RE.test(b.id)).map((b) => ({ id: str(b.id), title: saidOrNull(b.title), status: b.status == null ? null : toTaskStatus(b.status), missing: b.missing === true })),
     approvalId: approvalRef(r.approvalId), executionId: typeof r.executionId === 'string' && EXECUTION_ID_RE.test(r.executionId) ? r.executionId : null,
     missionId: typeof r.missionId === 'string' && MISSION_ID_RE.test(r.missionId) ? r.missionId : null, command: shownOrNull(r.command),
   };
@@ -179,7 +179,7 @@ export function mapMissionDetail(raw: unknown): MissionDetail {
   const r = obj(raw);
   if (typeof r.id !== 'string' || !MISSION_ID_RE.test(r.id)) throw new TypeError('expected a mission');
   return {
-    id: r.id, taskId: typeof r.taskId === 'string' && TASK_ID_RE.test(r.taskId) ? r.taskId : null, title: shownOrNull(r.title),
+    id: r.id, taskId: typeof r.taskId === 'string' && TASK_ID_RE.test(r.taskId) ? r.taskId : null, title: saidOrNull(r.title),
     status: str(r.status, 'UNKNOWN'), provider: shownOrNull(r.provider), kind: shownOrNull(r.kind), reason: saidOrNull(r.reason),
     errorClass: strOrNull(r.errorClass), parentMissionId: typeof r.parentMissionId === 'string' && MISSION_ID_RE.test(r.parentMissionId) ? r.parentMissionId : null,
     active: r.active === true, resumable: r.resumable === true, createdAt: strOrNull(r.createdAt), updatedAt: strOrNull(r.updatedAt), finishedAt: strOrNull(r.finishedAt),
@@ -251,7 +251,7 @@ export function mapTaskComment(raw: Json): TaskComment {
 
 export function mapCriterionStatus(raw: Json, i: number): CriterionStatus {
   return {
-    index: whole(raw.index ?? i), criterion: text(raw.criterion, 500), status: oneOf(CRITERION_STATUSES, raw.status, 'PENDING'),
+    index: whole(raw.index ?? i), criterion: runtimeText(text(raw.criterion, 500)), status: oneOf(CRITERION_STATUSES, raw.status, 'PENDING'),
     by: strOrNull(raw.by), at: strOrNull(raw.at), note: raw.note == null ? null : text(raw.note, 500) || null,
     outcome: (['MET', 'NOT_MET', 'NOT_CHECKED'] as const).find((v) => v === raw.outcome) ?? null, checked: raw.checked === true,
   };
@@ -622,7 +622,7 @@ export function mapTaskDetail(raw: unknown): TaskDetail {
     approvals: list(r.approvals).map(mapApproval),
     missions: list(r.missions).map((m): Mission => ({ id: str(m.id), status: str(m.status, 'UNKNOWN'), provider: strOrNull(m.provider), kind: strOrNull(m.kind), reason: saidOrNull(m.reason), createdAt: strOrNull(m.createdAt), updatedAt: strOrNull(m.updatedAt) })),
     missionsTotal: num(r.missionsTotal),
-    deliverables: list(r.deliverables).map((d): Deliverable => ({ id: str(d.id), name: str(d.name), version: numOrNull(d.version), status: str(d.status, 'UNKNOWN'), producedBy: strOrNull(d.producedBy), createdAt: strOrNull(d.createdAt) })),
+    deliverables: list(r.deliverables).map((d): Deliverable => ({ id: str(d.id), name: said(d.name), version: numOrNull(d.version), status: str(d.status, 'UNKNOWN'), producedBy: strOrNull(d.producedBy), createdAt: strOrNull(d.createdAt) })),
     comments: list(r.comments).slice(-200).map(mapTaskComment),
     commentsTotal: whole(r.commentsTotal),
     acceptanceCriteriaStatus: list(r.acceptanceCriteriaStatus).slice(0, 500).map(mapCriterionStatus),
@@ -653,7 +653,7 @@ export function mapTaskGraph(raw: unknown): TaskGraph {
   if (!Array.isArray(r.nodes)) throw new TypeError('expected a task graph');
   const edge = (e: Json) => ({ from: str(e.from), to: str(e.to) });
   return {
-    nodes: list(r.nodes).map((n) => ({ id: str(n.id), title: shown(n.title, str(n.id)), status: toTaskStatus(n.status), priority: num(n.priority),
+    nodes: list(r.nodes).map((n) => ({ id: str(n.id), title: said(n.title, str(n.id)), status: toTaskStatus(n.status), priority: num(n.priority),
       assignedAgent: strOrNull(n.assignedAgent), blockedReason: shownOrNull(n.blockedReason), dependencies: strList(n.dependencies), workflowRunId: strOrNull(n.workflowRunId),
       dueAt: dueDate(n.dueAt), interventionApprovalId: approvalRef(n.interventionApprovalId) })),
     edges: list(r.edges).map(edge), missing: list(r.missing).map(edge), hiddenEdges: num(r.hiddenEdges),
@@ -713,8 +713,8 @@ export function mapDeliverableRecord(raw: unknown): DeliverableRecord {
   const r = obj(raw);
   if (typeof r.id !== 'string' || !r.id) throw new TypeError('expected a deliverable');
   return {
-    id: r.id, name: shown(r.name), kind: strOrNull(r.kind), status: str(r.status, 'UNKNOWN'), latestVersion: numOrNull(r.latestVersion),
-    taskId: str(r.taskId), taskTitle: shownOrNull(r.taskTitle), workflowRunId: strOrNull(r.workflowRunId), stageKey: strOrNull(r.stageKey),
+    id: r.id, name: said(r.name), kind: strOrNull(r.kind), status: str(r.status, 'UNKNOWN'), latestVersion: numOrNull(r.latestVersion),
+    taskId: str(r.taskId), taskTitle: saidOrNull(r.taskTitle), workflowRunId: strOrNull(r.workflowRunId), stageKey: strOrNull(r.stageKey),
     projectId: strOrNull(r.projectId), producedBy: strOrNull(r.producedBy), missionId: strOrNull(r.missionId),
     createdAt: strOrNull(r.createdAt), updatedAt: strOrNull(r.updatedAt),
     versions: list(r.versions).slice(0, 100).map(mapDeliverableVersion),

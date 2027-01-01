@@ -16,6 +16,7 @@ import { dateTime } from '../utils/format';
 import { ActionOutcome } from '../components/missions/ActionOutcome';
 import { MissionResult, readableOutput } from '../components/missions/MissionResult';
 import { visibleText } from '../utils/visible';
+import { stillChecking } from '../utils/access';
 import { N_, tr } from '../i18n';
 
 const MAX_LINES = 1000;
@@ -92,9 +93,9 @@ export function MissionConsolePage() {
   const human = session.status === 'success' && session.data.kind === 'human';
   const canAct = adapter.mode === 'live' && status.status === 'success' && status.data.capabilities.missions && human;
   const why = adapter.mode === 'demo' ? tr('Demo mode: missions cannot be messaged or cancelled.')
-    : status.status !== 'success' ? tr('The runtime API is unavailable.')
+    : stillChecking(status, session) ?? (status.status !== 'success' ? tr('The runtime API is unavailable.')
     : !status.data.capabilities.missions ? tr('This runtime does not accept mission actions over HTTP.')
-    : !human ? tr('Sign in to message or cancel missions. The read-only access used for viewing cannot act.') : null;
+    : !human ? tr('Sign in to message or cancel missions. The read-only access used for viewing cannot act.') : null);
   const canSend = canAct && !!mission && !mission.active && mission.resumable && text.trim().length > 0 && text.length <= MAX_MESSAGE;
 
   const send = async (e: FormEvent) => {

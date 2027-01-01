@@ -8,6 +8,7 @@ import { selectors, useResource } from '../../hooks/useResource';
 import { describeError } from '../../services/api/errors';
 import type { PreparedObjective } from '../../services/api/adapter';
 import { dateTime } from '../../utils/format';
+import { stillChecking } from '../../utils/access';
 import { N_, tr } from '../../i18n';
 
 const BUTTON = 'h-8 rounded-md px-3 text-[13px] font-medium transition disabled:cursor-not-allowed disabled:opacity-40';
@@ -22,6 +23,8 @@ function useWriteGate(agentsDecide: boolean): string | null {
   const status = useResource(selectors.status);
   const session = useResource(selectors.session);
   if (adapter.mode === 'demo') return tr('Demo mode: objectives cannot be started here.');
+  const checking = stillChecking(status, session);
+  if (checking) return checking;
   if (status.status !== 'success') return tr('The runtime API is unavailable.');
   if (session.status !== 'success' || session.data.kind !== 'human') return tr('Sign in with a passkey to start an objective. The read-only access can never start one.');
   if (agentsDecide) {

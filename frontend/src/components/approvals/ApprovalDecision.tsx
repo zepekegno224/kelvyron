@@ -11,6 +11,7 @@ import type { Approval, ApprovalDecisionKind } from '../../types/domain';
 import { Mono } from '../shared/Card';
 import { visibleText } from '../../utils/visible';
 import { dateTime } from '../../utils/format';
+import { stillChecking } from '../../utils/access';
 import { N_, tr, trn } from '../../i18n';
 
 const EXPIRY_CHOICES = [15, 60, 240, 1440] as const;
@@ -26,6 +27,8 @@ export function useDecisionGate(approval: Approval): { why: string | null; signI
   const status = useResource(selectors.status);
   const session = useResource(selectors.session);
   if (adapter.mode === 'demo') return { why: tr('Demo mode: approval decisions are disabled. Nothing can be approved or rejected here.'), signIn: false };
+  const checking = stillChecking(status, session);
+  if (checking) return { why: checking, signIn: false };
   if (status.status !== 'success') return { why: tr('The runtime API is unavailable, so decisions cannot be sent.'), signIn: false };
   if (status.data.capabilities.approverDaemonRequired) return { why: tr('Read-only: web decisions need the separate approver identity (see the notice at the top of this page). Decide in your terminal meanwhile.'), signIn: false };
   if (!status.data.capabilities.approvalDecisions) return { why: tr('The runtime does not offer web approval decisions (turned off, or an older runtime). Decide on the CLI.'), signIn: false };
