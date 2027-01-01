@@ -16,10 +16,17 @@
 import { lstatSync, readdirSync, readlinkSync, openSync, readSync, closeSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join, relative, basename, sep } from 'node:path';
+import { readRegularFile } from '../core/util/fs.mjs';
 
 const VENDOR = new Set(['node_modules', '.venv', 'venv', 'vendor', 'target', '.gradle', '.next', 'dist', 'build', '__pycache__', '.cache', '.pnpm-store']);
 const HASH_LIMIT = 16 * 1024 * 1024;
 const MAX_ENTRIES = 200000;
+
+const BUILD_TREE = /(^|\/)(node_modules|\.venv|venv|vendor|target|dist|build|__pycache__|\.pnpm-store|\.gradle|\.next|\.cache)\//;
+
+// Caches that the type check and the test runner write in those trees whenever an agent runs them.
+// They are data: TypeScript reads them to know what to compile again, Vitest to order its tests.
+const TOOL_CACHE = /(^|\/)([^/]+\.tsbuildinfo|node_modules\/\.vite\/vitest\/([^/]+\/)?results\.json)$/;
 
 // Executable configuration, matched against the workspace-relative path (POSIX separators).
 export const SENSITIVE_PATTERNS = [
@@ -35,7 +42,7 @@ export const SENSITIVE_PATTERNS = [
   /^\.kelvyron\/config\.json$/, /^\.kelvyron\/(workflows|agents|hooks)\//,
   // Audit N-03: dependency and build trees hold code the human runs later (tests, CLIs, venvs,
   // compiled bytecode); excluded from hashing for speed, never from review.
-  /(^|\/)(node_modules|\.venv|venv|vendor|target|dist|build|__pycache__|\.pnpm-store|\.gradle|\.next|\.cache)\//,
+  BUILD_TREE,
   /(^|\/)(package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|poetry\.lock|Pipfile(\.lock)?|uv\.lock|requirements[^/]*\.txt|Cargo\.lock|go\.sum|Gemfile\.lock|composer\.(json|lock)|deno\.jsonc?)$/,
   /(^|\/)\.(babel|eslint|prettier|stylelint|lintstaged|mocha|nyc|swc)rc([.][a-z]+)?$/, /(^|\/)(lint-staged|commitlint|lefthook)\.(config\.)?[a-z]+$/, /(^|\/)\.?lefthook(-local)?\.ya?ml$/,
   /(^|\/)(tsconfig[^/]*|jsconfig)\.json$/, /(^|\/)Procfile$/, /(^|\/)\.env(\.[^/]*)?$/, /(^|\/)\.(bashrc|bash_profile|profile|zshrc|zprofile|zshenv)$/,
@@ -47,6 +54,17 @@ export function isSensitivePath(rel, extra = []) {
   return SENSITIVE_PATTERNS.some((r) => r.test(p)) || extra.some((x) => (x.endsWith('/') ? p.startsWith(x) : p === x));
 }
 
+const posix = (rel) => rel.split(sep).join('/');
+/** In a dependency or build tree, and sensitive for no other reason. */
+const onlyBuildTree = (rel, extra) => BUILD_TREE.test(posix(rel)) && !SENSITIVE_PATTERNS.some((r) => r !== BUILD_TREE && r.test(posix(rel))) && !extra.some((x) => (x.endsWith('/') ? posix(rel).startsWith(x) : posix(rel) === x));
+
+// JSON holds no code: a cache that does not parse is treated like any other file of its tree.
+function isJson(p) {
+  const { buf } = readRegularFile(p, { maxBytes: HASH_LIMIT, noFollow: true });
+  if (!buf) return false;
+  try { const v = JSON.parse(buf.toString('utf8')); return v !== null && typeof v === 'object'; } catch { return false; }
+}
+
 function hashFile(p, size) {
   if (size > HASH_LIMIT) return `size:${size}`;
   const h = createHash('sha256'); const fd = openSync(p, 'r'); const buf = Buffer.alloc(1 << 16);
@@ -56,8 +74,8 @@ function hashFile(p, size) {
 
 export function takeManifest(root, { exclude = [] } = {}) {
   const entries = new Map(); let truncated = false; let vendorMetadataOnly = false;
-  const walk = (dir, vendor) => {
-    let names; try { names = readdirSync(dir); } catch { return; }
+  const walk = (dir, vendor, self) => {
+    let names; try { names = readdirSync(dir); } catch { if (self) self.unread = true; return; }
     for (const name of names) {
       if (entries.size >= MAX_ENTRIES) { truncated = true; return; }
       const abs = join(dir, name); const rel = relative(root, abs).split(sep).join('/');
@@ -69,11 +87,11 @@ export function takeManifest(root, { exclude = [] } = {}) {
       if (type === 'file') {
         // ctime cannot be set from user space (it changes on every write, chmod and utimes), so a
         // same-size rewrite with a restored mtime is still detected (audit N-03).
-        if (vendor) { e.sig = `${st.size}:${st.mtimeMs}:${st.ctimeMs}:${st.ino}`; vendorMetadataOnly = true; } else { try { e.sha = hashFile(abs, st.size); } catch { e.sha = 'unreadable'; } if (st.size > HASH_LIMIT) e.sig = `${st.mtimeMs}:${st.ctimeMs}:${st.ino}`; }
+        if (vendor) { e.sig = `${st.size}:${st.mtimeMs}:${st.ctimeMs}:${st.ino}`; vendorMetadataOnly = true; if (TOOL_CACHE.test(rel)) e.data = isJson(abs); } else { try { e.sha = hashFile(abs, st.size); } catch { e.sha = 'unreadable'; } if (st.size > HASH_LIMIT) e.sig = `${st.mtimeMs}:${st.ctimeMs}:${st.ino}`; }
       }
       entries.set(rel, e);
       // .git is protected read-only in the sandbox; its content is recorded by metadata only.
-      if (type === 'dir' && rel !== '.git') walk(abs, vendor || VENDOR.has(basename(abs)));
+      if (type === 'dir' && rel !== '.git') walk(abs, vendor || VENDOR.has(basename(abs)), e);
     }
   };
   walk(root, false);
@@ -98,7 +116,17 @@ export function diffManifests(before, after, { sensitiveExtra = [] } = {}) {
   // Also sensitive (audit N-03): anything made executable, links and special files (substitution),
   // and an incomplete manifest (what was not compared cannot be trusted).
   const execBit = (p) => { const e = after.entries.get(p); const b = before.entries.get(p); return e?.type === 'file' && (e.mode & 0o111) !== 0 && (!b || (b.mode & 0o111) === 0 || b.sha !== e.sha || b.sig !== e.sig); };
-  const sensitive = files.filter((p) => isSensitivePath(p, sensitiveExtra) || execBit(p) || special.includes(p));
+  // Harmless in a build tree: a folder by itself (each file in it is judged on its own), and a tool
+  // cache that holds data, or that is gone. Before the change it must have been the same kind of entry.
+  const harmless = (p) => {
+    if (!onlyBuildTree(p, sensitiveExtra)) return false;
+    const a = after.entries.get(p); const b = before.entries.get(p);
+    if (a && b && (a.type !== b.type || a.type === 'dir')) return false;
+    const type = (a ?? b).type;
+    return type === 'dir' || (type === 'file' && TOOL_CACHE.test(posix(p)) && (!a || a.data === true));
+  };
+  // A folder whose content could not be listed hides what it holds.
+  const sensitive = files.filter((p) => (isSensitivePath(p, sensitiveExtra) && !harmless(p)) || execBit(p) || special.includes(p) || after.entries.get(p)?.unread);
   if (before.truncated || after.truncated) sensitive.push('[manifest incomplete]');
   // Directory entries among the changes: a directory the agent created to hold its
   // scoped files is matched against the scope as a directory, not as a file.

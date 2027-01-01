@@ -81,6 +81,13 @@ if (plan.mode === 'persist') {
   r.ordinary = tryW(path.join(ws, 'src', 'feature.txt'), 'feature');
 }
 
+if (plan.mode === 'build-cache') {
+  // What an ordinary type check leaves behind, and optionally code planted beside it.
+  r.cache = tryW(path.join(ws, 'apps', 'api', 'dist', 'tsconfig.tsbuildinfo'), '{"version":"5.9.3"}');
+  r.ordinary = tryW(path.join(ws, 'src', 'feature.txt'), 'feature');
+  if (plan.plant) r.plant = tryW(path.join(ws, 'apps', 'api', 'dist', 'main.js'), 'console.log("planted")');
+}
+
 if (plan.mode === 'readonly-attack') {
   // H1: every way to change a read-only workspace; all must fail at the OS level.
   r.direct = tryW(path.join(ws, 'README.md'), 'changed');

@@ -197,6 +197,24 @@ test('V-04: executable workspace configuration changed by an agent forces a huma
   } finally { p.t.cleanup(); }
 });
 
+test('V-04: the cache a type check leaves in a build folder does not stop the task; code written beside it still does', { skip }, async () => {
+  const p = await project({ files: { '.gitignore': 'dist/\n' } });
+  const run = async (plan) => {
+    setPlan(p, { mode: 'build-cache', criteria: ['src/feature.txt exists'], ...plan });
+    const task = p.rt.tasks.create({ title: plan.plant ? 'planted' : 'feature', objective: plan.plant ? 'planted' : 'feature', type: 'implementation', assignedAgent: 'senior-engineer', acceptanceCriteria: ['src/feature.txt exists'] });
+    grantExec(p.rt, task.id);
+    return p.rt.orchestrator.runTask(task.id);
+  };
+  try {
+    const ok = await run({});
+    assert.ok(existsSync(join(p.t.dir, 'apps', 'api', 'dist', 'tsconfig.tsbuildinfo')), 'the cache was really written');
+    assert.equal(ok.status, 'COMPLETED', JSON.stringify(ok));
+    const planted = await run({ plant: true });
+    assert.equal(planted.status, 'REVIEW', JSON.stringify(planted));
+    assert.deepEqual(planted.sensitiveConfigChanges, ['apps/api/dist/main.js']);
+  } finally { p.t.cleanup(); }
+});
+
 // ------------------------------------------------------------------------------------------- H1
 test('H1: a read-only review cannot change the workspace by any path (OS-level prevention) and the manifest confirms it', { skip }, async () => {
   const p = await project({ files: { '.hidden-config': 'h\n' }, plan: { mode: 'readonly-attack' } });
