@@ -40,11 +40,27 @@ import { readRegularFile } from '../core/util/fs.mjs';
 const read = (f, max = 400000) => { const r = readRegularFile(f, { maxBytes: max }); return r.buf ? r.buf.toString('utf8') : null; };
 const parseJson = (f) => { try { return JSON.parse(read(f) ?? 'null'); } catch { return null; } };
 
+/**
+ * The npm test commands, as [command, package.json] pairs. They run at the root of the project: the
+ * test script of the root package when it has one; otherwise one command for each nested package
+ * that has its own (`npm test` at the root of such a repository only says "Missing script"). At most
+ * MAX_NESTED_TESTS packages, without samples and test data. The command is split on spaces and shown to agents,
+ * so a folder with an unusual name is left out.
+ */
+const MAX_NESTED_TESTS = 5;
+const SAMPLE_DIR = /(^|\/)(examples?|samples?|fixtures?|templates?|demos?|tests?|__tests__|vendor|third_party)\//i;
+function npmTestCommands(packages) {
+  if (packages.includes('package.json')) return [['npm test', 'package.json']];
+  return packages.filter((r) => /^[\w@][\w.@-]*(\/[\w@][\w.@-]*)*\/package\.json$/.test(r) && !SAMPLE_DIR.test(r)).sort().slice(0, MAX_NESTED_TESTS)
+    .map((r) => [`npm test --prefix ${r.slice(0, -'/package.json'.length)}`, r]);
+}
+
 export function detectStack(root, files) {
   const rel = files.map((f) => f.slice(root.length + 1));
   const found = {}; // category -> Map(name -> Set(evidence))
   const add = (cat, name, ev) => { (found[cat] ??= new Map()); if (!found[cat].has(name)) found[cat].set(name, new Set()); found[cat].get(name).add(ev); };
   const extCount = {};
+  const testPackages = []; // the package.json files with a test script
   for (const r of rel) {
     const lang = LANG_EXT[extname(r).toLowerCase()];
     if (lang) extCount[lang] = (extCount[lang] ?? 0) + 1;
@@ -55,7 +71,7 @@ export function detectStack(root, files) {
       add('runtimes', 'Node.js', r);
       const deps = { ...pkg.dependencies, ...pkg.devDependencies, ...pkg.peerDependencies };
       for (const [cat, map] of Object.entries(NODE_DEPS)) for (const [d, name] of Object.entries(map)) if (deps[d]) add(cat, name, `${r} (${d})`);
-      if (pkg.scripts?.test && !/no test specified/.test(pkg.scripts.test)) add('testCommands', `npm test`, `${r} scripts.test`);
+      if (pkg.scripts?.test && !/no test specified/.test(pkg.scripts.test)) testPackages.push(r);
       if (/node --test/.test(pkg.scripts?.test ?? '')) add('testFrameworks', 'Node.js test runner', `${r} scripts.test`);
       // The root package only: the command runs at the root, where the script of a nested package is
       // missing. Kept apart from the test commands: a type check is not a test.
@@ -111,6 +127,7 @@ export function detectStack(root, files) {
     if (['CLAUDE.md', 'AGENTS.md', 'GEMINI.md', '.cursorrules', 'copilot-instructions.md'].includes(b) || /^\.(claude|codex|cursor)\//.test(r)) add('agentInstructions', b === 'copilot-instructions.md' ? 'GitHub Copilot instructions' : /^\.(claude|codex|cursor)\//.test(r) ? `${r.split('/')[0]}/` : b, r);
     if (/^\.kelvyron\//.test(r)) add('existingWorkflows', 'KELVYRON', r);
   }
+  for (const [command, r] of npmTestCommands(testPackages)) add('testCommands', command, `${r} scripts.test`);
   for (const [lang, n] of Object.entries(extCount)) add('languages', lang, `${n} source file(s)`);
   if (rel.some((r) => /^(apps|packages|services)\/[^/]+\/(package\.json|composer\.json|go\.mod|pyproject\.toml)$/.test(r))) add('architecture', 'Multi-package repository', 'apps/ packages/ or services/ manifests');
   if (rel.some((r) => /^src\/(Controller|Entity|Repository)\//.test(r))) add('architecture', 'MVC layout (Controller/Entity/Repository)', 'src/');
