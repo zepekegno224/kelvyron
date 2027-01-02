@@ -6,7 +6,7 @@ import { Fingerprint, KeyRound, LogOut, ShieldCheck } from 'lucide-react';
 import { useRuntime } from '../app/providers';
 import { pageNavigation, workspaceOf } from '../app/workspace';
 import { selectors, useResource } from '../hooks/useResource';
-import { describeError } from '../services/api/errors';
+import { describeError, errorLine } from '../services/api/errors';
 import { Card, Mono } from '../components/shared/Card';
 import { PageIntro } from '../components/shared/PageHeader';
 import { visibleText } from '../utils/visible';
@@ -58,7 +58,7 @@ export function LoginPage() {
         else navigate(next, { replace: true });
       }
     } catch (e) {
-      const info = describeError(e); setError(`${info.title}: ${info.message}`);
+      setError(errorLine(e));
     } finally { setBusy(null); }
   };
 

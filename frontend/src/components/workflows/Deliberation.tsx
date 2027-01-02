@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { MessageSquareText, PenLine, ShieldCheck, Sparkles, UserRound } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useRuntime } from '../../app/providers';
-import { describeError } from '../../services/api/errors';
+import { errorLine } from '../../services/api/errors';
 import type { Approval, DeliberationEntry, GateDeliberation, WorkflowRun } from '../../types/domain';
 import { ApprovalDecision } from '../approvals/ApprovalDecision';
 import { dateTime, relativeTime } from '../../utils/format';
@@ -93,7 +93,7 @@ export function RequestChanges({ runId, work }: { runId: string; work?: { key: s
   const ready = text.trim().length >= 3 && (!delivery || picked.length > 0);
   const send = async () => {
     setBusy(true); setError(null);
-    try { await (delivery ? adapter.requestChanges(runId, text, picked) : adapter.requestChanges(runId, text)); setSent(true); refresh(); } catch (e) { const info = describeError(e); setError(`${info.title}: ${info.message}`); } finally { setBusy(false); }
+    try { await (delivery ? adapter.requestChanges(runId, text, picked) : adapter.requestChanges(runId, text)); setSent(true); refresh(); } catch (e) { setError(errorLine(e)); } finally { setBusy(false); }
   };
   const toggle = (key: string) => setPicked((p) => (p.includes(key) ? p.filter((k) => k !== key) : [...p, key]));
   return (

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 import type { TaskStartability } from '../../types/domain';
+import { tr } from '../../i18n';
+import { errorText } from '../../i18n/errors';
 
 /** No server answered, or the endpoint does not exist yet. Never treated as success. */
 export class ApiUnavailableError extends Error {
@@ -57,16 +59,18 @@ export class OperationUnavailableError extends Error {
 
 export type KnownApiError = ApiUnavailableError | ApiAuthError | ApiResponseError | OperationUnavailableError;
 
+/** What to show of an error, in the interface language (src/i18n/errors.ts). */
 export function describeError(error: unknown): { title: string; message: string; kind: KnownApiError['kind'] | 'unknown' } {
-  if (error instanceof ApiUnavailableError) return { kind: error.kind, title: 'Runtime API unavailable', message: error.message };
-  if (error instanceof ApiAuthError) {
-    return {
-      kind: error.kind,
-      title: error.status === 401 ? 'Session expired or missing' : 'Permission denied',
-      message: error.message,
-    };
-  }
-  if (error instanceof ApiResponseError) return { kind: error.kind, title: 'Runtime returned an error', message: error.message };
-  if (error instanceof OperationUnavailableError) return { kind: error.kind, title: 'Not available', message: error.message };
-  return { kind: 'unknown', title: 'Unexpected error', message: error instanceof Error ? error.message : String(error) };
+  const message = errorText(error instanceof Error ? error.message : String(error));
+  if (error instanceof ApiUnavailableError) return { kind: error.kind, title: tr('Runtime API unavailable'), message };
+  if (error instanceof ApiAuthError) return { kind: error.kind, title: error.status === 401 ? tr('Session expired or missing') : tr('Permission denied'), message };
+  if (error instanceof ApiResponseError) return { kind: error.kind, title: tr('Runtime returned an error'), message };
+  if (error instanceof OperationUnavailableError) return { kind: error.kind, title: tr('Not available'), message };
+  return { kind: 'unknown', title: tr('Unexpected error'), message };
+}
+
+/** The same on one line: "title: message". */
+export function errorLine(error: unknown): string {
+  const { title, message } = describeError(error);
+  return tr('{title}: {message}', { title, message });
 }

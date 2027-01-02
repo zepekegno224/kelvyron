@@ -5,7 +5,7 @@ import { Link } from 'react-router-dom';
 import { Fingerprint, Lock, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { useRuntime } from '../../app/providers';
 import { selectors, useResource } from '../../hooks/useResource';
-import { describeError } from '../../services/api/errors';
+import { errorLine } from '../../services/api/errors';
 import type { PreparedDecision } from '../../services/api/adapter';
 import type { Approval, ApprovalDecisionKind } from '../../types/domain';
 import { Mono } from '../shared/Card';
@@ -80,7 +80,7 @@ export function ApprovalDecision({ approval, onDecided }: { approval: Approval; 
   const enabled = gate.why === null;
   const unlock = async () => {
     setBusy('confirm'); setError(null);
-    try { await adapter.unlockPasskeyStore(unlockPass); setStoreLocked(false); setDone(tr('Passkey store unlocked: prepare the decision again.')); } catch (e) { const info = describeError(e); setError(`${info.title}: ${info.message}`); } finally { setUnlockPass(''); setBusy(null); }
+    try { await adapter.unlockPasskeyStore(unlockPass); setStoreLocked(false); setDone(tr('Passkey store unlocked: prepare the decision again.')); } catch (e) { setError(errorLine(e)); } finally { setUnlockPass(''); setBusy(null); }
   };
   // Approving needs no typed reason: a default one is recorded. Rejecting or revoking does.
   const reasonOk = reason.trim().length >= 3 && reason.trim().length <= 500;
@@ -96,7 +96,7 @@ export function ApprovalDecision({ approval, onDecided }: { approval: Approval; 
       if (p.windowed && p.digestVerified) { setBusy(null); await confirm(p); return; }
       setPrepared(p);
     } catch (e) {
-      const info = describeError(e); setError(`${info.title}: ${info.message}`);
+      setError(errorLine(e));
     } finally { setBusy((b) => (b === 'prepare' ? null : b)); }
   };
   const confirm = async (p: PreparedDecision | null = prepared) => {
@@ -109,7 +109,7 @@ export function ApprovalDecision({ approval, onDecided }: { approval: Approval; 
       setResumed(result.workflowResumed);
       onDecided();
     } catch (e) {
-      const info = describeError(e); setError(`${info.title}: ${info.message}`);
+      setError(errorLine(e));
       if ((e as { code?: string })?.code === 'PASSKEY_STORE_LOCKED') setStoreLocked(true);
       setPrepared(null); // a confirmation is single use: prepare again
     } finally { setBusy(null); }

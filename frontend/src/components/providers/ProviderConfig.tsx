@@ -6,7 +6,7 @@ import { Fingerprint, KeyRound, Lock, ShieldAlert, ShieldCheck } from 'lucide-re
 import { useRuntime } from '../../app/providers';
 import { selectors, useResource } from '../../hooks/useResource';
 import { useAdapterQuery } from '../control/useQuery';
-import { describeError } from '../../services/api/errors';
+import { errorLine } from '../../services/api/errors';
 import type { PreparedProviderChange, ProviderChangeRequest } from '../../services/api/adapter';
 import type { ProviderConfigRow, ProviderSetting, ProviderSettings } from '../../types/domain';
 import { Card } from '../shared/Card';
@@ -103,7 +103,7 @@ function Editor({ view, onSaved, why, signIn }: { view: ProviderSettings; onSave
 
   const prepare = async (req: ProviderChangeRequest) => {
     setBusy('prepare'); setError(null); setDone(null);
-    try { setPrepared(await adapter.prepareProviderChange(req)); } catch (e) { const i = describeError(e); setError(`${i.title}: ${i.message}`); } finally { setBusy(null); }
+    try { setPrepared(await adapter.prepareProviderChange(req)); } catch (e) { setError(errorLine(e)); } finally { setBusy(null); }
   };
   const clearKeys = () => setKeys({});
   const confirm = async () => {
@@ -117,7 +117,7 @@ function Editor({ view, onSaved, why, signIn }: { view: ProviderSettings; onSave
         : tr('The runtime removed the stored {provider} key.', { provider: c.provider }));
       if (c.type === 'SETTINGS') setEdits({});
       onSaved();
-    } catch (e) { const i = describeError(e); setError(`${i.title}: ${i.message}`); } finally { setPrepared(null); clearKeys(); setBusy(null); }
+    } catch (e) { setError(errorLine(e)); } finally { setPrepared(null); clearKeys(); setBusy(null); }
   };
   const changed = Object.fromEntries(view.settings.filter((s) => edits[s.path] !== undefined && edits[s.path] !== initialValue(s)).map((s) => [s.path, parseValue(s, edits[s.path])]));
   const keyed = view.providers.filter((p) => p.key);

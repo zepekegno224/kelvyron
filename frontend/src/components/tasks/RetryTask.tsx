@@ -5,7 +5,7 @@ import { Link } from 'react-router-dom';
 import { RotateCcw } from 'lucide-react';
 import { useRuntime } from '../../app/providers';
 import { selectors, useResource } from '../../hooks/useResource';
-import { ApiResponseError, describeError } from '../../services/api/errors';
+import { ApiResponseError, describeError, errorLine } from '../../services/api/errors';
 import type { MissionActionResult } from '../../types/domain';
 import { ActionOutcome } from '../missions/ActionOutcome';
 import { tr } from '../../i18n';
@@ -32,7 +32,7 @@ export function RetryTaskButton({ taskId, title }: { taskId: string; title?: str
     try { setResult(await adapter.startTaskMission(taskId)); refresh(); }
     catch (e) {
       const info = describeError(e);
-      setError(e instanceof ApiResponseError && e.code === 'NOT_STARTABLE' ? tr('Cannot retry: {error}', { error: info.message }) : `${info.title}: ${info.message}`);
+      setError(e instanceof ApiResponseError && e.code === 'NOT_STARTABLE' ? tr('Cannot retry: {error}', { error: info.message }) : errorLine(e));
       refresh();
     } finally { setBusy(false); }
   };

@@ -102,7 +102,7 @@ export class HttpRuntimeAdapter implements RuntimeAdapter {
         headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-Kelvyron-Intent': intent, ...(session && this.csrf ? { 'X-CSRF-Token': this.csrf } : {}), ...this.projectHeader() },
       });
     } catch {
-      throw new ApiUnavailableError('The runtime did not answer. Nothing was changed.', path);
+      throw new ApiUnavailableError('The runtime did not confirm the request. Reload the page to see whether it was applied.', path);
     } finally {
       clearTimeout(timer);
     }
@@ -147,7 +147,7 @@ export class HttpRuntimeAdapter implements RuntimeAdapter {
       });
     } catch {
       throw new ApiUnavailableError(
-        'No KELVYRON runtime API answered. The runtime currently has no HTTP server; use the CLI or start the frontend in demo mode.',
+        'No KELVYRON runtime API answered. Check that the server is running ("kelvyron serve"), then retry.',
         path,
       );
     } finally {

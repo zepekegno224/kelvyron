@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { useRuntime } from '../../app/providers';
 import type { ChangedLine, FileChange, PersonReview, ReadFile, ReviewFileRef } from '../../types/domain';
-import { ApiResponseError, describeError } from '../../services/api/errors';
+import { ApiResponseError, errorLine } from '../../services/api/errors';
 import { N_, tr } from '../../i18n';
 
 /** Opened without a click: what has to be read first, within reason. */
@@ -87,7 +87,7 @@ function Row({ taskId, resultSha256, place, name, startOpen, onRead, onStale }: 
     }, (e: unknown) => {
       if (!here) return;
       if (e instanceof ApiResponseError && (e.code === 'BINDING_CHANGED' || e.code === 'NOT_IN_REVIEW')) { onStale(); return; }
-      const info = describeError(e); setError(`${info.title}: ${info.message}`);
+      setError(errorLine(e));
     });
     return () => { here = false; };
   }, [adapter, wanted, attempt, taskId, resultSha256, list, index, onRead, onStale]);

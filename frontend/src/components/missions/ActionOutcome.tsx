@@ -5,7 +5,7 @@ import { Link } from 'react-router-dom';
 import { Play } from 'lucide-react';
 import { useRuntime } from '../../app/providers';
 import { selectors, useResource } from '../../hooks/useResource';
-import { describeError } from '../../services/api/errors';
+import { errorLine } from '../../services/api/errors';
 import type { MissionActionResult } from '../../types/domain';
 import { tr } from '../../i18n';
 
@@ -43,7 +43,7 @@ export function StartMission({ taskId }: { taskId: string }) {
   const start = async () => {
     setBusy(true); setError(null); setResult(null);
     try { setResult(await adapter.startTaskMission(taskId)); refresh(); }
-    catch (e) { const info = describeError(e); setError(`${info.title}: ${info.message}`); } finally { setBusy(false); }
+    catch (e) { setError(errorLine(e)); } finally { setBusy(false); }
   };
   return (
     <div className="mt-2 space-y-2" data-testid="start-mission">

@@ -5,7 +5,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { CircleStop, Lock, Send } from 'lucide-react';
 import { useRuntime } from '../app/providers';
 import { selectors, useResource } from '../hooks/useResource';
-import { describeError } from '../services/api/errors';
+import { describeError, errorLine } from '../services/api/errors';
 import { MISSION_ID_RE } from '../services/api/mappers';
 import type { ConnectionState } from '../services/api/adapter';
 import type { ExecutionLogLine } from '../types/control';
@@ -108,12 +108,12 @@ export function MissionConsolePage() {
       if (r.status !== 'APPROVAL_REQUIRED') setText('');
       refresh();
       if (r.missionId && r.missionId !== missionId && r.status === 'RUNNING') navigate(`/missions/${encodeURIComponent(r.missionId)}`);
-    } catch (err) { const info = describeError(err); setError(`${info.title}: ${info.message}`); } finally { setBusy(null); }
+    } catch (err) { setError(errorLine(err)); } finally { setBusy(null); }
   };
   const cancel = async () => {
     setBusy('cancel'); setError(null);
     try { setMission(await adapter.cancelMission(missionId)); setConfirmCancel(false); refresh(); void load(); }
-    catch (err) { const info = describeError(err); setError(`${info.title}: ${info.message}`); } finally { setBusy(null); }
+    catch (err) { setError(errorLine(err)); } finally { setBusy(null); }
   };
 
   return (
