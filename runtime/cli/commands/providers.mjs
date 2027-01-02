@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 import { runtime, requireArg, table } from './util.mjs';
+import { answered, checkProviders } from '../../core/execution/provider-check.mjs';
 
 export const providerCommands = {
   'provider list': {
@@ -16,11 +17,9 @@ export const providerCommands = {
     group: 'Providers', class: 'READ_ONLY', summary: 'Health-check providers and discover models (network calls only to configured providers)', agentRoot: true, usage: 'kelvyron provider check [--json]',
     async run(ctx) {
       const rt = runtime(ctx);
-      const rows = [];
-      for (const [id, p] of rt.aiProviders) { const h = p.isConfigured() ? await p.health() : { status: 'NOT_CONFIGURED', detail: 'credentials not set' }; rows.push({ id, kind: 'ai', status: h.status, detail: h.detail }); if (h.status === 'HEALTHY' || h.status === 'DEGRADED') await rt.models.discover(id); }
-      for (const [id] of rt.agentProviders) { const h = rt.missions.health(id); rows.push({ id, kind: 'agent', status: h.usable ? 'AVAILABLE' : (h.auth?.authenticated === false ? 'NOT_AUTHENTICATED' : 'UNAVAILABLE'), detail: h.usable ? `${h.version}; auth: ${h.auth?.detail ?? 'unknown'}` : h.reason }); }
+      const rows = await checkProviders(rt);
+      for (const r of rows) if (r.kind === 'ai' && answered(r.status)) await rt.models.discover(r.id);
       const models = rt.models.entries().filter((m) => m.configured);
-      rt.state.transact(['providers'], (s) => { for (const r of rows) s.providers[r.id] = { id: r.id, kind: r.kind, version: '1.0.0', capabilities: (r.kind === 'ai' ? rt.aiProviders : rt.agentProviders).get(r.id).capabilities(), configured: !/NOT_CONFIGURED|UNAVAILABLE/.test(r.status), health: { status: r.status, detail: r.detail, at: new Date().toISOString() } }; });
       const sel = rt.ai.plan({ complexity: 'medium' });
       return { data: { providers: rows, models, selection: sel.primary ? `${sel.primary.provider}/${sel.primary.id}` : null }, text: [table(rows, [['id', 'PROVIDER'], ['kind', 'KIND'], ['status', 'STATUS'], ['detail', 'DETAIL']]), '', `Models (${models.length}):`, table(models.slice(0, 30).map((m) => ({ ...m, ctx: m.contextWindow ?? 'unknown', cost: m.cost ? 'configured' : 'unknown' })), [['provider', 'PROVIDER'], ['id', 'MODEL'], ['tier', 'TIER'], ['availability', 'AVAILABILITY'], ['ctx', 'CONTEXT'], ['cost', 'COST']]), '', `Default selection (medium): ${sel.primary ? `${sel.primary.provider}/${sel.primary.id}` : 'NONE: no configured provider is available'}`].join('\n') };
     },

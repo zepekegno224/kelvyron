@@ -5,7 +5,7 @@ import { ApiAuthError, ApiResponseError, ApiUnavailableError, BackendGapError, O
 import {
   DELIVERABLE_ID_RE, EXPORT_NAME_RE, MAX_PAGE_LIMIT, MISSION_ID_RE, TASK_ID_RE, WORKFLOW_ID_RE, mapActivity, mapAuditEntry, mapAuditIntegrity, mapKnowledge, mapPolicies, mapDeliverableContent, mapDeliverableRecord, mapExecutionLog, mapWorkflowDefinition, mapTaskDetail, mapTaskGraph, mapTaskHistoryItem, mapAgent, mapApproval, mapAttention, mapList, mapPage, mapProject, mapProvider, mapRuntimeStatus,
   mapSecurityReport, mapSession, mapTask, mapWorkflowRun, csrfFrom, mapWebAuthState, mapDecisionBinding, mapMissionAction, mapMissionDetail,
-  mapUsageReport, mapProviderSettings, mapProviderConfigBinding, mapProjectSettings, mapProjectSettingsBinding, mapExecution, mapStartability, EXECUTION_ID_RE, mapChainResult, mapCreatedObjective, mapEndingLogins, mapFileChange, mapFolderState,
+  mapUsageReport, mapProviderSettings, mapProviderConfigBinding, mapProjectSettings, mapProjectSettingsBinding, mapExecution, mapStartability, EXECUTION_ID_RE, mapChainResult, mapCreatedObjective, mapEndingLogins, mapFileChange, mapFolderState, mapProviderCheck,
 } from './mappers';
 
 const MANDATE_MINUTES = 7 * 24 * 60;
@@ -14,7 +14,7 @@ const RUN_ID_RE = /^run-[A-Za-z0-9-]{1,80}$/;
 const PROJECT_ID_RE = /^[0-9a-f]{20}$/;
 // The key of a task of an objective's breakdown (runtime/core/orchestrator/work-schema.mjs).
 const TASK_KEY_RE = /^[a-z0-9][a-z0-9-]{0,40}$/;
-import type { BatchDecisionBinding, CreatedObjective, DeliverableApprovalBinding, FileChange, ReadFile, ReviewFileRef, TaskReviewBinding, TaskReviewResult, SelfTestRun, ObjectiveBinding, DecidedApproval, WorkflowChainResult, AttentionSummary, MissionActionResult, MissionDetail, Page, PageQuery, ProviderSettings, ProjectSettings, RuntimeStatus, Session, TaskExecution, UsageReport, WebAuthState } from '../../types/domain';
+import type { BatchDecisionBinding, CreatedObjective, DeliverableApprovalBinding, FileChange, ProviderCheckRun, ReadFile, ReviewFileRef, TaskReviewBinding, TaskReviewResult, SelfTestRun, ObjectiveBinding, DecidedApproval, WorkflowChainResult, AttentionSummary, MissionActionResult, MissionDetail, Page, PageQuery, ProviderSettings, ProjectSettings, RuntimeStatus, Session, TaskExecution, UsageReport, WebAuthState } from '../../types/domain';
 import type { RuntimeEvent } from '../../types/events';
 import type { GeneratedExport } from '../../types/control';
 import { connectEventStream } from '../events/event-stream';
@@ -23,7 +23,7 @@ import { visibleText } from '../../utils/visible';
 import { getLanguage } from '../../i18n';
 import { runtimeText } from '../../i18n/runtime';
 
-type Intent = 'auth' | 'approval-decision' | 'mission' | 'provider-config' | 'deliverable-export' | 'deliverable-approval' | 'task-review' | 'security-self-test' | 'settings';
+type Intent = 'auth' | 'approval-decision' | 'mission' | 'provider-config' | 'deliverable-export' | 'deliverable-approval' | 'task-review' | 'security-self-test' | 'provider-check' | 'settings';
 const APPROVAL_ID_RE = /^apr-[A-Za-z0-9-]{1,80}$/;
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const KEY_VALUE_RE = /^[A-Za-z0-9._~+/=:-]{8,512}$/;
@@ -682,6 +682,8 @@ export class HttpRuntimeAdapter implements RuntimeAdapter {
     const assertion = await this.passkeys.get(p.publicKey);
     await this.write(`/deliverables/${encodeURIComponent(p.id)}/versions/${p.version}/approve`, { ...(p.note ? { note: p.note } : {}), stepUpId: p.stepUpId, assertion }, 'deliverable-approval', { timeoutMs: 30000 });
   };
+
+  checkProviders = async (): Promise<ProviderCheckRun> => mapProviderCheck(await this.write('/providers/check', {}, 'provider-check', { timeoutMs: 60000 }));
 
   runSecuritySelfTest = async (): Promise<SelfTestRun> => {
     const r = obj(await this.write('/security/self-test', {}, 'security-self-test', { timeoutMs: 180000 }));

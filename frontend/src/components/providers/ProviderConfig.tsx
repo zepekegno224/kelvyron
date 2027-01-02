@@ -9,7 +9,7 @@ import { useAdapterQuery } from '../control/useQuery';
 import { describeError } from '../../services/api/errors';
 import type { PreparedProviderChange, ProviderChangeRequest } from '../../services/api/adapter';
 import type { ProviderConfigRow, ProviderSetting, ProviderSettings } from '../../types/domain';
-import { Card, Mono } from '../shared/Card';
+import { Card } from '../shared/Card';
 import { ErrorState, Loading } from '../shared/states';
 import { dateTime } from '../../utils/format';
 import { visibleText } from '../../utils/visible';
@@ -224,7 +224,7 @@ export function ProviderConfig() {
             {q.data.storeError && <p role="alert" className="text-[13px] text-danger">{tr('Stored keys are ignored: {error}', { error: q.data.storeError })}</p>}
             {q.data.storeWarning && <p role="alert" className="text-[13px] text-warning" data-testid="key-store-warning">{q.data.storeWarning}</p>}
             {q.data.keyStorage && <p className="text-xs text-muted" data-testid="key-storage">{q.data.keyStorage}</p>}
-            <p className="text-xs text-muted">{q.data.note} {tr('Detection and authentication come from the last')} <Mono>kelvyron provider check</Mono>{tr('; this page never runs a provider.')}</p>
+            <p className="text-xs text-muted">{q.data.note} {tr('Detection and authentication come from the last check.')}</p>
             <Editor view={q.data} onSaved={q.reload} why={why} signIn={signIn} />
           </>
         )}

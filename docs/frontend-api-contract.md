@@ -30,7 +30,7 @@ Status: implemented. `kelvyron serve` (`runtime/api/server.mjs`, node:http, no d
 - Headers: `Content-Type: application/json`, `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`, `Referrer-Policy: no-referrer`, CORP and COOP same-origin.
 - Errors are JSON `{ "error": { "code", "message" } }`, with no stack trace; messages are redacted and the KELVYRON home path is replaced by `$KELVYRON_HOME`.
 - Read models copy whitelisted fields only (no task inputs or results, no approval signatures, no audit hashes or MACs, no key material, approver hash or salt, tokens or environment values), and every response goes through the CLI redaction (`redact`). Workspace text is returned as data.
-- Read endpoints never write project state, never run a provider check, network probe or provider binary, and never approve or execute anything; only the write side does, through the same runtime services and audit as the CLI. Workflow run status is recomputed without persisting it. Provider availability comes from configuration presence and the result stored by the last `kelvyron provider check`; `auth` is `AUTHENTICATED` only when that check succeeded for a remote provider.
+- Read endpoints never write project state, never run a provider check, network probe or provider binary, and never approve or execute anything; only the write side does, through the same runtime services and audit as the CLI. Workflow run status is recomputed without persisting it. Provider availability comes from configuration presence and the result stored by the last check (`POST /providers/check` or `kelvyron provider check`); `auth` is `AUTHENTICATED` only when that check succeeded for a remote AI provider, or when the agent CLI confirmed its login.
 - Hostile state files (FIFO, invalid JSON) produce a JSON error through the bounded readers, never a hang.
 
 Typed source of truth on the frontend side: `frontend/src/types/domain.ts`, `frontend/src/types/events.ts`, `frontend/src/services/api/adapter.ts`, `frontend/src/services/api/mappers.ts`.
@@ -73,7 +73,7 @@ List endpoints (`/projects`, `/tasks`, `/workflow-runs`, `/agents`, `/approvals`
 | GET /agents | Agent[] | runtime/agents registry plus task assignments |
 | GET /tasks | Task[] | task engine (task.schema.json plus `projectId`) |
 | GET /workflow-runs | WorkflowRun[] | workflow engine runs, stages derived from definitions; `objective` is what the person asked for (`kelvyron plan "objective"`, at most 2000 characters, paths under the home directory shown from ~), or the definition's description when none was given |
-| GET /providers | Provider[] | provider list and last provider check, without secrets. `checkedAt` is the time of the last `kelvyron provider check` (null: never checked, the status then stays `UNKNOWN` and the interface says "Not checked"). `lastSuccessAt` and `lastFailureAt` are the last recorded call or mission per outcome, from the usage ledger: history only, they never change `availability` or `auth` |
+| GET /providers | Provider[] | provider list and last provider check, without secrets. `login` is `{ endsAt, command }` for an agent CLI whose login has a known end, as of the last check, else null. `limitations` holds the reason given by a check that found the provider unusable. `checkedAt` is the time of the last check (null: never checked, the status then stays `UNKNOWN` and the interface says "Not checked"). `lastSuccessAt` and `lastFailureAt` are the last recorded call or mission per outcome, from the usage ledger: history only, they never change `availability` or `auth` |
 | GET /approvals | Approval[] | approval engine (approval.schema.json plus `taskId`, `context`, `auditRef`, `decidedBy`) |
 | GET /security/report | SecurityReport | sandbox self-test, doctor, audit verify |
 | GET /activity | ActivityEvent[] | keyed audit log, mapped to display events |
@@ -99,6 +99,7 @@ List endpoints (`/projects`, `/tasks`, `/workflow-runs`, `/agents`, `/approvals`
 | POST /deliverables/{id}/versions/{n}/export | GeneratedExport | generates the publication export of that version (human session), see below |
 | POST /deliverables/{id}/versions/{n}/approve/options | DeliverableApprovalOptions | prepares the passkey approval of that version, see below |
 | POST /deliverables/{id}/versions/{n}/approve | ApprovedDeliverable | approves that version with a passkey assertion, see below |
+| POST /providers/check | ProviderCheckRun | checks every provider now (human session), see below |
 | POST /security/self-test | SelfTestRun | runs the isolation self-test on the runtime host (human session), see below |
 | GET /missions/{id} | MissionDetail | mission records |
 | GET /usage | UsageReport | usage ledger of the ResourceManager, see "Usage" |
@@ -522,6 +523,12 @@ when it is missing, expired or reused, 409 `BINDING_CHANGED` when the version or
 approver mode with web decisions on: 403 `APPROVER_DAEMON_REQUIRED` or `DECISIONS_DISABLED` like a decision, 409 `APPROVE_ON_CLI`
 with the separate approver identity. Audited as `web.deliverable.approved`; refusals as `web.step_up.failed`.
 `capabilities.deliverableApproval`.
+
+POST /providers/check      X-Kelvyron-Intent: provider-check   Body: {}
+200: { at; providers: [{ id; kind: "ai" | "agent"; status }] }
+     The same check as `kelvyron provider check`: each configured AI service lists its models, each agent CLI gives its
+     version and login status. No prompt is sent and no setting changes. The result is kept in the project state and read
+     with GET /providers. Requests made at the same time share one check. Audited as `web.providers.checked`.
 
 POST /security/self-test   X-Kelvyron-Intent: security-self-test
 Body: {}

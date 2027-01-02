@@ -127,6 +127,17 @@ function jwtExpiry(token) {
 // to end, the missions of that provider are refused and the run stops on the person. They are told
 // before they start an objective, early enough for an objective of ordinary length.
 export const LOGIN_NOTICE_MS = 2 * 60 * 60 * 1000;
+/** When the login of an agent CLI ends, for those that say how to renew it: [{ endsAt, command }]. */
+export function loginEnds(provider, hostEnv) {
+  const out = [];
+  for (const c of provider.isolationProfile?.(hostEnv)?.credentials ?? []) {
+    if (!c.renew || !c.requireField) continue;
+    let end = null;
+    try { const token = pick(JSON.parse(readFileSync(c.file, 'utf8')), c.requireField); end = typeof token === 'string' ? jwtExpiry(token) : null; } catch { /* no login to speak of */ }
+    if (end !== null) out.push({ endsAt: new Date(end).toISOString(), command: c.renew });
+  }
+  return out;
+}
 /**
  * The logins of installed agent CLIs that end soon or have ended: [{ provider, expiresAt, expired, command }].
  * Only the end date is read from the credential file; nothing of it is returned or kept. A file that
@@ -135,12 +146,10 @@ export const LOGIN_NOTICE_MS = 2 * 60 * 60 * 1000;
 export function endingLogins(providers, hostEnv, { now = Date.now(), withinMs = LOGIN_NOTICE_MS } = {}) {
   const out = [];
   for (const [id, p] of providers) {
-    for (const c of p.isolationProfile?.(hostEnv)?.credentials ?? []) {
-      if (!c.renew || !c.requireField) continue;
-      let end = null;
-      try { const token = pick(JSON.parse(readFileSync(c.file, 'utf8')), c.requireField); end = typeof token === 'string' ? jwtExpiry(token) : null; } catch { /* no login to speak of */ }
-      if (end === null || end - now >= withinMs || !p.detect().available) continue;
-      out.push({ provider: id, expiresAt: new Date(end).toISOString(), expired: end <= now, command: c.renew });
+    for (const { endsAt, command } of loginEnds(p, hostEnv)) {
+      const end = Date.parse(endsAt);
+      if (end - now >= withinMs || !p.detect().available) continue;
+      out.push({ provider: id, expiresAt: endsAt, expired: end <= now, command });
     }
   }
   return out;

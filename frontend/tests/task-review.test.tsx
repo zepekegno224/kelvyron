@@ -76,7 +76,8 @@ describe('review of a task from the web UI', () => {
     const first = within(box).getByRole('list', { name: 'To read before accepting' });
     expect(first).toHaveTextContent('.claude/settings.json'); expect(first).toHaveTextContent('and 58 more');
     await userEvent.setup().click(await within(box).findByRole('button', { name: 'Accept this result' }));
-    expect(await screen.findByText(/Result accepted\. The work goes on\./)).toBeInTheDocument();
+    // The page reads the task again at once and shows the same sentence from another place.
+    await waitFor(() => expect(screen.getByText(/Result accepted\. The work goes on\./)).toBeInTheDocument());
     await waitFor(() => expect(screen.queryByTestId('task-review')).toBeNull());
     expect(passkeys.get).toHaveBeenCalledTimes(1);
     const [o, a] = posts().filter((p) => p.path !== CHANGE);
