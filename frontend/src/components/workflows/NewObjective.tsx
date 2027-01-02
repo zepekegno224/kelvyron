@@ -5,7 +5,7 @@ import { useNavigate } from 'react-router-dom';
 import { Fingerprint, GitBranch, KeyRound, Plus, ShieldAlert, Sparkles } from 'lucide-react';
 import { useRuntime } from '../../app/providers';
 import { selectors, useResource } from '../../hooks/useResource';
-import { describeError } from '../../services/api/errors';
+import { errorLine } from '../../services/api/errors';
 import type { EndingLogin, FolderState, PreparedObjective } from '../../services/api/adapter';
 import { dateTime } from '../../utils/format';
 import { stillChecking } from '../../utils/access';
@@ -151,7 +151,7 @@ export function NewObjective({ startOpen = false }: { startOpen?: boolean }) {
   const budgetOk = budgetUsd === null || (Number.isFinite(budgetUsd) && budgetUsd > 0 && budgetUsd <= 10000);
 
   const done = (runId: string) => { setPrepared(null); setObjective(''); setBudget(''); setOpen(false); refresh(); navigate(`/objectives/${encodeURIComponent(runId)}`); };
-  const fail = (e: unknown) => { const info = describeError(e); setError(`${info.title}: ${info.message}`); };
+  const fail = (e: unknown) => { setError(errorLine(e)); };
   const confirm = async (p: PreparedObjective) => {
     setBusy(true); setError(null);
     try { const r = await adapter.confirmObjective(p); done(r.runId); } catch (e) { setPrepared(null); fail(e); } finally { setBusy(false); }

@@ -5,7 +5,7 @@ import { Link } from 'react-router-dom';
 import { Loader2, Pause, PlayCircle } from 'lucide-react';
 import { useRuntime } from '../../app/providers';
 import { selectors, useResource } from '../../hooks/useResource';
-import { describeError } from '../../services/api/errors';
+import { describeError, errorLine } from '../../services/api/errors';
 import type { RunAutopilot, WorkflowRun } from '../../types/domain';
 import { relativeTime } from '../../utils/format';
 import { stillChecking } from '../../utils/access';
@@ -53,7 +53,7 @@ export function RunChain({ run }: { run: WorkflowRun }) {
           : tr('Autopilot paused: the running step is cancelled and nothing else starts.'));
     } catch (e) {
       const info = describeError(e);
-      setError((e as { code?: string })?.code === 'NOT_STARTABLE' ? tr('Cannot turn the autopilot on: {error}', { error: info.message }) : `${info.title}: ${info.message}`);
+      setError((e as { code?: string })?.code === 'NOT_STARTABLE' ? tr('Cannot turn the autopilot on: {error}', { error: info.message }) : errorLine(e));
     } finally { setBusy(null); refresh(); }
   };
   const why = adapter.mode !== 'live' ? tr('Demo mode: nothing is started.')

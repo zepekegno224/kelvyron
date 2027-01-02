@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { CheckCheck, Fingerprint, ShieldAlert } from 'lucide-react';
 import { useRuntime } from '../../app/providers';
-import { describeError } from '../../services/api/errors';
+import { errorLine } from '../../services/api/errors';
 import type { PreparedBatchDecision } from '../../services/api/adapter';
 import type { Approval } from '../../types/domain';
 import { visibleText } from '../../utils/visible';
@@ -38,7 +38,7 @@ export function BatchApprove({ pending, onDecided }: { pending: Approval[]; /** 
       const n = r.decided.length;
       const head = p.windowed ? tr('{n} approved (confirmed by your recent passkey, no new prompt).', { n }) : tr('{n} approved.', { n });
       onDecided(r.workflowsResumed.length ? `${head} ${tr('The workflows they unblocked go on by themselves.')}` : head);
-    } catch (e) { const info = describeError(e); setError(`${info.title}: ${info.message}`); setPrepared(null); } finally { setBusy(false); }
+    } catch (e) { setError(errorLine(e)); setPrepared(null); } finally { setBusy(false); }
   };
   const start = async () => {
     setBusy(true); setError(null);
@@ -46,7 +46,7 @@ export function BatchApprove({ pending, onDecided }: { pending: Approval[]; /** 
       const p = await adapter.prepareBatchDecision({ approvalIds: eligible.map((a) => a.id), reason: REASON, expiresInMinutes: 60, maxUses: 1 });
       if (p.windowed && p.digestVerified) { await confirm(p); return; }
       setPrepared(p);
-    } catch (e) { const info = describeError(e); setError(`${info.title}: ${info.message}`); } finally { setBusy(false); }
+    } catch (e) { setError(errorLine(e)); } finally { setBusy(false); }
   };
 
   return (

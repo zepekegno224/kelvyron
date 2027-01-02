@@ -14,7 +14,7 @@ export function GapNotice({ error, children }: { error: unknown; children?: Reac
       <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-surface-3 text-muted"><PlugZap aria-hidden className="size-4" /></span>
       <div className="min-w-0 space-y-1 text-[13px]">
         <p className="font-medium text-text">{tr('Not available from this runtime yet')}</p>
-        <p className="text-muted">{tr('{feature} is not served by the runtime API. Nothing is shown in its place.', { feature: error.feature })}</p>
+        <p className="text-muted">{tr('{feature} is not served by the runtime API. Nothing is shown in its place.', { feature: tr(error.feature) })}</p>
         <p className="text-xs text-faint">{tr('Backend endpoint needed:')} <code className="font-mono text-[11.5px] text-muted">{error.proposed}</code></p>
         {children && <div className="pt-1 text-muted">{children}</div>}
       </div>

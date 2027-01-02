@@ -6,7 +6,7 @@ import { Fingerprint, Lock, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { useRuntime } from '../../app/providers';
 import { selectors, useResource } from '../../hooks/useResource';
 import { useAdapterQuery } from '../control/useQuery';
-import { describeError } from '../../services/api/errors';
+import { errorLine } from '../../services/api/errors';
 import type { PreparedProjectSettingsChange } from '../../services/api/adapter';
 import type { ProjectSetting, ProjectSettings } from '../../types/domain';
 import { Card } from '../shared/Card';
@@ -110,13 +110,13 @@ function Editor({ view, onSaved, why, signIn }: { view: ProjectSettings; onSaved
   const prepare = async () => {
     setBusy('prepare'); setError(null); setDone(null);
     try { setPrepared(await adapter.prepareProjectSettingsChange({ values, agents: agentChanges })); }
-    catch (e) { const i = describeError(e); setError(`${i.title}: ${i.message}`); } finally { setBusy(null); }
+    catch (e) { setError(errorLine(e)); } finally { setBusy(null); }
   };
   const confirm = async () => {
     if (!prepared) return;
     setBusy('confirm'); setError(null);
     try { await adapter.confirmProjectSettingsChange(prepared); setDone(tr('The runtime saved the settings.')); setEdits({}); setAgents({}); onSaved(); refresh(); }
-    catch (e) { const i = describeError(e); setError(`${i.title}: ${i.message}`); } finally { setPrepared(null); setBusy(null); }
+    catch (e) { setError(errorLine(e)); } finally { setPrepared(null); setBusy(null); }
   };
   const sections = (['project', 'execution', 'deliverables'] as const).map((sec) => [sec, view.settings.filter((s) => s.section === sec)] as const).filter(([, l]) => l.length);
 

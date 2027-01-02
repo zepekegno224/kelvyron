@@ -6,7 +6,7 @@ import { Check, Eye, Undo2 } from 'lucide-react';
 import { useRuntime } from '../../app/providers';
 import { selectors, useResource } from '../../hooks/useResource';
 import type { PersonReviewWhy, ReadFile, TaskDetail, TaskReviewResult } from '../../types/domain';
-import { ApiResponseError, describeError } from '../../services/api/errors';
+import { ApiResponseError, errorLine } from '../../services/api/errors';
 import { dateTime } from '../../utils/format';
 import { visibleText } from '../../utils/visible';
 import { Mono } from '../shared/Card';
@@ -64,10 +64,9 @@ export function TaskReviewPanel({ detail, title = null }: { detail: TaskDetail; 
   const act = async (kind: 'accept' | 'back', run: () => Promise<TaskReviewResult>) => {
     setBusy(kind); setError(null); setResult(null);
     try { setResult(await run()); setText(''); refresh(); } catch (e) {
-      const info = describeError(e);
       const moved = e instanceof ApiResponseError && e.code === 'FILE_CHANGED';
       if (moved) setRound((n) => n + 1);
-      setError(moved ? tr('A file changed since you read it here. Nothing was accepted; it is shown again as it is now.') : e instanceof ApiResponseError && (e.code === 'BINDING_CHANGED' || e.code === 'NOT_IN_REVIEW') ? tr('The result changed since this page read it. Nothing was sent; read it again.') : `${info.title}: ${info.message}`);
+      setError(moved ? tr('A file changed since you read it here. Nothing was accepted; it is shown again as it is now.') : e instanceof ApiResponseError && (e.code === 'BINDING_CHANGED' || e.code === 'NOT_IN_REVIEW') ? tr('The result changed since this page read it. Nothing was sent; read it again.') : errorLine(e));
       refresh();
     } finally { setBusy(null); }
   };

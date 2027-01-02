@@ -5,7 +5,7 @@ import { Link } from 'react-router-dom';
 import { Ban, Loader2, MessageCircleQuestionMark, Play, RotateCcw } from 'lucide-react';
 import { useRuntime } from '../../app/providers';
 import { selectors, useResource } from '../../hooks/useResource';
-import { ApiResponseError, describeError } from '../../services/api/errors';
+import { ApiResponseError, describeError, errorLine } from '../../services/api/errors';
 import type { ExecutionAttempt, MissionActionResult, TaskDetail, TaskExecution, TaskStartability } from '../../types/domain';
 import { dateTime } from '../../utils/format';
 import { visibleText } from '../../utils/visible';
@@ -98,7 +98,7 @@ export function ExecutionPanel({ execution: x, canAct, onChanged }: { execution:
   const cancel = async () => {
     setBusy(true); setError(null);
     try { await adapter.cancelExecution(x.id); onChanged?.(); }
-    catch (e) { const info = describeError(e); setError(`${info.title}: ${info.message}`); } finally { setBusy(false); }
+    catch (e) { setError(errorLine(e)); } finally { setBusy(false); }
   };
   const cancelBlocked = !x.cancellable ? x.cancelUnavailableReason ?? tr('This run cannot be cancelled from here.') : !canAct ? tr('Sign in to cancel runs.') : null;
   return (
@@ -199,7 +199,7 @@ function AgentQuestion({ detail, canAnswer }: { detail: TaskDetail; canAnswer: b
   const send = async () => {
     setBusy(true); setError(null); setResult(null);
     try { const r = await adapter.answerTaskQuestion(t.id, text, allowFiles && q.filesNeeded.length > 0); setResult(r); if (r.status !== 'APPROVAL_REQUIRED') setText(''); refresh(); }
-    catch (e) { const info = describeError(e); setError(`${info.title}: ${info.message}`); } finally { setBusy(false); }
+    catch (e) { setError(errorLine(e)); } finally { setBusy(false); }
   };
   const fieldId = `answer-${t.id}`;
   return (
@@ -256,7 +256,7 @@ export function TaskRunControl({ detail, onSelect }: { detail: TaskDetail; onSel
     try { setResult(await adapter.startTaskMission(t.id)); refresh(); }
     catch (e) {
       const info = describeError(e);
-      setError({ text: e instanceof ApiResponseError && e.code === 'NOT_STARTABLE' ? tr('Cannot start: {error}', { error: info.message }) : `${info.title}: ${info.message}`, startability: e instanceof ApiResponseError ? e.startability : null });
+      setError({ text: e instanceof ApiResponseError && e.code === 'NOT_STARTABLE' ? tr('Cannot start: {error}', { error: info.message }) : errorLine(e), startability: e instanceof ApiResponseError ? e.startability : null });
       refresh();
     } finally { setBusy(false); }
   };
