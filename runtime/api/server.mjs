@@ -22,6 +22,7 @@ import { CLASSES, OPERATIONS, REQUIRES_APPROVAL } from '../security/classificati
 import { atomicWrite, confinedPath } from '../core/util/fs.mjs';
 import { terminalText } from '../core/util/terminal.mjs';
 import { redact, redactString } from '../security/secret-redaction.mjs';
+import { answered } from '../core/execution/provider-check.mjs';
 import { reportOf, reviewOf } from '../core/orchestrator/autonomy.mjs';
 import { personReview } from '../core/orchestrator/task-review.mjs';
 import { isApproverConfigured } from '../security/approver-secret.mjs';
@@ -359,7 +360,8 @@ function agentView(contracts, all, a) {
 
 // Provider status comes only from what is already known: configuration presence (environment
 // variable set or not, never its value) and the result persisted by the last "kelvyron provider
-// check". The API never runs a health check, a network probe or a provider binary.
+// check" or by "Check now" on the Providers page. Reading never runs a health check, a network probe
+// or a provider binary.
 function providers(rt) {
   const persisted = Object.fromEntries(rt.state.list('providers').map((p) => [p.id, p]));
   const missions = (() => { try { return rt.missions.list(); } catch { return []; } })();
@@ -376,20 +378,23 @@ function providers(rt) {
     }
   } catch { /* ledger unreadable: no history shown */ }
   const history = (id) => ({ checkedAt: null, lastSuccessAt: runs[id]?.lastSuccessAt ?? null, lastFailureAt: runs[id]?.lastFailureAt ?? null });
-  const lastCheck = (h, id) => {
-    if (h?.at) return `Status from the last "kelvyron provider check" at ${h.at}.`;
+  // What the card cannot show otherwise: never checked, or why the last check found the provider
+  // unusable (its own error text, redacted when it was kept).
+  const notes = (h, id) => {
     const ok = runs[id]?.lastSuccessAt;
-    return ok ? `Not checked yet: run "kelvyron provider check" in a terminal. Its last recorded call succeeded at ${ok}.` : 'Not checked yet: run "kelvyron provider check" in a terminal.';
+    if (!h?.at) return [ok ? `Not checked yet. Its last recorded call succeeded at ${ok}.` : 'Not checked yet.'];
+    return answered(h.status) || ['AVAILABLE', 'NOT_CONFIGURED'].includes(h.status) || !h.detail ? [] : [`The last check says: ${homeless(redactString(String(h.detail))).slice(0, 300)}`];
   };
+  const login = (h) => (typeof h?.login?.endsAt === 'string' ? { endsAt: h.login.endsAt, command: String(h.login.command ?? '') } : null);
   const out = [];
   for (const [id, p] of rt.aiProviders) {
     const h = persisted[id]?.health;
     const configured = (() => { try { return p.isConfigured(); } catch { return false; } })();
-    const availability = h ? (/HEALTHY|DEGRADED/.test(h.status) ? 'AVAILABLE' : h.status === 'NOT_CONFIGURED' ? 'NOT_CONFIGURED' : 'UNAVAILABLE') : configured ? 'UNKNOWN' : 'NOT_CONFIGURED';
+    const availability = h ? (answered(h.status) ? 'AVAILABLE' : h.status === 'NOT_CONFIGURED' ? 'NOT_CONFIGURED' : 'UNAVAILABLE') : configured ? 'UNKNOWN' : 'NOT_CONFIGURED';
     out.push({ id, name: id, kind: 'ai', availability, version: null,
-      auth: !p.remote ? 'NOT_REQUIRED' : h && /HEALTHY|DEGRADED/.test(h.status) ? 'AUTHENTICATED' : 'UNKNOWN',
+      auth: !p.remote ? 'NOT_REQUIRED' : h && answered(h.status) ? 'AUTHENTICATED' : 'UNKNOWN',
       capabilities: Object.entries(p.capabilities?.() ?? {}).filter(([, v]) => v).map(([k]) => k),
-      selectionPolicy: null, activeMissions: null, ...history(id), checkedAt: h?.at ?? null, limitations: [lastCheck(h, id)] });
+      selectionPolicy: null, activeMissions: null, ...history(id), checkedAt: h?.at ?? null, limitations: notes(h, id), login: login(h) });
   }
   for (const [id, p] of rt.agentProviders) {
     const h = persisted[id]?.health;
@@ -397,9 +402,9 @@ function providers(rt) {
     const caps = (() => { try { return p.capabilities(); } catch { return {}; } })();
     out.push({ id, name: id, kind: 'agent', availability,
       version: h?.status === 'AVAILABLE' && typeof h.detail === 'string' ? h.detail.split(';')[0].slice(0, 80) : null,
-      auth: h?.status === 'NOT_AUTHENTICATED' ? 'NOT_AUTHENTICATED' : 'UNKNOWN',
+      auth: h?.status === 'NOT_AUTHENTICATED' ? 'NOT_AUTHENTICATED' : h?.authenticated === true ? 'AUTHENTICATED' : 'UNKNOWN',
       capabilities: Object.entries(caps).filter(([, v]) => v?.supported).map(([k]) => k),
-      selectionPolicy: null, activeMissions: active(id), ...history(id), checkedAt: h?.at ?? null, limitations: [lastCheck(h, id)] });
+      selectionPolicy: null, activeMissions: active(id), ...history(id), checkedAt: h?.at ?? null, limitations: notes(h, id), login: login(h) });
   }
   return out;
 }

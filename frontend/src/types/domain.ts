@@ -232,6 +232,9 @@ export interface TaskReviewResult {
   started: MissionActionResult | null;
 }
 
+/** Result of "Check now" (POST /providers/check): what each provider answered. */
+export interface ProviderCheckRun { at: string; providers: { id: string; kind: ProviderKind; status: string }[] }
+
 /** Result of "Run the self-test" (POST /security/self-test). */
 export interface SelfTestRun {
   at: string;
@@ -610,8 +613,10 @@ export interface Provider {
   selectionPolicy: string | null;
   activeMissions: number | null;
   limitations: string[];
-  /** When "kelvyron provider check" last ran for it; null when never checked. */
+  /** When it was last checked ("Check now", or "kelvyron provider check"); null when never checked. */
   checkedAt: string | null;
+  /** When the login of an agent CLI ends, as of the last check, and the command that renews it. null: not known. */
+  login: { endsAt: string; command: string | null } | null;
   /** Last recorded call (AI call or agent mission) that succeeded or failed. History, not a live probe. */
   lastSuccessAt: string | null;
   lastFailureAt: string | null;

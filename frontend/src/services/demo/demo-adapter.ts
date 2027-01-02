@@ -171,6 +171,7 @@ export class DemoRuntimeAdapter implements RuntimeAdapter {
   sendTaskBack = async (_t?: string, _s?: string, _c?: string): Promise<never> => this.refuse('review tasks');
   prepareDeliverableApproval = async (_i?: string, _v?: number, _e?: unknown, _n?: string): Promise<never> => this.refuse('approve deliverables');
   confirmDeliverableApproval = async (_p?: unknown): Promise<never> => this.refuse('approve deliverables');
+  checkProviders = async (): Promise<never> => this.refuse('check the providers');
   runSecuritySelfTest = async (): Promise<never> => this.refuse('run the self-test');
   generateDeliverableExport = async (_id?: string, _version?: number, _format?: string, _draft?: boolean): Promise<never> => this.refuse('generate documents');
   downloadDeliverableExport = async (_id: string, _version: number, _name: string): Promise<Blob> => {

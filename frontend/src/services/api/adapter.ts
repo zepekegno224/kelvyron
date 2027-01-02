@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 The KELVYRON authors (see AUTHORS.md)
 import type {
-  ActivityEvent, Agent, FileChange, ReadFile, ReviewFileRef, TaskReviewBinding, TaskReviewResult, Approval, ApprovalDecisionKind, DecidedApproval, WorkflowChainResult, ProviderConfigBinding, ProviderSettings, ProjectSettings, ProjectSettingsBinding, UsageGroupBy, UsageReport, AttentionSummary, AuditEntry, AuditIntegrity, KnowledgeEntry, PolicySet, DecisionBinding, BatchDecisionBinding, ObjectiveBinding, DeliverableApprovalBinding, SelfTestRun, CreatedObjective, MissionActionResult, MissionDetail, Page, PageQuery, TaskDetail, TaskExecution, TaskGraph, TaskHistoryItem, Project, Provider, RuntimeStatus, SecurityReport, Session, Task, WebAuthState, WorkflowRun,
+  ActivityEvent, Agent, FileChange, ProviderCheckRun, ReadFile, ReviewFileRef, TaskReviewBinding, TaskReviewResult, Approval, ApprovalDecisionKind, DecidedApproval, WorkflowChainResult, ProviderConfigBinding, ProviderSettings, ProjectSettings, ProjectSettingsBinding, UsageGroupBy, UsageReport, AttentionSummary, AuditEntry, AuditIntegrity, KnowledgeEntry, PolicySet, DecisionBinding, BatchDecisionBinding, ObjectiveBinding, DeliverableApprovalBinding, SelfTestRun, CreatedObjective, MissionActionResult, MissionDetail, Page, PageQuery, TaskDetail, TaskExecution, TaskGraph, TaskHistoryItem, Project, Provider, RuntimeStatus, SecurityReport, Session, Task, WebAuthState, WorkflowRun,
 } from '../../types/domain';
 import type { RuntimeEvent } from '../../types/events';
 import type { DeliverableContent, DeliverableRecord, ExecutionLog, GeneratedExport, WorkflowDefinition } from '../../types/control';
@@ -306,4 +306,6 @@ export interface RuntimeAdapter {
   confirmDeliverableApproval(prepared: PreparedDeliverableApproval): Promise<void>;
   /** Runs the isolation self-test on the runtime host and records it (POST /security/self-test). */
   runSecuritySelfTest(): Promise<SelfTestRun>;
+  /** Asks every provider whether it is there and accepts this computer. Sends no prompt; changes no setting. */
+  checkProviders(): Promise<ProviderCheckRun>;
 }

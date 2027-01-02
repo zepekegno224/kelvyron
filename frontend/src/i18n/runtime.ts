@@ -79,6 +79,9 @@ const RULES: readonly Rule[] = [
   [/^awaiting approval (apr-[\w-]+) \(conflicts between providers\)$/, (m) => `en attente de l'approbation ${m[1]} (désaccord entre fournisseurs)`],
   [/^awaiting approval (apr-[\w-]+) \((\S+) on ([\s\S]+)\)$/, (m) => `en attente de l'approbation ${m[1]} (${m[2]} sur ${m[3]})`],
   [/^awaiting approval (apr-[\w-]+)$/, (m) => `en attente de l'approbation ${m[1]}`],
+  // A provider on the Providers page (runtime/api/server.mjs); what the provider itself said stays as it is.
+  [/^Not checked yet\. Its last recorded call succeeded at (\S+)\.$/, (m) => `Pas encore vérifié. Son dernier appel enregistré a réussi le ${m[1]}.`],
+  [/^The last check says: ([\s\S]+)$/, (m, t) => `La dernière vérification dit : ${t(m[1])}`],
   [/^provider unavailable: ([\s\S]+)$/, (m, t) => `fournisseur indisponible : ${t(m[1])}`],
   // The login of an agent CLI on this computer, about to end (runtime/security/provider-home.mjs).
   [/^(.+) expires in less than (\d+) minutes\. KELVYRON never passes the refresh token to an agent: refresh the login on the host(?: \((run the provider CLI once|run "([a-z0-9 -]+)")\))?, then retry\.$/,

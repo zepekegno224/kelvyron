@@ -19,6 +19,7 @@ import { assertValid } from '../core/util/schema.mjs';
 import { loadSchema } from '../core/util/schemas.mjs';
 import { CONFIG_VERSION, LEGACY_CONFIG_VERSIONS } from '../core/config/config.mjs';
 import { KelvyronError } from '../core/util/errors.mjs';
+import { answered } from '../core/execution/provider-check.mjs';
 import { SECRET_SLOTS, describeSecrets, checkSecretValue, last4Of, credentialVariable } from '../security/provider-secrets.mjs';
 
 const MODEL = MODEL_NAME;
@@ -189,8 +190,8 @@ function providerRows(rt, secrets) {
     const key = slot(id);
     const configured = (() => { try { return p.isConfigured(); } catch { return false; } })();
     rows.push({
-      id, kind: 'ai', detected: p.remote ? configured : h ? /HEALTHY|DEGRADED/.test(h.status) : null,
-      authenticated: !p.remote ? null : h ? /HEALTHY|DEGRADED/.test(h.status) : null,
+      id, kind: 'ai', detected: p.remote ? configured : h ? answered(h.status) : null,
+      authenticated: !p.remote ? null : h ? answered(h.status) : null,
       method: !p.remote ? 'local (no key)' : key?.source === 'environment' ? `API key (environment variable ${key.variable})` : key?.source === 'store' ? 'API key (stored from the web UI)' : 'none',
       lastCheckAt: lastCheck(h), key,
     });

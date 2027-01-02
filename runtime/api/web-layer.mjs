@@ -38,6 +38,7 @@ import { personReview, SEND_BACK_CHARS } from '../core/orchestrator/task-review.
 import { LANGUAGES } from '../core/util/writing.mjs';
 import { remoteState } from '../adapters/git/remote-state.mjs';
 import { endingLogins } from '../security/provider-home.mjs';
+import { checkProviders } from '../core/execution/provider-check.mjs';
 import { fileChange, fileMark, reviewFile, reviewRoot } from '../core/orchestrator/review-changes.mjs';
 
 // Shown by the API and the web UI when web decisions need the separate approver identity
@@ -936,6 +937,26 @@ export function createWebLayer({ root, served = root, env = process.env, overrid
     return { taskId: id, status: 'SENT_BACK', workflowResumed: null, started };
   }
 
+  // ---------------------------------------------------------------- provider check
+
+  // "Check now" on the Providers page: what "kelvyron provider check" does (provider-check.mjs). It
+  // starts the agent CLIs and contacts the configured AI services, so the read-only token cannot ask
+  // for it. It changes no setting and bills nothing: a signed-in session is enough, no passkey.
+  // Requests made at the same time for one project share one check.
+  const providerChecks = new Map();
+  async function checkProvidersWeb() {
+    const rt = runtime();
+    if (!providerChecks.has(rt.root)) {
+      const check = checkProviders(rt).then((rows) => {
+        audit('web.providers.checked', { results: Object.fromEntries(rows.map((r) => [r.id, r.status])) });
+        return { at: new Date(clock()).toISOString(), providers: rows.map((r) => ({ id: r.id, kind: r.kind, status: r.status })) };
+      });
+      providerChecks.set(rt.root, check);
+      check.catch(() => {}).finally(() => providerChecks.delete(rt.root));
+    }
+    return providerChecks.get(rt.root);
+  }
+
   // ---------------------------------------------------------------- isolation self-test
 
   // "Run the self-test" on the Security page: the same checks as "kelvyron doctor" (the real sandbox
@@ -1531,6 +1552,7 @@ export function createWebLayer({ root, served = root, env = process.env, overrid
     if (m && method === 'POST') return { kind: 'session', name: m[1] ? 'settingsOptions' : 'settingsChange', intents: ['settings'] };
     m = /^\/deliverables\/([^/]+)\/versions\/([1-9][0-9]{0,5})\/approve(\/options)?$/.exec(path);
     if (m) return { kind: 'session', name: m[3] ? 'approveDeliverableOptions' : 'approveDeliverable', rawId: m[1], idRe: DELIVERABLE_ID, version: Number(m[2]), intents: ['deliverable-approval'] };
+    if (path === '/providers/check') return { kind: 'session', name: 'checkProviders', intents: ['provider-check'] };
     if (path === '/security/self-test') return { kind: 'session', name: 'selfTest', intents: ['security-self-test'] };
     m = /^\/deliverables\/([^/]+)\/versions\/([1-9][0-9]{0,5})\/export$/.exec(path);
     if (m) return { kind: 'session', name: 'exportDeliverable', rawId: m[1], idRe: DELIVERABLE_ID, version: Number(m[2]), intents: ['deliverable-export'] };
@@ -1622,6 +1644,7 @@ export function createWebLayer({ root, served = root, env = process.env, overrid
     if (r.name === 'sendTaskBack') return send(200, await sendTaskBack(s, id, body));
     if (r.name === 'approveDeliverableOptions') return send(200, approveDeliverableOptions(s, id, r.version, body));
     if (r.name === 'approveDeliverable') return send(200, approveDeliverable(s, id, r.version, body));
+    if (r.name === 'checkProviders') return send(200, await checkProvidersWeb());
     if (r.name === 'selfTest') return send(200, await runSelfTestWeb());
     return send(200, cancel(s, id));
   }

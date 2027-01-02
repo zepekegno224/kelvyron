@@ -132,6 +132,7 @@ export const RUNTIME_FR: Readonly<Record<string, string>> = Object.freeze({
   'Disabled: approval decisions are only accepted on the trusted CLI channel.': 'Désactivé : les décisions d\'approbation ne sont acceptées que par le canal CLI de confiance.',
   'Enabled, but no passkey is enrolled, so no web decision can be confirmed ("kelvyron web enroll").': 'Activé, mais aucune clé d\'accès n\'est enregistrée : aucune décision web ne peut être confirmée ("kelvyron web enroll").',
   'The API token file is readable by any process running as the same OS user.': 'Le fichier du jeton d\'API est lisible par tout processus du même utilisateur système.',
+  'Not checked yet.': 'Pas encore vérifié.',
   'Provider status reflects the last "kelvyron provider check", not a live probe.': 'L\'état des fournisseurs reflète le dernier "kelvyron provider check", pas une vérification en direct.',
   'Isolation capabilities come from the last "kelvyron doctor" self-test on this machine (a keyed record, trusted for 7 days), not from a live probe.': 'Les capacités d\'isolation viennent du dernier autotest "kelvyron doctor" sur cette machine (un enregistrement scellé par clé, valable 7 jours), pas d\'une vérification en direct.',
   'Web sessions survive a restart in a 0600 file of the KELVYRON home (hashed ids only); the session cookie is not marked Secure on plain http://localhost.': 'Les sessions web survivent à un redémarrage dans un fichier 0600 du dossier KELVYRON (identifiants hachés uniquement) ; le cookie de session n\'est pas marqué Secure sur http://localhost.',

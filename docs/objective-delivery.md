@@ -109,6 +109,7 @@ An agent works with a login that it cannot renew (docs/security.md, "Codex ChatG
 - Within two hours of the end, or after it, the form shows the date and the command that signs in again, `codex login`, and the button reads "Start anyway". `kelvyron plan` prints a warning and goes on.
 - Only the date is read, on this computer. Nothing is contacted, and nothing else of the login file leaves the check.
 - Starting Codex once is not enough: it renews its login by itself only in the last five minutes (codex-cli 0.180).
+- The date is also on the Providers page, at any time.
 - Nothing is said when Codex is not installed, has no such login, or uses only an API key. The Claude Code login is not covered.
 
 ### Plan only

@@ -11,7 +11,7 @@ import {
   type WorkflowRunStatus, type WorkflowStage, type WorkflowChain, type WorkflowChainResult, type RunAutopilot, type RunAutonomy, type GateDeliberation, type CreatedObjective,
   ATTEMPT_STATUSES, EXECUTION_STATUSES, STARTABILITY_CODES, type ExecutionAttempt, type ExecutionPlan, type TaskExecution, type TaskStartability,
   type UsageGroupBy, type UsageTotals, type UsageReport, type BudgetLevel, type ProviderSettings, type ProviderSettingKind, type ProviderConfigBinding, type ProjectSettings, type ProjectSettingKind, type ProjectSettingsBinding,
-  type PersonReview, FileChange, FileState, ReviewFileRef, ReviewOutcome,
+  type PersonReview, ProviderCheckRun, FileChange, FileState, ReviewFileRef, ReviewOutcome,
 } from '../../types/domain';
 import type {
   DeliverableContent, DeliverableExport, DeliverableRecord, DeliverableVersion, ExecutionLog, WorkflowDefinition } from '../../types/control';
@@ -341,7 +341,7 @@ export function mapEndingLogins(raw: unknown): EndingLogin[] {
   return (Array.isArray(obj(raw).logins) ? (obj(raw).logins as unknown[]) : []).slice(0, 10).map(obj).flatMap((l) => {
     const expiresAt = isoOrNull(l.expiresAt);
     if (!expiresAt || !str(l.provider)) return [];
-    return [{ provider: visibleText(str(l.provider)).slice(0, 60), expiresAt, expired: l.expired === true, command: typeof l.command === 'string' && /^[a-z][a-z0-9 -]{1,60}$/.test(l.command) ? l.command : null }];
+    return [{ provider: visibleText(str(l.provider)).slice(0, 60), expiresAt, expired: l.expired === true, command: loginCommand(l.command) }];
   });
 }
 
@@ -416,9 +416,19 @@ export function mapProvider(raw: unknown): Provider {
     availability: oneOf(AVAILABILITY, r.availability, 'UNKNOWN'),
     version: strOrNull(r.version), auth: oneOf(AUTH, r.auth, 'UNKNOWN'),
     capabilities: strList(r.capabilities), selectionPolicy: strOrNull(r.selectionPolicy),
-    activeMissions: numOrNull(r.activeMissions), limitations: strList(r.limitations),
+    activeMissions: numOrNull(r.activeMissions), limitations: strList(r.limitations).map((l) => runtimeText(visibleText(l))),
     checkedAt: isoOrNull(r.checkedAt), lastSuccessAt: isoOrNull(r.lastSuccessAt), lastFailureAt: isoOrNull(r.lastFailureAt),
+    login: isoOrNull(obj(r.login).endsAt) ? { endsAt: String(obj(r.login).endsAt), command: loginCommand(obj(r.login).command) } : null,
   };
+}
+
+/** Shown to be copied in a terminal: words only, nothing a shell would read as more. */
+const loginCommand = (v: unknown): string | null => (typeof v === 'string' && /^[a-z][a-z0-9 -]{1,60}$/.test(v) ? v : null);
+
+export function mapProviderCheck(raw: unknown): ProviderCheckRun {
+  const r = obj(raw); const at = isoOrNull(r.at);
+  if (!at || !Array.isArray(r.providers)) throw new TypeError('expected the result of a provider check');
+  return { at, providers: list(r.providers).slice(0, 50).map((p) => ({ id: shown(p.id).slice(0, 60), kind: p.kind === 'agent' ? 'agent' : 'ai', status: shown(p.status).slice(0, 40) })) };
 }
 
 function mapApprovalSubject(raw: unknown): ApprovalSubject | null {
